@@ -53,10 +53,20 @@ async function load() {
 	// Find a port nobody holds and pin it, so the suite does not depend on the desktop.
 	const net = await import("node:net");
 	for (let candidate = 8030; candidate < 8070; candidate += 1) {
+		// Probe the address the requests will use (127.0.0.1), and also try to *connect*:
+		// binding 0.0.0.0 on macOS happily coexists with an existing 127.0.0.1 listener
+		// (SO_REUSEADDR), so a bind-only probe called a port free while a real pi bridge
+		// was serving on it - every request then landed on that bridge and came back 403.
+		const taken = await new Promise((resolve) => {
+			const sock = net.connect({ host: "127.0.0.1", port: candidate });
+			sock.once("connect", () => { sock.destroy(); resolve(true); });
+			sock.once("error", () => resolve(false));
+		});
+		if (taken) { continue; }
 		const free = await new Promise((resolve) => {
 			const probe = net.createServer();
 			probe.once("error", () => resolve(false));
-			probe.listen(candidate, "0.0.0.0", () => probe.close(() => resolve(true)));
+			probe.listen(candidate, "127.0.0.1", () => probe.close(() => resolve(true)));
 		});
 		if (free) {
 			process.env.EINK_BRIDGE_PORT = String(candidate);
