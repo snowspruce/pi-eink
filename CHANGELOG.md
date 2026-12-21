@@ -6,6 +6,20 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **手机有自己的一套样式了（`PHONE_CSS` / `PHONE_DARK_CSS`）**，不再套用 511px 墨水屏那套：
+  2px 纯黑边框 + 9–12px 标签在 393px 的 iPhone 上是挤成一团的小字。按 UA 分（`device_kind()`，
+  与 access.log 的 phone/kindle 判定同一份规则），两套表互斥：墨水屏那套一个字没动。
+  - 夜间底色 **#1c1c1e 深炭灰**，不是 #000——OLED 上纯黑会让页面边界和卡片一起消失；
+    卡片/代码块 #2c2c2e，分隔线 #38383a，次要文字 #98989d，链接 #4da3ff；
+    墨水屏夜间仍是纯黑白（`DARK_CSS` 未改）。
+  - 手机默认开夜间（没 cookie 时），页脚“日间”一点就固定成浅色；浅色也换成了圆角卡片 + 系统配色。
+  - 正文字号默认 17px（手机）/ 21px（墨水屏），其余尺寸用 `em` 跟着 __FS__ 缩放；
+    输入框固定 16px（小于 16px iOS Safari 一聚焦就放大整页）。
+  - 按钮 40px 高、10px 圆角；`#acts` 在手机上换行（墨水屏是 nowrap 一条）；
+    页脚那几个 9px 的文字链接有了可点的 padding；`viewport-fit=cover` + safe-area 上下留白 + `theme-color`。
+
 ### Fixed
 
 - **A read-only session page looked broken.** The "continue" button and its sentence were

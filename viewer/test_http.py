@@ -27,6 +27,8 @@ from unittest import mock
 server = base.server
 TOKEN = "a" * 32
 KINDLE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/534.24 (KHTML, like Gecko) Chrome/11.0.696.34 Safari/534.24"
+IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 "
+             "(KHTML, like Gecko) Version/26.6 Mobile/15E148 Safari/604.1")
 
 
 class FakeBridge(BaseHTTPRequestHandler):
@@ -83,13 +85,14 @@ class Viewer:
         self.httpd.server_close()
 
 
-def request(port, path, method="GET", body=None, cookie=True, accept=None, out=None, lang=None):
+def request(port, path, method="GET", body=None, cookie=True, accept=None, out=None, lang=None,
+            ua=None, cookies=""):
     import http.client
 
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    headers = {"User-Agent": KINDLE_UA}
+    headers = {"User-Agent": ua or KINDLE_UA}
     if cookie:
-        headers["Cookie"] = "pieink=" + TOKEN + (("; pielang=" + lang) if lang else "")
+        headers["Cookie"] = "pieink=" + TOKEN + (("; pielang=" + lang) if lang else "") + cookies
     if accept:
         headers["Accept"] = accept
     payload = body.encode() if body is not None else None
@@ -1025,6 +1028,59 @@ class StrictUa(unittest.TestCase):
             ok, _extra, reason = handler._authorized({})
         self.assertFalse(ok)
         self.assertIn("ua not allowed", reason)
+
+
+class PhoneSheet(unittest.TestCase):
+    """The phone gets its own sheet: charcoal night palette, touch-sized controls.
+
+    The Kindle is a 511px 16-grey panel and keeps the pure black/white one it was
+    tuned on, so the two must never be served the same stylesheet.
+    """
+
+    def setUp(self):
+        self.viewer = Viewer()
+        self.addCleanup(self.viewer.close)
+
+    def _page(self, **kw):
+        seen = {}
+        status, data = request(self.viewer.port, "/", out=seen, **kw)
+        if status == 303:      # / pins the session it landed on
+            status, data = request(self.viewer.port, seen.get("Location", "/"), **kw)
+        self.assertEqual(status, 200)
+        return data.decode("utf-8")
+
+    def test_a_phone_opens_dark_with_charcoal_not_black(self):
+        body = self._page(ua=IPHONE_UA)
+        self.assertIn("body { background: #1c1c1e; color: #ececf0; }", body)
+        # the e-ink night sheet (pure #000) must not be in the same page
+        self.assertNotIn("body { background: #000; color: #fff; }", body)
+        self.assertIn("viewport-fit=cover", body)
+        self.assertIn('name="theme-color" content="#1c1c1e"', body)
+
+    def test_the_kindle_keeps_the_black_and_white_sheet(self):
+        body = self._page()
+        self.assertNotIn("#1c1c1e", body)
+        self.assertNotIn("viewport-fit=cover", body)
+        self.assertIn("background: #fff", body)
+
+    def test_the_phone_theme_cookie_still_wins(self):
+        body = self._page(ua=IPHONE_UA, cookies="; piedark=0")
+        self.assertNotIn("background: #1c1c1e", body)
+        self.assertIn('name="theme-color" content="#ffffff"', body)
+        self.assertIn("border-radius: 10px", body)      # still the phone sheet
+
+    def test_phone_text_defaults_smaller_than_the_kindle(self):
+        self.assertIn("font-size: 17px", self._page(ua=IPHONE_UA))
+        self.assertIn("font-size: 21px", self._page())
+
+    def test_a_phone_input_never_triggers_the_ios_zoom(self):
+        self.assertIn("#acts #sayform textarea, #acts #sayform input {\n  font-size: 16px",
+                      self._page(ua=IPHONE_UA))
+
+    def test_the_otp_page_is_charcoal_on_a_phone(self):
+        page = server.otp_page("sid", True, "", "zh", "phone")
+        self.assertIn("background:#1c1c1e", page)
+        self.assertIn("background:#000", server.otp_page("sid", True, "", "zh", "kindle"))
 
 
 class ProxyBehaviour(unittest.TestCase):

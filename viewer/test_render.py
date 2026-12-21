@@ -39,6 +39,50 @@ def clean(folder: str) -> None:
     shutil.rmtree(server.SESSIONS / folder, ignore_errors=True)
 
 
+class DeviceKind(unittest.TestCase):
+    """Which sheet a request gets. The phone and the Kindle must never share one:
+    the Kindle's sheet is 2px pure black/white tuned on a 511px 16-grey panel."""
+
+    IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 "
+              "(KHTML, like Gecko) Version/26.6 Mobile/15E148 Safari/604.1")
+    KINDLE_VOYAGE = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/534.24 "
+                     "(KHTML, like Gecko) Chrome/11.0.696.34 Safari/534.24")
+    KINDLE_OLD = "kindle build/"
+
+    def test_an_iphone_is_a_phone(self):
+        self.assertEqual(server.device_kind(self.IPHONE), "phone")
+
+    def test_the_kindle_build_ua_is_the_kindle(self):
+        self.assertEqual(server.device_kind(self.KINDLE_OLD), "kindle")
+
+    def test_the_desktop_chrome_ua_the_voyage_reports_is_not_a_phone(self):
+        # it carries no "Kindle" token at all - what matters is that it never
+        # lands in the phone branch and gets the e-ink sheet
+        self.assertNotEqual(server.device_kind(self.KINDLE_VOYAGE), "phone")
+
+    def test_a_kindle_ua_that_also_says_android_is_still_the_kindle(self):
+        ua = "Mozilla/5.0 (Linux; Android 4.4; KFTHWI Build/xxx; wv) Kindle/3.0"
+        self.assertEqual(server.device_kind(ua), "kindle")
+
+    def test_curl_and_an_unknown_agent_get_the_plain_sheet(self):
+        self.assertEqual(server.device_kind("curl/8.7.1"), "curl")
+        self.assertEqual(server.device_kind("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"),
+                         "other")
+
+    def test_the_phone_sheet_replaces_the_e_ink_one_instead_of_patching_it(self):
+        phone = server.page_css(17, True, "phone")
+        kindle = server.page_css(21, True, "kindle")
+        self.assertIn("body { background: #1c1c1e; color: #ececf0; }", phone)
+        self.assertNotIn("body { background: #000; color: #fff; }", phone)
+        self.assertIn("body { background: #000; color: #fff; }", kindle)
+        self.assertNotIn("#1c1c1e", kindle)
+
+    def test_the_phone_font_default_differs_from_the_kindle_one(self):
+        self.assertIn("font-size: 17px", server.page_css(17, False, "phone"))
+        self.assertEqual(server.FS_DEFAULT_PHONE, 17)
+        self.assertEqual(server.FS_DEFAULT_OTHER, 21)
+
+
 class ResultLine(unittest.TestCase):
     """The outcome line under the input box must not leave its box behind.
 

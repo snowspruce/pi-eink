@@ -1003,18 +1003,20 @@ def idle_page() -> str:
             "</div></div></body></html>") % (IDLE_CSS, mark)
 
 
-def home_page(lang: str = "", target: str = "", fs: float = 1.0) -> str:
+def home_page(lang: str = "", target: str = "", fs: float = 1.0, dark: bool = False,
+              kind: str = "other") -> str:
     """The home screen as a standalone document: no poll, no status bar, no JS.
 
     Rendering it through the session shell put the page under the shell's polling code,
     whose "stick to the bottom" scroll ran on every paint - the list opened scrolled into
     the middle. A home screen is static; it does not need any of that.
     """
-    css = (CSS.replace("__FS__", str(fs)) + HOME_CSS
-           + "body { margin: 0; } #home ul { margin: 0; }")
+    css = page_css(fs, dark, kind,
+                   HOME_CSS + "body { margin: 0; } #home ul { margin: 0; }")
     return ("<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<link rel="icon" type="image/png" href="/favicon.png">'
+            + viewport_meta(kind)
+            + '<meta name="theme-color" content="%s">' % theme_color(dark, kind)
+            + '<link rel="icon" type="image/png" href="/favicon.png">'
             "<style>%s</style></head><body>%s</body></html>"
             % (css, home_html(lang, target)))
 
@@ -1422,6 +1424,25 @@ def _token_ok_for(url: str, request_host: str) -> bool:
     return False
 
 
+def device_kind(ua: str = "") -> str:
+    """Which screen is reading the page: "phone" gets its own sheet, the Kindle keeps
+    the e-ink one. Same rule the access log uses, so the two never disagree.
+
+    The Kindle Voyage reports two UAs and neither says "Android" (one is
+    `kindle build/`, the other a desktop Chrome/11 string); the kiosk WebView adds
+    no UA of its own. Matching Kindle first keeps a UA that carries both words out
+    of the phone branch.
+    """
+    ua = ua or ""
+    if "kindle" in ua.lower():
+        return "kindle"
+    if "iPhone" in ua or "Android" in ua:
+        return "phone"
+    if ua.startswith("curl"):
+        return "curl"
+    return "other"
+
+
 def log_visit(ip: str, caps: str, path: str, status: int, ua: str = "") -> None:
     """One line per page view: who (UA - the tunnel hides the IP), what, and the verdict.
 
@@ -1432,8 +1453,7 @@ def log_visit(ip: str, caps: str, path: str, status: int, ua: str = "") -> None:
         return
     # strip the token from what we write: the log outlives the URL
     shown = re.sub(r"([?&])k=[^&]*", r"\1k=***", path)[:80]
-    kind = "phone" if "iPhone" in ua or "Android" in ua and "Kindle" not in ua else (
-        "kindle" if "Kindle" in ua else ("curl" if ua.startswith("curl") else "other"))
+    kind = device_kind(ua)
     append_bounded(ACCESS_LOG, "%s\t%-6s %-7s %s\t%s\t%s" % (
         time.strftime("%Y-%m-%d %H:%M:%S"), kind, caps, shown, status, ua[:60]))
 
@@ -2064,6 +2084,193 @@ hr { border-top-color: #fff; }
 a { color: #fff; }
 """
 
+# ---- phone sheet -----------------------------------------------------------
+# The phone is a colour iPhone (393 CSS px, iOS Safari), not the 511px 16-grey
+# panel: the e-ink sheet's 2px pure-black rules and 9-12px labels read as cramped
+# boxes with text too small to hit. This sheet replaces it instead of patching it.
+# Sizes are in `em` so A+/A- (__FS__) still scales the whole page; the input is a
+# fixed 16px because iOS Safari zooms the page whenever a focused field is smaller.
+PHONE_CSS = """
+body { line-height: 1.6; -webkit-tap-highlight-color: transparent; }
+#wrap { padding: 14px 16px calc(10px + env(safe-area-inset-bottom)); }
+.msg { margin: 0 0 18px 0; }
+.role {
+  font-size: 0.7em; font-weight: 600; letter-spacing: 0.06em;
+  border: 0; border-radius: 6px; padding: 2px 9px; margin-bottom: 5px;
+}
+.role.user { background: #0a84ff; color: #fff; }
+.role.assistant { background: #e9e9ee; color: #1c1c1e; }
+.role.tool { background: transparent; color: #6c6c70; border: 1px dashed #c7c7cc; }
+.role.sys { background: transparent; color: #6c6c70; padding: 0; }
+.mono { font-size: 0.86em; line-height: 1.45; border-left: 3px solid #c7c7cc; padding-left: 10px; }
+.dim { color: #6c6c70; }
+code { font-size: 0.88em; background: #ececf0; border-radius: 5px; padding: 1px 5px; }
+pre {
+  font-size: 0.84em; line-height: 1.5; background: #f2f2f7;
+  border-left: 0; border-radius: 10px; padding: 10px 12px; margin: 10px 0;
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+h1, h2, h3, h4 { margin: 18px 0 8px; }
+table { font-size: 0.86em; }
+th, td { border: 1px solid #d1d1d6; padding: 6px 8px; }
+th { background: #f2f2f7; }
+blockquote { border-left: 3px solid #c7c7cc; color: #3a3a3c; padding-left: 12px; }
+hr { border-top: 1px solid #d1d1d6; }
+.err { border-left-color: #ff3b30; background: #ffeceb; }
+.toolname { font-size: 0.85em; }
+/* the footer links (theme / font / sessions) are 9px on e-ink and unclickable
+   with a finger: give them a real target and let the status wrap instead of clip */
+#bar {
+  background: #fff; border-top: 1px solid #e5e5ea;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  font-size: 0.7em; line-height: 1.5; color: #8e8e93;
+  white-space: normal; overflow: visible;
+}
+#bar #status { color: #1c1c1e; display: block; }
+#bar #foottxt { margin-left: 0; }
+#bar a { color: #0a84ff; text-decoration: none; display: inline-block; padding: 6px 8px 6px 0; }
+#pending { border: 1px solid #d1d1d6; border-radius: 12px; padding: 12px 14px; background: #f7f7fa; }
+#pending form { margin: 10px 10px 0 0; }
+/* #acts is a nowrap strip in the e-ink sheet (7 buttons on one 511px row). With
+   40px touch targets that clips, so on a phone it wraps instead. */
+#acts {
+  margin: 12px 0 0 0; padding: 0; border-top: 0;
+  line-height: 1; white-space: normal; overflow: visible;
+}
+#acts form { margin: 0 8px 8px 0; }
+#acts .resume .btn { font-size: 1em; min-height: 40px; padding: 8px 16px; }
+#acts .rhint { font-size: 0.85em; }
+#acts button, .btn {
+  font-size: 0.88em; min-height: 40px; padding: 6px 14px; margin: 0;
+  border: 1px solid #d1d1d6; border-radius: 10px;
+  background: #fff; color: #1c1c1e;
+}
+#acts #morebtn { min-width: 0; padding: 6px 14px; }
+#acts #sayform { margin-top: 4px; align-items: stretch; }
+#acts #sayform textarea, #acts #sayform input {
+  font-size: 16px;   /* below 16px iOS Safari zooms the page on focus */
+  line-height: 1.35; border: 1px solid #d1d1d6; border-radius: 10px;
+  padding: 9px 12px; background: #f7f7fa; color: #1c1c1e;
+}
+#acts #sayform button { min-width: 0; margin: 0 0 0 8px; padding: 6px 16px; }
+#acts #sayform #hist { margin: 0 8px 0 0; padding: 6px 12px; }
+.sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
+.sess a { color: #1c1c1e; }
+.sess .btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; }
+.sess .dotrow { font-size: 0.8em; }
+.sess .dot { background: #0a84ff; }
+.qacts { margin-top: 8px; }
+.qacts form { margin: 0 8px 8px 0; }
+.qacts .btn, a.btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; line-height: 34px; }
+#qadd textarea {
+  font-size: 16px; line-height: 1.35; border: 1px solid #d1d1d6; border-radius: 10px;
+  padding: 9px 12px; background: #f7f7fa; color: #1c1c1e;
+}
+#note { font-size: 1.1em; }
+#result { font-size: 0.95em; }
+#home .brand { padding: 28px 0 18px; }
+#home .brand img { width: 72px; height: 72px; }
+#home li { border-bottom: 1px solid #e5e5ea; }
+#home li a, #home li button { font-size: 1em; padding: 16px; }
+#home li .dir, #home .foot { font-size: 0.75em; color: #6c6c70; }
+#home li .state, #home li .live { font-size: 0.75em; }
+#home li .dot { background: #0a84ff; }
+#home form input, #home form button {
+  font-size: 16px; border: 1px solid #d1d1d6; border-radius: 10px;
+  background: #f7f7fa; color: #1c1c1e;
+}
+#menu {
+  right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+  min-width: 0; height: 44px; line-height: 42px; padding: 0 16px;
+  border: 1px solid #d1d1d6; border-radius: 22px;
+  background: #fff; color: #1c1c1e;
+}
+"""
+
+# 深炭灰 #1c1c1e rather than #000: on an OLED panel pure black erases the page
+# edges and the cards float in nothing; charcoal stays dark without being a hole.
+PHONE_DARK_CSS = """
+body { background: #1c1c1e; color: #ececf0; }
+#bar { background: #1c1c1e; border-top-color: #38383a; color: #8e8e93; }
+#bar #status { color: #ececf0; }
+#bar a { color: #4da3ff; }
+.role.user { background: #0a84ff; color: #fff; }
+.role.assistant { background: #2c2c2e; color: #f2f2f7; }
+.role.tool { background: transparent; color: #98989d; border-color: #48484a; }
+.role.sys { color: #98989d; }
+.mono { border-left-color: #48484a; }
+.dim { color: #98989d; }
+code { background: #2c2c2e; color: #ececf0; }
+pre { background: #242426; color: #ececf0; }
+th, td { border-color: #38383a; }
+th { background: #2c2c2e; }
+blockquote { border-left-color: #48484a; color: #c7c7cc; }
+hr { border-top-color: #38383a; }
+.err { background: #3a2224; border-left-color: #ff453a; }
+#pending { border-color: #38383a; background: #242426; }
+#acts button, .btn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
+#acts #sayform textarea, #acts #sayform input {
+  background: #2c2c2e; color: #ececf0; border-color: #3a3a3c;
+}
+#acts #sayform textarea::-webkit-input-placeholder,
+#acts #sayform input::-webkit-input-placeholder { color: #7c7c80; }
+#acts #sayform textarea::placeholder, #acts #sayform input::placeholder { color: #7c7c80; }
+.sess { border-bottom-color: #38383a; }
+.sess a { color: #ececf0; }
+.sess .dot { background: #4da3ff; }
+#qadd textarea { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
+#note, #result { color: #ececf0; }
+a { color: #4da3ff; }
+#home li { border-bottom-color: #38383a; }
+#home li a, #home li button { background: #1c1c1e; color: #ececf0; border-left-color: #1c1c1e; }
+#home li .dir, #home .foot { color: #98989d; }
+#home li .state, #home li .live { color: #ececf0; }
+#home li .dot { background: #4da3ff; }
+#home form input, #home form button { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
+#menu { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
+"""
+
+# A phone in a dark room: 17px is what Safari's own body text is, and on a 393px
+# viewport it gives roughly the same characters per line as 21px on the Kindle.
+FS_DEFAULT_OTHER = 21
+FS_DEFAULT_PHONE = 17
+
+
+def page_css(fs, dark: bool = False, kind: str = "other", extra: str = "") -> str:
+    """The stylesheet for one request.
+
+    Two sheets, never mixed: the e-ink one (base + DARK_CSS) is tuned for a 511px
+    16-grey panel and its old browser; the phone one replaces it wholesale and swaps
+    its night palette from pure black to charcoal.
+    """
+    css = CSS.replace("__FS__", str(fs)) + (extra or "")
+    if kind == "phone":
+        return css + PHONE_CSS + (PHONE_DARK_CSS if dark else "")
+    return css + (DARK_CSS if dark else "")
+
+
+def auth_colors(dark: bool, kind: str = "other") -> tuple:
+    """(fg, bg) for the two credential pages: charcoal on a phone, pure black on e-ink."""
+    if not dark:
+        return ("#000", "#fff")
+    return ("#ececf0", "#1c1c1e") if kind == "phone" else ("#fff", "#000")
+
+
+def viewport_meta(kind: str = "other") -> str:
+    """viewport-fit=cover only on the phone: it is what env(safe-area-inset-*) needs,
+    and the Kindle browser (Chrome 11) does not know the token."""
+    if kind == "phone":
+        return '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+    return '<meta name="viewport" content="width=device-width, initial-scale=1">'
+
+
+def theme_color(dark: bool, kind: str = "other") -> str:
+    """Safari's toolbar tint, so the address bar does not sit white on a charcoal page."""
+    if not dark:
+        return "#ffffff"
+    return "#1c1c1e" if kind == "phone" else "#000000"
+
+
 def _load_logo() -> bytes:
     """128x128 PNG of the pi mark, white background: the home screen's only decoration."""
     try:
@@ -2110,7 +2317,8 @@ LOGO = _load_logo()
 
 SHELL = r"""<!DOCTYPE html>
 <html><head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+%(viewport)s
+<meta name="theme-color" content="%(themecolor)s">
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="apple-touch-icon" href="/favicon.png">
@@ -3282,10 +3490,11 @@ def acts_html(live: bool = True, sid: str = "", caps: str = "full", lang: str = 
 
 
 
-def otp_page(sid: str = "", dark: bool = False, err: str = "", lang: str = "") -> str:
+def otp_page(sid: str = "", dark: bool = False, err: str = "", lang: str = "",
+             kind: str = "other") -> str:
     """Six-digit prompt. Shown only after the password/token gates pass, so the second
     factor cannot be reached by anyone who has not already got past the first."""
-    fg, bg = ("#fff", "#000") if dark else ("#000", "#fff")
+    fg, bg = auth_colors(dark, kind)
     style = ("font-family:-apple-system,sans-serif;font-size:26px;padding:20px;"
              "background:%s;color:%s" % (bg, fg))
     errhtml = ('<p style="font-size:20px">%s</p>' % esc(err)) if err else ""
@@ -3306,9 +3515,10 @@ def otp_page(sid: str = "", dark: bool = False, err: str = "", lang: str = "") -
     )
 
 
-def auth_page(msg: str, dark: bool = False) -> str:
+def auth_page(msg: str, dark: bool = False, kind: str = "other") -> str:
+    fg, bg = auth_colors(dark, kind)
     style = ("font-family:-apple-system,sans-serif;font-size:28px;padding:24px"
-             + (";background:#000;color:#fff" if dark else ";background:#fff;color:#000"))
+             + ";background:%s;color:%s" % (bg, fg))
     return ('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width">'
             "<style>body{%s}</style></head><body><p>%s</p></body></html>" % (style, esc(msg)))
 
@@ -3321,8 +3531,20 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _ua(self) -> str:
+        return self.headers.get("User-Agent") or ""
+
+    def _kind(self) -> str:
+        return device_kind(self._ua())
+
     def _dark(self) -> bool:
-        return parse_cookies(self.headers.get("Cookie") or "").get("piedark") == "1"
+        """Night mode. The phone has no cookie on the first visit: it opens dark rather
+        than lighting up a 393px white screen in a dark room, and the 日间 link in the
+        footer pins the choice from then on. The Kindle keeps its white default."""
+        cookie = parse_cookies(self.headers.get("Cookie") or "").get("piedark")
+        if cookie is None:
+            return device_kind(self._ua()) == "phone"
+        return cookie == "1"
 
     def _note_fail(self, ip: str, guess: bool) -> None:
         """Count one failed credential attempt.
@@ -3403,11 +3625,11 @@ class Handler(BaseHTTPRequestHandler):
             return True
         lang = lang_of(self)
         if self.command == "POST":
-            self._send(auth_page(tr("otp_needed", lang), self._dark()).encode("utf-8"),
+            self._send(auth_page(tr("otp_needed", lang), self._dark(), self._kind()).encode("utf-8"),
                        "text/html; charset=utf-8", 403, extra=list(extra))
             return False
         sid = (q.get("s") or [""])[0]
-        self._send(otp_page(sid, self._dark(), "", lang).encode("utf-8"),
+        self._send(otp_page(sid, self._dark(), "", lang, self._kind()).encode("utf-8"),
                    "text/html; charset=utf-8", extra=list(extra))
         return False
 
@@ -3535,7 +3757,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._note_fail(peer_ip(self), guess=True)
             self._send(otp_page(sid, self._dark(), tr("otp_bad", lang_of(self)),
-                                lang_of(self)).encode("utf-8"),
+                                lang_of(self), self._kind()).encode("utf-8"),
                        "text/html; charset=utf-8", 403)
             return
 
@@ -3559,7 +3781,7 @@ class Handler(BaseHTTPRequestHandler):
         if not ok:
             print("%s DENY %s ip=%s reason=%s" % (time.strftime("%H:%M:%S"), _diag_clean(u.path, 300),
                                                   client_ip(self), reason), flush=True)
-            self._send(auth_page("denied: %s" % esc(reason), self._dark()).encode("utf-8"),
+            self._send(auth_page("denied: %s" % esc(reason), self._dark(), self._kind()).encode("utf-8"),
                        "text/html; charset=utf-8", 403)
             return
         if not self._otp_gate(q, extra):
@@ -3862,6 +4084,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         requested = (q.get("s") or [""])[0]
         caps = caps_for(self)
+        kind = device_kind(self.headers.get("User-Agent") or "")
         # A bookmark from a trusted network must not 403 every poll on a network that
         # is not unlocked, and a read-only network may not *choose* another project's
         # history. Both drop ?s=; both then fall back to the session this viewer last
@@ -3887,10 +4110,11 @@ class Handler(BaseHTTPRequestHandler):
         limit = qint(q, "n", 12, 1, 200)
         show_thinking = q.get("think", ["0"])[0] == "1"
         show_tools = q.get("tools", ["0"])[0] == "1"
-        # 字号：?fs= 优先（一次性的链接），否则用 cookie 记住的选择，否则 21
-        # ——18 在 511px 宽、2.1dpr 的这块屏上偏小。
+        # 字号：?fs= 优先（一次性的链接），否则用 cookie 记住的选择，否则按屏幕取默认
+        # ——Kindle 511px 宽、2.1dpr 的屏上 21 刚好；手机的 393px 屏上 17 才是 Safari
+        # 自己的正文尺寸，21 会只剩十七八个字一行。
         fs_cookie = parse_cookies(self.headers.get("Cookie") or "").get(FONT_COOKIE, "")
-        fs_default = 21
+        fs_default = FS_DEFAULT_PHONE if kind == "phone" else FS_DEFAULT_OTHER
         try:
             fs_default = max(10, min(48, int(fs_cookie)))
         except Exception:
@@ -3907,8 +4131,10 @@ class Handler(BaseHTTPRequestHandler):
         # Carried into render() so it lands inside the polled fragment: /data never
         # repaints #acts, so a notice only in the shell would not show up.
         gone_note = tr("gone_notice", lang, gone[:8]) if gone else ""
-        dark = parse_cookies(self.headers.get("Cookie") or "").get("piedark") == "1"
-        css = (CSS.replace("__FS__", str(fs)) + (DARK_CSS if dark else ""))
+        dark = self._dark()
+        css = page_css(fs, dark, kind)
+        head = (viewport_meta(kind)
+                + '<meta name="theme-color" content="%s">' % theme_color(dark, kind))
 
         if os.environ.get("EINK_LOG_UA"):
             # log once per (ip, user-agent): the page polls every 2.5s, and logging
@@ -3938,7 +4164,7 @@ class Handler(BaseHTTPRequestHandler):
 
         ok, extra, reason = self._authorized(q)
         if not ok:
-            self._send(auth_page("denied: %s" % esc(reason), self._dark()).encode("utf-8"),
+            self._send(auth_page("denied: %s" % esc(reason), self._dark(), self._kind()).encode("utf-8"),
                        "text/html; charset=utf-8", 403)
             return
         if not self._otp_gate(q, extra):
@@ -3959,7 +4185,7 @@ class Handler(BaseHTTPRequestHandler):
                 ("Location", "/?" + urlencode(keep))])
             return
         if caps != "full" and u.path in ("/sessions", "/new"):
-            self._send(auth_page(tr("list_locked", lang), self._dark()).encode("utf-8"),
+            self._send(auth_page(tr("list_locked", lang), self._dark(), self._kind()).encode("utf-8"),
                        "text/html; charset=utf-8", 403, extra=extra)
             return
         if u.path == "/lang":
@@ -4029,7 +4255,7 @@ class Handler(BaseHTTPRequestHandler):
                 with _bridge_opener().open(req, timeout=10) as resp:
                     self._send(resp.read(), "text/html; charset=utf-8", extra=extra)
             except Exception:
-                self._send(auth_page(tr("bridge_not_running_short", lang), self._dark()).encode("utf-8"),
+                self._send(auth_page(tr("bridge_not_running_short", lang), self._dark(), self._kind()).encode("utf-8"),
                            "text/html; charset=utf-8", 502, extra=extra)
             return
 
@@ -4150,12 +4376,11 @@ class Handler(BaseHTTPRequestHandler):
                          if item else '<div class="body dim">%s</div>' % esc(tr("queue_empty", lang)))
             else:
                 inner = queue_html(got[0], got[1], sid, caps, lang, armed=got[2])
-            page = ("<!DOCTYPE html><html><head>"
-                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            page = ("<!DOCTYPE html><html><head>%(head)s"
                     '<link rel="icon" type="image/png" href="/favicon.png">'
                     "<style>%(css)s</style></head><body>"
                     '<div id="wrap">%(body)s</div></body></html>')
-            self._send((page % {"css": css, "body": body % {
+            self._send((page % {"css": css, "head": head, "body": body % {
                 "back_url": esc(back_path),
                 "back": esc(tr(back_label, lang)),
                 "refresh": refresh,
@@ -4170,26 +4395,25 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/menu":
             nxt = (q.get("next") or ["/home"])[0]
-            css = (CSS.replace("__FS__", str(fs)) + HOME_CSS
-                   + "body { margin: 0; }"
-                   + "#home form { padding: 16px 10px 20px; }"
-                   + "#home form input { display: block; width: 100%; font-size: 15px; "
-                     "padding: 9px 10px; border: 2px solid #000; margin: 0 0 10px 0; "
-                     "-webkit-box-sizing: border-box; box-sizing: border-box; "
-                     "background: #fff; color: #000; }"
-                   + "#home form button { display: block; width: 100%; font-size: 16px; "
-                     "padding: 11px; border: 2px solid #000; background: #fff; color: #000; }")
+            css = page_css(fs, dark, kind, HOME_CSS
+                           + "body { margin: 0; }"
+                           + "#home form { padding: 16px 10px 20px; }"
+                           + "#home form input { display: block; width: 100%; font-size: 15px; "
+                             "padding: 9px 10px; border: 2px solid #000; margin: 0 0 10px 0; "
+                             "-webkit-box-sizing: border-box; box-sizing: border-box; "
+                             "background: #fff; color: #000; }"
+                           + "#home form button { display: block; width: 100%; font-size: 16px; "
+                             "padding: 11px; border: 2px solid #000; background: #fff; color: #000; }")
             page = ("<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
-                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
-                    "<style>%s</style></head><body>%s</body></html>"
-                    % (css, menu_html(lang, nxt)))
+                    "%s<style>%s</style></head><body>%s</body></html>"
+                    % (head, css, menu_html(lang, nxt)))
             self._send(page.encode("utf-8"), "text/html; charset=utf-8", extra=extra)
             return
 
         if u.path == "/home":
             # 设备的主屏：logo + 项目列表。只读网络也能看，但不给"进入"的表单按钮
             # ——那是动作，和 /new 一样的规矩。
-            page = home_page(lang, sid if caps == "full" else "", fs)
+            page = home_page(lang, sid if caps == "full" else "", fs, dark, kind)
             if caps != "full":
                 page = page.replace('<form method="POST"', '<form onsubmit="return false" method="POST"')
             self._send(page.encode("utf-8"), "text/html; charset=utf-8", extra=extra)
@@ -4199,13 +4423,12 @@ class Handler(BaseHTTPRequestHandler):
             # Step two of "+ new session": which project. The rows are POSTs to
             # /act/new?s=<that project's live session>, i.e. the process that will host
             # the new conversation.
-            page = ("<!DOCTYPE html><html><head>"
-                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            page = ("<!DOCTYPE html><html><head>%(head)s"
                     '<link rel="icon" type="image/png" href="/favicon.png">'
                     "<style>%(css)s</style></head><body>"
                     '<div id="wrap"><div class="body"><a href="/sessions?s=%(sid)s">%(back)s</a></div>'
                     '<div class="body"><b>%(title)s</b></div>%(list)s</div></body></html>')
-            self._send((page % {"css": css, "sid": quote(sid, safe=""),
+            self._send((page % {"css": css, "head": head, "sid": quote(sid, safe=""),
                                 "back": esc(tr("sessions", lang)),
                                 "title": esc(tr("new_session", lang)),
                                 "list": new_session_html(sid, lang)}).encode("utf-8"),
@@ -4218,13 +4441,12 @@ class Handler(BaseHTTPRequestHandler):
             back_path = ("/?" + urlencode(keep)) if keep else "/"
             # /resume semantics: the sessions of the project this page belongs to.
             here = session_meta(path).get("cwd") if path is not None else ""
-            page = ("<!DOCTYPE html><html><head>"
-                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            page = ("<!DOCTYPE html><html><head>%(head)s"
                     '<link rel="icon" type="image/png" href="/favicon.png">'
                     "<style>%(css)s</style></head><body>"
                     '<div id="wrap"><div class="body"><a href="%(back_url)s">%(back)s</a></div>'
                     "%(list)s</div></body></html>")
-            self._send((page % {"css": css, "list": sessions_html(lang, sid, str(here or "")),
+            self._send((page % {"css": css, "head": head, "list": sessions_html(lang, sid, str(here or "")),
                                 "back_url": esc(back_path),
                                 "back": esc(tr("back_to_session", lang))}).encode("utf-8"),
                        "text/html; charset=utf-8", extra=extra)
@@ -4235,12 +4457,12 @@ class Handler(BaseHTTPRequestHandler):
                                                               note=gone_note, lang=lang)
             page = ("<!DOCTYPE html><html><head>"
                     '<meta http-equiv="refresh" content="15">'
-                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                    "%(head)s"
                     '<link rel="icon" type="image/png" href="/favicon.png">'
                     "<style>%(css)s</style></head><body>"
                     '<div id="top">%(status)s</div><div id="wrap">%(frag)s<div id="acts">%(acts)s</div></div>'
                     '<div id="foot">%(foot)s</div></body></html>')
-            self._send((page % {"css": css, "status": status,
+            self._send((page % {"css": css, "head": head, "status": status,
                                "acts": note_html + hint + acts_html(live_here, sid, caps, lang),
                                "frag": frag, "foot": foot}).encode("utf-8"),
                        "text/html; charset=utf-8", extra=extra)
@@ -4251,7 +4473,9 @@ class Handler(BaseHTTPRequestHandler):
                            "netError": tr("js_net_error", lang),
                            "noHistory": tr("js_no_history", lang)}, ensure_ascii=False)
         self._send((SHELL % {"css": css, "acts": note_html + hint + acts_html(live_here, sid, caps, lang),
-                            "qs": qs, "i18n": i18n}).encode("utf-8"),
+                            "qs": qs, "i18n": i18n,
+                            "viewport": viewport_meta(kind),
+                            "themecolor": theme_color(dark, kind)}).encode("utf-8"),
                    "text/html; charset=utf-8", extra=extra)
 
 
