@@ -45,7 +45,7 @@ class FakeBridge(BaseHTTPRequestHandler):
     # per-path bodies: the viewer asks the bridge for /state on every poll and for
     # /queue when it renders the queue page, and those are different shapes
     routes: dict = {}
-    # paths an older bridge build simply does not have (it answers 404 "unknown action")
+    # paths an older bridge build simply does not have (it answers an HTML 404)
     missing: set = set()
 
     def _record(self):
@@ -55,12 +55,16 @@ class FakeBridge(BaseHTTPRequestHandler):
                                dict(self.headers)))
         route = self.path.split("?", 1)[0]
         if route in FakeBridge.missing:
-            payload = b'{"ok": false, "msg": "unknown action"}'
+            # an older bridge build has no such route at all: it falls through to its
+            # own HTML 404 page, not a JSON reply
+            payload = b"<!DOCTYPE html><html><body><p>unknown action</p></body></html>"
             self.send_response(404)
+            ctype = "text/html; charset=utf-8"
         else:
             payload = FakeBridge.routes.get(route, FakeBridge.reply_body)
             self.send_response(FakeBridge.reply_status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+            ctype = "application/json; charset=utf-8"
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(payload)))
         for key, value in FakeBridge.reply_headers:
             self.send_header(key, value)

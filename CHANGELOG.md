@@ -30,6 +30,12 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **排队页删除/修改报「bridge 是旧版（在 pi 里 /reload 后可用）」。** 那句提示是给「老 bridge
+  根本没有这个路由」（HTML 404）准备的，但 viewer 把队列动作的**所有** 404 都改写成了它。
+  条目已经投递完再点删除时，bridge 答的是 JSON 404「没有这条排队消息」——读者被叫去重载一个
+  本来正常的桥。现在只有非 JSON 的 404 才改写；`FakeBridge.missing` 也改成如实返回 HTML 404。
+  回归契约 +2 条（已投递条目的删除提示、老桥仍提示旧版），突变验证：去掉 `and not payload` → 1 红。
+
 - **自研 kiosk WebView 被当成手机。** `Kiosk.java` 没设 `User-Agent`，用的是系统默认的
   Android WebView 串（含 `Android`，一个 `Kindle` 字都没有），原来的 `device_kind()` 只看
   `Android` 就判成 phone —— 墨水屏会拿到炭灰底 + 17px + 圆角的手机表，且没 cookie 时默认深色。

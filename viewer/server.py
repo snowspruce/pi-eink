@@ -4040,9 +4040,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             payload = {}
 
-        if status == 404 and (action == "new" or action in QUEUE_ACTIONS):
-            # the bridge answered "unknown action": it predates this button (a viewer is
-            # upgraded by a restart, a bridge only by /reload inside pi)
+        if status == 404 and (action == "new" or action in QUEUE_ACTIONS) and not payload:
+            # An HTML 404 ("unknown action") is the old bridge: it predates this button
+            # (a viewer is upgraded by a restart, a bridge only by /reload inside pi).
+            # A JSON 404 is the bridge talking - "没有这条排队消息" after the item was
+            # already delivered - and rewriting that into "bridge 是旧版" sent the reader
+            # off to /reload while the queue was working fine.
             payload["msg"] = tr("bridge_old", lang)
 
         if action == "enter" and status < 400:

@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
@@ -34,6 +35,7 @@ IPHONE_UA = ht.IPHONE_UA
 KINDLE_UA = ht.KINDLE_UA
 
 HEX = re.compile(r"#[0-9a-fA-F]{3,6}\b")
+SID = "aaaabbbb-1111-2222-3333-444455556666"    # test_server 种的那个会话
 
 
 # ---------------------------------------------------------------- WCAG helpers
@@ -323,13 +325,38 @@ class PageContract(unittest.TestCase):
         for field in ('name="c"', 'name="s"'):
             self.assertIn(field, page)
 
+    # ---- 排队页面的删除/修改（手机上报过“排队功能失效”） ------------------
+
+    def test_deleting_an_already_delivered_item_says_so(self):
+        """条目已被投递 → bridge 答 404 JSON 「没有这条排队消息」。
+        不能被改写成「bridge 是旧版（/reload 后可用）」——那会让读者去重载一个本来正常的桥。"""
+        ht.FakeBridge.routes = {"/act/qdel": json.dumps(
+            {"ok": False, "msg": "没有这条排队消息"}, ensure_ascii=False).encode("utf-8")}
+        ht.FakeBridge.reply_status = 404
+        self.addCleanup(setattr, ht.FakeBridge, "routes", {})
+        seen = {}
+        status, _d = ht.request(self.viewer.port, "/act/qdel?s=" + SID, "POST", "i=1",
+                                out=seen, ua=IPHONE_UA)
+        self.assertEqual(status, 303)
+        loc = urllib.parse.unquote(seen.get("Location", ""))
+        self.assertIn("没有这条排队消息", loc)
+        self.assertNotIn("旧版", loc)
+
+    def test_an_old_bridge_without_the_queue_still_says_old_bridge(self):
+        ht.FakeBridge.missing = {"/act/qdel"}
+        self.addCleanup(setattr, ht.FakeBridge, "missing", set())
+        seen = {}
+        status, _d = ht.request(self.viewer.port, "/act/qdel?s=" + SID, "POST", "i=1",
+                                out=seen, ua=IPHONE_UA)
+        self.assertEqual(status, 303)
+        self.assertIn("旧版", urllib.parse.unquote(seen.get("Location", "")))
+
     # ---- 输入框旁的 ↑ 历史召回（手机上报过“点了没反应”） ------------------
 
     def test_recall_has_something_to_offer_on_a_desktop_driven_session(self):
         """history.json 只在“从页面上发过指令”时才有一条；一个从电脑上驱动的
         会话（手机上看的那种）是空的，↑ 就成了死按钮。回退到对话框里用户自己写过的话。"""
         server.HISTORY_FILE.unlink(missing_ok=True)
-        SID = "aaaabbbb-1111-2222-3333-444455556666"   # test_server 种的那个会话
         status, body = ht.request(self.viewer.port, "/hist?s=" + SID, ua=IPHONE_UA)
         self.assertEqual(status, 200)
         items = json.loads(body)["items"]
@@ -338,7 +365,6 @@ class PageContract(unittest.TestCase):
 
     def test_recorded_history_still_wins_over_the_transcript(self):
         server.HISTORY_FILE.unlink(missing_ok=True)
-        SID = "aaaabbbb-1111-2222-3333-444455556666"
         server.history_push(SID, "from the box")
         status, body = ht.request(self.viewer.port, "/hist?s=" + SID, ua=IPHONE_UA)
         self.assertEqual(status, 200)
