@@ -7,7 +7,7 @@
 在哪儿 —— 大多数不是"写错了代码"，而是"以为改好了但没生效"和"从症状猜错层"。
 
 规模参考：`viewer/server.py` 约 3300 行、`extensions/eink-bridge.ts` 约 1060 行、
-`install.sh` 约 390 行；测试 57 条（Node）+ 252 条（Python，含 HTTP 级用例）。
+`install.sh` 约 390 行；测试 68 条（Node）+ 331 条（Python，含 HTTP 级用例与回归契约集）。
 覆盖率：`npm run test:cov` / `npm run test:cov:viewer`，两边都在 90% 行覆盖以上（2026-11 时为
 90.8%、91.4%）；数字以命令输出为准，这里不留快照。
 
@@ -682,12 +682,30 @@ Node 22+ 跑扩展测试，Python 3 跑 viewer（只是打开页面不需要这�
 
 ```sh
 npm test                 # 扩展：桩化 pi API、临时 HOME、真实 HTTP handler
-npm run test:viewer      # viewer：单元 + HTTP 级强制点（252 条，约 10s）
+npm run test:viewer      # viewer：单元 + HTTP 级强制点（约 20s）
+npm run test:regression  # 回归门禁：= npm test + npm run test:viewer，改完/推送前必跑
 npm run test:cov         # 扩展覆盖率（node 自带 reporter）
 npm run test:cov:viewer  # viewer 覆盖率（需 `pip install coverage`）
 ```
 
 两套都在 90% 行覆盖以上，数字以命令输出为准。
+
+### 回归契约集（`viewer/test_regression.py`）
+
+把「已经确认、不能改坏」的行为钉死——不是再测一遍实现，每一条对应一个用户可见的验收标准或一条安全不变量。
+**变红 = 契约被改了**：先确认那是有意的，改契约再往下走，别顺手把测试改绿。
+
+| 层 | 守什么 |
+|---|---|
+| 两套样式互斥 | 手机/墨水屏按 UA 各拿各的，互不污染；墨水屏仍是纯黑白；OTP/凭证页跟同一调色板 |
+| 可读性不变量 | 正文对比度 ≥ 7、次要文字/链接/代码 ≥ 4.5（WCAG AA）；夜间底色是炭灰不是纯黑（亮度 0.004~0.05）；主按钮 ≥ 40px；输入框 ≥ 16px（小于 16px iOS Safari 会放大整页） |
+| 页面骨架 | 客户端 JS 依赖的 `#wrap/#content/#acts/#bar/#status/#foottxt`；`/data` 字段 `v/html/status/foot/items/busy/spin`；页脚入口 `/sessions /theme /fs /lang`；OTP 表单字段 `c`/`s` |
+| 安全不变量 | 只读网络不能 `/act/say`；错码 403 且不发 cookie；手机 UA 不得改弱鉴权 |
+
+这三层不用替已有单测重写，但它们只在这一份文件里按契约组织。**改样式 / 改页面结构 / 改鉴权路径后至少跑 `npm run test:regression`。**
+
+突变已验证（改坏必须变红）：夜间底色改回 `#000`、输入框降到 14px、按钮高 28px、手机 UA 判定失效、
+次要文字降到 `#3a3a3c`、墨水屏夜间改成炭灰 —— 六条突变全部有变红。
 
 测试固定绑 `18019` 端口，不会和真 bridge 撞；永远不碰 `~/.pi/eink`：HOME 指向临时目录，并先
 清掉 `PI_SESSION_FILE`（pi 会导出这个变量，它的优先级高于临时会话目录）。`test_http.py` 对着

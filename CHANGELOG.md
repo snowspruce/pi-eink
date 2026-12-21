@@ -8,6 +8,14 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **回归契约集 `viewer/test_regression.py`（27 条）+ `npm run test:regression` 门禁**
+  （= 扩展 68 条 + viewer 331 条，约 20s）。只钉「已确认、不能改坏」的验收标准与安全不变量，
+  不重写已有单测：两套样式互斥、对比度（WCAG AA：正文 ≥7、次要 ≥4.5）、炭灰亮度区间、触摸目标 ≥40px、
+  输入框 ≥16px、页面骨架 id、`/data` 字段、`/otp` 表单、页脚入口、只读拒绝与错码 403。
+  六条突变（夜间改回 #000、输入 14px、按钮 28px、手机判定失效、次要文字变暗、墨水屏夜间改炭灰）
+  全部确认会变红。顺带把浅色用户标签/链接从 `#0a84ff` 调到 `#0066cc`、
+  深色用户标签从 `#0a84ff` 调到 `#1a73e8`（原值白字压上去只有 3.65:1，未达 AA）。
+
 - **手机有自己的一套样式了（`PHONE_CSS` / `PHONE_DARK_CSS`）**，不再套用 511px 墨水屏那套：
   2px 纯黑边框 + 9–12px 标签在 393px 的 iPhone 上是挤成一团的小字。按 UA 分（`device_kind()`，
   与 access.log 的 phone/kindle 判定同一份规则），两套表互斥：墨水屏那套一个字没动。

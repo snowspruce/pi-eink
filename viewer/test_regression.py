@@ -1,0 +1,374 @@
+"""回归契约集：把「已经确认、不能改坏」的行为钉死。
+
+不是再测一遍实现，而是每一条断言都对应一个用户可见的验收标准或一条安全不变量。
+这里的用例变红 = 有人改了契约，先确认那是故意的（并改这份契约），再往下走。
+
+跑法：
+    npm run test:regression          # 扩展 + 全部 viewer（含本文件）
+    python3 -m unittest viewer/test_regression.py   # 只跑契约层
+
+覆盖四块：
+  1. 手机 / 墨水屏两套样式互斥 —— 手机炭灰 + 可点，墨水屏仍是纯黑白
+  2. 可读性不变量 —— 对比度（WCAG AA）、触摸目标 ≥ 40px、输入框 ≥ 16px
+  3. 页面骨架与协议形状 —— 客户端 JS 依赖的 id、/data 字段、/otp 表单
+  4. 安全不变量 —— 只读网络不能动作、错码 403、主题/字号/语言开关的 cookie 语义
+"""
+
+import json
+import pathlib
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import test_http as ht  # noqa: E402  (brings in test_server's temp HOME first)
+
+server = ht.server
+IPHONE_UA = ht.IPHONE_UA
+KINDLE_UA = ht.KINDLE_UA
+
+HEX = re.compile(r"#[0-9a-fA-F]{3,6}\b")
+
+
+# ---------------------------------------------------------------- WCAG helpers
+def _lum(color: str) -> float:
+    """Relative luminance of #rrggbb (WCAG 2.x)."""
+    h = color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    parts = []
+    for i in (0, 2, 4):
+        c = int(h[i:i + 2], 16) / 255.0
+        parts.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+def _contrast(fg: str, bg: str) -> float:
+    a, b = _lum(fg), _lum(bg)
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _rule(css: str, selector: str) -> str:
+    """Last `selector { ... }` in a sheet (last wins, like the cascade)."""
+    found = re.findall(re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    return found[-1] if found else ""
+
+
+def _prop(rule: str, name: str) -> str:
+    m = re.search(r"(?:^|;)\s*" + re.escape(name) + r"\s*:\s*([^;]+)", rule)
+    return m.group(1).strip() if m else ""
+
+
+def _color(value: str) -> str:
+    """#abc / #aabbcc -> #aabbcc; "" when there is no colour in the value."""
+    m = HEX.search(value or "")
+    if not m:
+        return ""
+    h = m.group(0).lower()
+    if len(h) == 4:
+        h = "#" + "".join(c * 2 for c in h[1:])
+    return h
+
+
+# ------------------------------------------------------------- 1. 两套样式互斥
+class DeviceSheets(unittest.TestCase):
+    """手机和墨水屏是两套互斥的表，不是一套表打补丁。"""
+
+    def test_the_phone_page_carries_the_phone_sheet(self):
+        phone = server.page_css(17, False, "phone")
+        self.assertIn(server.PHONE_CSS.strip().splitlines()[0], phone)
+        self.assertIn("border-radius: 10px", phone)          # phone-only token
+
+    def test_the_kindle_page_never_gets_the_phone_sheet(self):
+        for dark in (False, True):
+            kindle = server.page_css(21, dark, "kindle")
+            self.assertNotIn("#1c1c1e", kindle)
+            self.assertNotIn("border-radius: 10px", kindle)
+            self.assertNotIn("viewport-fit", server.viewport_meta("kindle"))
+
+    def test_kindle_night_mode_stays_pure_black_and_white(self):
+        self.assertIn("body { background: #000; color: #fff; }", server.DARK_CSS)
+        self.assertNotIn("1c1c1e", server.DARK_CSS.lower())
+
+    def test_the_e_ink_sheet_keeps_its_measured_fixes(self):
+        # 这些都是踩过的坑（DEVELOPMENT 19 / 31），不是可以顺手删掉的装饰
+        self.assertIn("-webkit-text-size-adjust: none", server.CSS)
+        self.assertIn("li { margin: 2px 0; word-wrap: break-word;", server.CSS)
+        self.assertIn("#result:empty { display: none; }", server.CSS)
+
+    def test_the_two_kinds_do_not_share_the_night_palette(self):
+        phone_night = _color(_prop(_rule(server.PHONE_DARK_CSS, "body"), "background"))
+        self.assertTrue(phone_night)
+        self.assertNotEqual(phone_night, "#000000")
+
+    def test_phone_night_background_is_charcoal(self):
+        """深炭灰，不是纯黑（OLED 上纯黑会把卡片边界一起吃掉），也不是亮灰。"""
+        bg = _color(_prop(_rule(server.PHONE_DARK_CSS, "body"), "background"))
+        lum = _lum(bg)
+        self.assertGreater(lum, 0.004, "太接近纯黑了: %s" % bg)
+        self.assertLess(lum, 0.05, "炭灰过头了: %s" % bg)
+
+    def test_otp_and_credential_pages_follow_the_same_palette(self):
+        self.assertIn("background:#1c1c1e", server.otp_page("s", True, "", "zh", "phone"))
+        self.assertIn("background:#000", server.otp_page("s", True, "", "zh", "kindle"))
+        self.assertIn("background:#fff", server.otp_page("s", False, "", "zh", "phone"))
+        self.assertIn("background:#1c1c1e", server.auth_page("x", True, "phone"))
+        self.assertIn("background:#000", server.auth_page("x", True, "kindle"))
+
+
+# --------------------------------------------------------- 2. 可读性不变量
+class Readability(unittest.TestCase):
+    """对比度 / 触摸目标 / 输入框字号 —— 改样式时最先被波及的三条。"""
+
+    # (样式表, 选择器, 前景属性, 背景属性, 最低对比度)
+    PAIRS = [
+        ("PHONE_DARK_CSS", "body", "color", "background", 7.0),
+        ("PHONE_DARK_CSS", ".dim", "color", "page", 4.5),
+        ("PHONE_DARK_CSS", "#bar", "color", "page", 4.5),
+        ("PHONE_DARK_CSS", "#bar a", "color", "page", 4.5),
+        ("PHONE_DARK_CSS", "code", "color", "background", 4.5),
+        ("PHONE_DARK_CSS", "pre", "color", "background", 4.5),
+        ("PHONE_DARK_CSS", ".role.assistant", "color", "background", 4.5),
+        ("PHONE_DARK_CSS", ".role.user", "color", "background", 4.5),
+        ("PHONE_CSS", ".dim", "color", "page_light", 4.5),
+        ("PHONE_CSS", "#bar a", "color", "page_light", 4.5),
+        ("PHONE_CSS", ".role.assistant", "color", "background", 4.5),
+        ("PHONE_CSS", ".role.user", "color", "background", 4.5),
+    ]
+
+    def _bg(self, table: str, css: str, selector: str, prop: str, fallback: str) -> str:
+        if prop == "page":
+            return _color(_prop(_rule(css, "body"), "background")) or "#1c1c1e"
+        if prop == "page_light":
+            return "#ffffff"
+        return _color(_prop(_rule(css, selector), prop)) or fallback
+
+    def test_text_meets_wcag_aa_on_both_palettes(self):
+        for table, selector, fg_prop, bg_prop, floor in self.PAIRS:
+            css = getattr(server, table)
+            rule = _rule(css, selector)
+            fg = _color(_prop(rule, fg_prop))
+            self.assertTrue(fg, "%s %s has no %s" % (table, selector, fg_prop))
+            bg = self._bg(table, css, selector, bg_prop, "")
+            ratio = _contrast(fg, bg)
+            with self.subTest(table=table, selector=selector):
+                self.assertGreaterEqual(
+                    ratio, floor,
+                    "%s %s: %s on %s = %.2f (< %.1f)" % (table, selector, fg, bg, ratio, floor))
+
+    def test_the_night_surfaces_are_not_pure_black(self):
+        css = server.PHONE_DARK_CSS
+        for selector in ("body", "#bar", "#pending", "#acts button, .btn"):
+            bg = _color(_prop(_rule(css, selector), "background"))
+            self.assertTrue(bg, selector)
+            self.assertNotEqual(bg, "#000000", "%s is pure black again" % selector)
+
+    def test_primary_touch_targets_are_at_least_40px(self):
+        css = server.PHONE_CSS
+        for selector in ("#acts button, .btn", "#acts .resume .btn"):
+            height = _prop(_rule(css, selector), "min-height").replace("px", "")
+            self.assertGreaterEqual(float(height or 0), 40, selector)
+
+    def test_inputs_never_trigger_the_ios_zoom(self):
+        """iOS Safari 在输入框字号 < 16px 时会把整页放大，这是实测过的坑。"""
+        css = server.PHONE_CSS
+        for selector in ("#acts #sayform textarea, #acts #sayform input", "#qadd textarea",
+                         "#home form input, #home form button"):
+            size = _prop(_rule(css, selector), "font-size").replace("px", "")
+            self.assertGreaterEqual(float(size or 0), 16, selector)
+
+    def test_the_footer_links_have_a_real_tap_area(self):
+        link = _rule(server.PHONE_CSS, "#bar a")
+        self.assertIn("padding", link)
+        self.assertNotIn("display: none", link)
+
+    def test_the_acts_row_wraps_on_a_phone_and_not_on_the_kindle(self):
+        self.assertIn("white-space: normal", _rule(server.PHONE_CSS, "#acts"))
+        self.assertIn("white-space: nowrap", _rule(server.CSS, "#acts"))
+
+
+# ------------------------------------------------- 3. 页面骨架与协议形状
+class PageContract(unittest.TestCase):
+    """客户端脚本和外部调用方依赖的 id / 字段名 —— 改名就是破坏契约。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bridge = ThreadingHTTPServer(("127.0.0.1", 0), ht.FakeBridge)
+        cls.bridge_port = cls.bridge.server_address[1]
+        threading.Thread(target=cls.bridge.serve_forever, daemon=True).start()
+        cls.viewer = ht.Viewer()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.viewer.close()
+        cls.bridge.shutdown()
+        cls.bridge.server_close()
+
+    def setUp(self):
+        ht.FakeBridge.seen = []
+        ht.FakeBridge.reply_status = 200
+        ht.FakeBridge.reply_body = b'{"ok": true, "msg": "fake bridge"}'
+        ht.FakeBridge.reply_headers = []
+        server.VIEW_FILE.unlink(missing_ok=True)
+        for name, value in (("caps_for", lambda _h: "full"),
+                            ("bridge_port_for", lambda _sid: self.bridge_port),
+                            ("rendered_session_id", lambda: "session-id")):
+            mock.patch.object(server, name, value).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def _get(self, path, **kw):
+        seen = {}
+        status, data = ht.request(self.viewer.port, path, out=seen, **kw)
+        if status == 303:
+            status, data = ht.request(self.viewer.port, seen.get("Location", "/"), **kw)
+        return status, data.decode("utf-8", "replace")
+
+    def test_the_shell_keeps_every_id_the_client_script_drives(self):
+        status, body = self._get("/", ua=IPHONE_UA)
+        self.assertEqual(status, 200)
+        for anchor in ('id="wrap"', 'id="content"', 'id="acts"', 'id="bar"',
+                       'id="status"', 'id="foottxt"'):
+            self.assertIn(anchor, body)
+        for fn in ("fitToScreen", "fetchData", "atBottom", "showResult", "histRender"):
+            self.assertIn(fn, body)
+
+    def test_the_data_endpoint_keeps_the_shape_the_client_reads(self):
+        status, body = ht.request(self.viewer.port, "/data", ua=IPHONE_UA)
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        for key in ("v", "html", "status", "foot", "items", "busy", "spin"):
+            self.assertIn(key, payload, "client reads j.%s" % key)
+
+    def test_the_footer_keeps_every_entry_point(self):
+        status, body = ht.request(self.viewer.port, "/data", ua=IPHONE_UA)
+        foot = json.loads(body)["foot"]
+        for href in ("/sessions", "/theme?d=", "/fs?d=-2", "/fs?d=2", "/lang?l="):
+            self.assertIn(href, foot)
+
+    def test_the_action_row_keeps_its_controls(self):
+        acts = server.acts_html(True, "sid1", "full", "zh")
+        for needle in ('action="/act/stop', 'action="/act/continue', 'id="sayform"',
+                       'name="text"', 'id="hist"', 'id="morebtn"'):
+            self.assertIn(needle, acts)
+
+    def test_the_theme_switch_sets_the_cookie_both_ways(self):
+        for want in ("1", "0"):
+            seen = {}
+            status, _d = ht.request(self.viewer.port, "/theme?d=" + want, out=seen)
+            self.assertEqual(status, 303)
+            self.assertIn("piedark=%s" % want, seen.get("Set-Cookie", ""))
+
+    def test_the_font_switch_is_bounded_and_remembered(self):
+        seen = {}
+        ht.request(self.viewer.port, "/fs?d=2", out=seen)
+        self.assertIn("piefs=", seen.get("Set-Cookie", ""))
+        seen = {}
+        ht.request(self.viewer.port, "/fs?d=999", out=seen)
+        cookie = seen.get("Set-Cookie", "")
+        value = int(re.search(r"piefs=(\d+)", cookie).group(1))
+        self.assertLessEqual(value, 48)
+        self.assertGreaterEqual(value, 10)
+
+    def test_the_phone_font_default_and_the_e_ink_one(self):
+        self.assertIn("font-size: 17px", self._get("/", ua=IPHONE_UA)[1])
+        self.assertIn("font-size: 21px", self._get("/", ua=KINDLE_UA)[1])
+
+    def test_theme_default_is_night_on_the_phone_and_day_on_the_kindle(self):
+        phone = self._get("/", ua=IPHONE_UA)[1]
+        kindle = self._get("/", ua=KINDLE_UA)[1]
+        self.assertIn("body { background: #1c1c1e; color: #ececf0; }", phone)
+        self.assertNotIn("#1c1c1e", kindle)
+        # cookie 仍然能盖过默认
+        self.assertNotIn("body { background: #1c1c1e", self._get("/", ua=IPHONE_UA, cookies="; piedark=0")[1])
+        self.assertIn("body { background: #000; color: #fff; }",
+                      self._get("/", ua=KINDLE_UA, cookies="; piedark=1")[1])
+
+    def test_the_phone_page_declares_its_viewport_and_status_bar_colour(self):
+        phone = self._get("/", ua=IPHONE_UA)[1]
+        self.assertIn("viewport-fit=cover", phone)
+        self.assertIn('<meta name="theme-color" content="#1c1c1e">', phone)
+        self.assertIn("env(safe-area-inset-bottom)", phone)
+
+    def test_the_otp_form_keeps_its_field_names(self):
+        page = server.otp_page("sid-1", False, "", "zh", "phone")
+        self.assertIn('action="/otp"', page)
+        for field in ('name="c"', 'name="s"'):
+            self.assertIn(field, page)
+
+
+# --------------------------------------------------------- 4. 安全不变量
+class SecurityContract(unittest.TestCase):
+    """这几条是门禁：改坏了要立刻变红，不等上线。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bridge = ThreadingHTTPServer(("127.0.0.1", 0), ht.FakeBridge)
+        cls.bridge_port = cls.bridge.server_address[1]
+        threading.Thread(target=cls.bridge.serve_forever, daemon=True).start()
+        cls.viewer = ht.Viewer()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.viewer.close()
+        cls.bridge.shutdown()
+        cls.bridge.server_close()
+
+    def setUp(self):
+        ht.FakeBridge.seen = []
+        server.VIEW_FILE.unlink(missing_ok=True)
+        self.addCleanup(mock.patch.stopall)
+
+    def test_the_wrong_otp_code_is_refused_and_sets_no_cookie(self):
+        secret = "JBSWY3DPEHPK3PXP"
+        pdir = pathlib.Path(tempfile.mkdtemp(prefix="pi-eink-reg-totp-"))
+        self.addCleanup(shutil.rmtree, pdir, True)
+        (pdir / "totp").write_text(secret)
+        for name, value in (("TOTP_FILE", pdir / "totp"), ("caps_for", lambda _h: "full"),
+                            ("bridge_port_for", lambda _s: 0),
+                            ("rendered_session_id", lambda: "session-id")):
+            mock.patch.object(server, name, value).start()
+        server._OTP_SESSIONS.clear()
+        server._OTP_CACHE[0] = None
+        server._OTP_CACHE[1] = None
+
+        seen = {}
+        status, data = ht.request(self.viewer.port, "/otp", "POST", "c=000000", out=seen)
+        self.assertEqual(status, 403)
+        self.assertNotIn("pieink_otp=", seen.get("Set-Cookie", ""))
+
+        seen = {}
+        status, _d = ht.request(self.viewer.port, "/otp", "POST",
+                                "c=" + server.totp_code(secret), out=seen)
+        self.assertEqual(status, 303)
+        self.assertIn("pieink_otp=", seen.get("Set-Cookie", ""))
+
+    def test_a_read_only_network_cannot_drive_the_agent(self):
+        mock.patch.object(server, "caps_for", lambda _h: "readonly").start()
+        mock.patch.object(server, "bridge_port_for", lambda _s: self.bridge_port).start()
+        mock.patch.object(server, "rendered_session_id", lambda: "session-id").start()
+        status, _d = ht.request(self.viewer.port, "/act/say", "POST", "text=hello",
+                                accept="application/json")
+        self.assertEqual(status, 403)
+        self.assertEqual(ht.FakeBridge.seen, [])
+
+    def test_the_action_buttons_are_never_wired_without_the_token_cookie(self):
+        # 页面 HTML 可以是静态的，但动作必须经过 cookie；没凭据只拿到 401/403
+        status, _d = ht.request(self.viewer.port, "/act/say", "POST", "text=x", cookie=False)
+        self.assertIn(status, (401, 403))
+        self.assertEqual(ht.FakeBridge.seen, [])
+
+    def test_a_phone_ua_does_not_weaken_the_auth_gate(self):
+        # 手机分支只该换样式，不能顺手放行任何东西：没有 token cookie 一样被挡
+        status, _d = ht.request(self.viewer.port, "/", ua=IPHONE_UA, cookie=False)
+        self.assertEqual(status, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

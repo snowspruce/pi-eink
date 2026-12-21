@@ -2098,7 +2098,7 @@ body { line-height: 1.6; -webkit-tap-highlight-color: transparent; }
   font-size: 0.7em; font-weight: 600; letter-spacing: 0.06em;
   border: 0; border-radius: 6px; padding: 2px 9px; margin-bottom: 5px;
 }
-.role.user { background: #0a84ff; color: #fff; }
+.role.user { background: #0066cc; color: #fff; }
 .role.assistant { background: #e9e9ee; color: #1c1c1e; }
 .role.tool { background: transparent; color: #6c6c70; border: 1px dashed #c7c7cc; }
 .role.sys { background: transparent; color: #6c6c70; padding: 0; }
@@ -2128,7 +2128,7 @@ hr { border-top: 1px solid #d1d1d6; }
 }
 #bar #status { color: #1c1c1e; display: block; }
 #bar #foottxt { margin-left: 0; }
-#bar a { color: #0a84ff; text-decoration: none; display: inline-block; padding: 6px 8px 6px 0; }
+#bar a { color: #0066cc; text-decoration: none; display: inline-block; padding: 6px 8px 6px 0; }
 #pending { border: 1px solid #d1d1d6; border-radius: 12px; padding: 12px 14px; background: #f7f7fa; }
 #pending form { margin: 10px 10px 0 0; }
 /* #acts is a nowrap strip in the e-ink sheet (7 buttons on one 511px row). With
@@ -2158,7 +2158,7 @@ hr { border-top: 1px solid #d1d1d6; }
 .sess a { color: #1c1c1e; }
 .sess .btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; }
 .sess .dotrow { font-size: 0.8em; }
-.sess .dot { background: #0a84ff; }
+.sess .dot { background: #0066cc; }
 .qacts { margin-top: 8px; }
 .qacts form { margin: 0 8px 8px 0; }
 .qacts .btn, a.btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; line-height: 34px; }
@@ -2174,7 +2174,7 @@ hr { border-top: 1px solid #d1d1d6; }
 #home li a, #home li button { font-size: 1em; padding: 16px; }
 #home li .dir, #home .foot { font-size: 0.75em; color: #6c6c70; }
 #home li .state, #home li .live { font-size: 0.75em; }
-#home li .dot { background: #0a84ff; }
+#home li .dot { background: #0066cc; }
 #home form input, #home form button {
   font-size: 16px; border: 1px solid #d1d1d6; border-radius: 10px;
   background: #f7f7fa; color: #1c1c1e;
@@ -2194,7 +2194,7 @@ body { background: #1c1c1e; color: #ececf0; }
 #bar { background: #1c1c1e; border-top-color: #38383a; color: #8e8e93; }
 #bar #status { color: #ececf0; }
 #bar a { color: #4da3ff; }
-.role.user { background: #0a84ff; color: #fff; }
+.role.user { background: #1a73e8; color: #fff; }
 .role.assistant { background: #2c2c2e; color: #f2f2f7; }
 .role.tool { background: transparent; color: #98989d; border-color: #48484a; }
 .role.sys { color: #98989d; }
