@@ -64,6 +64,27 @@ class DeviceKind(unittest.TestCase):
         ua = "Mozilla/5.0 (Linux; Android 4.4; KFTHWI Build/xxx; wv) Kindle/3.0"
         self.assertEqual(server.device_kind(ua), "kindle")
 
+    def test_the_kiosk_webview_default_ua_is_not_a_phone(self):
+        """Kiosk.java sets no User-Agent: the stock Android WebView string says
+        "Android" and never says "Kindle". Treating it as a phone would give the
+        e-ink panel the charcoal night sheet and 17px text, dark by default."""
+        ua = ("Mozilla/5.0 (Linux; Android 4.4.3; KFTHWI Build/KTU84M; wv) "
+              "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+              "Chrome/30.0.0.0 Safari/537.36")
+        self.assertNotEqual(server.device_kind(ua), "phone")
+        self.assertNotIn("#1c1c1e", server.page_css(21, True, server.device_kind(ua)))
+
+    def test_an_android_phone_is_still_a_phone(self):
+        ua = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+        self.assertEqual(server.device_kind(ua), "phone")
+
+    def test_an_android_tablet_falls_back_to_the_e_ink_sheet(self):
+        # no "Mobile": browsers on tablets/webviews do not promise a phone layout
+        ua = ("Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+        self.assertNotEqual(server.device_kind(ua), "phone")
+
     def test_curl_and_an_unknown_agent_get_the_plain_sheet(self):
         self.assertEqual(server.device_kind("curl/8.7.1"), "curl")
         self.assertEqual(server.device_kind("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"),

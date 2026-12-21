@@ -30,6 +30,12 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **自研 kiosk WebView 被当成手机。** `Kiosk.java` 没设 `User-Agent`，用的是系统默认的
+  Android WebView 串（含 `Android`，一个 `Kindle` 字都没有），原来的 `device_kind()` 只看
+  `Android` 就判成 phone —— 墨水屏会拿到炭灰底 + 17px + 圆角的手机表，且没 cookie 时默认深色。
+  规则收紧成只有 `iPhone` 或 `Android` 且带 `Mobile` 才算手机，其余一律走墨水屏那张表（它哪儿都能用）。
+  Android 平板（无 `Mobile`）也回退到墨水屏表。测试：Kindle WebView UA / Android 手机 / Android 平板三条。
+
 - **输入框旁的 `↑` 历史召回在手机上点了没反应。** 两个独立原因：
   1. `history.json` 只在「从这个页面发过指令」时才有一条；从电脑上驱动的会话（手机看的正是
      这种）列表是空的，`↑` 就是死按钮。`/hist` 现在在记录为空时回退到会话转录里用户自己写过

@@ -1460,15 +1460,18 @@ def device_kind(ua: str = "") -> str:
     """Which screen is reading the page: "phone" gets its own sheet, the Kindle keeps
     the e-ink one. Same rule the access log uses, so the two never disagree.
 
-    The Kindle Voyage reports two UAs and neither says "Android" (one is
-    `kindle build/`, the other a desktop Chrome/11 string); the kiosk WebView adds
-    no UA of its own. Matching Kindle first keeps a UA that carries both words out
-    of the phone branch.
+    Only a UA that is certainly a phone gets the phone sheet - the e-ink sheet is the
+    safe default, since it works everywhere and only looks plainer. Android alone is
+    not enough: the kiosk WebView sets no User-Agent of its own, so it reports the
+    default `Mozilla/5.0 (Linux; Android 4.4.3; KFTHWI Build/...) ...` - a Kindle
+    that carries the word Android and not one word of Kindle. A phone browser always
+    says "Mobile" (iPhone has it in `Mobile/15E148`; Android Chrome in
+    `... Mobile Safari`), a tablet/WebView does not.
     """
     ua = ua or ""
     if "kindle" in ua.lower():
         return "kindle"
-    if "iPhone" in ua or "Android" in ua:
+    if "iPhone" in ua or ("Android" in ua and "Mobile" in ua):
         return "phone"
     if ua.startswith("curl"):
         return "curl"

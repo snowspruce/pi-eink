@@ -83,8 +83,8 @@ class DeviceSheets(unittest.TestCase):
 
     def test_the_phone_page_carries_the_phone_sheet(self):
         phone = server.page_css(17, False, "phone")
-        self.assertIn(server.PHONE_CSS.strip().splitlines()[0], phone)
         self.assertIn("border-radius: 10px", phone)          # phone-only token
+        self.assertIn("-webkit-text-size-adjust: none", phone)   # 共享底板还在
 
     def test_the_kindle_page_never_gets_the_phone_sheet(self):
         for dark in (False, True):
@@ -289,6 +289,27 @@ class PageContract(unittest.TestCase):
         self.assertNotIn("body { background: #1c1c1e", self._get("/", ua=IPHONE_UA, cookies="; piedark=0")[1])
         self.assertIn("body { background: #000; color: #fff; }",
                       self._get("/", ua=KINDLE_UA, cookies="; piedark=1")[1])
+
+    def test_every_page_carries_the_phone_sheet(self):
+        """页面模板不止一个：漏了 head/bodyclass 的那一个会 500 或退回墨水屏表。"""
+        for path in ("/", "/sessions", "/new", "/menu", "/home", "/queue", "/static"):
+            status, body = self._get(path, ua=IPHONE_UA)
+            with self.subTest(path=path):
+                self.assertEqual(status, 200)
+                self.assertIn("#1c1c1e", body, path)
+                self.assertIn("viewport-fit=cover", body, path)
+
+    def test_the_kindle_webview_is_not_served_the_phone_sheet(self):
+        """Kiosk.java 没设 UA：默认 Android WebView 串里一个 Kindle 字都没有，
+        按 Android 判手机就会把炭灰底 + 17px 推到墨水屏上。"""
+        ua = ("Mozilla/5.0 (Linux; Android 4.4.3; KFTHWI Build/KTU84M; wv) "
+              "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+              "Chrome/30.0.0.0 Safari/537.36")
+        body = self._get("/", ua=ua)[1]
+        self.assertNotIn('class="phone"', body)
+        self.assertNotIn("#1c1c1e", body)
+        self.assertIn("font-size: 21px", body)
+        self.assertIn("background: #fff", body)      # 没有 cookie 时默认白天
 
     def test_the_phone_page_declares_its_viewport_and_status_bar_colour(self):
         phone = self._get("/", ua=IPHONE_UA)[1]
