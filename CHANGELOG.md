@@ -30,6 +30,14 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **输入框旁的 `↑` 历史召回在手机上点了没反应。** 两个独立原因：
+  1. `history.json` 只在「从这个页面发过指令」时才有一条；从电脑上驱动的会话（手机看的正是
+     这种）列表是空的，`↑` 就是死按钮。`/hist` 现在在记录为空时回退到会话转录里用户自己写过
+     的话（`past_user_messages()`，新的在前，去重，上限 10，单条截 2000）。
+  2. 空列表的提示「没有历史指令」原本插在输入行**下方**，键盘一弹就被盖住、5 秒后消失——
+     看上去仍是没反应。手机页 `<body class="phone">` 时改插到 `#acts` 上方。
+  回归契约集加了三条钉住：回退、记录优先、提示行在手机上位于输入行上方。
+
 - **A read-only session page looked broken.** The "continue" button and its sentence were
   dropped straight into `#acts`, a one-line button strip (`nowrap`, `line-height: 1`,
   `overflow: hidden`), so the 23 px sentence sat on top of a 12 px button with no leading.

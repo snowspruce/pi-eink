@@ -302,6 +302,35 @@ class PageContract(unittest.TestCase):
         for field in ('name="c"', 'name="s"'):
             self.assertIn(field, page)
 
+    # ---- 输入框旁的 ↑ 历史召回（手机上报过“点了没反应”） ------------------
+
+    def test_recall_has_something_to_offer_on_a_desktop_driven_session(self):
+        """history.json 只在“从页面上发过指令”时才有一条；一个从电脑上驱动的
+        会话（手机上看的那种）是空的，↑ 就成了死按钮。回退到对话框里用户自己写过的话。"""
+        server.HISTORY_FILE.unlink(missing_ok=True)
+        SID = "aaaabbbb-1111-2222-3333-444455556666"   # test_server 种的那个会话
+        status, body = ht.request(self.viewer.port, "/hist?s=" + SID, ua=IPHONE_UA)
+        self.assertEqual(status, 200)
+        items = json.loads(body)["items"]
+        self.assertTrue(items, "↑ 又变回死按钮了")
+        self.assertEqual(items[0], "hi")
+
+    def test_recorded_history_still_wins_over_the_transcript(self):
+        server.HISTORY_FILE.unlink(missing_ok=True)
+        SID = "aaaabbbb-1111-2222-3333-444455556666"
+        server.history_push(SID, "from the box")
+        status, body = ht.request(self.viewer.port, "/hist?s=" + SID, ua=IPHONE_UA)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["items"], ["from the box"])
+
+    def test_the_feedback_line_is_placed_above_the_input_on_a_phone(self):
+        """否则键盘一弹，“没有历史指令”就落在输入行下面被遮住，看上去就是点了没反应。"""
+        phone = self._get("/", ua=IPHONE_UA)[1]
+        kindle = self._get("/", ua=KINDLE_UA)[1]
+        self.assertIn('<body class="phone">', phone)
+        self.assertNotIn('class="phone"', kindle)
+        self.assertIn("above ? acts : acts.nextSibling", phone)
+
 
 # --------------------------------------------------------- 4. 安全不变量
 class SecurityContract(unittest.TestCase):

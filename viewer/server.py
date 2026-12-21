@@ -1229,6 +1229,38 @@ def history_push(sid: str, text: str) -> None:
             pass
 
 
+def past_user_messages(path: Path, limit: int = HISTORY_MAX) -> list:
+    """What the reader typed in this session, newest first.
+
+    `↑` was fed by history.json alone, which only gets an entry when a command is
+    sent *from the page*: on a session driven from the laptop (or one that was just
+    opened) the list was empty and the button did nothing at all. The transcript
+    already holds what the reader wrote, so recall falls back to it.
+    """
+    if path is None:
+        return []
+    rows, _totals = load_rows(path)
+    out = []
+    for row in reversed(rows):
+        if not isinstance(row, dict) or row.get("type") != "message":
+            continue
+        mm = row.get("message")
+        if not isinstance(mm, dict) or mm.get("role") != "user":
+            continue
+        content = mm.get("content")
+        blocks = content if isinstance(content, list) else [{"type": "text", "text": content or ""}]
+        text = "\n".join(block_text(b)[1] for b in blocks
+                         if isinstance(b, dict) and block_text(b)[0] == "text").strip()
+        if not text:
+            continue
+        text = clip(text, 2000)      # the box itself takes at most 2000
+        if text not in out:
+            out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def trust_hours() -> float:
     """EINK_TRUST_HOURS=8 also expires a confirmation after eight hours. Off (0) by
     default: the network change check below is what actually matters."""
@@ -2324,7 +2356,7 @@ SHELL = r"""<!DOCTYPE html>
 <link rel="apple-touch-icon" href="/favicon.png">
 <title>pi / eink</title>
 <style>%(css)s</style>
-</head><body>
+</head><body%(bodyclass)s>
 <div id="wrap"><div id="content"></div><div id="acts">%(acts)s</div></div>
 <div id="bar"><span id="status">loading</span><span id="foottxt"></span></div>
 <script>
@@ -2708,7 +2740,11 @@ function showResult(msg) {
     el = document.createElement("div");
     el.id = "result";
     var acts = document.getElementById("acts");
-    if (acts && acts.parentNode) { acts.parentNode.insertBefore(el, acts.nextSibling); }
+    // On the phone the input row owns the bottom of the screen and the keyboard
+    // covers anything under it: a line appended below #acts ("没有历史指令") was
+    // never seen there - tapped ↑ and nothing appeared to happen.
+    var above = document.body.className.indexOf("phone") >= 0;
+    if (acts && acts.parentNode) { acts.parentNode.insertBefore(el, above ? acts : acts.nextSibling); }
   }
   el.textContent = msg;
   if (resultTimer) { clearTimeout(resultTimer); resultTimer = null; }
@@ -4309,7 +4345,11 @@ class Handler(BaseHTTPRequestHandler):
             # Same notion of "the session on screen" as the POST routing below, or the
             # list read back would not be the list the box wrote.
             hist_sid = ((q.get("s") or [""])[0] if caps_for(self) == "full" else "") or rendered_session_id()
-            self._send(json.dumps({"items": history_list(hist_sid)}, ensure_ascii=False).encode("utf-8"),
+            items = history_list(hist_sid)
+            if not items:
+                # 没在这个页面上发过指令（会话是从电脑上驱动的）：↑ 不能是个死按钮
+                items = past_user_messages(session_path_by_id(hist_sid))
+            self._send(json.dumps({"items": items}, ensure_ascii=False).encode("utf-8"),
                        "application/json; charset=utf-8", extra=extra)
             return
 
@@ -4475,6 +4515,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send((SHELL % {"css": css, "acts": note_html + hint + acts_html(live_here, sid, caps, lang),
                             "qs": qs, "i18n": i18n,
                             "viewport": viewport_meta(kind),
+                            "bodyclass": ' class="phone"' if kind == "phone" else "",
                             "themecolor": theme_color(dark, kind)}).encode("utf-8"),
                    "text/html; charset=utf-8", extra=extra)
 
