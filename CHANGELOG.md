@@ -30,6 +30,12 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **`/model` 面对几十个模型时不再只显示 8 个就让 9 号以后没法切。** 这台机器 ready 的 provider 有
+  6 家（deepseek 2 个 + github-copilot 30 个 + models.json 里 4 个自定义各 1 个，约 36 个）。
+  现在 `/model` 仍只列前 8 个但会写「…+N 个」；`/model <provider>` 列出该家（最多 12 个，带序号）；
+  序号引用**最近一次列出的列表**（`modelView`），所以 `/model github-copilot` 之后 `/model 12` 能切到
+  第 12 个；`/model <id|片段>` 仍查全表。Node 测试 +2。
+
 - **手机上可以用 `/model` 了。** 以前它和 `/settings` 等一起归在「只能在 TUI 执行」，发过去只会得到
   400。现在：`/model` 列出当前模型和可切换的模型（`scopedModels` 优先，否则
   `modelRegistry.getAvailable()`，最多显示 8 个带序号）；`/model <序号|provider/id|id|唯一片段>`

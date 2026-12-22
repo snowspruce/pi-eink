@@ -505,6 +505,30 @@ describe("eink bridge", () => {
 		assert.match(unknown.json.msg, /没有这个模型|No such model/);
 	});
 
+	it("lists one provider's models with /model <provider> and keeps the numbering", async () => {
+		setModels = [];
+		const res = await post("/act/say", "text=" + encodeURIComponent("/model test"));
+		assert.equal(res.status, 200);
+		assert.match(res.json.msg, /test (models|的模型)/);
+		assert.match(res.json.msg, /1\. model/);
+		const pick = await post("/act/say", "text=" + encodeURIComponent("/model 2"));
+		assert.equal(pick.status, 200);
+		assert.equal(setModels[0].id, "other-model");
+	});
+
+	it("says how many models the list left out", async () => {
+		const original = ctx.modelRegistry.getAvailable;
+		ctx.modelRegistry.getAvailable = () =>
+			Array.from({ length: 12 }, (_, i) => ({ provider: "test", id: "m" + (i + 1) }));
+		try {
+			const res = await post("/act/say", "text=" + encodeURIComponent("/model"));
+			assert.equal(res.status, 200);
+			assert.match(res.json.msg, /\+4|4 more/);
+		} finally {
+			ctx.modelRegistry.getAvailable = original;
+		}
+	});
+
 	it("says so instead of pretending when the model has no credentials", async () => {
 		setModels = [];
 		const res = await post("/act/say", "text=" + encodeURIComponent("/model no-auth"));

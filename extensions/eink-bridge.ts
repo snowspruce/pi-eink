@@ -124,6 +124,12 @@ const pickModel = (list: any[], arg: string): any => {
 	return hits.length === 1 ? hits[0] : undefined;
 };
 
+/** `1. deepseek-flash  2. deepseek-v4-pro … +24 more` — nothing is silently hidden. */
+const modelListText = (list: any[], lang: Lang, cap = 8): string => {
+	const shown = list.slice(0, cap).map((m, i) => `${i + 1}. ${m.id}`).join("  ");
+	return list.length > cap ? shown + tt(lang, "model_more", list.length - cap) : shown;
+};
+
 // Built-in commands handled inside the TUI; an extension can never invoke them.
 const TUI_ONLY_COMMANDS = new Set([
 	"settings", "tree", "thinking", "scoped-models", "export", "import",
@@ -502,6 +508,8 @@ const TEXT: Record<string, [string, string]> = {
 	model_set: ["已切换到 %s", "Switched to %s"],
 	model_noauth: ["没有 %s 的凭据，没切换", "No credentials for %s - not switched"],
 	model_missing: ["没有这个模型：%s（发 /model 看列表）", "No such model: %s (send /model for the list)"],
+	model_more: [" …+%s 个（/model <provider> 看该家全部）", " ...+%s more (/model <provider> to list them)"],
+	model_provider: ["%s 的模型（%s 个）：%s", "%s models (%s): %s"],
 };
 
 function tt(lang: Lang, key: string, ...args: (string | number)[]): string {
@@ -518,6 +526,9 @@ function langOf(req: IncomingMessage): Lang {
 
 export default function einkBridge(pi: ExtensionAPI) {
 	let server: ReturnType<typeof createServer> | null = null;
+	// The list last printed by /model (or /model <provider>): numbers in a later
+	// /model <n> refer to it, so the reader can switch to #12 of what they just saw.
+	let modelView: any[] = [];
 	let ctx: ExtensionContext | null = null;
 	let heartbeat: ReturnType<typeof setInterval> | null = null;
 	let boundPort = 0;
@@ -938,8 +949,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 						return;
 					}
 					if (name === "model") {
-						// /model alone lists what the session may use; /model <n|id> switches. The
-						// TUI's picker cannot open from a page, so the list has to be text.
+						// /model alone lists what the session may use; /model <provider> narrows to
+						// that provider; /model <n|id> switches. The TUI's picker cannot open from a
+						// page, so the list has to be text - and a machine with github-copilot
+						// configured has 30+ models, more than one line can show.
 						const list = availableModels(ctx);
 						const cur = ctx.model ? modelLabel(ctx.model) : tt(lang, "unknown");
 						if (!rest) {
@@ -947,13 +960,22 @@ export default function einkBridge(pi: ExtensionAPI) {
 								reply(res, "say", tt(lang, "model_none", cur), req);
 								return;
 							}
-							const shown = list.slice(0, 8)
-								.map((m, i) => `${i + 1 + ". " + m.id}`)
-								.join("  ") + (list.length > 8 ? ` …+${list.length - 8}` : "");
-							reply(res, "say", tt(lang, "model_list", cur, shown), req);
+							modelView = list;
+							reply(res, "say", tt(lang, "model_list", cur, modelListText(list, lang)), req);
 							return;
 						}
-						const picked = pickModel(list, rest);
+						// a provider name (not an exact model id) lists that provider's models
+						const providers = [...new Set(list.map((m) => String(m.provider ?? "")))];
+						const prov = providers.find((p) => p.toLowerCase() === rest.toLowerCase());
+						if (prov && !list.some((m) => m.id === rest)) {
+							const mine = list.filter((m) => m.provider === prov);
+							modelView = mine;
+							reply(res, "say", tt(lang, "model_provider", prov,
+								String(mine.length), modelListText(mine, lang, 12)), req);
+							return;
+						}
+						const pool = modelView.length ? modelView : list;
+						const picked = pickModel(pool, rest) ?? pickModel(list, rest);
 						if (!picked) {
 							reply(res, "say", tt(lang, "model_missing", rest), req, 400);
 							return;
