@@ -1694,6 +1694,29 @@ def agent_state(port: int = 0):
         return None
 
 
+def bridge_suggest(port: int = 0, text: str = ""):
+    """What the input box can be completed to, asked from that session's bridge.
+
+    The command list and the model pool only exist inside the pi process (a model
+    registry and the registered extension/prompt/skill commands), so the viewer
+    cannot derive either of them. None = that bridge does not answer /suggest (an
+    older build), which the page treats as "no candidates", not as an error.
+    """
+    if port <= 0:
+        return None
+    try:
+        url = "http://127.0.0.1:%d/suggest?%s" % (port, urlencode({"q": text}))
+        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),
+                                                    "User-Agent": "viewer"})
+        with _bridge_opener().open(req, timeout=1.5) as resp:
+            data = json.loads(resp.read())
+    except Exception:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        return None
+    return [it for it in data["items"] if isinstance(it, dict)]
+
+
 def pid_alive(pid) -> bool:
     try:
         pid = int(pid)
@@ -2085,6 +2108,13 @@ a.btn { display: inline-block; text-decoration: none; font-size: 11px;
    whole text line on this screen, for the rest of the page's life. */
 #result { padding: 3px 8px; font-size: 14px; font-weight: bold; color: #000; min-height: 20px; }
 #result:empty { display: none; }
+/* Slash candidates while typing: one tap target per row, sitting directly above the
+   input row. It is a tappable div rather than a <button>: seven buttons filled this
+   511px sheet once already, and these rows carry two columns (name + why). */
+#sugg { padding: 0 6px; border-top: 1px solid #000; }
+#sugg .sg { padding: 5px 4px; border-bottom: 1px solid #bbb; font-size: 13px; }
+#sugg .sg b { font-weight: bold; }
+#sugg .sg.tap:active { background: #000; color: #fff; }
 
 """
 
@@ -2119,6 +2149,9 @@ hr { border-top-color: #fff; }
 .sess a { color: #fff; }
 #qadd textarea { background: #000; color: #fff; border-color: #fff; }
 #note, #result { color: #fff; }
+#sugg { border-top-color: #fff; }
+#sugg .sg { border-bottom-color: #555; }
+#sugg .sg.tap:active { background: #fff; color: #000; }
 a { color: #fff; }
 """
 
@@ -2206,6 +2239,9 @@ hr { border-top: 1px solid #d1d1d6; }
 }
 #note { font-size: 1.1em; }
 #result { font-size: 0.95em; }
+#sugg { padding: 0; }
+#sugg .sg { padding: 9px 4px; border-bottom: 1px solid #e5e5ea; font-size: 0.95em; }
+#sugg .sg.tap:active { background: #e5e5ea; }
 #home .brand { padding: 28px 0 18px; }
 #home .brand img { width: 72px; height: 72px; }
 #home li { border-bottom: 1px solid #e5e5ea; }
@@ -2685,6 +2721,7 @@ document.addEventListener("submit", function (e) {
       if (ta) {
         if (/\/act\/say/.test(action)) { histRemember(ta.value); }
         ta.value = "";
+        suggestHide();   // the candidates belonged to the text that was just sent
       }
     }
     if (ok && /\/act\/(unlock|readonly)/.test(action)) {
@@ -2761,6 +2798,96 @@ function histRemember(text) {
     m.className = open ? "" : "open";
     b.innerHTML = open ? "\u25bc" : "\u25b2";   // down = more below, up = put away
   };
+})();
+
+// Slash candidates while typing: "/mo" lists the commands this bridge can perform,
+// "/model d" lists the models the session may switch to. Both answers come from the
+// bridge through /slash - the page has no model registry and no command list of its
+// own. The box lives in the shell, not in the polled fragment: /data never repaints
+// #acts, so anything drawn there has to be taken down by its own code.
+var SUGG_T = null, SUGG_N = 0;
+function suggestHide() {
+  SUGG_N = SUGG_N + 1;   // answers still in flight belong to the previous text
+  if (SUGG_T) { clearTimeout(SUGG_T); SUGG_T = null; }
+  var el = document.getElementById("sugg");
+  if (el && el.parentNode) { el.parentNode.removeChild(el); }
+}
+function suggestPick(text) {
+  var box = document.querySelector("#sayform textarea");
+  if (!box) { return; }
+  box.value = text;
+  try { box.setSelectionRange(text.length, text.length); } catch (e) {}
+  // a trailing space means the command takes an argument: ask what fits there.
+  // Anything else was a finished command, and a list left open under it is only a
+  // box the reader has to dismiss.
+  if (/\s$/.test(text)) { suggestQuery(text); } else { suggestHide(); }
+}
+function suggestDraw(items) {
+  var acts = document.getElementById("acts");
+  if (!acts || !acts.parentNode) { return; }
+  var el = document.getElementById("sugg");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "sugg";
+    acts.parentNode.insertBefore(el, acts);
+  }
+  while (el.firstChild) { el.removeChild(el.firstChild); }
+  var n, it, row, lab, desc;
+  for (n = 0; n < items.length; n++) {
+    it = items[n] || {};
+    row = document.createElement("div");
+    row.className = "sg";
+    lab = document.createElement("b");
+    lab.textContent = String(it.label || "");
+    row.appendChild(lab);
+    if (it.desc) {
+      desc = document.createElement("span");
+      desc.textContent = (it.label ? " " : "") + String(it.desc);
+      row.appendChild(desc);
+    }
+    // no insert = a note from the bridge ("…+N more"): text, not a tap target
+    if (it.insert) {
+      row.className = "sg tap";
+      // keep the focus (and its keyboard) in the box: a tap that blurs it closes the
+      // keyboard on the phone, so the argument the tap just made room for could not
+      // be typed without reopening it.
+      row.onmousedown = function (e) { try { if (e && e.preventDefault) { e.preventDefault(); } } catch (x) {} };
+      row.onclick = (function (ins) { return function () { suggestPick(ins); }; })(String(it.insert));
+    }
+    el.appendChild(row);
+  }
+}
+function suggestQuery(text) {
+  text = String(text || "");
+  if (text.charAt(0) !== "/") { suggestHide(); return; }
+  if (SUGG_T) { clearTimeout(SUGG_T); }
+  SUGG_N = SUGG_N + 1;
+  var mine = SUGG_N;
+  SUGG_T = setTimeout(function () {
+    SUGG_T = null;
+    try {
+      var x = new XMLHttpRequest();
+      x.open("GET", "/slash%(qs)sq=" + encodeURIComponent(text) + "&t=" + (new Date().getTime()), true);
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) { return; }
+        if (mine !== SUGG_N) { return; }      // the box moved on while this was out
+        var items = [];
+        if (x.status === 200) {
+          try { items = JSON.parse(x.responseText).items || []; } catch (e) { items = []; }
+        }
+        if (items.length) { suggestDraw(items); } else { suggestHide(); }
+      };
+      x.send(null);
+    } catch (e) {}
+  }, 250);
+}
+(function () {
+  var box = document.querySelector("#sayform textarea");
+  if (!box) { return; }   // read-only networks get a PIN box instead
+  // oninput alone is not enough: the Kindle browser (Chrome 11) does not deliver it
+  // for IME-committed text. Both handlers share the debounce, so the duplicate is free.
+  box.oninput = function () { suggestQuery(box.value); };
+  box.onkeyup = function () { suggestQuery(box.value); };
 })();
 
 var resultTimer = null;
@@ -4395,6 +4522,16 @@ class Handler(BaseHTTPRequestHandler):
                 # 没在这个页面上发过指令（会话是从电脑上驱动的）：↑ 不能是个死按钮
                 items = past_user_messages(session_path_by_id(hist_sid))
             self._send(json.dumps({"items": items}, ensure_ascii=False).encode("utf-8"),
+                       "application/json; charset=utf-8", extra=extra)
+            return
+
+        if u.path == "/slash":
+            # 输入框里打 / 时的实时候选。命令名与模型池都只存在于 pi 进程（模型 registry、
+            # 已注册的 extension/prompt/skill 命令），所以问的是页面正在看的那个会话的
+            # bridge，不是 viewer 自己算；没有 bridge / 旧 bridge → 空列表，不当报错。
+            text = (q.get("q") or [""])[0][:120]
+            items = bridge_suggest(port, text) if caps == "full" else None
+            self._send(json.dumps({"items": items or []}, ensure_ascii=False).encode("utf-8"),
                        "application/json; charset=utf-8", extra=extra)
             return
 

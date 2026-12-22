@@ -85,6 +85,12 @@ const pi = {
 		handlers[name] = fn;
 	},
 	registerCommand: (name, options) => { commands[name] = options; },
+	getCommands: () => [
+		// this bridge's own namespaced copy of a built-in: must not be offered twice
+		{ name: "eink:reload", description: "Kindle: reload", source: "extension", sourceInfo: {} },
+		{ name: "review", description: "Review the diff", source: "prompt", sourceInfo: {} },
+		{ name: "skill:triage", description: "Triage a bug", source: "skill", sourceInfo: {} },
+	],
 	sendUserMessage: async (text, opts) => {
 		sent.push({ text, opts });
 	},
@@ -546,6 +552,71 @@ describe("eink bridge", () => {
 			assert.equal(setModels.length, 1);
 		} finally {
 			ctx.isIdle = wasIdle;
+		}
+	});
+
+	it("suggests the slash commands this bridge can actually perform", async () => {
+		const get = async (q) => {
+			const res = await fetch(`http://127.0.0.1:${port}/suggest?q=${encodeURIComponent(q)}`, {
+				headers: { Cookie: `pieink=${TOKEN}`, Accept: "application/json" },
+			});
+			assert.equal(res.status, 200);
+			return (await res.json()).items;
+		};
+		// "/mo" is still a command name: no space yet, so no argument
+		const mo = await get("/mo");
+		assert.deepEqual(mo.map((i) => i.label), ["/model"]);
+		assert.equal(mo[0].insert, "/model ");
+		// a bare "/" offers the whitelist plus prompt/skill commands, never eink:*
+		const all = await get("/");
+		const labels = all.map((i) => i.label);
+		for (const want of ["/model", "/reload", "/compact", "/quit", "/review", "/skill:triage"]) {
+			assert.ok(labels.includes(want), `${want} missing from ${labels.join(" ")}`);
+		}
+		assert.ok(!labels.some((l) => l.startsWith("/eink:")), labels.join(" "));
+		// TUI-only built-ins would answer 400, so they are not offered at all
+		assert.ok(!labels.includes("/settings"), labels.join(" "));
+		// a prefix narrows to both the built-in and the registered prompt
+		assert.deepEqual((await get("/re")).map((i) => i.label), ["/reload", "/review"]);
+		// not a slash command: nothing to offer
+		assert.deepEqual(await get("hello"), []);
+		assert.deepEqual(await get("/reload now"), []);
+	});
+
+	it("suggests the models for a /model argument and stops once one is named", async () => {
+		const get = async (q) => {
+			const res = await fetch(`http://127.0.0.1:${port}/suggest?q=${encodeURIComponent(q)}`, {
+				headers: { Cookie: `pieink=${TOKEN}`, Accept: "application/json" },
+			});
+			return (await res.json()).items;
+		};
+		const list = await get("/model ");
+		// the model in use comes first, and every row inserts the full provider/id
+		assert.equal(list[0].label, "model");
+		assert.match(list[0].desc, /当前|current/);
+		assert.deepEqual(list.map((i) => i.insert),
+			["/model test/model ", "/model test/other-model ", "/model test/no-auth "]);
+		assert.deepEqual((await get("/model other")).map((i) => i.insert), ["/model test/other-model "]);
+		// the argument already names a model: the list has to go away, not repeat itself
+		assert.deepEqual(await get("/model test/other-model "), []);
+		assert.deepEqual(await get("/model other-model"), []);
+	});
+
+	it("cuts a long /model list and says so instead of silently hiding the rest", async () => {
+		const original = ctx.modelRegistry.getAvailable;
+		ctx.modelRegistry.getAvailable = () =>
+			Array.from({ length: 25 }, (_, i) => ({ provider: "test", id: "m" + (i + 1) }));
+		try {
+			const res = await fetch(`http://127.0.0.1:${port}/suggest?q=${encodeURIComponent("/model ")}`, {
+				headers: { Cookie: `pieink=${TOKEN}`, Accept: "application/json" },
+			});
+			const items = (await res.json()).items;
+			assert.equal(items.length, 21);
+			// the note is not a tap target: no insert means the page draws it as text
+			assert.equal(items[20].insert, "");
+			assert.match(items[20].desc, /5/);
+		} finally {
+			ctx.modelRegistry.getAvailable = original;
 		}
 	});
 

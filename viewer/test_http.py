@@ -152,6 +152,13 @@ class ReadOnlyEnforcement(unittest.TestCase):
         self.assertEqual(status, 403, data[:200])
         self.assertEqual(FakeBridge.seen, [])
 
+    def test_readonly_asks_no_bridge_for_slash_candidates(self):
+        # a read-only network cannot send anyway, so the box must not offer tap targets
+        status, data = request(self.viewer.port, "/slash?q=%2Fmo")
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(json.loads(data)["items"], [])
+        self.assertEqual(FakeBridge.seen, [])
+
     def test_readonly_execute_is_refused(self):
         status, _data = request(self.viewer.port, "/act/execute", "POST")
         self.assertEqual(status, 303)          # plain form post: bounced back to /static
@@ -217,6 +224,27 @@ class FullNetwork(unittest.TestCase):
         status, data = request(self.viewer.port, "/hist")
         self.assertEqual(status, 200, data[:200])
         self.assertEqual(json.loads(data)["items"], ["hello"])
+
+    def test_slash_candidates_come_from_the_sessions_own_bridge(self):
+        """The page cannot derive a command list or a model pool: it asks the bridge."""
+        payload = json.dumps({"items": [
+            {"label": "/model", "desc": "切换模型", "insert": "/model "}]}, ensure_ascii=False)
+        FakeBridge.routes["/suggest"] = payload.encode("utf-8")
+        self.addCleanup(FakeBridge.routes.pop, "/suggest", None)
+        status, data = request(self.viewer.port, "/slash?q=%2Fmo&s=session-id")
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(json.loads(data)["items"][0]["insert"], "/model ")
+        hits = [p for _m, p, _b, _h in FakeBridge.seen if p.startswith("/suggest")]
+        self.assertEqual(len(hits), 1, FakeBridge.seen)
+        self.assertIn("q=%2Fmo", hits[0])
+
+    def test_a_bridge_without_the_suggest_route_yields_an_empty_list(self):
+        """An older bridge answers an HTML 404: the page shows no candidates, not an error."""
+        FakeBridge.missing.add("/suggest")
+        self.addCleanup(FakeBridge.missing.discard, "/suggest")
+        status, data = request(self.viewer.port, "/slash?q=%2Fmo")
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(json.loads(data)["items"], [])
 
     def test_new_session_lands_on_the_window_it_opened(self):
         """`/act/new` spawns a pi in another directory, so its reply cannot name the new

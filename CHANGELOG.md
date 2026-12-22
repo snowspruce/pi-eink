@@ -8,6 +8,21 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端 slash 有实时候选了（两层）**：输入框以 `/` 开头时防抖 250ms 问一次，候选区画在输入框正上方，点一下就回填。
+  - 命令名：`/mo` → `/model` 等。来源是 bridge 的 `/suggest`（新增，仅本机转发，与 `/state`、`/queue` 同门）：
+    bridge 自己真能执行的白名单（`/model /reload /compact /quit`）
+    + `pi.getCommands()` 里的 extension/prompt/skill 命令。TUI 内置命令（`/settings` 这类）不给，
+    因为点了一个只会 400 的候选比没有候选更糟；本桥自己的 `eink:*` 命名也不重复列。
+  - 参数：`/model ` 之后实时列模型（当前模型置顶并标「当前」），每行回填 `provider/id`，
+    最多 20 条 + 「…还有 N 个」。参数已经点全了就不再列（不然列表关不掉）。只有 `/model` 有参数枚举，
+    其余命令 pi 不暴露可选值，因此不乱猜。
+  - 只读网络不返回候选且不碰 bridge（发不了消息，就不该给可点的东西）；旧 bridge 没有 `/suggest`
+    → 返回空列表，页面当「无候选」，不报错。
+  - 候选区属于壳页、不随 `/data` 轮询重绘（`/data` 从不重画 `#acts`），自己收尾：
+    发出消息、框里不再以 `/` 开头、或文本变化后旧应答返回→清掉。
+  - Node 测试 +3（白名单与注册命令、`/model` 参数与「点全即收起」、截断提示），
+    viewer 测试 +3（`/slash` 代理到本会话 bridge、旧 bridge 空列表、只读不碰 bridge）。
+
 - **回归契约集 `viewer/test_regression.py`（27 条）+ `npm run test:regression` 门禁**
   （= 扩展 68 条 + viewer 331 条，约 20s）。只钉「已确认、不能改坏」的验收标准与安全不变量，
   不重写已有单测：两套样式互斥、对比度（WCAG AA：正文 ≥7、次要 ≥4.5）、炭灰亮度区间、触摸目标 ≥40px、

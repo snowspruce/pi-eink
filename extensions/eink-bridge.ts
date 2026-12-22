@@ -375,7 +375,8 @@ export function gate(ip: string, action: string, path = "", localIp = "",
 	// localIp matters: the same-subnet rule needs the address this socket answered on
 	if (!ipAllowed(ip, localIp)) return tt(lang, "gate_ip");
 	// /state exposes the same model/context/idle the status action returns
-	if (!mayProxy(ip, trusted) && ((action !== "" && loopbackOnly(action)) || path === "/state" || path === "/queue")) {
+	if (!mayProxy(ip, trusted) && ((action !== "" && loopbackOnly(action))
+		|| path === "/state" || path === "/queue" || path === "/suggest")) {
 		return tt(lang, "gate_loopback");
 	}
 	return null;
@@ -510,7 +511,26 @@ const TEXT: Record<string, [string, string]> = {
 	model_missing: ["没有这个模型：%s（发 /model 看列表）", "No such model: %s (send /model for the list)"],
 	model_more: [" …+%s 个（/model <provider> 看该家全部）", " ...+%s more (/model <provider> to list them)"],
 	model_provider: ["%s 的模型（%s 个）：%s", "%s models (%s): %s"],
+	// Desc of the slash candidates, and the two facts the /model argument list has to
+	// say out loud: which one is in use, and that the list was cut.
+	suggest_model: ["切换模型（再点一次列表里的那个）", "Switch model (tap the one in the list)"],
+	suggest_reload: ["重载扩展/技能/提示/主题", "Reload extensions, skills, prompts, themes"],
+	suggest_compact: ["压缩会话上下文", "Compact the session context"],
+	suggest_quit: ["退出这个 pi 会话", "Quit this pi session"],
+	suggest_current: ["当前", "current"],
+	suggest_more: ["…还有 %s 个（直接发 /model 看全部）", "...%s more (send /model for all)"],
 };
+
+/** The slash commands this bridge can actually perform, in the order the page offers
+ *  them. `arg` = takes a trailing argument, so the tap leaves a space for it.
+ *  The TUI's own built-ins are deliberately absent: offering a candidate that only
+ *  answers 400 is worse than offering none. */
+const COMMAND_SUGGESTIONS: { name: string; desc: string; arg: boolean }[] = [
+	{ name: "model", desc: "suggest_model", arg: true },
+	{ name: "reload", desc: "suggest_reload", arg: false },
+	{ name: "compact", desc: "suggest_compact", arg: true },
+	{ name: "quit", desc: "suggest_quit", arg: false },
+];
 
 function tt(lang: Lang, key: string, ...args: (string | number)[]): string {
 	const pair = TEXT[key];
@@ -1032,6 +1052,68 @@ export default function einkBridge(pi: ExtensionAPI) {
 		}
 	};
 
+	/** What the page's input box can be completed to. One shape, two layers:
+	 *  `/mo` → command names, `/model d` → the models this session may switch to.
+	 *  The bridge is the only side that knows either (the model registry and the
+	 *  registered extension/prompt/skill commands live in this process), which is why
+	 *  the list is served here and not derived in the viewer. */
+	const suggest = (raw: string, lang: Lang) => {
+		const m = raw.replace(/^\s+/, "").match(/^\/([a-z0-9:_-]*)([\s\S]*)$/i);
+		if (!m) return [];
+		const name = m[1].toLowerCase();
+		const rest = m[2];
+		if (!/\s/.test(rest)) {
+			// the command name is still being typed: no space yet, so no argument
+			const out: { label: string; desc: string; insert: string }[] = [];
+			for (const c of COMMAND_SUGGESTIONS) {
+				if (!c.name.startsWith(name)) continue;
+				out.push({ label: "/" + c.name, desc: tt(lang, c.desc), insert: "/" + c.name + (c.arg ? " " : "") });
+			}
+			let registered: { name?: string; description?: string }[] = [];
+			try {
+				// absent on an older runtime, and it throws once the runner is shut down
+				registered = typeof pi.getCommands === "function" ? pi.getCommands() : [];
+			} catch {
+				registered = [];
+			}
+			for (const c of registered) {
+				const cname = String(c?.name ?? "");
+				// eink: is this bridge's own namespacing of the bare commands above
+				if (!cname || cname.startsWith("eink:")) continue;
+				if (!cname.toLowerCase().startsWith(name)) continue;
+				if (out.some((it) => it.label === "/" + cname)) continue;
+				out.push({ label: "/" + cname, desc: String(c?.description ?? ""), insert: "/" + cname + " " });
+			}
+			return out.slice(0, 12);
+		}
+		// Only /model has an argument list to offer: the other commands take free text
+		// or nothing, and pi exposes no argument enumeration for skills/templates.
+		if (name !== "model") return [];
+		const arg = rest.trim().toLowerCase();
+		const cur = ctx?.model ? modelLabel(ctx.model) : "";
+		const pool = availableModels(ctx).map((mdl) => ({
+			id: String(mdl.id ?? "?"),
+			provider: String(mdl.provider ?? "?"),
+			full: modelLabel(mdl),
+		}));
+		// the argument already names one model: nothing left to choose from, and a list
+		// that keeps offering the one that was just tapped cannot be put away
+		if (arg && pool.some((x) => x.full.toLowerCase() === arg || x.id.toLowerCase() === arg)) return [];
+		const hits = pool.filter((x) => !arg || x.full.toLowerCase().includes(arg));
+		// the model in use first: it is what the reader is most likely to compare against
+		const ordered = hits.filter((x) => x.full === cur).concat(hits.filter((x) => x.full !== cur));
+		const out = ordered.slice(0, 20).map((x) => ({
+			label: x.id,
+			desc: x.full === cur ? tt(lang, "suggest_current") + " · " + x.provider : x.provider,
+			insert: "/model " + x.full + " ",
+		}));
+		if (ordered.length > out.length) {
+			// a row with no insert: the page renders it as text, not as a tap target
+			out.push({ label: "", desc: tt(lang, "suggest_more", ordered.length - out.length), insert: "" });
+		}
+		return out;
+	};
+
 	const requestHandler = (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const ip = clientIp(req);
@@ -1108,6 +1190,15 @@ export default function einkBridge(pi: ExtensionAPI) {
 				pending: ctx ? ctx.hasPendingMessages() : false,
 				armed,
 			});
+			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+			res.end(body);
+			return;
+		}
+
+		if (req.method === "GET" && path === "/suggest") {
+			// Read while the reader types in the page's box. Kept off /state: that one is
+			// polled every 1.2 s and must not carry a command list.
+			const body = JSON.stringify({ items: suggest(url.searchParams.get("q") ?? "", lang) });
 			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
 			res.end(body);
 			return;
