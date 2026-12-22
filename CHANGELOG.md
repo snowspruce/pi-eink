@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端能看到跑着的 pi-extensible-workflows 了**：后台 workflow 运行时 agent 是空闲的，只看 busy
+  就永远看不到它。`render()` 现在读 `~/.pi/workflows/projects/*/sessions/<sid>/runs/*/summary.json`，
+  把非终态（running/awaiting_input/…）的 run 追加成一张 `workflow` 卡（虚线徽标 + 一行
+  `p0-p4-completion · 12/13 完成 · 正在跑 Phase 3 收口 dev 2`）；终态（completed/failed/stopped/
+  interrupted/budget_exhausted/cancelled）自动消失。读不到文件就当没有——不 500。只在 caps=full 显示。
+  测试 +1（进行中显示、终态消失）；线上实测 01a293ab 那张卡正确渲染。
+
 - **「现在在干什么」那一行移到点阵徽章下面**：以前 `#activity` 在输入框下方；现在 JS 的
   `placeActivity(text)` 把它插到正在跑那张卡的 `span.role.assistant`（agent + 点阵）之后、同一个
   `.msg` 里。卡片重画（`node.innerHTML` 替换）会把这一行冲掉，所以 paint 的两处

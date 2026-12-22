@@ -421,6 +421,27 @@ class RenderPage(unittest.TestCase):
                                                 "content": [{"type": "text", "text": "go"}]}}]
         self.assertEqual(server.running_activity(rows), "")
 
+    def test_running_workflows_show_as_a_card_and_finish_disappears(self):
+        """pi-extensible-workflows 在后台跑时 agent 是空闲的，只看 busy 就永远看不到它。"""
+        wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "r1"
+        wdir.mkdir(parents=True, exist_ok=True)
+        summary = wdir / "summary.json"
+        try:
+            summary.write_text(json.dumps({"workflowName": "p0-p4", "state": "running", "agents": [
+                {"name": "建基线", "state": "completed"},
+                {"name": "阶段 3 收口", "state": "running"},
+            ]}))
+            _d, frag, *_ = server.render(self.path, 20, False, False, sid=SID)
+            self.assertIn("p0-p4", frag)
+            self.assertIn("1/2", frag)
+            self.assertIn("阶段 3 收口", frag)
+            # 终态不再显示
+            summary.write_text(json.dumps({"workflowName": "p0-p4", "state": "completed", "agents": []}))
+            _d, frag, *_ = server.render(self.path, 20, False, False, sid=SID)
+            self.assertNotIn("p0-p4", frag)
+        finally:
+            shutil.rmtree(wdir.parents[4], ignore_errors=True)
+
     def test_note_is_rendered_inside_the_fragment(self):
         _d, frag, _s, _f, items, _b = server.render(self.path, 20, False, False,
                                                     note="会话 deadbeef 已不可用")

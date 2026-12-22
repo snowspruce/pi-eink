@@ -61,6 +61,8 @@ VIEW_FILE = Path.home() / ".pi/eink/view.json"
 STATE_FILE = Path.home() / ".pi/eink/bridge.json"
 BRIDGES_FILE = Path.home() / ".pi/eink/bridges.json"  # sessionId -> {port, pid, cwd, sessionFile, updatedAt}
 HISTORY_FILE = Path.home() / ".pi/eink/history.json"
+# pi-extensible-workflows 的 run 目录：<home>/.pi/workflows/projects/<proj>/sessions/<sid>/runs/<runId>/summary.json
+WORKFLOWS_DIR = Path.home() / ".pi/workflows/projects"
 ACCESS_LOG = Path.home() / ".pi/eink/access.log"   # one line per page view, not per poll  # sessionId -> commands sent from the box
 # Where "+ new session" may start one: the sub-directories listed here, plus any
 # directory that already runs pi. Mirrors the bridge's EINK_PROJECT_ROOTS gate - the
@@ -106,6 +108,9 @@ STRINGS = {
     "gone_notice": ("\u4f1a\u8bdd %s \u5df2\u4e0d\u53ef\u7528\uff08\u6587\u4ef6\u4e0d\u5728\u6216\u5df2\u79fb\u8d70\uff09\uff0c\u5df2\u5207\u5230\u5f53\u524d\u4f1a\u8bdd",
                     "Session %s is gone (file missing or moved) - showing the current session"),
     "note_label": ("\u63d0\u793a", "Note"),
+    "workflow_role": ("workflow", "workflow"),
+    "workflow_running": ("%s · %s/%s 完成 · 正在跑 %s", "%s · %s/%s done · running %s"),
+    "workflow_waiting": ("%s · %s/%s 完成 · %s", "%s · %s/%s done · %s"),
     "compacted": ("\u4e0a\u4e0b\u6587\u5df2\u538b\u7f29", "context compacted"),
     "compacted_before": ("\uff08\u6b64\u524d %s tokens\uff09", " (%s tokens before)"),
     "no_sessions": ("(\u6ca1\u6709\u4f1a\u8bdd)", "(no sessions)"),
@@ -3469,6 +3474,73 @@ def running_activity(rows: list) -> str:
     return ""
 
 
+# pi-extensible-workflows 的终态：不再显示在页面上
+_WORKFLOW_DONE = {"completed", "failed", "stopped", "interrupted", "budget_exhausted", "cancelled"}
+
+
+def active_workflows(sid: str) -> list:
+    """pi-extensible-workflows 里还在跑的 workflow（后台运行，agent 空闲时也在跑）。
+
+    数据来自它自己写的 summary.json（projects/<proj>/sessions/<sid>/runs/<run>/summary.json）；
+    只取非终态的。读不到就返回空列表——这是额外的展示，不该让页面 500。
+    """
+    if not sid:
+        return []
+    out = []
+    try:
+        projects = list(WORKFLOWS_DIR.iterdir())
+    except Exception:
+        return []
+    for proj in projects:
+        runs = proj / "sessions" / sid / "runs"
+        if not runs.is_dir():
+            continue
+        try:
+            dirs = list(runs.iterdir())
+        except Exception:
+            continue
+        for run in dirs:
+            try:
+                data = json.loads((run / "summary.json").read_text())
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+            state = str(data.get("state") or "")
+            if not state or state in _WORKFLOW_DONE:
+                continue
+            raw_agents = data.get("agents")
+            agents: list[dict] = [a for a in raw_agents if isinstance(a, dict)] \
+                if isinstance(raw_agents, list) else []
+            settled = ("completed", "failed", "cancelled")
+            done = sum(1 for a in agents if str(a.get("state") or "") in settled)
+            running = [str(a.get("label") or a.get("name") or "") for a in agents
+                       if str(a.get("state") or "") == "running"]
+            out.append({
+                "name": str(data.get("workflowName") or ""),
+                "state": state,
+                "total": len(agents),
+                "done": done,
+                "running": [r for r in running if r],
+            })
+    return out
+
+
+def workflow_html(sid: str, lang: str = "") -> str:
+    """运行中的 workflow 一行卡片。agent 空闲时它们也在后台跑，所以不看 busy。"""
+    rows = []
+    for w in active_workflows(sid):
+        if w["running"]:
+            text = tr("workflow_running", lang, w["name"], w["done"], w["total"], w["running"][0])
+        else:
+            text = tr("workflow_waiting", lang, w["name"], w["done"], w["total"], w["state"])
+        rows.append('<div class="body">%s</div>' % esc(text))
+    if not rows:
+        return ""
+    return ('<div class="msg workflow"><span class="role tool">%s</span>%s</div>'
+            % (esc(tr("workflow_role", lang)), "".join(rows)))
+
+
 def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool, port: int = 0,
            dark: bool = False,
            sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict | None = None):
@@ -3529,6 +3601,9 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
         out.append(("gone", '<div class="msg"><span class="role tool">%s</span>'
                             '<div class="body dim">%s</div></div>'
                             % (esc(tr("note_label", lang)), esc(note))))
+    wf = workflow_html(sid, lang) if caps == "full" else ""
+    if wf:
+        out.append(("workflow", wf))
     if pend:
         # end of the list: the page auto-scrolls to the bottom
         out.append(("pending", pend))
