@@ -2295,7 +2295,7 @@ hr { border-top: 1px solid #d1d1d6; }
 /* 执行中的那一行「现在在干什么」（工具名+参数 / assistant 的思考首行）：手机独有，
    元素只对 phone 输出（水墨屏那边连 DOM 都没有），所以这里直接定样式。 */
 #activity {
-  margin: 8px 0 0 0;
+  margin: 4px 0 2px 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.72em; line-height: 1.5;
   color: #6c6c70;
@@ -2565,14 +2565,28 @@ document.addEventListener("focus", function (e) {
   var el = e.target;
   if (el && el.tagName && el.tagName.toUpperCase() === "TEXTAREA") { setTimeout(showBox, 350); }
 }, true);
+// 「现在在干什么」那一行放到正在跑的那张卡的 agent 徽章（点阵）下面，而不是输入框下面。
+// 文本为空（空闲 / 本轮还没产出）就清空，元素由 #activity:empty { display:none } 收起来。
+// 卡片重画（node.innerHTML 被换掉）会把这一行冲掉，所以每次 paint 之后都要重新挂。
+function placeActivity(text) {
+  var el = document.getElementById("activity");
+  var spin = document.querySelector(".spin");
+  var role = spin ? spin.parentNode : null;
+  if (!text || !role) {
+    if (el && el.textContent !== "") { el.textContent = ""; }
+    return;
+  }
+  if (!el) { el = document.createElement("div"); el.id = "activity"; }
+  if (el.textContent !== text) { el.textContent = text; }
+  if (el.parentNode !== role.parentNode || el.previousSibling !== role) {
+    role.parentNode.insertBefore(el, role.nextSibling);
+  }
+}
 function paint(j) {
   setSpin(!!j.busy, j.spin);
   POLL_MS = j.busy ? POLL_MS_BUSY : POLL_MS_IDLE;
   // 「现在在干什么」那一行：手机独有、不参与 digest，所以要在 same 的早退之前更新
-  if (typeof j.activity === "string") {
-    var act = document.getElementById("activity");
-    if (act && act.textContent !== j.activity) { act.textContent = j.activity; }
-  }
+  if (typeof j.activity === "string") { placeActivity(j.activity); }
   if (j.v === V) { return; }        // {"same":true} or an unchanged tick: nothing to paint
   V = j.v;
   QUEUED = (typeof j.queued === "number") ? j.queued : 0;
@@ -2613,6 +2627,8 @@ function paint(j) {
   content.appendChild(frag);
   KEYS = newKeys;
   if (!items.length) { content.innerHTML = j.html; }
+  // 卡片 html 刚被换过：那一行跟着重新挂回点阵徽章下面
+  if (typeof j.activity === "string") { placeActivity(j.activity); }
   document.getElementById("status").innerHTML = j.status;
   document.getElementById("foottxt").innerHTML = j.foot;
   if (stick) {

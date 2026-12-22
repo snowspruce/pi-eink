@@ -365,6 +365,9 @@ class PageContract(unittest.TestCase):
         self.assertIn("#activity", server.PHONE_CSS)
         self.assertNotIn("#activity", server.CSS)
         self.assertNotIn("#activity", server.DARK_CSS)
+        # 这一行挂在点阵徽章下面（.role 之后），不是输入框下面
+        self.assertIn("function placeActivity", phone)
+        self.assertIn("role.parentNode.insertBefore(el, role.nextSibling)", phone)
 
     def test_the_phone_page_declares_its_viewport_and_status_bar_colour(self):
         phone = self._get("/", ua=IPHONE_UA)[1]

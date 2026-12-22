@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **「现在在干什么」那一行移到点阵徽章下面**：以前 `#activity` 在输入框下方；现在 JS 的
+  `placeActivity(text)` 把它插到正在跑那张卡的 `span.role.assistant`（agent + 点阵）之后、同一个
+  `.msg` 里。卡片重画（`node.innerHTML` 替换）会把这一行冲掉，所以 paint 的两处
+  （same 早退前 + items 重画后）都会重新挂；空闲/无产出时清空，靠 `#activity:empty` 收起。
+  实测（Playwright iPhone 视口）：`#activity` 的 parent = `.msg`，previousSibling = `span.role.assistant`，
+  文本 `▸ bash sleep 30`，`inActs=false`。
+
 - **手机点阵指示器改成无缝循环扫描**：原来是一条 `linear-gradient` mask 从 mask-position 0% 走到 100% 再
   跳回 0%——扫到右边突然从左边重来，看着像左右闪。改成 `repeating-linear-gradient`（周期 20px = 点阵宽）
   + `mask-size: 20px 100%`，动画走一个周期（0 → 20px，1.6s），末帧与首帧相同 → 高亮列从最右出去、
