@@ -350,6 +350,17 @@ class PageContract(unittest.TestCase):
         self.assertIn("font-size: 21px", body)
         self.assertIn("background: #fff", body)      # 没有 cookie 时默认白天
 
+    def test_the_activity_line_exists_on_the_phone_only(self):
+        """执行中的一行「现在在干什么」只在手机端有：水墨屏连 DOM 都不输出，
+        它也不参与 digest（same 响应里照样带，前端单独更新那一行）。"""
+        phone = self._get("/", ua=IPHONE_UA)[1]
+        kindle = self._get("/", ua=KINDLE_UA)[1]
+        self.assertIn('id="activity"', phone)
+        self.assertNotIn('id="activity"', kindle)
+        self.assertIn("#activity", server.PHONE_CSS)
+        self.assertNotIn("#activity", server.CSS)
+        self.assertNotIn("#activity", server.DARK_CSS)
+
     def test_the_phone_page_declares_its_viewport_and_status_bar_colour(self):
         phone = self._get("/", ua=IPHONE_UA)[1]
         self.assertIn("viewport-fit=cover", phone)

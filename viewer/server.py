@@ -2284,6 +2284,16 @@ hr { border-top: 1px solid #d1d1d6; }
 }
 #note { font-size: 1.1em; }
 #result { font-size: 0.95em; }
+/* 执行中的那一行「现在在干什么」（工具名+参数 / assistant 的思考首行）：手机独有，
+   元素只对 phone 输出（水墨屏那边连 DOM 都没有），所以这里直接定样式。 */
+#activity {
+  margin: 8px 0 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72em; line-height: 1.5;
+  color: #6c6c70;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#activity:empty { display: none; }
 #sugg { padding: 0; }
 #sugg .sg { padding: 9px 4px; border-bottom: 1px solid #e5e5ea; font-size: 0.95em; }
 #sugg .sg.tap:active { background: #e5e5ea; }
@@ -2343,6 +2353,7 @@ hr { border-top-color: #38383a; }
 .sess .dot { background: #4da3ff; }
 #qadd textarea { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #note, #result { color: #ececf0; }
+#activity { color: #98989d; }
 a { color: #4da3ff; }
 #home li { border-bottom-color: #38383a; }
 #home li a, #home li button { background: #1c1c1e; color: #ececf0; border-left-color: #1c1c1e; }
@@ -2448,7 +2459,7 @@ SHELL = r"""<!DOCTYPE html>
 <title>pi / eink</title>
 <style>%(css)s</style>
 </head><body%(bodyclass)s>
-<div id="wrap"><div id="content"></div><div id="acts">%(acts)s</div></div>
+<div id="wrap"><div id="content"></div><div id="acts">%(acts)s</div>%(activity)s</div>
 <div id="bar"><span id="status">loading</span><span id="foottxt"></span></div>
 <script>
 var T = %(i18n)s;
@@ -2548,6 +2559,11 @@ document.addEventListener("focus", function (e) {
 function paint(j) {
   setSpin(!!j.busy, j.spin);
   POLL_MS = j.busy ? POLL_MS_BUSY : POLL_MS_IDLE;
+  // 「现在在干什么」那一行：手机独有、不参与 digest，所以要在 same 的早退之前更新
+  if (typeof j.activity === "string") {
+    var act = document.getElementById("activity");
+    if (act && act.textContent !== j.activity) { act.textContent = j.activity; }
+  }
   if (j.v === V) { return; }        // {"same":true} or an unchanged tick: nothing to paint
   V = j.v;
   QUEUED = (typeof j.queued === "number") ? j.queued : 0;
@@ -3364,6 +3380,67 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
             % ("user" if role == "user" else "assistant", esc(label), "".join(parts)))
 
 
+def _one_line(text: str, limit: int = 72) -> str:
+    line = " ".join(str(text or "").split())
+    return line if len(line) <= limit else line[: limit - 1] + "\u2026"
+
+
+def _tool_peek(block: dict) -> str:
+    """`bash rm -rf …` / `read /path` — tool name plus the argument that says what it does."""
+    name = str(block.get("name") or block.get("toolName") or "tool")
+    args = block.get("arguments") or block.get("args") or block.get("input") or {}
+    if isinstance(args, dict):
+        for key in ("command", "path", "file", "pattern", "query", "url"):
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                return "%s %s" % (name, val)
+        for val in args.values():
+            if isinstance(val, str) and val.strip():
+                return "%s %s" % (name, val)
+    return name
+
+
+def running_activity(rows: list) -> str:
+    """One line for the phone: what the running turn is doing right now.
+
+    Walks the tail backwards. The newest toolCall with no matching toolResult is the
+    tool executing now; without one, the latest assistant thinking (or text) is the
+    decision it is on. Empty when the turn has produced nothing yet.
+    """
+    done = set()
+    for row in reversed(rows[-80:]):
+        if not isinstance(row, dict) or row.get("type") != "message":
+            continue
+        mm = row.get("message")
+        if not isinstance(mm, dict):
+            continue
+        role = mm.get("role")
+        if role == "toolResult":
+            cid = mm.get("toolCallId")
+            if isinstance(cid, str) and cid:
+                done.add(cid)
+            continue
+        if role != "assistant":
+            continue
+        content = mm.get("content")
+        blocks = content if isinstance(content, list) else []
+        calls = [b for b in blocks
+                 if isinstance(b, dict) and block_text(b)[0] == "toolcall"
+                 and not (b.get("id") and b.get("id") in done)]
+        if calls:
+            label = _tool_peek(calls[0])
+            if len(calls) > 1:
+                label += " +%d" % (len(calls) - 1)
+            return "\u25b8 " + _one_line(label)
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            kind, text = block_text(b)
+            if kind in ("thinking", "text") and text.strip():
+                return "\u25b8 " + _one_line(text)
+    return ""
+
+
 def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool, port: int = 0,
            dark: bool = False,
            sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict | None = None):
@@ -3517,6 +3594,7 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
     digest = hashlib.sha256((frag + status + foot).encode("utf-8")).hexdigest()[:12]
     if meta is not None:
         meta["queued"] = queued
+        meta["activity"] = running_activity(rows) if busy else ""
     return digest, frag, status, foot, items, busy
 
 
@@ -4605,6 +4683,9 @@ class Handler(BaseHTTPRequestHandler):
             digest, frag, status, foot, items, busy = render(path, limit, show_thinking, show_tools, port, dark, sid, caps,
                                                               note=gone_note, lang=lang, meta=meta)
             queued = meta.get("queued", 0)
+            # 手机专属：「现在在干什么」那一行（工具/决策）。它不参与 digest —— 每次轮询
+            # 在 same 响应里也带上，客户端单独更新那个元素，转录没变就不重刷整页。
+            activity = meta.get("activity", "") if kind == "phone" else ""
             # A poll that changes nothing is the common case (idle window, or a long
             # agent turn). The full fragment is 14-26 KB and it used to cross the link
             # every tick - 1.4 MB/min from this machine's own access log, over a
@@ -4612,12 +4693,14 @@ class Handler(BaseHTTPRequestHandler):
             # still matches, nothing needs to travel but this.
             if (q.get("v") or [""])[0] == digest:
                 self._send(json.dumps({"v": digest, "same": True, "busy": busy,
-                                       "queued": queued, "spin": list(SPIN)}).encode("utf-8"),
+                                       "queued": queued, "activity": activity,
+                                       "spin": list(SPIN)}).encode("utf-8"),
                            "application/json; charset=utf-8", extra=extra)
                 return
             payload = json.dumps({"v": digest, "html": frag, "status": status, "foot": foot,
                                   "items": [{"k": k, "h": h} for k, h in items],
-                                  "busy": busy, "queued": queued, "spin": list(SPIN)},
+                                  "busy": busy, "queued": queued, "activity": activity,
+                                  "spin": list(SPIN)},
                                  ensure_ascii=False)
             self._send(payload.encode("utf-8"), "application/json; charset=utf-8", extra=extra)
             return
@@ -4766,6 +4849,7 @@ class Handler(BaseHTTPRequestHandler):
                             "qs": qs, "i18n": i18n,
                             "viewport": viewport_meta(kind),
                             "bodyclass": ' class="phone"' if kind == "phone" else "",
+                            "activity": '<div id="activity"></div>' if kind == "phone" else "",
                             "themecolor": theme_color(dark, kind)}).encode("utf-8"),
                    "text/html; charset=utf-8", extra=extra)
 

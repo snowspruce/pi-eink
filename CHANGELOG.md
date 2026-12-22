@@ -8,6 +8,18 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端执行中多一行「现在在干什么」**（仅移动端）：输入区下方一行等宽小字，超出省略号——
+  `▸ bash OLD=$(lsof …` 或 `▸ 先看看文件`（assistant 的 thinking/文本首行）。
+  - 取数：`running_activity(rows)` 从转录尾部往前找：最新一个**没有 toolResult** 的 toolCall 就是
+    正在跑的工具；没有则取最近一条 assistant 的 thinking/text 首行。`toolCall` 参数里优先取
+    `command/path/file/pattern/query/url`，都没有就取第一个字符串值；多个并行调用显示 `+N`。
+  - 仅手机：`<div id="activity">` 只对 `kind == "phone"` 输出（水墨屏连 DOM 都没有），样式只在
+    `PHONE_CSS`（夜 `#98989d` / 日 `#6c6c70`），`@media`、`mask` 之类都不涉及。
+  - 不参与 digest：`/data` 每次轮询（含 `same` 响应）都带 `activity` 字段，前端在早退之前更新
+    那个元素——转录没变就不重刷整页；空闲/无内容时返回空串，`#activity:empty { display:none }`。
+  - 测试 +4：`running_activity` 三个（挂起的工具、已完成的工具落到决策、还没产出为空）+
+    手机才有该元素/样式一条；viewer 356 tests OK。
+
 - **手机端「agent 正在执行」有了自己的样式**（只改 `PHONE_CSS` / `PHONE_DARK_CSS`，水墨屏那套一字未动）：
   - 转圈：`[-]` `[\]` `[|]` `[/]` 四帧 ASCII 是水墨屏的解法（只重绘两个字符）；手机上读起来就是坏掉的字符串。
     现在字形仍在 DOM（轮询照写），但用 `font-size: 0` 隐藏，改用 `::after` 的 **4×3 LED 点阵**：点阵本体是

@@ -379,6 +379,38 @@ class RenderPage(unittest.TestCase):
         finally:
             clean("--render2--")
 
+    # ---- 「现在在干什么」那一行（手机专用，不参与 digest） -------------------
+    def test_running_activity_shows_the_pending_tool(self):
+        rows = [
+            {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "go"}]}},
+            {"type": "message", "message": {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "先看看文件"},
+                {"type": "toolCall", "id": "c1", "name": "bash",
+                 "arguments": {"command": "ls -la /tmp"}}]}},
+        ]
+        line = server.running_activity(rows)
+        self.assertTrue(line.startswith("\u25b8 "), line)
+        self.assertIn("bash", line)
+        self.assertIn("ls -la /tmp", line)
+
+    def test_running_activity_skips_a_finished_tool_for_the_decision(self):
+        rows = [
+            {"type": "message", "message": {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "先看看文件"},
+                {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}]}},
+            {"type": "message", "message": {"role": "toolResult", "toolName": "bash",
+                                            "toolCallId": "c1",
+                                            "content": [{"type": "text", "text": "ok"}]}},
+        ]
+        line = server.running_activity(rows)
+        self.assertIn("先看看文件", line)
+        self.assertNotIn("bash", line)
+
+    def test_running_activity_is_empty_when_nothing_was_produced_yet(self):
+        rows = [{"type": "message", "message": {"role": "user",
+                                                "content": [{"type": "text", "text": "go"}]}}]
+        self.assertEqual(server.running_activity(rows), "")
+
     def test_note_is_rendered_inside_the_fragment(self):
         _d, frag, _s, _f, items, _b = server.render(self.path, 20, False, False,
                                                     note="会话 deadbeef 已不可用")
