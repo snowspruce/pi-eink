@@ -8,6 +8,11 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机点阵指示器改成无缝循环扫描**：原来是一条 `linear-gradient` mask 从 mask-position 0% 走到 100% 再
+  跳回 0%——扫到右边突然从左边重来，看着像左右闪。改成 `repeating-linear-gradient`（周期 20px = 点阵宽）
+  + `mask-size: 20px 100%`，动画走一个周期（0 → 20px，1.6s），末帧与首帧相同 → 高亮列从最右出去、
+  下一列从最左进来，循环无接缝；`pieink-glow` 呼吸幅度也收小（0.88↔1，3.2s）。
+
 - **手机端执行中指示的 iOS 兼容性修补**：点阵之前用 `radial-gradient(currentColor 1.35px, transparent 1.6px)`
   两个错开的色标，iOS Safari 会在中间插值 → 圆点变空心/发虚看不见；伪元素渐变里的 `currentColor`
   也是老 WebKit 的坑。改成色标贴死 `radial-gradient(#0b57d0 0, #0b57d0 1.3px, transparent 1.3px)`

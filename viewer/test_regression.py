@@ -209,7 +209,9 @@ class Readability(unittest.TestCase):
         self.assertIn("content: \"\"", rule)
         self.assertIn("radial-gradient(#0b57d0 0, #0b57d0 1.3px, transparent 1.3px)", rule)  # 点阵本体（色标贴死）
         self.assertNotIn("currentColor", rule)                       # 老 WebKit 伪元素渐变坑
-        self.assertIn("mask-image: linear-gradient", rule)           # 扫过的那道光
+        self.assertIn("mask-image: repeating-linear-gradient", rule)  # 循环无接缝的扫描列
+        self.assertIn("-webkit-mask-size: 20px 100%", rule)           # 周期 = 点阵宽 20px
+        self.assertIn("-webkit-mask-position: 20px 0", server.PHONE_CSS)  # 走满一个周期 → 首尾相接
         self.assertIn("background-size: 5px 4.5px", rule)            # 4 列 × 3 行
         self.assertIn("pieink-glow", rule)                           # 不依赖 mask 的兜底动画
         self.assertIn("radial-gradient(#e8f0fe", server.PHONE_DARK_CSS)   # 夜间点阵自己的颜色

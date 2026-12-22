@@ -2197,19 +2197,22 @@ body { line-height: 1.6; -webkit-tap-highlight-color: transparent; }
      是老 WebKit 的已知坑。颜色在两套表里各写一遍。 */
   background-image: radial-gradient(#0b57d0 0, #0b57d0 1.3px, transparent 1.3px);
   background-size: 5px 4.5px;
-  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 25%, #000 47%, #000 53%, rgba(0,0,0,.12) 75%, rgba(0,0,0,.12) 100%);
-  mask-image: linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 25%, #000 47%, #000 53%, rgba(0,0,0,.12) 75%, rgba(0,0,0,.12) 100%);
-  -webkit-mask-size: 200% 100%; mask-size: 200% 100%;
-  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-  -webkit-animation: pieink-scan 1.2s linear infinite, pieink-glow 2.4s ease-in-out infinite;
-  animation: pieink-scan 1.2s linear infinite, pieink-glow 2.4s ease-in-out infinite;
+  /* 高亮列用「一个周期的重复渐变」做 mask（周期 20px = 点阵宽度）：动画只走一个周期，
+     末帧和首帧一模一样，扫描列从最右出去、下一列从最左进来 —— 无接缝的循环。
+     以前是一整条 linear-gradient 从 0% 划到 100% 再跳回去，看上去就是左右闪一下。 */
+  -webkit-mask-image: repeating-linear-gradient(90deg, rgba(0,0,0,.16) 0px, rgba(0,0,0,.16) 5px, #000 9px, #000 11px, rgba(0,0,0,.16) 15px, rgba(0,0,0,.16) 20px);
+  mask-image: repeating-linear-gradient(90deg, rgba(0,0,0,.16) 0px, rgba(0,0,0,.16) 5px, #000 9px, #000 11px, rgba(0,0,0,.16) 15px, rgba(0,0,0,.16) 20px);
+  -webkit-mask-size: 20px 100%; mask-size: 20px 100%;
+  -webkit-mask-repeat: repeat; mask-repeat: repeat;
+  -webkit-animation: pieink-scan 1.6s linear infinite, pieink-glow 3.2s ease-in-out infinite;
+  animation: pieink-scan 1.6s linear infinite, pieink-glow 3.2s ease-in-out infinite;
 }
 @keyframes pieink-scan {
-  0% { -webkit-mask-position: 0% 0; mask-position: 0% 0; }
-  100% { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+  0% { -webkit-mask-position: 0px 0; mask-position: 0px 0; }
+  100% { -webkit-mask-position: 20px 0; mask-position: 20px 0; }
 }
-/* 兜底动画：整个点阵轻微呼吸。即使引擎不认 mask-position 的动画，点阵也还是在动。 */
-@keyframes pieink-glow { 0%, 100% { opacity: .78; } 50% { opacity: 1; } }
+/* 兜底动画：整个点阵轻微呼吸（幅度很小，不抢扫描列的戏）。引擎不认 mask 动画时点阵也还在动。 */
+@keyframes pieink-glow { 0%, 100% { opacity: .88; } 50% { opacity: 1; } }
 /* the badge of the turn that is still running: tinted, so "which card is working" is
    answered by colour and not only by the dot. :has() is ignored by an engine that
    does not know it - the dot still says it. */
