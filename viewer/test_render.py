@@ -432,6 +432,45 @@ class RenderPage(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(server._wf_elapsed(first), "00:10")
 
+    def test_workflow_phase_is_not_marked_done_while_agents_are_queued_or_absent(self):
+        """queued / 还没起 agent 的 phase 不能显示 ✓（曾把 else 当成 completed）。"""
+        w = {"name": "wf", "state": "running", "phase": "P",
+             "history": [{"phase": "P", "after": 0}],
+             "agents": [{"label": "a", "state": "queued", "model": "", "tokens": 0, "cost": 0, "ms": 0}],
+             "tokens": 0, "cost": 0, "ms": 0}
+        html = server._wf_rich(w)
+        self.assertNotIn("\u2713", html)
+        self.assertIn("\u00b7 P \u00b7 0/1", html)
+        empty = dict(w, agents=[])
+        html0 = server._wf_rich(empty)
+        self.assertNotIn("\u2713", html0)
+        self.assertIn("\u00b7 P \u00b7 0/0", html0)
+
+    def test_workflow_text_is_escaped_and_bad_sid_is_ignored(self):
+        """state.json 里的名字/标签是不可信文本；sid 不能借 active_workflows 穿越路径。"""
+        wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "r1"
+        wdir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "workflowName": "<img src=x onerror=alert(1)>", "state": "running", "phase": "P<1>",
+            "phaseHistory": [{"phase": "P<1>", "after": 0}],
+            "agents": [{"label": "<script>alert(2)</script>", "state": "running",
+                        "model": {"model": "m<x>", "thinking": "high"},
+                        "accounting": {"input": 1, "output": 1, "cost": 0}}],
+            "usage": {"tokens": 2, "costUsd": 0, "durationMs": 1000},
+        }
+        try:
+            (wdir / "state.json").write_text(json.dumps(payload))
+            _d, frag, *_ = server.render(self.path, 20, False, False, sid=SID, kind="phone")
+            self.assertNotIn("<img src=x", frag)
+            self.assertNotIn("<script>alert(2)", frag)
+            self.assertNotIn("m<x>", frag)
+            self.assertIn("&lt;script&gt;", frag)
+            # 穿越路径的 sid 不进入文件系统
+            self.assertEqual(server.active_workflows("../../../../tmp"), [])
+            self.assertEqual(server.active_workflows("proj/../x"), [])
+        finally:
+            shutil.rmtree(wdir.parents[4], ignore_errors=True)
+
     def test_running_workflows_show_as_a_card_and_finish_disappears(self):
         """pi-extensible-workflows 在后台跑时 agent 是空闲的，只看 busy 就永远看不到它。"""
         wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "r1"

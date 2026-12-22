@@ -3629,7 +3629,9 @@ def active_workflows(sid: str) -> list:
     数据来自它写的 state.json（projects/<proj>/sessions/<sid>/runs/<run>/state.json），
     读不到/解析失败就当没有——这只是额外展示，不该让页面 500。
     """
-    if not sid:
+    # 调用方（resolve_view → session_selected）已把 sid 校成真实 session；这里再做一道
+    # 纵深防御：sid 会直接拼进路径，含分隔符/.. 的一律不认。
+    if not sid or "/" in sid or "\\" in sid or ".." in sid:
         return []
     out = []
     try:
@@ -3717,8 +3719,11 @@ def _wf_rich(w: dict) -> str:
             pstate = "running"
         elif any(a["state"] in ("failed", "budget_exhausted") for a in ags):
             pstate = "failed"
-        else:
+        elif ags and all(a["state"] in _WORKFLOW_SETTLED for a in ags):
             pstate = "completed"
+        else:
+            # queued / awaiting_input / 还没有 agent：不能标成已完成（会显示 ✓）
+            pstate = "pending"
         rows.append(_wf_row(
             "wf-phase" + (" wf-cur" if (last and pstate == "running") else ""),
             "%s %s %s \u00b7 %s/%s" % ("\u2570\u2500" if last else "\u251c\u2500",
@@ -3827,6 +3832,8 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
         out.append(("gone", '<div class="msg"><span class="role tool">%s</span>'
                             '<div class="body dim">%s</div></div>'
                             % (esc(tr("note_label", lang)), esc(note))))
+    # 只有手机出 phase 树：.wf-row / .wf-dots 的样式只写在 PHONE_CSS / PHONE_DARK_CSS 里，
+    # 别的设备看到的是 workflow_html 的一行文字版。
     wf = workflow_html(sid, lang, rich=(kind == "phone")) if caps == "full" else ""
     if wf:
         out.append(("workflow", wf))

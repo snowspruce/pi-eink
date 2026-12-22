@@ -147,6 +147,14 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **workflow phase 状态误判**：`_wf_rich` 的 phase 标记只判 running/failed，其余一律 ✓ completed
+  → 排队中的 agent（state=queued）或刚启动还没有 agent 的 phase 都显示成已完成（`⠿ x · 0/1` 配
+  `╰─ ✓ P · 0/1`）。现在只有该 phase 的 agent 全部 settled 才 ✓，否则 `·` pending。
+  新增测试（queued / 空 agents 不得出现 ✓）；突变回 completed 该测试红。
+- **workflow 文本转义 + sid 纵深防御**：新增测试锁住 workflowName / label / phase / model 里的
+  `<img onerror>`、`<script>` 必须被 esc；`active_workflows()` 自己拒绝含 `/`、`\`、`..` 的 sid
+  （上游 resolve_view 已校验，这里补一道）。viewer 361 tests OK，根目录 npm test 81 pass。
+
 - **「状态」按钮点了只回一句「已发送」，状态页从来出不来。** 两个独立原因：
   1. SHELL 的 `submit` 处理器用 `/status$/` 判断“状态自己有大页面”，可每个表单 action 都带
      `?s=<sid>`，锚定正则永远匹配不上 → 被当成普通 XHR 发出 → bridge 的 HTML 被 `JSON.parse`

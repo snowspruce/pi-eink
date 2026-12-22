@@ -1,8 +1,7 @@
 # Ruff config for the Python viewer.
 #
-# pi-lens (and `ruff check`) pick this file up instead of pi-lens' bundled defaults
-# as soon as it exists, so what follows is the rule set this project actually agrees
-# on. Same families as those defaults (E W F I B UP SIM C4 PIE S) with the rules
+# `ruff check` picks this file up as soon as it exists, so what follows is the rule
+# set this project actually agrees on (E W F I B UP SIM C4 PIE S) with the rules
 # whose findings were ALL deliberate here turned off - each with the reason, so a new
 # disagreement gets argued here instead of being silenced ad hoc in the source.
 #
