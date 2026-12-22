@@ -3426,6 +3426,9 @@ def running_activity(rows: list) -> str:
             if isinstance(cid, str) and cid:
                 done.add(cid)
             continue
+        if role == "user":
+            # 当前这一轮还没产出：不能拿上一轮的 thinking/文本冒充当下「在干什么」
+            return ""
         if role != "assistant":
             continue
         content = mm.get("content")

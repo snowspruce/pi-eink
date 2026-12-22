@@ -406,6 +406,16 @@ class RenderPage(unittest.TestCase):
         self.assertIn("先看看文件", line)
         self.assertNotIn("bash", line)
 
+    def test_running_activity_does_not_leak_the_previous_turn(self):
+        # 新消息刚发出去、本轮 assistant 还没产出：不能把上一轮的思考当成「现在」
+        rows = [
+            {"type": "message", "message": {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "上一轮的思考"}]}},
+            {"type": "message", "message": {"role": "user",
+                                            "content": [{"type": "text", "text": "新一轮问题"}]}},
+        ]
+        self.assertEqual(server.running_activity(rows), "")
+
     def test_running_activity_is_empty_when_nothing_was_produced_yet(self):
         rows = [{"type": "message", "message": {"role": "user",
                                                 "content": [{"type": "text", "text": "go"}]}}]
