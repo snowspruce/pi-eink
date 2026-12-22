@@ -1,0 +1,58 @@
+# Ruff config for the Python viewer.
+#
+# pi-lens (and `ruff check`) pick this file up instead of pi-lens' bundled defaults
+# as soon as it exists, so what follows is the rule set this project actually agrees
+# on. Same families as those defaults (E W F I B UP SIM C4 PIE S) with the rules
+# whose findings were ALL deliberate here turned off - each with the reason, so a new
+# disagreement gets argued here instead of being silenced ad hoc in the source.
+#
+# Run: ruff check viewer/
+
+line-length = 88
+
+[lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes: undefined names, unused imports
+  "I",    # isort
+  "B",    # flake8-bugbear
+  "UP",   # pyupgrade
+  "SIM",  # flake8-simplify
+  "C4",   # flake8-comprehensions
+  "PIE",  # flake8-pie
+  "S",    # flake8-bandit
+]
+
+ignore = [
+  "E501",   # line length: the formatter's job
+  "B008",   # call in default argument
+  "SIM108", # ternary: readability is subjective
+  "S101",   # assert: idiomatic in tests, and nothing here runs under `python -O`
+
+  # Percent-formatting (UP031). server.py builds its HTML from `%`-templates
+  # (`SHELL % {...}`, `'<a href="/?s=%s">%s</a>' % (…, …)`) and the whole file is
+  # written that way; 170 f-string conversions would be a diff nobody can review
+  # against a formatting style that has not caused a single bug here.
+  "UP031",
+
+  # try/except pass|continue (S110, S112, SIM105). Every hit is a best-effort path
+  # whose failure must not break the request: a stale bridges.json entry, an
+  # unreadable allow_ips, a bridge that is not answering. They are awaited and
+  # tested through their effects; logging them would only add noise to a log the
+  # device reads over a 250ms/12%-loss link.
+  "S110",
+  "S112",
+  "SIM105",
+
+  # Bind all interfaces (S104). EINK_BIND defaults to 0.0.0.0 on purpose: the page is
+  # meant to be reached from the phone and the Kindle. The gate is the credential
+  # layer (token cookie + PIN + optional TOTP + TLS terminator), not the bind
+  # address, and EINK_BIND=127.0.0.1 narrows it for anyone who wants that instead.
+  "S104",
+]
+
+[lint.per-file-ignores]
+# Test fixtures name fixed /tmp paths and constant tokens on purpose (they are
+# compared, never written to the real /tmp, and never a credential).
+"viewer/test_*.py" = ["S105", "S106", "S108"]

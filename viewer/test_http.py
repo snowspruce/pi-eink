@@ -16,13 +16,13 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-import test_server as base  # noqa: E402  (sets up the temp HOME first)
 import threading
-import types
-import urllib.parse
 import unittest
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
+
+import test_server as base  # noqa: E402  (sets up the temp HOME first)
 
 server = base.server
 TOKEN = "a" * 32
@@ -39,7 +39,7 @@ class FakeBridge(BaseHTTPRequestHandler):
     # real bridge (the browser posts that form natively).
     ctypes: dict = {}
 
-    def log_message(self, *_args):
+    def log_message(self, format, *args):
         pass
 
     reply_status = 200
@@ -310,7 +310,7 @@ class FullNetwork(unittest.TestCase):
         self.assertIn("s=" + dead, seen.get("Location", ""))
 
     def test_resume_refuses_a_session_with_no_file(self):
-        with mock.patch.object(server, "session_index", lambda: {}):
+        with mock.patch.object(server, "session_index", dict):
             status, data = request(self.viewer.port, "/act/resume?s=nope", "POST",
                                    accept="application/json")
         self.assertEqual(status, 404, data[:200])
@@ -363,7 +363,7 @@ class FullNetwork(unittest.TestCase):
         totp = pathlib.Path(base.HOME) / ".pi/eink/totp"
         totp.write_text("JBSWY3DPEHPK3PXP")
         saved = server.TOTP_FILE
-        server.TOTP_FILE = totp
+        server.TOTP_FILE = totp   # type: ignore[attr-defined]  # runtime seam, set at import
         try:
             seen = {}
             status, body = request(self.viewer.port, "/?k=" + TOKEN, cookie=False, out=seen)
@@ -371,7 +371,7 @@ class FullNetwork(unittest.TestCase):
             self.assertIn("Set-Cookie", seen, "the token cookie must survive the OTP page")
             self.assertIn("6", body.decode("utf-8", "replace"))   # the code form
         finally:
-            server.TOTP_FILE = saved
+            server.TOTP_FILE = saved   # type: ignore[attr-defined]
             totp.unlink(missing_ok=True)
 
     def test_the_session_list_is_this_project_only(self):
@@ -421,6 +421,14 @@ class FullNetwork(unittest.TestCase):
         server.SESSION_META_CACHE.pop("last:" + str(f), None)
         self.assertEqual(server.session_last_user(f), "the new question")
 
+    def test_a_one_shot_font_link_sets_its_cookie(self):
+        """/?fs=19 used to raise NameError: `extra` is only built by _authorized, which
+        runs *after* the query was parsed, so the string-font path 500'd on every hit."""
+        seen = {}
+        status, data = request(self.viewer.port, "/?fs=19", out=seen)
+        self.assertIn(status, (200, 303), data[:200])
+        self.assertIn("piefs=19", seen.get("Set-Cookie", ""))
+
     def test_the_font_size_is_a_button_not_a_hidden_parameter(self):
         """/fs?d=+2 sets the size and comes back to the session; the page then renders
         with it (18px was too small on this panel, but a query string nobody can reach is
@@ -450,7 +458,8 @@ class FullNetwork(unittest.TestCase):
     def test_whois_proves_it_knows_the_token(self):
         """A rogue host on the LAN can answer /whois too, and the device attaches its
         token to whatever it finds: the reply has to carry proof, not just a claim."""
-        import hashlib, hmac
+        import hashlib
+        import hmac
         nonce = "abc123"
         status, data = request(self.viewer.port, "/whois?n=" + nonce, cookie=False)
         self.assertEqual(status, 200)
@@ -653,7 +662,7 @@ class PerPageSession(unittest.TestCase):
                 json.dumps({"type": "session", "id": sid, "cwd": cwd}) + "\n")
         self.addCleanup(shutil.rmtree, folder, True)
         self.addCleanup(mock.patch.stopall)
-        mock.patch.object(server, "live_bridges", lambda: {}).start()
+        mock.patch.object(server, "live_bridges", dict).start()
         mock.patch.object(server, "caps_for", lambda _h: "full").start()
 
     def test_the_shell_polls_the_session_it_shows(self):
@@ -719,7 +728,7 @@ class PerPageSession(unittest.TestCase):
         self.assertIn('href="/?s=%s"' % self.B, head)
 
 
-class OlderBridge(QueuePage.__mro__[1] if False else unittest.TestCase):
+class OlderBridge(unittest.TestCase):
     """A viewer that is newer than the bridge it drives.
 
     That is the normal state right after an upgrade: the viewer is restarted, each pi
@@ -756,7 +765,7 @@ class OlderBridge(QueuePage.__mro__[1] if False else unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
         mock.patch.object(server, "caps_for", lambda _h: "full").start()
         mock.patch.object(server, "bridge_port_for", lambda _sid: self.bridge_port).start()
-        mock.patch.object(server, "live_bridges", lambda: {}).start()
+        mock.patch.object(server, "live_bridges", dict).start()
 
     def test_the_footer_does_not_offer_a_queue_the_bridge_cannot_serve(self):
         status, data = request(self.viewer.port, "/data?s=" + self.SID)
@@ -828,7 +837,7 @@ class QueuePage(unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
         mock.patch.object(server, "caps_for", lambda _h: "full").start()
         mock.patch.object(server, "bridge_port_for", lambda _sid: self.bridge_port).start()
-        mock.patch.object(server, "live_bridges", lambda: {}).start()
+        mock.patch.object(server, "live_bridges", dict).start()
 
     def test_the_new_session_page_offers_directories(self):
         root = pathlib.Path(tempfile.mkdtemp(prefix="eink-projects-"))
@@ -1304,12 +1313,12 @@ class SecondFactor(unittest.TestCase):
     def test_page_asks_for_the_code_instead_of_rendering(self):
         status, data, _h = self._req("/")
         self.assertEqual(status, 200)
-        self.assertIn("动态码".encode("utf-8"), data)
+        self.assertIn("动态码".encode(), data)
 
     def test_wrong_code_is_refused(self):
         status, data, _h = self._req("/otp", "POST", "c=000000")
         self.assertEqual(status, 403)
-        self.assertIn("动态码".encode("utf-8"), data)
+        self.assertIn("动态码".encode(), data)
 
     def test_correct_code_opens_the_page(self):
         code = server.totp_code(self.secret)
@@ -1323,7 +1332,7 @@ class SecondFactor(unittest.TestCase):
         # "/" without ?s= answers 303 (it pins the session id into the URL)
         status, data, _h = self._req("/", otp=otp)
         self.assertIn(status, (200, 303))
-        self.assertNotIn("动态码".encode("utf-8"), data)
+        self.assertNotIn("动态码".encode(), data)
 
     def test_otp_cookie_alone_does_not_replace_the_password(self):
         code = server.totp_code(self.secret)
@@ -1339,7 +1348,7 @@ class SecondFactor(unittest.TestCase):
         status, data, _h = self._req("/", otp=otp, cookie=False, header_token=TOKEN)
         # 303 on a first visit with no ?s=: the page pins the session id into the URL
         self.assertIn(status, (200, 303))
-        self.assertNotIn("动态码".encode("utf-8"), data)
+        self.assertNotIn("动态码".encode(), data)
 
     def test_session_survives_a_restart(self):
         """A viewer restart used to invalidate every 2FA session, so each device had
@@ -1529,7 +1538,7 @@ class EndpointPages(unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
         self.addCleanup(server.VIEW_FILE.unlink, missing_ok=True)
         self.addCleanup(server.DIAG_LOG.unlink, missing_ok=True)
-        server._DIAG_SEEN = None
+        server._DIAG_SEEN = None   # type: ignore[attr-defined]  # runtime seam, reset per test
         server._DIAG_SEEN_TIME.clear() if hasattr(server, "_DIAG_SEEN_TIME") else None
         mock.patch.object(server, "caps_for", lambda _h: "full").start()
         mock.patch.object(server, "bridge_port_for", lambda _sid: 0).start()
@@ -1548,7 +1557,7 @@ class EndpointPages(unittest.TestCase):
         for _ in range(3):
             status, data = request(self.viewer.port, "/diag?ev=tap&a=%2Fact%2Fsay")
             self.assertEqual(status, 200)
-        self.assertEqual(data, b"ok")
+            self.assertEqual(data, b"ok")
         log = server.DIAG_LOG.read_text()
         self.assertEqual(log.count("ev=tap"), 1)      # the same beacon is deduped
 
@@ -1613,7 +1622,7 @@ class EndpointPages(unittest.TestCase):
         FakeBridge.reply_body = b'{"ok": true, "msg": "fake bridge"}'
         FakeBridge.reply_headers = []
         FakeBridge.reply_status = 403
-        FakeBridge.reply_body = '{"ok": false, "msg": "not in the allow list"}'.encode()
+        FakeBridge.reply_body = b'{"ok": false, "msg": "not in the allow list"}'
         FakeBridge.reply_headers = []
         seen = {}
         with mock.patch.object(server, "bridge_port_for", lambda _sid: port):

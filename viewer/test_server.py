@@ -40,6 +40,7 @@ sessions.mkdir(parents=True)
     ]) + "\n")
 
 spec = importlib.util.spec_from_file_location("eink_server", pathlib.Path(__file__).resolve().parent / "server.py")
+assert spec is not None and spec.loader is not None
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 
@@ -130,7 +131,9 @@ class Discovery(unittest.TestCase):
             self.assertEqual(server.discovery_answer(junk, 8000), b"", junk)
 
     def test_the_loop_replies_on_the_wire(self):
-        import socket, struct, threading, time
+        import socket
+        import threading
+        import time
         port = 18099
         threading.Thread(target=server.discovery_loop, args=(port, 8000), daemon=True).start()
         time.sleep(0.3)
@@ -571,7 +574,7 @@ class NoPinMode(unittest.TestCase):
 
     def setUp(self):
         self._old = server.NO_PIN
-        server.NO_PIN = True
+        server.NO_PIN = True   # type: ignore[attr-defined]
         self.addCleanup(setattr, server, "NO_PIN", self._old)
 
     def test_readonly_page_has_no_pin_form(self):

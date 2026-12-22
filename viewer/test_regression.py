@@ -143,6 +143,10 @@ class Readability(unittest.TestCase):
         ("PHONE_CSS", "#bar a", "color", "page_light", 4.5),
         ("PHONE_CSS", ".role.assistant", "color", "background", 4.5),
         ("PHONE_CSS", ".role.user", "color", "background", 4.5),
+        ("PHONE_CSS", ".msg .mono.dim", "color", "background", 4.5),
+        ("PHONE_DARK_CSS", ".msg .mono.dim", "color", "background", 4.5),
+        ("PHONE_CSS", ".role.assistant:has(.spin)", "color", "background", 4.5),
+        ("PHONE_DARK_CSS", ".role.assistant:has(.spin)", "color", "background", 4.5),
     ]
 
     def _bg(self, table: str, css: str, selector: str, prop: str, fallback: str) -> str:
@@ -194,6 +198,24 @@ class Readability(unittest.TestCase):
     def test_the_acts_row_wraps_on_a_phone_and_not_on_the_kindle(self):
         self.assertIn("white-space: normal", _rule(server.PHONE_CSS, "#acts"))
         self.assertIn("white-space: nowrap", _rule(server.CSS, "#acts"))
+
+    def test_the_running_indicator_is_a_pulsing_dot_on_a_phone_only(self):
+        """执行中的转圈是给水墨屏的：4 帧 ASCII 文字每 700ms 重写两个字符。
+        手机上这串字读起来就是坏掉的文本，所以 phones 隐藏字形、改用 CSS 圆点；
+        水墨屏那边一个动画也不能有（持续重绘 = 持续耗电）。"""
+        self.assertIn("@keyframes pieink-pulse", server.PHONE_CSS)
+        self.assertIn(".spin { font-size: 0; }", server.PHONE_CSS)
+        self.assertIn("content: \"\"", _rule(server.PHONE_CSS, ".spin::after"))
+        for sheet in (server.CSS, server.DARK_CSS):
+            self.assertNotIn("pieink-pulse", sheet)
+            self.assertNotIn(".spin", sheet)
+
+    def test_phone_badges_are_not_shouted_and_trace_lines_are_cards(self):
+        # e-ink 需要全大写+大字距在 511px 上看清；手机上那就只是噪声
+        self.assertIn("text-transform: none", _rule(server.PHONE_CSS, ".role"))
+        # 执行中大多数新行是工具调用/思考：墨水屏是左黑线的 Courier 块，手机上是卡片
+        self.assertIn("border-radius: 8px", _rule(server.PHONE_CSS, ".msg .mono"))
+        self.assertIn("border-left: 0", _rule(server.PHONE_CSS, ".msg .mono"))
 
 
 # ------------------------------------------------- 3. 页面骨架与协议形状
@@ -283,7 +305,9 @@ class PageContract(unittest.TestCase):
         seen = {}
         ht.request(self.viewer.port, "/fs?d=999", out=seen)
         cookie = seen.get("Set-Cookie", "")
-        value = int(re.search(r"piefs=(\d+)", cookie).group(1))
+        hit = re.search(r"piefs=(\d+)", cookie)
+        assert hit is not None, cookie
+        value = int(hit.group(1))
         self.assertLessEqual(value, 48)
         self.assertGreaterEqual(value, 10)
 
@@ -357,12 +381,12 @@ class PageContract(unittest.TestCase):
     def test_the_queue_count_reaches_the_client_and_moves_the_digest(self):
         """排队中（N）在页脚里。digest 以前只算 frag+status，只改队列条数时客户端收到
         same:true，页脚一直是旧数字（看上去就是排队没生效）。"""
-        ht.FakeBridge.routes = {"/state": '{"idle": false, "pending": false, "queued": 0}'.encode()}
+        ht.FakeBridge.routes = {"/state": b'{"idle": false, "pending": false, "queued": 0}'}
         self.addCleanup(setattr, ht.FakeBridge, "routes", {})
         _st, d0 = ht.request(self.viewer.port, "/data?s=" + SID, ua=IPHONE_UA)
         j0 = json.loads(d0)
         self.assertEqual(j0["queued"], 0)
-        ht.FakeBridge.routes = {"/state": '{"idle": false, "pending": false, "queued": 2}'.encode()}
+        ht.FakeBridge.routes = {"/state": b'{"idle": false, "pending": false, "queued": 2}'}
         _st, d1 = ht.request(self.viewer.port, "/data?s=" + SID + "&v=" + j0["v"], ua=IPHONE_UA)
         j1 = json.loads(d1)
         self.assertEqual(j1["queued"], 2)

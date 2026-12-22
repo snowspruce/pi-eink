@@ -8,6 +8,34 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端「agent 正在执行」有了自己的样式**（只改 `PHONE_CSS` / `PHONE_DARK_CSS`，水墨屏那套一字未动）：
+  - 转圈：`[-]` `[\]` `[|]` `[/]` 四帧 ASCII 是水墨屏的解法（只重绘两个字符）；手机上读起来就是抔掉的字符串。
+    现在字形仍在 DOM（轮询照写），但用 `font-size: 0` 隐藏，改用 `::after` 的 CSS 圆点脉冲
+    （`@keyframes pieink-pulse`）；顺手让 `spinTick()` 在 phone 上直接返回，不再每 700ms 改写看不见的字。
+  - 正在跑的那张卡片：`.role.assistant:has(.spin)` 染成淡蓝（夜问 #16406e），"哪张卡在跑"不只靠小点。
+    `:has()` 不认识的引擎忽略整条规则，回头还有圆点。
+  - 工具调用 / thinking 行（执行中新增内容的大头）：墨水屏是 5px 左黑线的 Courier 块，
+    手机上改成圆角浅底卡片（夜问 #242426），`.toolname` 加粗提亮。
+  - 徒标不再全大写（`text-transform: none`）——全大写 + 大字距是 511px 水墨屏的读法。
+  - 契约测试 +3（手机才有脉冲动画且水墨屏无动画、徒标/迹线样式、新配色的 WCAG AA 对比度）。
+
+- **pi-lens / ruff / pyright 清到底**（server.py 从 231 降到 0）：
+  - 真 bug 两处：
+    - `GET /?fs=19` 的 `extra` 在 `_authorized` 之前被读 → NameError（那页 500）；改为鉴权后再拼 cookie，
+      并补了一条回归测试 `test_a_one_shot_font_link_sets_its_cookie`。
+    - `session_last_user` 遇到 `"content": null` 的用户消息会 TypeError（整页 500）→ 改成 `content or []`。
+  - 其它代码修复：未使用的 `subprocess` 导入、`l` 变量名（×3）、`flush_para` 闭包在循环里重定义（改成传参）、
+    `_token_ok_for` 直接 `return bool(...)`、sha1→sha256、`log_message` 签名对齐基类、
+    `_do_post` 里局部变量 `back` 遮住同名函数（改名 `back_to`）、无路径时 `render(None)` 的类型标注、
+    被解包为 None 的几处路径参数，以及测试里的 `monkeypatch` 属性赋值与 `re.search(...).group()` 空值检查。
+  - 新增 `ruff.toml`（项目级）： pi-lens 发现项目配置后用它而不再用自带默认值。
+    规则集不变（E W F I B UP SIM C4 PIE S），只关掉本仓库已被确认是故意的五类：
+    `UP031`（全文件用 `%` 拼 HTML，170 处 f-string 改造换不来任何 bug）、
+    `S110`/`S112`/`SIM105`（成败两可的 best-effort 路径，已用行为测住）、
+    `S104`（默认绑 `0.0.0.0` 是设计，门禁在 token+PIN+TOTP+TLS 而不是绑定地址）。
+  - 5 处 `urllib.request.Request` 加了行内 `# noqa: S310`（都是 `http://127.0.0.1:<int port>`）。
+  - 结果：`ruff check viewer/` 全绿、`pyright viewer/*.py` 0 error。
+
 - **手机端 slash 有实时候选了（两层）**：输入框以 `/` 开头时防抖 250ms 问一次，候选区画在输入框正上方，点一下就回填。
   - 命令名：`/mo` → `/model` 等。来源是 bridge 的 `/suggest`（新增，仅本机转发，与 `/state`、`/queue` 同门）：
     bridge 自己真能执行的白名单（`/model /reload /compact /quit`）

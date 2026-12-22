@@ -465,7 +465,7 @@ class SessionPicker(unittest.TestCase):
         self.assertIn("运行中", html)
 
     def test_empty_state_says_so(self):
-        with mock.patch.object(server, "live_bridges", lambda: {}), \
+        with mock.patch.object(server, "live_bridges", dict), \
              mock.patch.object(server, "SESSIONS", pathlib.Path("/nonexistent")):
             html = server.sessions_html("en")
         self.assertIn("(no sessions)", html)
@@ -510,19 +510,23 @@ class SessionPicker(unittest.TestCase):
         (root / 'hey" onmouseover="alert(1)').mkdir()
         self.addCleanup(shutil.rmtree, root, True)
         with mock.patch.object(server, "PROJECT_ROOTS", [str(root)]), \
-             mock.patch.object(server, "live_bridges", lambda: {}), \
+             mock.patch.object(server, "live_bridges", dict), \
              mock.patch.object(server, "bridge_port_for", lambda _sid: 1), \
              mock.patch.object(server, "agent_state", lambda _p=0: {"idle": True, "spawn": True}), \
              mock.patch.object(server, "rendered_session_id", lambda: "some-session"):
             html = server.new_session_html("some-session")
-        tag = re.search(r'<input type="hidden" name="dir"[^>]*>', html).group(0)
+        hit = re.search(r'<input type="hidden" name="dir"[^>]*>', html)
+        assert hit is not None, html
+        tag = hit.group(0)
         self.assertIn("&quot;", tag)
         self.assertNotIn(' onmouseover="', tag)      # no live attribute
 
     def test_the_otp_page_escapes_its_session_field(self):
         # same class of bug, pre-auth surface: `s` comes straight from the URL
         html = server.otp_page('x" onfocus="alert(1)', False, "", "en")
-        tag = re.search(r'<input type="hidden" name="s"[^>]*>', html).group(0)
+        hit = re.search(r'<input type="hidden" name="s"[^>]*>', html)
+        assert hit is not None, html
+        tag = hit.group(0)
         self.assertIn("&quot;", tag)
         self.assertNotIn(' onfocus="', tag)
 
@@ -531,7 +535,7 @@ class SessionPicker(unittest.TestCase):
         (root / "alpha").mkdir()
         self.addCleanup(shutil.rmtree, root, True)
         with mock.patch.object(server, "PROJECT_ROOTS", [str(root)]), \
-             mock.patch.object(server, "live_bridges", lambda: {}), \
+             mock.patch.object(server, "live_bridges", dict), \
              mock.patch.object(server, "bridge_port_for", lambda _sid: 1), \
              mock.patch.object(server, "agent_state", lambda _p=0: {"idle": True, "spawn": False}), \
              mock.patch.object(server, "rendered_session_id", lambda: "some-session"):
@@ -541,7 +545,7 @@ class SessionPicker(unittest.TestCase):
 
     def test_the_new_session_page_explains_an_empty_list(self):
         with mock.patch.object(server, "PROJECT_ROOTS", ["/nonexistent-root"]), \
-             mock.patch.object(server, "live_bridges", lambda: {}), \
+             mock.patch.object(server, "live_bridges", dict), \
              mock.patch.object(server, "rendered_session_id", lambda: ""):
             html = server.new_session_html()
         self.assertIn("新会话只能建在", html)
@@ -557,7 +561,7 @@ class SessionPicker(unittest.TestCase):
         ])
         self.addCleanup(clean, "--picker--")
         self.assertTrue(path.exists())
-        with mock.patch.object(server, "live_bridges", lambda: {}):
+        with mock.patch.object(server, "live_bridges", dict):
             html = server.sessions_html()
         self.assertNotIn("transcript", html)
         self.assertNotIn("subagent log", html)
@@ -574,7 +578,7 @@ class SessionPicker(unittest.TestCase):
             {"type": "session", "id": unique, "cwd": "/tmp/picker"},
         ])
         self.addCleanup(clean, "--picker--")
-        with mock.patch.object(server, "live_bridges", lambda: {}):
+        with mock.patch.object(server, "live_bridges", dict):
             html = server.sessions_html()
         links = re.findall(r'href="/\?s=([^"]+)"', html)
         self.assertIn(unique, links)
@@ -606,7 +610,7 @@ class IndexMemo(unittest.TestCase):
 
         CountingPath.walks = 0
         self.walks = lambda: CountingPath.walks
-        server.SESSIONS = CountingPath(real)
+        server.SESSIONS = CountingPath(real)   # type: ignore[attr-defined]
         # the per-request memo is only cleared by the HTTP handlers; a test that opens a
         # request scope has to close it, or the next test gets a stale index
         self.addCleanup(setattr, server._INDEX_MEMO, "active", False)
@@ -931,12 +935,12 @@ class InfraHelpers(unittest.TestCase):
     def test_diag_seen_reads_the_log_once(self):
         saved = server.DIAG_LOG.read_text() if server.DIAG_LOG.exists() else None
         server.DIAG_LOG.write_text("12:00:00\tip=1.2.3.4\tev=x\nnot a beacon line\n")
-        server._DIAG_SEEN = None
+        server._DIAG_SEEN = None   # type: ignore[attr-defined]
         try:
             seen = server._diag_seen()
             self.assertIn("ip=1.2.3.4\tev=x", seen)
         finally:
-            server._DIAG_SEEN = None
+            server._DIAG_SEEN = None   # type: ignore[attr-defined]
             if saved is None:
                 server.DIAG_LOG.unlink(missing_ok=True)
             else:
@@ -1025,7 +1029,7 @@ class InfraHelpers(unittest.TestCase):
         p.write_text('{"type": "session"}\n')
         try:
             with mock.patch.dict(os.environ, {"PI_SESSION_FILE": str(p)}), \
-                 mock.patch.object(server, "live_bridges", lambda: {}), \
+                 mock.patch.object(server, "live_bridges", dict), \
                  mock.patch.object(server, "bridge_state", lambda: None):
                 self.assertEqual(server.newest_session(""), p)
         finally:
@@ -1036,7 +1040,7 @@ class InfraHelpers(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('{"type": "session"}\n')
         try:
-            with mock.patch.object(server, "live_bridges", lambda: {}), \
+            with mock.patch.object(server, "live_bridges", dict), \
                  mock.patch.object(server, "bridge_state",
                                    lambda: {"sessionFile": str(p), "port": 1, "pid": os.getpid()}):
                 self.assertEqual(server.newest_session(""), p)

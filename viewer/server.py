@@ -9,23 +9,22 @@ Env: PI_SESSION_FILE (default: newest *.jsonl under ~/.pi/agent/sessions)
 """
 
 import base64
+import datetime
 import hashlib
 import hmac
 import html
 import ipaddress
-import datetime
 import json
 import os
 import re
 import secrets
 import socket
-import subprocess
 import struct
 import threading
 import time
 import urllib.error
-import zlib
 import urllib.request
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit
@@ -233,7 +232,7 @@ _BLOCKED = {}  # ip -> unix time until which auth is refused
 _COOKIE_REFRESH = {}  # ip -> unix time the cookie was last re-issued
 # A pin login seeds a random secret here, never the token itself: the token
 # also authenticates install.sh and the bridge, and it survives a pin change.
-_PIN_SESSIONS = {}  # random per-session secret -> unix time it was minted
+_PIN_SESSIONS: dict[str, float] = {}  # random per-session secret -> unix time it was minted
 _PIN_LOCK = threading.Lock()
 # Devices allowed to use the page: ~/.pi/eink/uas, one substring per line.
 # A UA is trivially spoofable: this is a speed bump in front of the token, not a boundary.
@@ -243,8 +242,8 @@ def ua_allow_list() -> list:
     try:
         # same rule as the bridge: '#' starts a comment, so a commented-out UA is
         # not silently treated as an allowed substring
-        text = "\n".join(l.split("#", 1)[0] for l in UA_FILE.read_text().splitlines())
-        items = [l.strip().lower() for l in text.splitlines() if l.strip()]
+        text = "\n".join(ln.split("#", 1)[0] for ln in UA_FILE.read_text().splitlines())
+        items = [ln.strip().lower() for ln in text.splitlines() if ln.strip()]
         if items:
             return items
     except Exception:
@@ -528,7 +527,7 @@ def session_last_user(path: Path, chunk: int = 128 * 1024, budget: int = 1024 * 
                         continue
                     content = msg.get("content")
                     found = content if isinstance(content, str) else "".join(
-                        b.get("text", "") for b in content if isinstance(b, dict))
+                        b.get("text", "") for b in (content or []) if isinstance(b, dict))
                     break
                 if found:
                     text = " ".join(str(found).split())[:90]
@@ -746,8 +745,8 @@ def sessions_html(lang: str = "", sid: str = "", cwd: str = "") -> str:
             rows.append('<div class="sess"><a href="/?s=%s"><b>%s</b></a>'
                         '<div class="mono dim">%s \u00b7 %s</div>'
                         '<div class="body">%s</div></div>'
-                        % (quote(str(sid), safe=""), esc(when + "  " + (short_path(meta.get("cwd")) or "?")),
-                           esc(short_path(meta.get("cwd"))), esc(when),
+                        % (quote(str(sid), safe=""), esc(when + "  " + (short_path(str(meta.get("cwd") or "")) or "?")),
+                           esc(short_path(str(meta.get("cwd") or ""))), esc(when),
                            esc(last or meta.get("first") or tr("empty_value", lang))))
         shown += 1
         if shown >= 25:
@@ -1107,7 +1106,7 @@ def allow_entries() -> list:
     """Allowlist from ~/.pi/eink/allow_ips (one IP or CIDR per line), else the env default.
     A file makes "switch WiFi" a one-line edit instead of a code change."""
     try:
-        text = "\n".join(l.split("#", 1)[0] for l in ALLOW_FILE.read_text().splitlines())
+        text = "\n".join(ln.split("#", 1)[0] for ln in ALLOW_FILE.read_text().splitlines())
         items = [x.strip() for x in re.split(r"[\s,]+", text) if x.strip()]
         if items:
             return items
@@ -1454,9 +1453,7 @@ def _token_ok_for(url: str, request_host: str) -> bool:
         return True
     if re.match(r"^10\.", target) or re.match(r"^192\.168\.", target):
         return True
-    if re.match(r"^172\.(1[6-9]|2\d|3[01])\.", target):
-        return True
-    return False
+    return bool(re.match(r"^172\.(1[6-9]|2\d|3[01])\.", target))
 
 
 def device_kind(ua: str = "") -> str:
@@ -1668,7 +1665,7 @@ def bridge_queue(port: int = 0):
     if port <= 0:
         return None
     try:
-        req = urllib.request.Request("http://127.0.0.1:%d/queue" % port,
+        req = urllib.request.Request("http://127.0.0.1:%d/queue" % port,  # noqa: S310 - loopback bridge url, built here
                                      headers={"Cookie": "%s=%s" % (COOKIE, token()),
                                               "User-Agent": "viewer"})
         with _bridge_opener().open(req, timeout=2.0) as resp:
@@ -1685,7 +1682,7 @@ def agent_state(port: int = 0):
     if port <= 0:
         return None  # reading a session that has no bridge: never claim it is busy
     try:
-        req = urllib.request.Request("http://127.0.0.1:%d/state" % (port or bridge_port()),
+        req = urllib.request.Request("http://127.0.0.1:%d/state" % (port or bridge_port()),  # noqa: S310 - loopback bridge url, built here
                                      headers={"Cookie": "%s=%s" % (COOKIE, token()),
                                               "User-Agent": "viewer"})
         with _bridge_opener().open(req, timeout=1.0) as resp:
@@ -1706,7 +1703,7 @@ def bridge_suggest(port: int = 0, text: str = ""):
         return None
     try:
         url = "http://127.0.0.1:%d/suggest?%s" % (port, urlencode({"q": text}))
-        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),
+        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),  # noqa: S310 - loopback bridge url, built here
                                                     "User-Agent": "viewer"})
         with _bridge_opener().open(req, timeout=1.5) as resp:
             data = json.loads(resp.read())
@@ -2166,7 +2163,8 @@ body { line-height: 1.6; -webkit-tap-highlight-color: transparent; }
 #wrap { padding: 14px 16px calc(10px + env(safe-area-inset-bottom)); }
 .msg { margin: 0 0 18px 0; }
 .role {
-  font-size: 0.7em; font-weight: 600; letter-spacing: 0.06em;
+  font-size: 0.7em; font-weight: 600; letter-spacing: 0.02em;
+  text-transform: none;   /* the e-ink sheet shouts AGENT/TOOL: a 511px screen needs it */
   border: 0; border-radius: 6px; padding: 2px 9px; margin-bottom: 5px;
 }
 .role.user { background: #0066cc; color: #fff; }
@@ -2174,6 +2172,34 @@ body { line-height: 1.6; -webkit-tap-highlight-color: transparent; }
 .role.tool { background: transparent; color: #6c6c70; border: 1px dashed #c7c7cc; }
 .role.sys { background: transparent; color: #6c6c70; padding: 0; }
 .mono { font-size: 0.86em; line-height: 1.45; border-left: 3px solid #c7c7cc; padding-left: 10px; }
+/* ---- what the page shows WHILE the agent runs ----------------------------------
+   Everything below replaces an e-ink answer to an e-ink problem. */
+/* The ASCII frames ([-] [\\] [|] [/]) exist because a 4-frame text swap repaints two
+   glyphs instead of the whole card. On a phone they read as a broken string, so the
+   glyphs stay in the DOM - the poll keeps writing them - and are painted 0px wide;
+   a CSS dot pulses in their place. */
+.spin { font-size: 0; }
+.spin::after {
+  content: ""; display: inline-block; vertical-align: middle;
+  width: 7px; height: 7px; margin: 0 0 1px 6px; border-radius: 50%;
+  background: currentColor; opacity: .3;
+  animation: pieink-pulse 1.1s ease-in-out infinite;
+}
+@keyframes pieink-pulse { 0%, 100% { opacity: .2; } 50% { opacity: .9; } }
+/* the badge of the turn that is still running: tinted, so "which card is working" is
+   answered by colour and not only by the dot. :has() is ignored by an engine that
+   does not know it - the dot still says it. */
+.role.assistant:has(.spin) { background: #e7f0fb; color: #0b57d0; }
+/* Tool call and thinking lines are most of what appears while the agent runs. On e-ink
+   they are a Courier block behind a 5px black rule (that rule is a page gutter there);
+   on a phone they become a light card so a moving transcript stays scannable. */
+.msg .mono {
+  font-size: 0.8em; line-height: 1.5;
+  background: #f2f2f7; border-left: 0; border-radius: 8px;
+  padding: 6px 10px; margin: 0 0 8px 0;
+}
+.msg .mono.dim { background: #f2f2f7; color: #48484a; }
+.msg .toolname { font-weight: 600; color: #1c1c1e; }
 .dim { color: #6c6c70; }
 code { font-size: 0.88em; background: #ececf0; border-radius: 5px; padding: 1px 5px; }
 pre {
@@ -2281,6 +2307,10 @@ th { background: #2c2c2e; }
 blockquote { border-left-color: #48484a; color: #c7c7cc; }
 hr { border-top-color: #38383a; }
 .err { background: #3a2224; border-left-color: #ff453a; }
+.role.assistant:has(.spin) { background: #16406e; color: #e8f0fe; }
+.msg .mono { background: #242426; }
+.msg .mono.dim { background: #242426; color: #c7c7cc; }
+.msg .toolname { color: #ececf0; }
 #pending { border-color: #38383a; background: #242426; }
 #acts button, .btn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #acts #sayform textarea, #acts #sayform input {
@@ -2555,6 +2585,10 @@ var POLL_MS_BUSY = 1200, POLL_MS_IDLE = 3000, POLL_MS = POLL_MS_IDLE;
 // the ghosting is confined to that box.
 var SPIN = ["[-]", "[\\]", "[|]", "[/]"], SPIN_MS = 700, SPIN_I = 0, SPIN_T = null;
 function spinTick() {
+  // On a phone the dot is a CSS animation (PHONE_CSS .spin::after), so the text
+  // frames are not painted at all: rewriting them every 700ms would be layout
+  // work nobody sees.
+  if (document.body.className.indexOf("phone") >= 0) { return; }
   SPIN_I = SPIN_I + 1;
   if (SPIN_I >= SPIN.length) { SPIN_I = 0; }
   var el = document.getElementsByClassName("spin")[0];
@@ -3054,6 +3088,15 @@ def md(text) -> str:
     blocks.append(("text", raw[pos:]))
 
     pieces = []
+
+    def flush_para(buf):
+        """Emit the paragraphs collected since the last block. The buffer is passed
+        in, not closed over: a closure would be re-created per block, and reading a
+        name that the enclosing loop rebinds is exactly what B023 warns about."""
+        if buf:
+            pieces.append('<div class="body">%s</div>' % "\n".join(inline(x) for x in buf))
+            del buf[:]
+
     for kind, chunk in blocks:
         if kind == "code":
             pieces.append("<pre>%s</pre>" % html.escape(chunk.strip("\n"), quote=False))
@@ -3062,19 +3105,13 @@ def md(text) -> str:
         lines = chunk.split("\n")
         i = 0
         para = []
-
-        def flush_para():
-            if para:
-                pieces.append('<div class="body">%s</div>' % "\n".join(inline(x) for x in para))
-                del para[:]
-
         while i < len(lines):
             line = lines[i]
             stripped = line.strip()
 
             # table: header row + |---| separator
             if stripped.startswith("|") and i + 1 < len(lines) and TABLE_SEP.match(lines[i + 1]):
-                flush_para()
+                flush_para(para)
                 start = i
                 head = table_cells(line)
                 i += 2
@@ -3099,20 +3136,20 @@ def md(text) -> str:
 
             m_head = HEAD.match(stripped)
             if m_head:
-                flush_para()
+                flush_para(para)
                 level = min(len(m_head.group(1)), 3)
                 pieces.append("<h%d>%s</h%d>" % (level + 1, inline(m_head.group(2)), level + 1))
                 i += 1
                 continue
 
             if HR.match(stripped):
-                flush_para()
+                flush_para(para)
                 pieces.append("<hr>")
                 i += 1
                 continue
 
             if stripped.startswith(">"):
-                flush_para()
+                flush_para(para)
                 quote = []
                 while i < len(lines) and lines[i].strip().startswith(">"):
                     quote.append(lines[i].strip()[1:].lstrip())
@@ -3123,7 +3160,7 @@ def md(text) -> str:
             m_ul = ULI.match(line)
             m_ol = OLI.match(line)
             if m_ul or m_ol:
-                flush_para()
+                flush_para(para)
                 tag = "ul" if m_ul else "ol"
                 items = []
                 while i < len(lines):
@@ -3142,14 +3179,14 @@ def md(text) -> str:
                 continue
 
             if not stripped:
-                flush_para()
+                flush_para(para)
                 i += 1
                 continue
 
             para.append(line)
             i += 1
 
-        flush_para()
+        flush_para(para)
 
     return "".join(pieces) or '<div class="body"></div>'
 
@@ -3308,8 +3345,9 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
             % ("user" if role == "user" else "assistant", esc(label), "".join(parts)))
 
 
-def render(path: Path, limit: int, show_thinking: bool, show_tools: bool, port: int = 0, dark: bool = False,
-           sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict = None):
+def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool, port: int = 0,
+           dark: bool = False,
+           sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict | None = None):
     path_key = str(path) if path else ""
     if path and path.exists():
         rows, total = load_rows(path)
@@ -3457,7 +3495,7 @@ def render(path: Path, limit: int, show_thinking: bool, show_tools: bool, port: 
     # hash all three: the page repaints when any of them changes. foot used to be
     # outside the hash, so the queue count in the footer ("排队中（1）") stayed at its
     # old value until a message happened to change the transcript.
-    digest = hashlib.sha1((frag + status + foot).encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha256((frag + status + foot).encode("utf-8")).hexdigest()[:12]
     if meta is not None:
         meta["queued"] = queued
     return digest, frag, status, foot, items, busy
@@ -3484,7 +3522,7 @@ def pin_session_value() -> str:
         for stale in [k for k, at in _PIN_SESSIONS.items() if now - at > COOKIE_MAX_AGE]:
             _PIN_SESSIONS.pop(stale, None)
         if len(_PIN_SESSIONS) > 256:
-            _PIN_SESSIONS.pop(min(_PIN_SESSIONS, key=_PIN_SESSIONS.get), None)
+            _PIN_SESSIONS.pop(min(_PIN_SESSIONS, key=lambda k: _PIN_SESSIONS[k]), None)
         value = secrets.token_hex(16)
         _PIN_SESSIONS[value] = now
     return value
@@ -3507,7 +3545,7 @@ OTP_COOKIE = "pieink_otp"
 OTP_STORE = Path(os.environ.get("EINK_OTP_STORE") or (Path.home() / ".pi/eink/otp_sessions.json"))
 _OTP_SESSIONS: dict = {}
 _OTP_LOCK = threading.Lock()
-_OTP_CACHE = [None, None]      # (mtime, secret)
+_OTP_CACHE: dict | list = [None, None]      # (mtime, secret)
 
 
 def totp_secret() -> str:
@@ -3597,7 +3635,7 @@ def otp_session_value() -> str:
         for stale in [k for k, at in _OTP_SESSIONS.items() if now - at > COOKIE_MAX_AGE]:
             _OTP_SESSIONS.pop(stale, None)
         if len(_OTP_SESSIONS) > 256:
-            _OTP_SESSIONS.pop(min(_OTP_SESSIONS, key=_OTP_SESSIONS.get), None)
+            _OTP_SESSIONS.pop(min(_OTP_SESSIONS, key=lambda k: _OTP_SESSIONS[k]), None)
         value = secrets.token_hex(16)
         _OTP_SESSIONS[value] = now
         _otp_save()
@@ -3725,7 +3763,7 @@ class Handler(BaseHTTPRequestHandler):
     # and never finishes its request line holds the thread (and its fd) forever
     timeout = 30
 
-    def log_message(self, *a):
+    def log_message(self, format, *args):
         pass
 
     def _ua(self) -> str:
@@ -4145,7 +4183,7 @@ class Handler(BaseHTTPRequestHandler):
                 new_dir = ""
             before_sids = set(live_bridges())
         target = "http://127.0.0.1:%d/act/%s" % (port_target, action)
-        req = urllib.request.Request(target, data=body, method="POST")
+        req = urllib.request.Request(target, data=body, method="POST")  # noqa: S310 - loopback bridge url, built here
         # forward credentials: the bridge gates on the same cookie
         if self.headers.get("Cookie"):
             # rebuilt from the server's own token: a client Cookie header must not
@@ -4263,8 +4301,8 @@ class Handler(BaseHTTPRequestHandler):
                 loc = "/queue?" + urlencode([("s", post_sid), ("msg", text[:60])])
                 self._send(b"", "text/html; charset=utf-8", 303, extra=extra + [("Location", loc)])
                 return
-            back = "/static?" + urlencode(keep + [("msg", text[:60])])
-            self._send(b"", "text/html; charset=utf-8", 303, extra=extra + [("Location", back)])
+            back_to = "/static?" + urlencode(keep + [("msg", text[:60])])
+            self._send(b"", "text/html; charset=utf-8", 303, extra=extra + [("Location", back_to)])
             return
 
         if payload:
@@ -4326,10 +4364,10 @@ class Handler(BaseHTTPRequestHandler):
             pass
         if q.get("fs"):
             fs = qint(q, "fs", fs_default, 10, 48)
-            extra = extra + [("Set-Cookie", "%s=%d; Path=/; Max-Age=%d; SameSite=Lax"
-                              % (FONT_COOKIE, fs, COOKIE_MAX_AGE))]
+            fs_one_shot = True
         else:
             fs = fs_default
+            fs_one_shot = False
         lang = lang_of(self)
         hint = ('<div class="body dim">%s</div>' % esc(tr("readonly_hint", lang))
                 if caps != "full" else "")
@@ -4372,6 +4410,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(auth_page("denied: %s" % esc(reason), self._dark(), self._kind()).encode("utf-8"),
                        "text/html; charset=utf-8", 403)
             return
+        if fs_one_shot:
+            # `?fs=` is a one-shot link (the A-/A+ buttons use /fs instead): the cookie
+            # has to ride on a response the gate already approved, and `extra` only
+            # exists after _authorized - reading it here used to raise NameError.
+            extra = extra + [("Set-Cookie", "%s=%d; Path=/; Max-Age=%d; SameSite=Lax"
+                              % (FONT_COOKIE, fs, COOKIE_MAX_AGE))]
         if not self._otp_gate(q, extra):
             return
 
@@ -4453,7 +4497,7 @@ class Handler(BaseHTTPRequestHandler):
             done_msg = (q.get("m") or [""])[0]
             target = "http://127.0.0.1:%d/done/%s?%s" % (bridge_port(), done_key,
                                                          urlencode({"m": done_msg}))
-            req = urllib.request.Request(target)
+            req = urllib.request.Request(target)  # noqa: S310 - loopback bridge url, built here
             if self.headers.get("Cookie"):
                 # authenticate to the bridge, but never relay an arbitrary client
                 # Cookie header onto a hop the viewer did not choose
@@ -4520,7 +4564,9 @@ class Handler(BaseHTTPRequestHandler):
             items = history_list(hist_sid)
             if not items:
                 # 没在这个页面上发过指令（会话是从电脑上驱动的）：↑ 不能是个死按钮
-                items = past_user_messages(session_path_by_id(hist_sid))
+                hist_path = session_path_by_id(hist_sid)
+                if hist_path is not None:
+                    items = past_user_messages(hist_path)
             self._send(json.dumps({"items": items}, ensure_ascii=False).encode("utf-8"),
                        "application/json; charset=utf-8", extra=extra)
             return
