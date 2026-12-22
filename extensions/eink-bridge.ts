@@ -87,7 +87,6 @@ const BRIDGE_COMMANDS: Record<string, string> = {
 	exit: "eink:quit",
 };
 
-// Built-in commands handled inside the TUI; an extension can never invoke them.
 /** `/reload` → `/eink:reload`. Shared by the immediate send, the queue page and the
  *  queue's delivery, so a slash command runs as a command wherever it is typed: it
  *  used to be enqueued verbatim while the agent was busy and then handed to the model
@@ -100,6 +99,7 @@ const slashMapped = (text: string): string => {
 	return mapped ? "/" + mapped + (rest ? " " + rest : "") : text;
 };
 
+// Built-in commands handled inside the TUI; an extension can never invoke them.
 const TUI_ONLY_COMMANDS = new Set([
 	"settings", "model", "tree", "thinking", "scoped-models", "export", "import",
 	"share", "bug", "copy", "name", "session", "changelog", "hotkeys", "fork",
@@ -628,7 +628,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 				await pi.sendUserMessage(text, { expandPromptTemplates: true });
 			} catch {
 				// a run started between the idle check and the send; a steered message is
-				// delivered as-is (pi expands templates only for an idle send)
+				// delivered as-is (pi expands templates only for an idle send). Steering a
+				// slash command would hand "/eink:reload" or "/skill:foo" to the model as
+				// chat text, so leave it at the head of the queue for the next settle.
+				if (text.startsWith("/")) throw new Error("keep the slash command queued");
 				await pi.sendUserMessage(text, { deliverAs: "steer" });
 			}
 			queue = queue.filter((q) => q.i !== item.i);

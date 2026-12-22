@@ -30,6 +30,14 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **审查修正（排队/斜杠两处边角）。**
+  - `deliverNext` 的竞态路径：消息在 idle 检查与发送之间撞上新一轮运行时会改走 `deliverAs:"steer"`，
+    而 steer 不展开模板 —— 排队的 `/compact` 会变成 "/eink:compact" 聊天文本。斜杠开头的条目现在留在
+    队首等下次 settle，不 steer。Node 测试 +1（突变：删掉该守卫 → 1 红）。
+  - 两段式发送确认的 `SAY_ARMED` 以前永不过期：点过一次被拦后，过几分钟再点一次就直接发了。
+    现在 4 秒过期（`ARM_TIMER` / `disarmSend()`）。iPhone 模拟实测：tap1 拦 / 4.5s 后 armed=0 /
+    再 tap 仍拦 / 再 tap 才发。
+
 - **手机上发 `/reload` `/compact` `/quit` 没有反应。** bridge 的斜杠映射被 `ctx.isIdle()` 包着：
   agent 在跑时命令不进映射，走「排队」分支——随后 `deliverNext` 把它原样交给
   `pi.sendUserMessage("/reload")`，pi 只认 `/eink:reload`，于是这条命令以聊天文本发给模型，

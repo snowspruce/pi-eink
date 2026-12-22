@@ -2466,7 +2466,7 @@ function paint(j) {
   if (j.v === V) { return; }        // {"same":true} or an unchanged tick: nothing to paint
   V = j.v;
   QUEUED = (typeof j.queued === "number") ? j.queued : 0;
-  if (!QUEUED) { SAY_ARMED = 0; }
+  if (!QUEUED) { disarmSend(); }
   // Measure instead of trusting the flag: this WebView does not reliably deliver scroll
   // events, so STICK can still read true after the reader scrolled up - and then every
   // repaint pulled them back to the bottom ("I scroll up, two seconds later it jumps
@@ -2607,7 +2607,11 @@ function geoBeacon() {
 // message straight from the box still works - but the same text would also be
 // delivered from the queue a moment later, which reads as "it sent twice". So the
 // first tap only says so; the second one sends.
-var QUEUED = 0, SAY_ARMED = 0;
+var QUEUED = 0, SAY_ARMED = 0, ARM_TIMER = null;
+function disarmSend() {
+  SAY_ARMED = 0;
+  if (ARM_TIMER) { clearTimeout(ARM_TIMER); ARM_TIMER = null; }
+}
 document.addEventListener("submit", function (e) {
   var form = e.target;
   var action = form.getAttribute("action") || "";
@@ -2616,11 +2620,15 @@ document.addEventListener("submit", function (e) {
   e.preventDefault();
   if (/\/act\/say/.test(action) && QUEUED > 0 && !SAY_ARMED) {
     SAY_ARMED = 1;
+    // the armed state expires: an abandoned first tap must not turn a send minutes
+    // later into "already confirmed" without the warning again
+    if (ARM_TIMER) { clearTimeout(ARM_TIMER); }
+    ARM_TIMER = setTimeout(disarmSend, 4000);
     showResult(String(T.queueWait).replace("{n}", QUEUED));
     diag("ev=queue_warn&n=" + QUEUED);
     return;
   }
-  SAY_ARMED = 0;
+  disarmSend();
   var body = "", els = form.querySelectorAll("textarea,input"), i;
   for (i = 0; i < els.length; i++) {
     if (!els[i].name) { continue; }

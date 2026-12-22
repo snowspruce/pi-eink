@@ -348,6 +348,8 @@ class PageContract(unittest.TestCase):
         self.assertIn("QUEUED > 0 && !SAY_ARMED", shell)
         self.assertIn("queueWait", shell)
         self.assertIn("ev=queue_warn", shell)
+        # 慢屏上的连点不能当成"确认"：armed 状态会过期
+        self.assertIn("ARM_TIMER", shell)
 
     # ---- 排队页面的删除/修改（手机上报过“排队功能失效”） ------------------
 

@@ -436,6 +436,38 @@ describe("eink bridge", () => {
 		await post("/act/qclear");
 	});
 
+	it("keeps a queued slash command for the next settle instead of steering it as text", async () => {
+		// the run starts between the idle check and the send: a steered message is
+		// delivered as-is, so "/eink:compact" would reach the model as chat text
+		await post("/act/qclear");
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			await post("/act/qadd", "text=" + encodeURIComponent("/compact"));
+		} finally {
+			ctx.isIdle = wasIdle;
+		}
+		sent = [];
+		const original = pi.sendUserMessage;
+		let calls = 0;
+		pi.sendUserMessage = async (text, opts) => {
+			calls += 1;
+			if (calls === 1) throw new Error("a run already started");
+			sent.push({ text, opts });
+		};
+		try {
+			await handlers.agent_settled({ aborted: false }, ctx);
+			assert.equal(calls, 1, "must not steer the slash command as text");
+			assert.deepEqual((await queued()).map((x) => x.text), ["/compact"]);
+			// the retry that keeps the queue from stalling delivers it on the next tick
+			await new Promise((r) => setTimeout(r, 700));
+			assert.deepEqual(sent.map((s) => s.text), ["/eink:compact"]);
+			assert.deepEqual(await queued(), []);
+		} finally {
+			pi.sendUserMessage = original;
+		}
+	});
+
 	it("passes an unknown slash command through as text", async () => {
 		sent = [];
 		const res = await post("/act/say", "text=" + encodeURIComponent("/foo bar"));
