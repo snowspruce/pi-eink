@@ -2192,19 +2192,24 @@ body { line-height: 1.6; -webkit-tap-highlight-color: transparent; }
 .spin::after {
   content: ""; display: inline-block; vertical-align: -3px;
   width: 20px; height: 13px; margin: 0 0 0 8px;
-  background-image: radial-gradient(currentColor 1.35px, transparent 1.6px);
+  /* 色标贴死（1.3px 实色 → 1.3px 透明）：iOS Safari 会在有间隙的色标之间插一段
+     插值，圆点变成空心/看不见；也不写 CSS 取色关键字 —— 伪元素 + 渐变里用它
+     是老 WebKit 的已知坑。颜色在两套表里各写一遍。 */
+  background-image: radial-gradient(#0b57d0 0, #0b57d0 1.3px, transparent 1.3px);
   background-size: 5px 4.5px;
   -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 25%, #000 47%, #000 53%, rgba(0,0,0,.12) 75%, rgba(0,0,0,.12) 100%);
   mask-image: linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 25%, #000 47%, #000 53%, rgba(0,0,0,.12) 75%, rgba(0,0,0,.12) 100%);
   -webkit-mask-size: 200% 100%; mask-size: 200% 100%;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-  -webkit-animation: pieink-scan 1.2s linear infinite;
-  animation: pieink-scan 1.2s linear infinite;
+  -webkit-animation: pieink-scan 1.2s linear infinite, pieink-glow 2.4s ease-in-out infinite;
+  animation: pieink-scan 1.2s linear infinite, pieink-glow 2.4s ease-in-out infinite;
 }
 @keyframes pieink-scan {
   0% { -webkit-mask-position: 0% 0; mask-position: 0% 0; }
   100% { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
 }
+/* 兜底动画：整个点阵轻微呼吸。即使引擎不认 mask-position 的动画，点阵也还是在动。 */
+@keyframes pieink-glow { 0%, 100% { opacity: .78; } 50% { opacity: 1; } }
 /* the badge of the turn that is still running: tinted, so "which card is working" is
    answered by colour and not only by the dot. :has() is ignored by an engine that
    does not know it - the dot still says it. */
@@ -2354,6 +2359,7 @@ hr { border-top-color: #38383a; }
 #qadd textarea { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #note, #result { color: #ececf0; }
 #activity { color: #98989d; }
+.spin::after { background-image: radial-gradient(#e8f0fe 0, #e8f0fe 1.3px, transparent 1.3px); }
 a { color: #4da3ff; }
 #home li { border-bottom-color: #38383a; }
 #home li a, #home li button { background: #1c1c1e; color: #ececf0; border-left-color: #1c1c1e; }

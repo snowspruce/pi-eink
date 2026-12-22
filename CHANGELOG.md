@@ -8,6 +8,12 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端执行中指示的 iOS 兼容性修补**：点阵之前用 `radial-gradient(currentColor 1.35px, transparent 1.6px)`
+  两个错开的色标，iOS Safari 会在中间插值 → 圆点变空心/发虚看不见；伪元素渐变里的 `currentColor`
+  也是老 WebKit 的坑。改成色标贴死 `radial-gradient(#0b57d0 0, #0b57d0 1.3px, transparent 1.3px)`
+  （夜间 `#e8f0fe` 单独一条覆盖），并加了不依赖 mask 的兜底 `pieink-glow` 呼吸动画
+  （mask-position 动画在旧引擎不跑时点阵仍然在动）。
+
 - **手机端执行中多一行「现在在干什么」**（仅移动端）：输入区下方一行等宽小字，超出省略号——
   `▸ bash OLD=$(lsof …` 或 `▸ 先看看文件`（assistant 的 thinking/文本首行）。
   - 取数：`running_activity(rows)` 从转录尾部往前找：最新一个**没有 toolResult** 的 toolCall 就是

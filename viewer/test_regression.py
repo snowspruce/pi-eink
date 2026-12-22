@@ -207,9 +207,12 @@ class Readability(unittest.TestCase):
         self.assertIn(".spin { font-size: 0; }", server.PHONE_CSS)
         rule = _rule(server.PHONE_CSS, ".spin::after")
         self.assertIn("content: \"\"", rule)
-        self.assertIn("radial-gradient(currentColor", rule)          # 点阵本体
+        self.assertIn("radial-gradient(#0b57d0 0, #0b57d0 1.3px, transparent 1.3px)", rule)  # 点阵本体（色标贴死）
+        self.assertNotIn("currentColor", rule)                       # 老 WebKit 伪元素渐变坑
         self.assertIn("mask-image: linear-gradient", rule)           # 扫过的那道光
         self.assertIn("background-size: 5px 4.5px", rule)            # 4 列 × 3 行
+        self.assertIn("pieink-glow", rule)                           # 不依赖 mask 的兜底动画
+        self.assertIn("radial-gradient(#e8f0fe", server.PHONE_DARK_CSS)   # 夜间点阵自己的颜色
         for sheet in (server.CSS, server.DARK_CSS):
             self.assertNotIn("pieink-scan", sheet)
             self.assertNotIn(".spin", sheet)
