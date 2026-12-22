@@ -450,6 +450,7 @@ class RenderPage(unittest.TestCase):
             self.assertIn("103kt", frag)
             self.assertIn("$0.05", frag)
             self.assertIn('class="wf-row wf-head"', frag)
+            self.assertIn('class="wf-dots"', frag)          # 运行中的标记是点阵动画，不是 ⠿ 字符
             # 其他设备（墨水屏）：还是一行文字，不做树
             _d, simple, *_ = server.render(self.path, 20, False, False, sid=SID)
             self.assertNotIn("wf-row", simple)

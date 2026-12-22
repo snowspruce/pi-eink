@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **workflow 里的「运行中」标记改成会动的 3×3 LED 点阵**：之前是静态字符 ⠿（TUI 那边是 7 帧 braille
+  动画，网页只是放了个静态符号）。现在 `_wf_mark("running")` 输出 `<span class="wf-dots">`：
+  `radial-gradient` 3×3 点阵 + `repeating-linear-gradient` 高亮列 + `@keyframes wf-scan`（mask-position
+  0→9px，1.2s 线性循环，末帧=首帧无缝）——与 agent 徽章旁那个点阵同构，缩小版；夜间点色 `#4da3ff`、
+  日间 `#0066cc`。实测 mask-position 7.44 → 0.75（在 9px 处回绕），动画在跑。
+  完成仍 ✓、失败 ✗、其它 ·；墨水屏仍是一行文字不受影响。
+
 - **手机端 workflow 卡片升级成 TUI widget 那套 phase 树**：读 `state.json`（按 mtime/size 缓存，2MB 不重复解析）：
   标题行 `⠿ p0-p4-completion · 16/17` + 右对齐 `2064kt · $1.85 · 84:33`；每个 phase 一行
   `├─ ✓ 阶段0 准备 · 1/1` + 该 phase 的 tokens/cost；当前（最后一个）」phase 展开最近 4 个 agent

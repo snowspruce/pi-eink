@@ -2324,6 +2324,22 @@ hr { border-top: 1px solid #d1d1d6; }
 .wf-row.wf-agent { display: block; }
 .wf-row.wf-agent .wf-name { white-space: normal; }
 .wf-row.wf-agent .wf-stat { display: block; padding-left: 14px; }
+/* workflow 行首的「运行中」标记：3×3 LED 点阵 + 一条亮列无缝循环扫描（点阵徽章那套的缩小版） */
+.wf-dots {
+  display: inline-block; width: 9px; height: 9px; vertical-align: -1px;
+  background-image: radial-gradient(#0066cc 0, #0066cc 1px, transparent 1px);
+  background-size: 3px 3px;
+  -webkit-mask-image: repeating-linear-gradient(90deg, rgba(0,0,0,.2) 0px, rgba(0,0,0,.2) 2px, #000 3.5px, #000 5.5px, rgba(0,0,0,.2) 7px, rgba(0,0,0,.2) 9px);
+  mask-image: repeating-linear-gradient(90deg, rgba(0,0,0,.2) 0px, rgba(0,0,0,.2) 2px, #000 3.5px, #000 5.5px, rgba(0,0,0,.2) 7px, rgba(0,0,0,.2) 9px);
+  -webkit-mask-size: 9px 100%; mask-size: 9px 100%;
+  -webkit-mask-repeat: repeat; mask-repeat: repeat;
+  -webkit-animation: wf-scan 1.2s linear infinite;
+  animation: wf-scan 1.2s linear infinite;
+}
+@keyframes wf-scan {
+  0% { -webkit-mask-position: 0px 0; mask-position: 0px 0; }
+  100% { -webkit-mask-position: 9px 0; mask-position: 9px 0; }
+}
 #sugg { padding: 0; }
 #sugg .sg { padding: 9px 4px; border-bottom: 1px solid #e5e5ea; font-size: 0.95em; }
 #sugg .sg.tap:active { background: #e5e5ea; }
@@ -2387,6 +2403,7 @@ hr { border-top-color: #38383a; }
 .wf-row { color: #ececf0; }
 .wf-row .wf-stat { color: #98989d; }
 .wf-row.wf-agent .wf-name { color: #98989d; }
+.wf-dots { background-image: radial-gradient(#4da3ff 0, #4da3ff 1px, transparent 1px); }
 .spin::after { background-image: radial-gradient(#e8f0fe 0, #e8f0fe 1.3px, transparent 1.3px); }
 a { color: #4da3ff; }
 #home li { border-bottom-color: #38383a; }
@@ -3554,8 +3571,9 @@ def _wf_elapsed(ms) -> str:
 
 
 def _wf_mark(state: str) -> str:
+    """Running is an HTML dot-matrix (CSS animation); the rest stay glyphs."""
     if state == "running":
-        return "\u283f"          # braille spinner frame，和 TUI 一样的动点
+        return '<span class="wf-dots"></span>'
     if state == "completed":
         return "\u2713"
     if state in ("failed", "budget_exhausted"):
@@ -3662,9 +3680,10 @@ def _wf_stats(*parts) -> str:
     return " \u00b7 ".join(p for p in parts if p)
 
 
-def _wf_row(cls: str, left: str, right: str = "") -> str:
+def _wf_row(cls: str, left_html: str, right: str = "") -> str:
+    # left 是预拼好的 HTML（里面可能有 <span class="wf-dots">）；动态文本由调用方 esc
     stat = ('<span class="wf-stat">%s</span>' % esc(right)) if right else ""
-    return '<div class="wf-row %s"><span class="wf-name">%s</span>%s</div>' % (cls, esc(left), stat)
+    return '<div class="wf-row %s"><span class="wf-name">%s</span>%s</div>' % (cls, left_html, stat)
 
 
 def _wf_rich(w: dict) -> str:
@@ -3673,7 +3692,7 @@ def _wf_rich(w: dict) -> str:
     agents = w["agents"]
     total = len(agents)
     done = sum(1 for a in agents if a["state"] in _WORKFLOW_SETTLED)
-    head = "%s %s \u00b7 %s/%s" % (_wf_mark(w["state"]), w["name"], done, total)
+    head = "%s %s \u00b7 %s/%s" % (_wf_mark(w["state"]), esc(w["name"]), done, total)
     rows = [_wf_row("wf-head", head, _wf_stats(_wf_tokens(w["tokens"]), _wf_cost(w["cost"]), _wf_elapsed(w["ms"])))]
 
     history = w["history"]
@@ -3699,7 +3718,7 @@ def _wf_rich(w: dict) -> str:
         rows.append(_wf_row(
             "wf-phase" + (" wf-cur" if (last and pstate == "running") else ""),
             "%s %s %s \u00b7 %s/%s" % ("\u2570\u2500" if last else "\u251c\u2500",
-                                        _wf_mark(pstate), pname, pdone, len(ags)),
+                                        _wf_mark(pstate), esc(pname), pdone, len(ags)),
             _wf_stats(_wf_tokens(ptok), _wf_cost(pcost)),
         ))
         # 当前 phase（或最后一个正在跑的）展开最近 4 个 agent；别的 phase 只留汇总行
@@ -3712,7 +3731,7 @@ def _wf_rich(w: dict) -> str:
             branch = "\u2514\u2500" if j == len(shown) - 1 else "\u251c\u2500"
             rows.append(_wf_row(
                 "wf-agent",
-                "%s %s %s %s" % (stem, branch, _wf_mark(a["state"]), a["label"]),
+                "%s %s %s %s" % (stem, branch, _wf_mark(a["state"]), esc(a["label"])),
                 _wf_stats(a["model"], _wf_tokens(a["tokens"]), _wf_cost(a["cost"]), _wf_elapsed(a["ms"])),
             ))
         if hidden > 0:
