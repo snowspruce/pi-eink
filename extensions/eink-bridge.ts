@@ -99,9 +99,34 @@ const slashMapped = (text: string): string => {
 	return mapped ? "/" + mapped + (rest ? " " + rest : "") : text;
 };
 
+/** The models this session may switch to: the scoped list when one is configured
+ *  (that is what /scoped-models shows), otherwise everything with working credentials. */
+const modelLabel = (m: { provider?: string; id?: string }): string =>
+	`${m.provider ?? "?"}/${m.id ?? "?"}`;
+
+const availableModels = (ctx: any): any[] => {
+	try {
+		const scoped = ctx?.scopedModels as { model: any }[] | undefined;
+		if (scoped && scoped.length) return scoped.map((s) => s.model);
+		return ctx?.modelRegistry?.getAvailable?.() ?? [];
+	} catch {
+		return [];
+	}
+};
+
+/** `1` (position in the list), `provider/id`, `id`, or an unambiguous id fragment. */
+const pickModel = (list: any[], arg: string): any => {
+	if (/^\d+$/.test(arg)) return list[Number(arg) - 1];
+	const lower = arg.toLowerCase();
+	const exact = list.find((m) => modelLabel(m) === arg || m.id === arg);
+	if (exact) return exact;
+	const hits = list.filter((m) => String(m.id ?? "").toLowerCase().includes(lower));
+	return hits.length === 1 ? hits[0] : undefined;
+};
+
 // Built-in commands handled inside the TUI; an extension can never invoke them.
 const TUI_ONLY_COMMANDS = new Set([
-	"settings", "model", "tree", "thinking", "scoped-models", "export", "import",
+	"settings", "tree", "thinking", "scoped-models", "export", "import",
 	"share", "bug", "copy", "name", "session", "changelog", "hotkeys", "fork",
 	"clone", "trust", "login", "logout", "resume",
 	// no in-process implementation any more: a new session is a new window, and a
@@ -469,6 +494,14 @@ const TEXT: Record<string, [string, string]> = {
 	status_model: ["模型", "Model"],
 	status_thinking: ["思考", "Thinking"],
 	unknown: ["未知", "unknown"],
+	model_now: ["当前模型 %s", "Current model %s"],
+	model_list: ["当前模型 %s ；可用：%s（用 /model <序号|id> 切换）",
+		"Current model %s ; available: %s (use /model <n|id> to switch)"],
+	model_none: ["当前模型 %s；没有可用模型（API key 没配？）",
+		"Current model %s; no models available (no API key?)"],
+	model_set: ["已切换到 %s", "Switched to %s"],
+	model_noauth: ["没有 %s 的凭据，没切换", "No credentials for %s - not switched"],
+	model_missing: ["没有这个模型：%s（发 /model 看列表）", "No such model: %s (send /model for the list)"],
 };
 
 function tt(lang: Lang, key: string, ...args: (string | number)[]): string {
@@ -902,6 +935,37 @@ export default function einkBridge(pi: ExtensionAPI) {
 						reply(res, "say", label[name] ?? "ok", req);
 						await pi.sendUserMessage("/" + mapped + (rest ? " " + rest : ""),
 							{ expandPromptTemplates: true });
+						return;
+					}
+					if (name === "model") {
+						// /model alone lists what the session may use; /model <n|id> switches. The
+						// TUI's picker cannot open from a page, so the list has to be text.
+						const list = availableModels(ctx);
+						const cur = ctx.model ? modelLabel(ctx.model) : tt(lang, "unknown");
+						if (!rest) {
+							if (!list.length) {
+								reply(res, "say", tt(lang, "model_none", cur), req);
+								return;
+							}
+							const shown = list.slice(0, 8)
+								.map((m, i) => `${i + 1 + ". " + m.id}`)
+								.join("  ") + (list.length > 8 ? ` …+${list.length - 8}` : "");
+							reply(res, "say", tt(lang, "model_list", cur, shown), req);
+							return;
+						}
+						const picked = pickModel(list, rest);
+						if (!picked) {
+							reply(res, "say", tt(lang, "model_missing", rest), req, 400);
+							return;
+						}
+						let ok = false;
+						try {
+							ok = await pi.setModel(picked);
+						} catch {
+							ok = false;
+						}
+						reply(res, "say", tt(lang, ok ? "model_set" : "model_noauth", modelLabel(picked)),
+							req, ok ? 200 : 400);
 						return;
 					}
 					if (TUI_ONLY_COMMANDS.has(name)) {

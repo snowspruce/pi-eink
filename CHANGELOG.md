@@ -28,6 +28,14 @@ All notable changes to this project. The format follows
   - 按钮 40px 高、10px 圆角；`#acts` 在手机上换行（墨水屏是 nowrap 一条）；
     页脚那几个 9px 的文字链接有了可点的 padding；`viewport-fit=cover` + safe-area 上下留白 + `theme-color`。
 
+### Added
+
+- **手机上可以用 `/model` 了。** 以前它和 `/settings` 等一起归在「只能在 TUI 执行」，发过去只会得到
+  400。现在：`/model` 列出当前模型和可切换的模型（`scopedModels` 优先，否则
+  `modelRegistry.getAvailable()`，最多显示 8 个带序号）；`/model <序号|provider/id|id|唯一片段>`
+  调 `pi.setModel()` 切换；没有凭据时 bridge 返回 false → 400 并说明「没有 X 的凭据，没切换」；
+  忙时也能切（下轮生效）。`model` 已从 `TUI_ONLY_COMMANDS` 移除。
+
 ### Fixed
 
 - **「状态」按钮点了只回一句「已发送」，状态页从来出不来。** 两个独立原因：

@@ -88,7 +88,12 @@ const pi = {
 	sendUserMessage: async (text, opts) => {
 		sent.push({ text, opts });
 	},
+	setModel: async (model) => {
+		setModels.push(model);
+		return model?.id !== "no-auth";
+	},
 };
+let setModels = [];
 
 const ctx = {
 	hasUI: false,
@@ -98,6 +103,14 @@ const ctx = {
 		getSessionFile: () => join(HOME, "test-session.jsonl"),
 	},
 	isIdle: () => true,
+	modelRegistry: {
+		getAvailable: () => [
+			{ provider: "test", id: "model" },
+			{ provider: "test", id: "other-model" },
+			{ provider: "test", id: "no-auth" },
+		],
+	},
+	scopedModels: [],
 	abort: () => { aborted += 1; },
 	hasPendingMessages: () => false,
 	model: { provider: "test", id: "model" },
@@ -201,7 +214,7 @@ describe("eink bridge", () => {
 		sent = [];
 		assert.equal((await post("/act/say", "text=%2Fcompact")).status, 200);
 		assert.equal(sent[0].text, "/eink:compact");
-		const refused = await post("/act/say", "text=%2Fmodel");
+		const refused = await post("/act/say", "text=%2Fsettings");
 		assert.equal(refused.status, 400);
 		assert.equal(sent.length, 1);
 	});
@@ -397,7 +410,7 @@ describe("eink bridge", () => {
 		const wasIdle = ctx.isIdle;
 		ctx.isIdle = () => false;
 		try {
-			const res = await post("/act/say", "text=" + encodeURIComponent("/model"));
+			const res = await post("/act/say", "text=" + encodeURIComponent("/thinking"));
 			assert.equal(res.status, 400);
 			assert.match(res.json.msg, /TUI|电脑/);
 		} finally {
@@ -465,6 +478,50 @@ describe("eink bridge", () => {
 			assert.deepEqual(await queued(), []);
 		} finally {
 			pi.sendUserMessage = original;
+		}
+	});
+
+	it("lists the models with /model and switches with an index or an id", async () => {
+		setModels = [];
+		sent = [];
+		const listed = await post("/act/say", "text=" + encodeURIComponent("/model"));
+		assert.equal(listed.status, 200);
+		assert.match(listed.json.msg, /test\/model/);
+		assert.match(listed.json.msg, /1\. model/);
+		assert.equal(sent.length, 0, "/model must not go to the model as chat text");
+
+		const byIndex = await post("/act/say", "text=" + encodeURIComponent("/model 2"));
+		assert.equal(byIndex.status, 200);
+		assert.match(byIndex.json.msg, /已切换|Switched/);
+		assert.equal(setModels.length, 1);
+		assert.equal(setModels[0].id, "other-model");
+
+		const byId = await post("/act/say", "text=" + encodeURIComponent("/model test/other-model"));
+		assert.equal(byId.status, 200);
+		assert.equal(setModels.length, 2);
+
+		const unknown = await post("/act/say", "text=" + encodeURIComponent("/model nope"));
+		assert.equal(unknown.status, 400);
+		assert.match(unknown.json.msg, /没有这个模型|No such model/);
+	});
+
+	it("says so instead of pretending when the model has no credentials", async () => {
+		setModels = [];
+		const res = await post("/act/say", "text=" + encodeURIComponent("/model no-auth"));
+		assert.equal(res.status, 400);
+		assert.match(res.json.msg, /凭据|credentials/);
+	});
+
+	it("switches the model even while the agent is busy", async () => {
+		setModels = [];
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			const res = await post("/act/say", "text=" + encodeURIComponent("/model 2"));
+			assert.equal(res.status, 200);
+			assert.equal(setModels.length, 1);
+		} finally {
+			ctx.isIdle = wasIdle;
 		}
 	});
 
