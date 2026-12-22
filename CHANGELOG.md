@@ -30,6 +30,17 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **「状态」按钮点了只回一句「已发送」，状态页从来出不来。** 两个独立原因：
+  1. SHELL 的 `submit` 处理器用 `/status$/` 判断“状态自己有大页面”，可每个表单 action 都带
+     `?s=<sid>`，锚定正则永远匹配不上 → 被当成普通 XHR 发出 → bridge 的 HTML 被 `JSON.parse`
+     丢掉。改成 `/^\/act\/status(\?|$)/`。
+  2. viewer 代理把「非 JSON 的 2xx 响应」也 303 回 `/static?msg=已发送`。`/act/status` 是唯一
+     故意回 HTML 的动作，现在原样交给浏览器。
+- **手机上第一下 `A-` 反而把字变大。** `/fs` 的起点硬编码 21，而手机默认 17：`21-2 = 19`。
+  起点改成与页面同一默认（手机 17 / 墨水屏 21），第一下 A- → 15。
+- 回归契约 +3（状态按钮不被 XHR 拦截、bridge HTML 原样透出、/fs 起点按设备默认）；
+  浏览器冒烟（iPhone 15 模拟，FakeBridge）逐个点过 23 个控件，全部通过。
+
 - **审查修正（排队/斜杠两处边角）。**
   - `deliverNext` 的竞态路径：消息在 idle 检查与发送之间撞上新一轮运行时会改走 `deliverAs:"steer"`，
     而 steer 不展开模板 —— 排队的 `/compact` 会变成 "/eink:compact" 聊天文本。斜杠开头的条目现在留在

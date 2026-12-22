@@ -35,6 +35,9 @@ class FakeBridge(BaseHTTPRequestHandler):
     """Stands in for a pi bridge and records what the viewer proxies to it."""
 
     seen: list = []
+    # per-route Content-Type; default JSON. /act/status answers an HTML page in the
+    # real bridge (the browser posts that form natively).
+    ctypes: dict = {}
 
     def log_message(self, *_args):
         pass
@@ -63,7 +66,7 @@ class FakeBridge(BaseHTTPRequestHandler):
         else:
             payload = FakeBridge.routes.get(route, FakeBridge.reply_body)
             self.send_response(FakeBridge.reply_status)
-            ctype = "application/json; charset=utf-8"
+            ctype = FakeBridge.ctypes.get(route, "application/json; charset=utf-8")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(payload)))
         for key, value in FakeBridge.reply_headers:

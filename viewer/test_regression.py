@@ -267,6 +267,15 @@ class PageContract(unittest.TestCase):
             self.assertEqual(status, 303)
             self.assertIn("piedark=%s" % want, seen.get("Set-Cookie", ""))
 
+    def test_the_font_switch_starts_from_the_pages_own_default(self):
+        """手机默认 17：第一下 A- 应该是 15，不是从硬编码的 21 减到 19（反而变大）。"""
+        seen = {}
+        ht.request(self.viewer.port, "/fs?d=-2", out=seen, ua=IPHONE_UA)
+        self.assertIn("piefs=15", seen.get("Set-Cookie", ""))
+        seen = {}
+        ht.request(self.viewer.port, "/fs?d=-2", out=seen, ua=KINDLE_UA)
+        self.assertIn("piefs=19", seen.get("Set-Cookie", ""))
+
     def test_the_font_switch_is_bounded_and_remembered(self):
         seen = {}
         ht.request(self.viewer.port, "/fs?d=2", out=seen)
@@ -324,6 +333,24 @@ class PageContract(unittest.TestCase):
         self.assertIn('action="/otp"', page)
         for field in ('name="c"', 'name="s"'):
             self.assertIn(field, page)
+
+    def test_the_status_button_does_not_get_intercepted_by_the_ajax_handler(self):
+        """表单 action 带 ?s=<sid>：旧的 /status$ 锚定匹配不上，点击被当成普通 XHR，
+        bridge 的 HTML 状态页被丢弃，只回一句「已发送」。"""
+        shell = self._get("/", ua=IPHONE_UA)[1]
+        self.assertIn(r"/^\/act\/status(\?|$)/", shell)
+
+    def test_the_status_button_shows_the_bridges_own_page(self):
+        """状态是原生表单提交（浏览器带 Accept: text/html），bridge 答的是一个 HTML 页。
+        viewer 以前把它当成“没有 JSON”而 303 回 /static?msg=已发送，状态页根本出不来。"""
+        ht.FakeBridge.routes = {"/act/status": "<!DOCTYPE html><html><body>状态：闲置</body></html>".encode()}
+        ht.FakeBridge.ctypes = {"/act/status": "text/html; charset=utf-8"}
+        self.addCleanup(setattr, ht.FakeBridge, "ctypes", {})
+        self.addCleanup(setattr, ht.FakeBridge, "routes", {})
+        status, body = ht.request(self.viewer.port, "/act/status?s=" + SID, "POST", "",
+                                  accept="text/html", ua=IPHONE_UA)
+        self.assertEqual(status, 200)
+        self.assertIn("状态：闲置", body.decode("utf-8"))
 
     # ---- 排队：页脚计数与「队列非空时直接发」的提醒 ------------------------
 

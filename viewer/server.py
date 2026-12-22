@@ -2616,7 +2616,10 @@ document.addEventListener("submit", function (e) {
   var form = e.target;
   var action = form.getAttribute("action") || "";
   if (action.indexOf("/act/") !== 0) { return; }
-  if (new RegExp("/status$").test(action)) { return; }   // status has its own page
+  // status posts natively to the bridge's own page. Match the path, not "/status$":
+  // every form action carries "?s=<sid>", so the anchored regex never matched and
+  // the button was sent as an XHR, answered "已发送", and the status page never showed.
+  if (/^\/act\/status(\?|$)/.test(action)) { return; }
   e.preventDefault();
   if (/\/act\/say/.test(action) && QUEUED > 0 && !SAY_ARMED) {
     SAY_ARMED = 1;
@@ -4103,7 +4106,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 payload["msg"] = str(payload.get("msg") or "") + " " + tr("resume_failed", lang)
 
-        if not js_client:
+        # The /status button posts natively (the page has no JS for it) and the bridge
+        # answers its own HTML page. That is the one answer that is not JSON on purpose:
+        # hand it to the browser untouched. Without this it fell into the redirect below
+        # and came back as "已发送" - the status page was never shown.
+        html_page = action == "status" and not payload and status < 400 and bool(resp_body)
+        if not js_client and not html_page:
             what = u.path.rsplit("/", 1)[-1]
             text = str(payload.get("msg") or "").strip()
             if status >= 400 and text:
@@ -4272,9 +4280,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/fs":
             # 字号没有输入框：两个链接就够，改动写进 cookie，之后每个页面都跟着变。
-            cur = 21
+            # The starting point is the same default the page uses: it used to be a
+            # fixed 21, so the first A- on a phone (default 17) made the text BIGGER.
+            cur = (FS_DEFAULT_PHONE if device_kind(self.headers.get("User-Agent") or "") == "phone"
+                   else FS_DEFAULT_OTHER)
             try:
-                cur = int(parse_cookies(self.headers.get("Cookie") or "").get(FONT_COOKIE, "21"))
+                cur = int(parse_cookies(self.headers.get("Cookie") or "").get(FONT_COOKIE, str(cur)))
             except Exception:
                 pass
             try:
