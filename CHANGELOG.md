@@ -30,6 +30,16 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **队列非空时直接发消息会重复投递（同一条发两遍）。** 加了两件事：
+  1. `/data` 现在带 `queued` 计数，客户端在队列非空时对第一次「发送」只提示
+     「队列里还有 N 条，会依次投递；再按一次「发送」立即发出」，不发出请求；第二次才发送
+     （`SAY_ARMED`，队列清空或成功后复位）。不用 `confirm()`：kiosk 的 WebView 没有
+     `WebChromeClient`，JS 对话框在 Kindle 上不会出现。
+  2. `digest` 现在算上 `foot`：以前只算 frag+status，只改队列条数时 `/data` 回 `same:true`，
+     页脚的「排队中（N）」一直是旧数字——看上去就是排队没生效。
+  契约测试 +2（queued 计数到达客户端且改 digest、两段式确认）；突变验证：digest 去掉 foot → 1 红，
+  去掉两段式确认 → 1 红。iPhone 15 模拟实测：QUEUED=2 → 第一次点发送 0 个请求 + 提示 → 第二次 1 个请求。
+
 - **排队页删除/修改报「bridge 是旧版（在 pi 里 /reload 后可用）」。** 那句提示是给「老 bridge
   根本没有这个路由」（HTML 404）准备的，但 viewer 把队列动作的**所有** 404 都改写成了它。
   条目已经投递完再点删除时，bridge 答的是 JSON 404「没有这条排队消息」——读者被叫去重载一个

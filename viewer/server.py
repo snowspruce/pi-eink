@@ -200,6 +200,9 @@ STRINGS = {
     "js_timeout": ("\u8d85\u65f6\uff0c\u8bf7\u91cd\u8bd5", "Timed out, try again"),
     "js_net_error": ("\u7f51\u7edc\u9519\u8bef", "network error"),
     "js_no_history": ("\u6ca1\u6709\u5386\u53f2\u6307\u4ee4", "no history yet"),
+    # 队列非空时直接发消息：先提示一次，再按一次才真的发出去（见 SHELL 的 SAY_ARMED）
+    "js_queue_pending": ("\u961f\u5217\u91cc\u8fd8\u6709 {n} \u6761\uff0c\u4f1a\u4f9d\u6b21\u6295\u9012\uff1b\u518d\u6309\u4e00\u6b21\u300c\u53d1\u9001\u300d\u7acb\u5373\u53d1\u51fa",
+                         "{n} still queued - press Send again to send now"),
     "otp_prompt": ("\u8f93\u5165 6 \u4f4d\u52a8\u6001\u7801", "Enter the 6-digit code"),
     "otp_submit": ("\u786e\u8ba4", "Verify"),
     "otp_bad": ("\u52a8\u6001\u7801\u4e0d\u5bf9", "wrong code"),
@@ -2462,6 +2465,8 @@ function paint(j) {
   POLL_MS = j.busy ? POLL_MS_BUSY : POLL_MS_IDLE;
   if (j.v === V) { return; }        // {"same":true} or an unchanged tick: nothing to paint
   V = j.v;
+  QUEUED = (typeof j.queued === "number") ? j.queued : 0;
+  if (!QUEUED) { SAY_ARMED = 0; }
   // Measure instead of trusting the flag: this WebView does not reliably deliver scroll
   // events, so STICK can still read true after the reader scrolled up - and then every
   // repaint pulled them back to the bottom ("I scroll up, two seconds later it jumps
@@ -2598,12 +2603,24 @@ function geoBeacon() {
     x.send(null);
   } catch (e) {}
 }
+// Queued messages waiting for the agent to settle. When there are any, sending a
+// message straight from the box still works - but the same text would also be
+// delivered from the queue a moment later, which reads as "it sent twice". So the
+// first tap only says so; the second one sends.
+var QUEUED = 0, SAY_ARMED = 0;
 document.addEventListener("submit", function (e) {
   var form = e.target;
   var action = form.getAttribute("action") || "";
   if (action.indexOf("/act/") !== 0) { return; }
   if (new RegExp("/status$").test(action)) { return; }   // status has its own page
   e.preventDefault();
+  if (/\/act\/say/.test(action) && QUEUED > 0 && !SAY_ARMED) {
+    SAY_ARMED = 1;
+    showResult(String(T.queueWait).replace("{n}", QUEUED));
+    diag("ev=queue_warn&n=" + QUEUED);
+    return;
+  }
+  SAY_ARMED = 0;
   var body = "", els = form.querySelectorAll("textarea,input"), i;
   for (i = 0; i < els.length; i++) {
     if (!els[i].name) { continue; }
@@ -3154,7 +3171,7 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
 
 
 def render(path: Path, limit: int, show_thinking: bool, show_tools: bool, port: int = 0, dark: bool = False,
-           sid: str = "", caps: str = "full", note: str = "", lang: str = ""):
+           sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict = None):
     path_key = str(path) if path else ""
     if path and path.exists():
         rows, total = load_rows(path)
@@ -3261,9 +3278,6 @@ def render(path: Path, limit: int, show_thinking: bool, show_tools: bool, port: 
     status = (line1 + " \u00b7 " + line2) if line1 else line2
     if short:
         status = esc(short) + " \u00b7 " + status
-    # hash both: the page repaints only when this changes, and the status line
-    # carries the Working spinner
-    digest = hashlib.sha1((frag + status).encode("utf-8")).hexdigest()[:12]
     suffix = ("?s=" + quote(sid, safe="")) if sid else ""
     # ?d= is already in the query, so the id needs an &amp;, not a second ?
     more = ("&amp;s=" + quote(sid, safe="")) if sid else ""
@@ -3302,6 +3316,12 @@ def render(path: Path, limit: int, show_thinking: bool, show_tools: bool, port: 
         picker = ('<a href="/sessions">%s</a> \u00b7 ' % esc(tr("sessions_short", lang))) if caps == "full" else ""
         foot = (queue_link + picker + reload_link + " \u00b7 " + theme_link + " \u00b7 "
                 + font_links + " \u00b7 " + lang_link)
+    # hash all three: the page repaints when any of them changes. foot used to be
+    # outside the hash, so the queue count in the footer ("排队中（1）") stayed at its
+    # old value until a message happened to change the transcript.
+    digest = hashlib.sha1((frag + status + foot).encode("utf-8")).hexdigest()[:12]
+    if meta is not None:
+        meta["queued"] = queued
     return digest, frag, status, foot, items, busy
 
 
@@ -4360,8 +4380,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if u.path == "/data":
+            meta = {}
             digest, frag, status, foot, items, busy = render(path, limit, show_thinking, show_tools, port, dark, sid, caps,
-                                                              note=gone_note, lang=lang)
+                                                              note=gone_note, lang=lang, meta=meta)
+            queued = meta.get("queued", 0)
             # A poll that changes nothing is the common case (idle window, or a long
             # agent turn). The full fragment is 14-26 KB and it used to cross the link
             # every tick - 1.4 MB/min from this machine's own access log, over a
@@ -4369,12 +4391,12 @@ class Handler(BaseHTTPRequestHandler):
             # still matches, nothing needs to travel but this.
             if (q.get("v") or [""])[0] == digest:
                 self._send(json.dumps({"v": digest, "same": True, "busy": busy,
-                                       "spin": list(SPIN)}).encode("utf-8"),
+                                       "queued": queued, "spin": list(SPIN)}).encode("utf-8"),
                            "application/json; charset=utf-8", extra=extra)
                 return
             payload = json.dumps({"v": digest, "html": frag, "status": status, "foot": foot,
                                   "items": [{"k": k, "h": h} for k, h in items],
-                                  "busy": busy, "spin": list(SPIN)},
+                                  "busy": busy, "queued": queued, "spin": list(SPIN)},
                                  ensure_ascii=False)
             self._send(payload.encode("utf-8"), "application/json; charset=utf-8", extra=extra)
             return
@@ -4517,7 +4539,8 @@ class Handler(BaseHTTPRequestHandler):
         i18n = json.dumps({"sent": tr("sent", lang), "failed": tr("failed", lang),
                            "timeout": tr("js_timeout", lang),
                            "netError": tr("js_net_error", lang),
-                           "noHistory": tr("js_no_history", lang)}, ensure_ascii=False)
+                           "noHistory": tr("js_no_history", lang),
+                           "queueWait": tr("js_queue_pending", lang)}, ensure_ascii=False)
         self._send((SHELL % {"css": css, "acts": note_html + hint + acts_html(live_here, sid, caps, lang),
                             "qs": qs, "i18n": i18n,
                             "viewport": viewport_meta(kind),

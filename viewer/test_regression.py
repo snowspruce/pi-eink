@@ -325,6 +325,30 @@ class PageContract(unittest.TestCase):
         for field in ('name="c"', 'name="s"'):
             self.assertIn(field, page)
 
+    # ---- 排队：页脚计数与「队列非空时直接发」的提醒 ------------------------
+
+    def test_the_queue_count_reaches_the_client_and_moves_the_digest(self):
+        """排队中（N）在页脚里。digest 以前只算 frag+status，只改队列条数时客户端收到
+        same:true，页脚一直是旧数字（看上去就是排队没生效）。"""
+        ht.FakeBridge.routes = {"/state": '{"idle": false, "pending": false, "queued": 0}'.encode()}
+        self.addCleanup(setattr, ht.FakeBridge, "routes", {})
+        _st, d0 = ht.request(self.viewer.port, "/data?s=" + SID, ua=IPHONE_UA)
+        j0 = json.loads(d0)
+        self.assertEqual(j0["queued"], 0)
+        ht.FakeBridge.routes = {"/state": '{"idle": false, "pending": false, "queued": 2}'.encode()}
+        _st, d1 = ht.request(self.viewer.port, "/data?s=" + SID + "&v=" + j0["v"], ua=IPHONE_UA)
+        j1 = json.loads(d1)
+        self.assertEqual(j1["queued"], 2)
+        self.assertFalse(j1.get("same"), "队列条数变了却说 nothing to paint")
+        self.assertNotEqual(j1["v"], j0["v"])
+        self.assertIn("排队中（2）", j1["foot"])
+
+    def test_sending_while_the_queue_is_not_empty_asks_once(self):
+        shell = self._get("/", ua=IPHONE_UA)[1]
+        self.assertIn("QUEUED > 0 && !SAY_ARMED", shell)
+        self.assertIn("queueWait", shell)
+        self.assertIn("ev=queue_warn", shell)
+
     # ---- 排队页面的删除/修改（手机上报过“排队功能失效”） ------------------
 
     def test_deleting_an_already_delivered_item_says_so(self):
