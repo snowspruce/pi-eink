@@ -8,6 +8,12 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **workflow 运行中时长按 5 秒取整**（`_WF_TICK_MS = 5000`，`dur = dur // 5000 * 5000`）：之前正在跑的 agent
+  时长是每轮 render 现算 `now - startedAt`，digest 每轮都变 → `/data` 每次都回完整 payload。
+  现在 5 秒内 digest 稳定，客户端能走 `same:true` 快路径。新增测试 `test_running_agent_duration_is_rounded_to_5s`
+  （两次调用同桶相等、为 5000 整数倍、显示 00:10）；359 tests OK。线上实测带 `v=` 连续轮询：
+  FULL → same → same → FULL（5s 边界）→ same × 6。
+
 - **workflow 里的「运行中」标记改成会动的 3×3 LED 点阵**：之前是静态字符 ⠿（TUI 那边是 7 帧 braille
   动画，网页只是放了个静态符号）。现在 `_wf_mark("running")` 输出 `<span class="wf-dots">`：
   `radial-gradient` 3×3 点阵 + `repeating-linear-gradient` 高亮列 + `@keyframes wf-scan`（mask-position

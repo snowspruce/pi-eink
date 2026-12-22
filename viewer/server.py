@@ -3514,6 +3514,9 @@ def running_activity(rows: list) -> str:
 # pi-extensible-workflows 的终态：不再显示在页面上
 _WORKFLOW_DONE = {"completed", "failed", "stopped", "interrupted", "budget_exhausted", "cancelled"}
 _WORKFLOW_SETTLED = {"completed", "failed", "cancelled"}
+# 正在跑的 agent 时长是每次 render 用 now - startedAt 现算的：不取整的话 digest 每轮都变，
+# 页面每次都要收完整 payload（而不是 same:true）。按 5 秒一档取整，5 秒内 digest 稳定。
+_WF_TICK_MS = 5000
 # state.json 有几 MB：按 (path, mtime, size) 缓存，poll 每 1-3 秒一次不重复解析
 _WF_STATE_CACHE: dict = {}
 
@@ -3606,6 +3609,7 @@ def _wf_agents(raw) -> list:
             started = None
         if state == "running" and started is not None:
             dur = max(0, now_ms - started)
+            dur = (dur // _WF_TICK_MS) * _WF_TICK_MS
         mn = str(model.get("model") or "")
         th = str(model.get("thinking") or "")
         out.append({

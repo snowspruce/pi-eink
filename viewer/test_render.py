@@ -421,6 +421,17 @@ class RenderPage(unittest.TestCase):
                                                 "content": [{"type": "text", "text": "go"}]}}]
         self.assertEqual(server.running_activity(rows), "")
 
+    def test_running_agent_duration_is_rounded_to_5s(self):
+        """现算的时长要按 5 秒取整，否则 digest 每轮都变、/data 每次回完整 payload。"""
+        now = int(time.time() * 1000)
+        raw = [{"label": "a", "state": "running", "startedAt": now - 12500}]
+        first = server._wf_agents(raw)[0]["ms"]
+        time.sleep(0.25)
+        second = server._wf_agents(raw)[0]["ms"]
+        self.assertEqual(first % 5000, 0)
+        self.assertEqual(first, second)
+        self.assertEqual(server._wf_elapsed(first), "00:10")
+
     def test_running_workflows_show_as_a_card_and_finish_disappears(self):
         """pi-extensible-workflows 在后台跑时 agent 是空闲的，只看 busy 就永远看不到它。"""
         wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "r1"
