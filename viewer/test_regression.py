@@ -199,15 +199,19 @@ class Readability(unittest.TestCase):
         self.assertIn("white-space: normal", _rule(server.PHONE_CSS, "#acts"))
         self.assertIn("white-space: nowrap", _rule(server.CSS, "#acts"))
 
-    def test_the_running_indicator_is_a_pulsing_dot_on_a_phone_only(self):
+    def test_the_running_indicator_is_a_dot_matrix_on_a_phone_only(self):
         """执行中的转圈是给水墨屏的：4 帧 ASCII 文字每 700ms 重写两个字符。
-        手机上这串字读起来就是坏掉的文本，所以 phones 隐藏字形、改用 CSS 圆点；
+        手机上这串字读起来就是坏掉的文本，所以 phones 隐藏字形、改用 CSS 点阵扫描；
         水墨屏那边一个动画也不能有（持续重绘 = 持续耗电）。"""
-        self.assertIn("@keyframes pieink-pulse", server.PHONE_CSS)
+        self.assertIn("@keyframes pieink-scan", server.PHONE_CSS)
         self.assertIn(".spin { font-size: 0; }", server.PHONE_CSS)
-        self.assertIn("content: \"\"", _rule(server.PHONE_CSS, ".spin::after"))
+        rule = _rule(server.PHONE_CSS, ".spin::after")
+        self.assertIn("content: \"\"", rule)
+        self.assertIn("radial-gradient(currentColor", rule)          # 点阵本体
+        self.assertIn("mask-image: linear-gradient", rule)           # 扫过的那道光
+        self.assertIn("background-size: 5px 4.5px", rule)            # 4 列 × 3 行
         for sheet in (server.CSS, server.DARK_CSS):
-            self.assertNotIn("pieink-pulse", sheet)
+            self.assertNotIn("pieink-scan", sheet)
             self.assertNotIn(".spin", sheet)
 
     def test_phone_badges_are_not_shouted_and_trace_lines_are_cards(self):

@@ -9,10 +9,12 @@ All notable changes to this project. The format follows
 ### Added
 
 - **手机端「agent 正在执行」有了自己的样式**（只改 `PHONE_CSS` / `PHONE_DARK_CSS`，水墨屏那套一字未动）：
-  - 转圈：`[-]` `[\]` `[|]` `[/]` 四帧 ASCII 是水墨屏的解法（只重绘两个字符）；手机上读起来就是抔掉的字符串。
-    现在字形仍在 DOM（轮询照写），但用 `font-size: 0` 隐藏，改用 `::after` 的 CSS 圆点脉冲
-    （`@keyframes pieink-pulse`）；顺手让 `spinTick()` 在 phone 上直接返回，不再每 700ms 改写看不见的字。
-  - 正在跑的那张卡片：`.role.assistant:has(.spin)` 染成淡蓝（夜问 #16406e），"哪张卡在跑"不只靠小点。
+  - 转圈：`[-]` `[\]` `[|]` `[/]` 四帧 ASCII 是水墨屏的解法（只重绘两个字符）；手机上读起来就是坏掉的字符串。
+    现在字形仍在 DOM（轮询照写），但用 `font-size: 0` 隐藏，改用 `::after` 的 **4×3 LED 点阵**：点阵本体是
+    `radial-gradient` 重复底纹（`background-size: 5px 4.5px`），上面叠一条 `linear-gradient` 的
+    `mask-image`，用 `mask-position` 动画让一列高亮从左扫到右（`@keyframes pieink-scan`，1.2s 线性循环）——
+    一个合成层，没有逐点 DOM。顺手让 `spinTick()` 在 phone 上直接返回，不再每 700ms 改写看不见的字。
+  - 正在跑的那张卡片：`.role.assistant:has(.spin)` 染成淡蓝（夜间 #16406e），"哪张卡在跑"不只靠点阵。
     `:has()` 不认识的引擎忽略整条规则，回头还有圆点。
   - 工具调用 / thinking 行（执行中新增内容的大头）：墨水屏是 5px 左黑线的 Courier 块，
     手机上改成圆角浅底卡片（夜问 #242426），`.toolname` 加粗提亮。

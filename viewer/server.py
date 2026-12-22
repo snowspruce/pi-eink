@@ -1185,11 +1185,20 @@ def atomic_write(path: Path, text: str) -> None:
     # pid AND thread: two viewer processes on the same host have identical
     # main-thread idents, so a thread-only name made them overwrite each other
     tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
-    with open(tmp, "w") as fh:
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        # a failed write must not leave a half-written .tmp behind for the next
+        # writer to trip over; the caller still sees the error (raise below)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 HISTORY_MAX = 10
@@ -2176,16 +2185,26 @@ body { line-height: 1.6; -webkit-tap-highlight-color: transparent; }
    Everything below replaces an e-ink answer to an e-ink problem. */
 /* The ASCII frames ([-] [\\] [|] [/]) exist because a 4-frame text swap repaints two
    glyphs instead of the whole card. On a phone they read as a broken string, so the
-   glyphs stay in the DOM - the poll keeps writing them - and are painted 0px wide;
-   a CSS dot pulses in their place. */
+   glyphs stay in the DOM - the poll keeps writing them - and are painted 0px wide.
+   In their place: a 4x3 LED dot matrix with a light column sweeping across it (the
+   mask, not the dots, moves - one composited layer, no per-dot elements). */
 .spin { font-size: 0; }
 .spin::after {
-  content: ""; display: inline-block; vertical-align: middle;
-  width: 7px; height: 7px; margin: 0 0 1px 6px; border-radius: 50%;
-  background: currentColor; opacity: .3;
-  animation: pieink-pulse 1.1s ease-in-out infinite;
+  content: ""; display: inline-block; vertical-align: -3px;
+  width: 20px; height: 13px; margin: 0 0 0 8px;
+  background-image: radial-gradient(currentColor 1.35px, transparent 1.6px);
+  background-size: 5px 4.5px;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 25%, #000 47%, #000 53%, rgba(0,0,0,.12) 75%, rgba(0,0,0,.12) 100%);
+  mask-image: linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 25%, #000 47%, #000 53%, rgba(0,0,0,.12) 75%, rgba(0,0,0,.12) 100%);
+  -webkit-mask-size: 200% 100%; mask-size: 200% 100%;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-animation: pieink-scan 1.2s linear infinite;
+  animation: pieink-scan 1.2s linear infinite;
 }
-@keyframes pieink-pulse { 0%, 100% { opacity: .2; } 50% { opacity: .9; } }
+@keyframes pieink-scan {
+  0% { -webkit-mask-position: 0% 0; mask-position: 0% 0; }
+  100% { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+}
 /* the badge of the turn that is still running: tinted, so "which card is working" is
    answered by colour and not only by the dot. :has() is ignored by an engine that
    does not know it - the dot still says it. */
@@ -2585,9 +2604,9 @@ var POLL_MS_BUSY = 1200, POLL_MS_IDLE = 3000, POLL_MS = POLL_MS_IDLE;
 // the ghosting is confined to that box.
 var SPIN = ["[-]", "[\\]", "[|]", "[/]"], SPIN_MS = 700, SPIN_I = 0, SPIN_T = null;
 function spinTick() {
-  // On a phone the dot is a CSS animation (PHONE_CSS .spin::after), so the text
-  // frames are not painted at all: rewriting them every 700ms would be layout
-  // work nobody sees.
+  // On a phone the LED dot matrix is a CSS animation (PHONE_CSS .spin::after), so
+  // the text frames are not painted at all: rewriting them every 700ms would be
+  // layout work nobody sees.
   if (document.body.className.indexOf("phone") >= 0) { return; }
   SPIN_I = SPIN_I + 1;
   if (SPIN_I >= SPIN.length) { SPIN_I = 0; }
