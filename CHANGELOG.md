@@ -30,6 +30,16 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **手机上发 `/reload` `/compact` `/quit` 没有反应。** bridge 的斜杠映射被 `ctx.isIdle()` 包着：
+  agent 在跑时命令不进映射，走「排队」分支——随后 `deliverNext` 把它原样交给
+  `pi.sendUserMessage("/reload")`，pi 只认 `/eink:reload`，于是这条命令以聊天文本发给模型，
+  命令根本没执行（页面上只看到「已排队（第 1 条）」）。
+  现在斜杠命令不看忙闲：空闲→映射成 `/eink:xxx` 执行；正忙→ 400「现在正忙：/reload 要等这一轮结束
+  （也可以先点「停下」）」，绝不入队；TUI-only 命令忙时也是 400；`/skill:foo` 照旧排队。
+  `slashMapped()` 抽成一个函数，立即发送、/queue 的「加到排队」、队列投递三处都过它。
+  Node 测试 +4（忙时拒绝、TUI-only 忙时拒绝、skill 仍排队、排队后的命令投递时映射），72 条全绿；
+  突变验证：把 `ctx.isIdle()` 放回包住映射 → 2 红。
+
 - **队列非空时直接发消息会重复投递（同一条发两遍）。** 加了两件事：
   1. `/data` 现在带 `queued` 计数，客户端在队列非空时对第一次「发送」只提示
      「队列里还有 N 条，会依次投递；再按一次「发送」立即发出」，不发出请求；第二次才发送

@@ -88,6 +88,18 @@ const BRIDGE_COMMANDS: Record<string, string> = {
 };
 
 // Built-in commands handled inside the TUI; an extension can never invoke them.
+/** `/reload` → `/eink:reload`. Shared by the immediate send, the queue page and the
+ *  queue's delivery, so a slash command runs as a command wherever it is typed: it
+ *  used to be enqueued verbatim while the agent was busy and then handed to the model
+ *  as chat text ("/reload"), which did nothing at all. */
+const slashMapped = (text: string): string => {
+	const cmd = text.match(/^\/([a-z][a-z-]*)(?:\s+([\s\S]*))?$/i);
+	if (!cmd) return text;
+	const mapped = BRIDGE_COMMANDS[cmd[1].toLowerCase()];
+	const rest = (cmd[2] ?? "").trim();
+	return mapped ? "/" + mapped + (rest ? " " + rest : "") : text;
+};
+
 const TUI_ONLY_COMMANDS = new Set([
 	"settings", "model", "tree", "thinking", "scoped-models", "export", "import",
 	"share", "bug", "copy", "name", "session", "changelog", "hotkeys", "fork",
@@ -435,6 +447,8 @@ const TEXT: Record<string, [string, string]> = {
 	quitting: ["正在退出该 pi 会话", "Quitting this pi session"],
 	tui_only: ["该命令只能在电脑的 TUI 里执行（Kindle 上可用：/new /reload /compact /quit /skill:xxx）",
 		"That only works in the desktop TUI (on the Kindle: /new /reload /compact /quit /skill:xxx)"],
+	busy_slash: ["现在正忙：%s 要等这一轮结束（也可以先点「停下」）",
+		"Busy: %s waits for the current run (press Stop first if you need it now)"],
 	dedupe: ["%s 秒内重复点击，已忽略", "Ignored: tapped again within %s s"],
 	failed: ["失败：%s", "Failed: %s"],
 	unknown_action: ["未知动作", "Unknown action"],
@@ -608,13 +622,14 @@ export default function einkBridge(pi: ExtensionAPI) {
 		delivering = true;
 		runStarted = false;
 		const item = queue[0];
+		const text = slashMapped(item.text);
 		try {
 			try {
-				await pi.sendUserMessage(item.text, { expandPromptTemplates: true });
+				await pi.sendUserMessage(text, { expandPromptTemplates: true });
 			} catch {
 				// a run started between the idle check and the send; a steered message is
 				// delivered as-is (pi expands templates only for an idle send)
-				await pi.sendUserMessage(item.text, { deliverAs: "steer" });
+				await pi.sendUserMessage(text, { deliverAs: "steer" });
 			}
 			queue = queue.filter((q) => q.i !== item.i);
 			saveQueue();
@@ -769,7 +784,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				if (ctx.isIdle()) {
 					// nothing to wait for: send it now and say so, instead of claiming it is
 					// queued and then delivering it a millisecond later
-					await pi.sendUserMessage(clipped, { expandPromptTemplates: true });
+					await pi.sendUserMessage(slashMapped(clipped), { expandPromptTemplates: true });
 					reply(res, "qadd", tt(lang, "sent"), req);
 					return;
 				}
@@ -863,11 +878,18 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// prompt templates. Anything built in that this bridge cannot perform
 				// is refused loudly instead of being sent to the model as chat.
 				const cmd = clipped.match(/^\/([a-z][a-z-]*)(?:\s+([\s\S]*))?$/i);
-				if (cmd && ctx.isIdle()) {
+				if (cmd) {
 					const name = cmd[1].toLowerCase();
 					const rest = (cmd[2] ?? "").trim();
 					const mapped = BRIDGE_COMMANDS[name];
 					if (mapped) {
+						if (!ctx.isIdle()) {
+							// a reload/compact/quit cannot run under a running turn (pi refuses
+							// the reload outright). Queueing it used to deliver "/reload" to the
+							// model as plain text - the command silently never happened.
+							reply(res, "say", tt(lang, "busy_slash", "/" + name), req, 400);
+							return;
+						}
 						const label: Record<string, string> = {
 							reload: tt(lang, "reloading"),
 							compact: tt(lang, "compacting"),
@@ -885,7 +907,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					}
 				}
 				if (ctx.isIdle()) {
-					await pi.sendUserMessage(clipped, { expandPromptTemplates: true });
+					await pi.sendUserMessage(slashMapped(clipped), { expandPromptTemplates: true });
 					reply(res, "say", tt(lang, "sent"), req);
 					return;
 				}

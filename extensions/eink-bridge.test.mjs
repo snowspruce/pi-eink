@@ -372,6 +372,70 @@ describe("eink bridge", () => {
 		}
 	});
 
+	it("refuses a command that cannot run while the agent is busy, instead of queueing it", async () => {
+		// queued as text it used to come back as a plain "/reload" message to the model:
+		// the command silently never ran, and the reader saw "已排队（第 1 条）"
+		await post("/act/qclear");
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			for (const cmd of ["/reload", "/compact", "/quit"]) {
+				sent = [];
+				const res = await post("/act/say", "text=" + encodeURIComponent(cmd));
+				assert.equal(res.status, 400, cmd);
+				assert.match(res.json.msg, /忙|Busy/, cmd);
+				assert.equal(sent.length, 0, cmd);
+				assert.deepEqual(await queued(), [], cmd);
+			}
+		} finally {
+			ctx.isIdle = wasIdle;
+			await post("/act/qclear");
+		}
+	});
+
+	it("refuses a TUI-only command while busy too, instead of queueing it", async () => {
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			const res = await post("/act/say", "text=" + encodeURIComponent("/model"));
+			assert.equal(res.status, 400);
+			assert.match(res.json.msg, /TUI|电脑/);
+		} finally {
+			ctx.isIdle = wasIdle;
+			await post("/act/qclear");
+		}
+	});
+
+	it("still queues a skill command as a message while busy", async () => {
+		await post("/act/qclear");
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			const res = await post("/act/say", "text=" + encodeURIComponent("/skill:foo"));
+			assert.equal(res.status, 200);
+			assert.match(res.json.msg, /第 1 条|#1/);
+		} finally {
+			ctx.isIdle = wasIdle;
+		}
+		assert.deepEqual((await queued()).map((x) => x.text), ["/skill:foo"]);
+		await post("/act/qclear");
+	});
+
+	it("maps a slash command that was queued from the queue page when it is delivered", async () => {
+		await post("/act/qclear");
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			await post("/act/qadd", "text=" + encodeURIComponent("/compact"));
+		} finally {
+			ctx.isIdle = wasIdle;
+		}
+		sent = [];
+		await handlers.agent_settled({ aborted: false }, ctx);
+		assert.deepEqual(sent.map((s) => s.text), ["/eink:compact"]);
+		await post("/act/qclear");
+	});
+
 	it("passes an unknown slash command through as text", async () => {
 		sent = [];
 		const res = await post("/act/say", "text=" + encodeURIComponent("/foo bar"));
