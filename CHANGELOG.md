@@ -8,6 +8,14 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端 workflow 卡片升级成 TUI widget 那套 phase 树**：读 `state.json`（按 mtime/size 缓存，2MB 不重复解析）：
+  标题行 `⠿ p0-p4-completion · 16/17` + 右对齐 `2064kt · $1.85 · 84:33`；每个 phase 一行
+  `├─ ✓ 阶段0 准备 · 1/1` + 该 phase 的 tokens/cost；当前（最后一个）」phase 展开最近 4 个 agent
+  （`└─ ⠿ Phase 3 收口 dev 4` + `deepseek-flash:high · 129kt · $0.08 · 03:38`），其余折叠成「… 另 N 个 agent」。
+  只对 phone 出 phase 树（`render(..., kind=)`），墨水屏仍是一行文字。窄屏 agent 行名字独占一行、数据折到第二行。
+  测试更新到 state.json 结构（进行中显示富版 / 别的设备一行 / 终态消失），358 tests OK。
+  线上实测 01a293ab 的 p0-p4-completion：7 行 phase + 4 个 agent 行，截图确认。
+
 - **手机端能看到跑着的 pi-extensible-workflows 了**：后台 workflow 运行时 agent 是空闲的，只看 busy
   就永远看不到它。`render()` 现在读 `~/.pi/workflows/projects/*/sessions/<sid>/runs/*/summary.json`，
   把非终态（running/awaiting_input/…）的 run 追加成一张 `workflow` 卡（虚线徽标 + 一行

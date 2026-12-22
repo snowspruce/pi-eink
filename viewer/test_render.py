@@ -425,20 +425,39 @@ class RenderPage(unittest.TestCase):
         """pi-extensible-workflows 在后台跑时 agent 是空闲的，只看 busy 就永远看不到它。"""
         wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "r1"
         wdir.mkdir(parents=True, exist_ok=True)
-        summary = wdir / "summary.json"
+        state = wdir / "state.json"
+        payload = {
+            "workflowName": "p0-p4", "state": "running", "phase": "阶段 3 收口",
+            "phaseHistory": [{"phase": "阶段 0", "afterAgent": 0}, {"phase": "阶段 3 收口", "afterAgent": 1}],
+            "agents": [
+                {"label": "建基线", "state": "completed", "durationMs": 60000,
+                 "model": {"model": "deepseek-flash", "thinking": "high"},
+                 "accounting": {"input": 90000, "output": 2000, "cost": 0.05}},
+                {"label": "阶段 3 收口 dev 2", "state": "running",
+                 "model": {"model": "deepseek-flash", "thinking": "high"},
+                 "accounting": {"input": 10000, "output": 1000, "cost": 0.004}},
+            ],
+            "usage": {"tokens": 103000, "costUsd": 0.054, "durationMs": 3700000},
+        }
         try:
-            summary.write_text(json.dumps({"workflowName": "p0-p4", "state": "running", "agents": [
-                {"name": "建基线", "state": "completed"},
-                {"name": "阶段 3 收口", "state": "running"},
-            ]}))
-            _d, frag, *_ = server.render(self.path, 20, False, False, sid=SID)
+            state.write_text(json.dumps(payload))
+            # 手机：phase 树（阶段行 + 当前阶段展开的 agent 行 + 数字）
+            _d, frag, *_ = server.render(self.path, 20, False, False, sid=SID, kind="phone")
             self.assertIn("p0-p4", frag)
             self.assertIn("1/2", frag)
-            self.assertIn("阶段 3 收口", frag)
+            self.assertIn("阶段 3 收口 dev 2", frag)
+            self.assertIn("deepseek-flash:high", frag)
+            self.assertIn("103kt", frag)
+            self.assertIn("$0.05", frag)
+            self.assertIn('class="wf-row wf-head"', frag)
+            # 其他设备（墨水屏）：还是一行文字，不做树
+            _d, simple, *_ = server.render(self.path, 20, False, False, sid=SID)
+            self.assertNotIn("wf-row", simple)
+            self.assertIn("p0-p4", simple)
             # 终态不再显示
-            summary.write_text(json.dumps({"workflowName": "p0-p4", "state": "completed", "agents": []}))
-            _d, frag, *_ = server.render(self.path, 20, False, False, sid=SID)
-            self.assertNotIn("p0-p4", frag)
+            state.write_text(json.dumps(dict(payload, state="completed")))
+            _d, frag3, *_ = server.render(self.path, 20, False, False, sid=SID, kind="phone")
+            self.assertNotIn("p0-p4", frag3)
         finally:
             shutil.rmtree(wdir.parents[4], ignore_errors=True)
 

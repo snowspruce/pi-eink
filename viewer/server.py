@@ -2307,6 +2307,23 @@ hr { border-top: 1px solid #d1d1d6; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #activity:empty { display: none; }
+/* 运行中的 workflow：手机版 phase 树（TUI 那个 widget 的移植，窄屏用 flex 代替列对齐） */
+.msg.workflow .wf { margin-top: 6px; }
+.wf-row {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.68em; line-height: 1.6; color: #1c1c1e;
+}
+.wf-row .wf-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-row .wf-stat { flex: 0 0 auto; color: #6c6c70; white-space: nowrap; }
+.wf-row.wf-agent .wf-name { color: #6c6c70; }
+.wf-row.wf-more .wf-name { color: #8e8e93; }
+.wf-row.wf-head .wf-name { font-weight: 600; }
+/* 手机太窄：agent 行（名字 + 模型/tokens/成本/时长）放不下同一行——名字独占一行、
+   数据折到第二行（第一版 name 只剩 "P…"） */
+.wf-row.wf-agent { display: block; }
+.wf-row.wf-agent .wf-name { white-space: normal; }
+.wf-row.wf-agent .wf-stat { display: block; padding-left: 14px; }
 #sugg { padding: 0; }
 #sugg .sg { padding: 9px 4px; border-bottom: 1px solid #e5e5ea; font-size: 0.95em; }
 #sugg .sg.tap:active { background: #e5e5ea; }
@@ -2367,6 +2384,9 @@ hr { border-top-color: #38383a; }
 #qadd textarea { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #note, #result { color: #ececf0; }
 #activity { color: #98989d; }
+.wf-row { color: #ececf0; }
+.wf-row .wf-stat { color: #98989d; }
+.wf-row.wf-agent .wf-name { color: #98989d; }
 .spin::after { background-image: radial-gradient(#e8f0fe 0, #e8f0fe 1.3px, transparent 1.3px); }
 a { color: #4da3ff; }
 #home li { border-bottom-color: #38383a; }
@@ -3476,13 +3496,116 @@ def running_activity(rows: list) -> str:
 
 # pi-extensible-workflows 的终态：不再显示在页面上
 _WORKFLOW_DONE = {"completed", "failed", "stopped", "interrupted", "budget_exhausted", "cancelled"}
+_WORKFLOW_SETTLED = {"completed", "failed", "cancelled"}
+# state.json 有几 MB：按 (path, mtime, size) 缓存，poll 每 1-3 秒一次不重复解析
+_WF_STATE_CACHE: dict = {}
+
+
+def _workflow_state(path: Path):
+    try:
+        st = path.stat()
+    except Exception:
+        return None
+    key = (st.st_mtime, st.st_size)
+    hit = _WF_STATE_CACHE.get(str(path))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if len(_WF_STATE_CACHE) > 32:
+        _WF_STATE_CACHE.clear()
+    _WF_STATE_CACHE[str(path)] = (key, data)
+    return data
+
+
+def _wf_tokens(n) -> str:
+    try:
+        val = int(n or 0)
+    except Exception:
+        return ""
+    if val <= 0:
+        return ""
+    if val < 1000:
+        return "%dt" % val
+    k = val / 1000.0
+    return ("%.1fkt" % k) if k < 10 else ("%dkt" % round(k))
+
+
+def _wf_cost(c) -> str:
+    try:
+        val = float(c or 0)
+    except Exception:
+        return ""
+    if val <= 0:
+        return ""
+    return "$%.3f" % val if val < 0.01 else "$%.2f" % val
+
+
+def _wf_elapsed(ms) -> str:
+    try:
+        total = max(0, int(ms or 0)) // 1000
+    except Exception:
+        return ""
+    return "%02d:%02d" % (total // 60, total % 60)
+
+
+def _wf_mark(state: str) -> str:
+    if state == "running":
+        return "\u283f"          # braille spinner frame，和 TUI 一样的动点
+    if state == "completed":
+        return "\u2713"
+    if state in ("failed", "budget_exhausted"):
+        return "\u2717"
+    return "\u00b7"
+
+
+def _wf_agents(raw) -> list:
+    out = []
+    if not isinstance(raw, list):
+        return out
+    now_ms = int(time.time() * 1000)
+    for a in raw:
+        if not isinstance(a, dict):
+            continue
+        acc_raw = a.get("accounting")
+        acc = acc_raw if isinstance(acc_raw, dict) else {}
+        model_raw = a.get("model")
+        model = model_raw if isinstance(model_raw, dict) else {}
+        state = str(a.get("state") or "")
+        dur = a.get("durationMs")
+        started = a.get("startedAt")
+        try:
+            dur = int(dur) if dur is not None else 0
+        except Exception:
+            dur = 0
+        try:
+            started = int(started) if started is not None else None
+        except Exception:
+            started = None
+        if state == "running" and started is not None:
+            dur = max(0, now_ms - started)
+        mn = str(model.get("model") or "")
+        th = str(model.get("thinking") or "")
+        out.append({
+            "label": str(a.get("label") or a.get("name") or ""),
+            "state": state,
+            "model": ("%s:%s" % (mn, th)) if (mn and th) else mn,
+            "tokens": int(acc.get("input") or 0) + int(acc.get("output") or 0),
+            "cost": acc.get("cost") or 0,
+            "ms": dur,
+        })
+    return out
 
 
 def active_workflows(sid: str) -> list:
     """pi-extensible-workflows 里还在跑的 workflow（后台运行，agent 空闲时也在跑）。
 
-    数据来自它自己写的 summary.json（projects/<proj>/sessions/<sid>/runs/<run>/summary.json）；
-    只取非终态的。读不到就返回空列表——这是额外的展示，不该让页面 500。
+    数据来自它写的 state.json（projects/<proj>/sessions/<sid>/runs/<run>/state.json），
+    读不到/解析失败就当没有——这只是额外展示，不该让页面 500。
     """
     if not sid:
         return []
@@ -3496,44 +3619,123 @@ def active_workflows(sid: str) -> list:
         if not runs.is_dir():
             continue
         try:
-            dirs = list(runs.iterdir())
+            run_dirs = list(runs.iterdir())
         except Exception:
             continue
-        for run in dirs:
-            try:
-                data = json.loads((run / "summary.json").read_text())
-            except Exception:
-                continue
-            if not isinstance(data, dict):
+        for run in run_dirs:
+            data = _workflow_state(run / "state.json")
+            if data is None:
                 continue
             state = str(data.get("state") or "")
             if not state or state in _WORKFLOW_DONE:
                 continue
-            raw_agents = data.get("agents")
-            agents: list[dict] = [a for a in raw_agents if isinstance(a, dict)] \
-                if isinstance(raw_agents, list) else []
-            settled = ("completed", "failed", "cancelled")
-            done = sum(1 for a in agents if str(a.get("state") or "") in settled)
-            running = [str(a.get("label") or a.get("name") or "") for a in agents
-                       if str(a.get("state") or "") == "running"]
+            agents = _wf_agents(data.get("agents"))
+            usage_raw = data.get("usage")
+            usage = usage_raw if isinstance(usage_raw, dict) else {}
+            history = []
+            raw_hist = data.get("phaseHistory")
+            if isinstance(raw_hist, list):
+                for h in raw_hist:
+                    if isinstance(h, dict) and str(h.get("phase") or "").strip():
+                        try:
+                            after = max(0, int(h.get("afterAgent") or 0))
+                        except Exception:
+                            after = 0
+                        history.append({"phase": str(h.get("phase")).strip(), "after": after})
+            phase = str(data.get("phase") or "")
+            if not history and phase.strip():
+                history = [{"phase": phase.strip(), "after": 0}]
             out.append({
                 "name": str(data.get("workflowName") or ""),
                 "state": state,
-                "total": len(agents),
-                "done": done,
-                "running": [r for r in running if r],
+                "phase": phase,
+                "history": history,
+                "agents": agents,
+                "tokens": usage.get("tokens") or 0,
+                "cost": usage.get("costUsd") or 0,
+                "ms": usage.get("durationMs") or 0,
             })
     return out
 
 
-def workflow_html(sid: str, lang: str = "") -> str:
-    """运行中的 workflow 一行卡片。agent 空闲时它们也在后台跑，所以不看 busy。"""
+def _wf_stats(*parts) -> str:
+    return " \u00b7 ".join(p for p in parts if p)
+
+
+def _wf_row(cls: str, left: str, right: str = "") -> str:
+    stat = ('<span class="wf-stat">%s</span>' % esc(right)) if right else ""
+    return '<div class="wf-row %s"><span class="wf-name">%s</span>%s</div>' % (cls, esc(left), stat)
+
+
+def _wf_rich(w: dict) -> str:
+    """一张 workflow 卡的富版（手机）：照 TUI 的 phase 树 —— 标题行 + 每个 phase 一行 +
+    当前 phase 展开最近几个 agent（模型 / tokens / 成本 / 已跑时长）。"""
+    agents = w["agents"]
+    total = len(agents)
+    done = sum(1 for a in agents if a["state"] in _WORKFLOW_SETTLED)
+    head = "%s %s \u00b7 %s/%s" % (_wf_mark(w["state"]), w["name"], done, total)
+    rows = [_wf_row("wf-head", head, _wf_stats(_wf_tokens(w["tokens"]), _wf_cost(w["cost"]), _wf_elapsed(w["ms"])))]
+
+    history = w["history"]
+    if not history:
+        history = [{"phase": w["phase"] or w["name"], "after": 0}]
+    slices = []
+    for i, h in enumerate(history):
+        start = min(max(0, h["after"]), total)
+        end = min(max(start, history[i + 1]["after"] if i + 1 < len(history) else total), total)
+        slices.append((h["phase"], agents[start:end]))
+
+    for i, (pname, ags) in enumerate(slices):
+        last = i == len(slices) - 1
+        ptok = sum(a["tokens"] for a in ags)
+        pcost = sum(a["cost"] for a in ags)
+        pdone = sum(1 for a in ags if a["state"] in _WORKFLOW_SETTLED)
+        if any(a["state"] == "running" for a in ags):
+            pstate = "running"
+        elif any(a["state"] in ("failed", "budget_exhausted") for a in ags):
+            pstate = "failed"
+        else:
+            pstate = "completed"
+        rows.append(_wf_row(
+            "wf-phase" + (" wf-cur" if (last and pstate == "running") else ""),
+            "%s %s %s \u00b7 %s/%s" % ("\u2570\u2500" if last else "\u251c\u2500",
+                                        _wf_mark(pstate), pname, pdone, len(ags)),
+            _wf_stats(_wf_tokens(ptok), _wf_cost(pcost)),
+        ))
+        # 当前 phase（或最后一个正在跑的）展开最近 4 个 agent；别的 phase 只留汇总行
+        if not (last or pstate == "running") or not ags:
+            continue
+        shown = ags[-4:]
+        hidden = len(ags) - len(shown)
+        stem = "   " if last else "  \u2502"
+        for j, a in enumerate(shown):
+            branch = "\u2514\u2500" if j == len(shown) - 1 else "\u251c\u2500"
+            rows.append(_wf_row(
+                "wf-agent",
+                "%s %s %s %s" % (stem, branch, _wf_mark(a["state"]), a["label"]),
+                _wf_stats(a["model"], _wf_tokens(a["tokens"]), _wf_cost(a["cost"]), _wf_elapsed(a["ms"])),
+            ))
+        if hidden > 0:
+            rows.append(_wf_row("wf-agent wf-more", "%s \u2026 \u53e6 %d \u4e2a agent" % (stem, hidden)))
+    return '<div class="wf">%s</div>' % "".join(rows)
+
+
+def workflow_html(sid: str, lang: str = "", rich: bool = False) -> str:
+    """运行中的 workflow 卡片。agent 空闲时它们也在后台跑，所以不看 busy。
+
+    rich=True（手机）走 _wf_rich 的 phase 树；其他设备保持一行文字。
+    """
     rows = []
     for w in active_workflows(sid):
-        if w["running"]:
-            text = tr("workflow_running", lang, w["name"], w["done"], w["total"], w["running"][0])
+        if rich:
+            rows.append(_wf_rich(w))
+            continue
+        running = [a["label"] for a in w["agents"] if a["state"] == "running"]
+        done = sum(1 for a in w["agents"] if a["state"] in _WORKFLOW_SETTLED)
+        if running:
+            text = tr("workflow_running", lang, w["name"], done, len(w["agents"]), running[0])
         else:
-            text = tr("workflow_waiting", lang, w["name"], w["done"], w["total"], w["state"])
+            text = tr("workflow_waiting", lang, w["name"], done, len(w["agents"]), w["state"])
         rows.append('<div class="body">%s</div>' % esc(text))
     if not rows:
         return ""
@@ -3543,7 +3745,8 @@ def workflow_html(sid: str, lang: str = "") -> str:
 
 def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool, port: int = 0,
            dark: bool = False,
-           sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict | None = None):
+           sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict | None = None,
+           kind: str = "other"):
     path_key = str(path) if path else ""
     if path and path.exists():
         rows, total = load_rows(path)
@@ -3601,7 +3804,7 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
         out.append(("gone", '<div class="msg"><span class="role tool">%s</span>'
                             '<div class="body dim">%s</div></div>'
                             % (esc(tr("note_label", lang)), esc(note))))
-    wf = workflow_html(sid, lang) if caps == "full" else ""
+    wf = workflow_html(sid, lang, rich=(kind == "phone")) if caps == "full" else ""
     if wf:
         out.append(("workflow", wf))
     if pend:
@@ -4784,7 +4987,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/data":
             meta = {}
             digest, frag, status, foot, items, busy = render(path, limit, show_thinking, show_tools, port, dark, sid, caps,
-                                                              note=gone_note, lang=lang, meta=meta)
+                                                              note=gone_note, lang=lang, meta=meta, kind=kind)
             queued = meta.get("queued", 0)
             # 手机专属：「现在在干什么」那一行（工具/决策）。它不参与 digest —— 每次轮询
             # 在 same 响应里也带上，客户端单独更新那个元素，转录没变就不重刷整页。
@@ -4929,7 +5132,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/static":
             digest, frag, status, foot, items, busy = render(path, limit, show_thinking, show_tools, port, dark, sid, caps,
-                                                              note=gone_note, lang=lang)
+                                                              note=gone_note, lang=lang, kind=kind)
             page = ("<!DOCTYPE html><html><head>"
                     '<meta http-equiv="refresh" content="15">'
                     "%(head)s"
