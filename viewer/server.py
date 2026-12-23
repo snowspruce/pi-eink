@@ -2290,15 +2290,19 @@ hr { border-top: 1px solid #d1d1d6; }
   background: #fff; color: #1c1c1e;
 }
 #acts #morebtn { min-width: 0; padding: 6px 14px; }
-#acts #sayform { margin-top: 4px; align-items: stretch; }
+#acts #sayform { margin-top: 0; align-items: stretch; }
 #acts #sayform textarea, #acts #sayform input {
   font-size: 16px;   /* below 16px iOS Safari zooms the page on focus */
   line-height: 1.35; border: 1px solid #d1d1d6; border-radius: 10px;
   padding: 9px 12px; background: #f7f7fa; color: #1c1c1e;
 }
 #acts #sayform button { min-width: 0; margin: 0 0 0 8px; padding: 6px 16px; }
-#acts #sayform #hist { margin: 0 8px 0 0; padding: 6px 12px; }
-#acts #picbtn { min-width: 0; margin: 0 8px 0 0; padding: 6px 12px; }
+/* 按钮行：停下/继续/▼/更多 + 右侧 ↑/图片；输入行只留 textarea + 发送 */
+#actsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+#actsrow form { margin: 0; }
+#actsrow #more.open { display: inline-flex; gap: 8px; }
+#saytools { margin-left: auto; display: inline-flex; gap: 8px; }
+#saytools button { min-width: 0; margin: 0; padding: 6px 12px; }
 #acts #picfile { display: none; }
 #picprev { display: none; }
 #picprev.on { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 0; font-size: 0.8em; color: #8e8e93; }
@@ -4258,15 +4262,30 @@ def acts_html(live: bool = True, sid: str = "", caps: str = "full", lang: str = 
                    '<input type="file" accept="image/*" id="picfile">')
         pic_btn = ('<button type="button" id="picbtn" title="%s">%s</button>'
                    % (esc(tr("photo_pick", lang)), esc(tr("photo", lang))))
+        # 手机（393px）里 [图片][↑][输入框][发送] 四件挤一行，输入框只剩一半：
+        # 把 ↑ / 图片 挪到上面的按钮行右侧（停下 继续 ▼ ... ↑ 图片），
+        # 输入行只留 textarea + 发送。
+        row = (primary
+               + '<span id="more">' + more + '</span>'
+               + '<button type="button" id="morebtn">\u25bc</button>'
+               + '<span id="saytools">'
+               + '<button type="button" id="hist">\u2191</button>'
+               + pic_btn
+               + '</span>')
+        return ('<div id="actsrow">' + row + '</div>'
+                + pic_pre
+                + '<form method="POST" action="/act/say%s" id="sayform">'
+                '<textarea name="text" rows="1" maxlength="2000" '
+                'placeholder="%s"></textarea>'
+                '<button type="submit">%s</button></form>'
+        ) % (suffix, esc(tr("say_placeholder", lang)), esc(tr("send", lang)))
     return (primary
             + '<span id="more">' + more + '</span>'
             # U+22EF (midline ellipsis) is NOT in this font: it rendered as an empty box.
             # U+25BC is one of the shapes measured to be present on the device.
             + '<button type="button" id="morebtn">\u25bc</button>'
-            + pic_pre
             + '<form method="POST" action="/act/say%s" id="sayform">'
-        + pic_btn
-        + '<button type="button" id="hist">\u2191</button>'
+        '<button type="button" id="hist">\u2191</button>'
         '<textarea name="text" rows="1" maxlength="2000" '
         'placeholder="%s"></textarea>'
         '<button type="submit">%s</button></form>'

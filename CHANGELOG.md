@@ -164,6 +164,12 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **手机输入栏不再挤成一行**：原来 `[图片][↑][输入框][发送]` 四件挤在 393px 一行，输入框只剩一半。
+  现在手机（`kind=="phone"`）输出 `<div id="actsrow">`：停下/继续/▼/更多 与右侧 `#saytools`（↑、图片）
+  同一行；输入行 `#sayform` 只留 textarea + 发送（宽度约翻倍）。预览行 `#picprev` 在工具栏与输入行之间。
+  水墨屏 markup 不变（仍是原 sayform 结构，无图片按钮、无只读按钮）。测试断言 `#actsrow`/`#saytools`
+  只在手机出现；viewer 366 pass；iPhone 15 视口截图确认布局。
+
 - **workflow phase 状态误判**：`_wf_rich` 的 phase 标记只判 running/failed，其余一律 ✓ completed
   → 排队中的 agent（state=queued）或刚启动还没有 agent 的 phase 都显示成已完成（`⠿ x · 0/1` 配
   `╰─ ✓ P · 0/1`）。现在只有该 phase 的 agent 全部 settled 才 ✓，否则 `·` pending。

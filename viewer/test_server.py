@@ -532,6 +532,9 @@ class ActionsHtml(unittest.TestCase):
         self.assertIn('id="picfile"', phone)
         self.assertIn('id="picprev"', phone)
         self.assertIn('accept="image/*"', phone)
+        self.assertIn('id="actsrow"', phone)
+        self.assertIn('id="saytools"', phone)
+        self.assertNotIn('id="saytools"', server.acts_html(True, "", "full", "zh"))
         kindle = server.acts_html(True, "", "full", "zh")
         for needle in ('id="picbtn"', 'id="picfile"', 'id="picprev"'):
             self.assertNotIn(needle, kindle)
