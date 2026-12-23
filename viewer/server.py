@@ -2308,6 +2308,9 @@ hr { border-top: 1px solid #d1d1d6; }
 #picprev.on { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 0; font-size: 0.8em; color: #8e8e93; }
 #picprev img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d1d6; }
 #picprev button { min-width: 0; min-height: 32px; padding: 0 10px; margin: 0; }
+.upimg { display: block; max-width: 100%; max-height: 320px; border-radius: 10px;
+  border: 1px solid #d1d1d6; margin: 4px 0 2px 0; }
+.upimgcap { font-size: 0.72em; color: #8e8e93; margin: 0 0 4px 0; }
 .sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
 .sess a { color: #1c1c1e; }
 .sess .btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; }
@@ -2427,6 +2430,8 @@ hr { border-top-color: #38383a; }
 #activity { color: #98989d; }
 #picprev { color: #98989d; }
 #picprev img { border-color: #3a3a3c; }
+.upimg { border-color: #3a3a3c; }
+.upimgcap { color: #98989d; }
 .wf-row { color: #ececf0; }
 .wf-row .wf-stat { color: #98989d; }
 .wf-row.wf-agent .wf-name { color: #98989d; }
@@ -3417,6 +3422,10 @@ def block_text(block: dict) -> tuple[str, str]:
         except Exception:
             flat = str(args)
         return "toolcall", f"{name} {flat}"
+    if t == "image":
+        # build_row renders this itself (placeholder on e-ink, /img thumbnail on phone).
+        # Returning the JSON fallback dumped the base64 into the page and digest.
+        return "image", ""
     return t or "?", json.dumps(block, ensure_ascii=False)[:200]
 
 
@@ -3473,8 +3482,61 @@ def load_rows(path: Path):
     return rows, totals
 
 
+_IMG_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+_IMG_CACHE: dict = {}
+
+
+def image_bytes_for(path: Path | None, entry_id: str, block_index: int):
+    """(bytes, mime) for one ImageContent block in the session file, or None.
+
+    The session JSONL holds every image as base64; the page must not inline that
+    (a single phone upload is ~600 KB of base64 - it would land in /data every
+    poll that repaints the row). The transcript carries an <img src="/img?...">
+    and this serves the decoded bytes, cached by (file, mtime, size, entry, block).
+    """
+    if path is None or not entry_id or block_index < 0:
+        return None
+    try:
+        st = path.stat()
+    except Exception:
+        return None
+    key = (str(path), st.st_mtime, st.st_size, entry_id, block_index)
+    hit = _IMG_CACHE.get(key)
+    if hit is not None:
+        return hit
+    rows, _tot = load_rows(path)
+    target = None
+    for row in rows:
+        if isinstance(row, dict) and str(row.get("id") or "") == entry_id:
+            target = row
+            break
+    if target is None:
+        return None
+    mm = target.get("message") if isinstance(target.get("message"), dict) else None
+    content = mm.get("content") if isinstance(mm, dict) else None
+    if not isinstance(content, list) or block_index >= len(content):
+        return None
+    block = content[block_index]
+    if not isinstance(block, dict) or block.get("type") != "image":
+        return None
+    data = block.get("data")
+    if not isinstance(data, str) or not data or len(data) > 12_000_000:
+        return None
+    mime = as_text(block.get("mimeType") or block.get("mime_type") or "").lower()
+    if mime not in _IMG_TYPES:
+        return None
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except Exception:
+        return None
+    if len(_IMG_CACHE) > 24:
+        _IMG_CACHE.clear()
+    _IMG_CACHE[key] = (raw, mime)
+    return raw, mime
+
+
 def row_html(path_key: str, row: dict, index: int, show_thinking: bool, show_tools: bool, version=(),
-             lang: str = ""):
+             lang: str = "", sid: str = "", device: str = "other"):
     """(key, html) for one row, or False when the row renders nothing.
 
     Cached per row: rows are append-only, so only the tail is new on each poll. The
@@ -3482,17 +3544,19 @@ def row_html(path_key: str, row: dict, index: int, show_thinking: bool, show_too
     place keeps serving the HTML of its previous content, digest included.
     """
     # the index is part of the key: rows without an id would otherwise collide
-    ck = (path_key, version, row.get("id") or index, row.get("timestamp"), show_thinking, show_tools, lang)
+    ck = (path_key, version, row.get("id") or index, row.get("timestamp"), show_thinking, show_tools,
+          lang, sid, device)
     if ck in ROW_HTML:
         return ROW_HTML[ck]
     if len(ROW_HTML) > 20000:
         ROW_HTML.clear()  # one long-lived viewer across many sessions
-    res = build_row(row, index, show_thinking, show_tools, lang)
+    res = build_row(row, index, show_thinking, show_tools, lang, sid, device)
     ROW_HTML[ck] = res
     return res
 
 
-def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang: str = ""):
+def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang: str = "",
+              sid: str = "", device: str = "other"):
     if row.get("type") == "compaction":
         # raw history stays in the file after /compact, so mark the boundary:
         # without this the page silently keeps showing pre-compaction messages
@@ -3516,10 +3580,28 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
     blocks = content if isinstance(content, list) else [{"type": "text", "text": content or ""}]
 
     parts = []
-    for b in blocks:
+    for bi, b in enumerate(blocks):
         if not isinstance(b, dict):
             continue
         kind, text = block_text(b)
+        if kind == "image":
+            data = b.get("data")
+            if not isinstance(data, str) or not data:
+                continue
+            mime = as_text(b.get("mimeType") or b.get("mime_type") or "image/jpeg")
+            kb = max(1, (len(data) * 3 // 4 + 1023) // 1024)
+            desc = "%s %s %dKB" % (tr("photo_tag", lang), mime, kb)
+            if device == "phone" and sid and row.get("id"):
+                src = "/img?s=%s&e=%s&b=%d" % (quote(sid, safe=""),
+                                               quote(str(row.get("id")), safe=""), bi)
+                parts.append(
+                    '<div class="body"><a href="%s" target="_blank" rel="noopener">'
+                    '<img class="upimg" src="%s" alt="%s"></a>'
+                    '<div class="upimgcap">%s</div></div>'
+                    % (esc(src), esc(src), esc(desc), esc(desc)))
+            else:
+                parts.append('<div class="body dim">%s</div>' % esc(desc))
+            continue
         if not text or not str(text).strip():
             continue
         if kind == "thinking":
@@ -3896,7 +3978,7 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
 
     out = []  # list of (key, html)
     for idx, row in enumerate(rows):
-        res = row_html(path_key, row, idx, show_thinking, show_tools, version, lang)
+        res = row_html(path_key, row, idx, show_thinking, show_tools, version, lang, sid, kind)
         if res:
             out.append(res)
 
@@ -5130,6 +5212,19 @@ class Handler(BaseHTTPRequestHandler):
                 seen.add(key)
                 append_bounded(DIAG_LOG, line)
             self._send(b"ok", "text/plain; charset=utf-8", extra=extra)
+            return
+
+        if u.path == "/img":
+            entry = (q.get("e") or [""])[0]
+            try:
+                bidx = int((q.get("b") or [""])[0])
+            except Exception:
+                bidx = -1
+            img = image_bytes_for(path, entry, bidx)
+            if img is None:
+                self._send(b"not found", "text/plain; charset=utf-8", 404, extra=extra)
+                return
+            self._send(img[0], img[1], extra=extra, cache="private, max-age=3600")
             return
 
         if u.path == "/hist":

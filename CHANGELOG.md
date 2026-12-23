@@ -164,6 +164,20 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **图片消息不再显示成 JSON**：`block_text` 对 `image` 块走 `json.dumps` fallback，把
+  `{"type": "image", "data": "/9j/..."}`（含 base64）直接灌进页面和 digest。现在返回 kind `image`，
+  由 `build_row` 分支渲染：
+  - 手机：`<img class="upimg" src="/img?s=<sid>&e=<entry>&b=<idx>">` + 说明行 `[图片] mime KB`
+    （点击新窗口看原图）；图片字节不进 /data、不进 digest。
+  - 水墨屏：仅占位文本 `[图片] mime KB`，不发图片请求（e-ink 不加载）。
+  - 新增 `GET /img`（需同一套 auth；读 session 里该 entry 的 ImageContent，base64 校验解码，
+    mime 白名单 jpeg/png/webp/gif，12MB 上限，按 (file,mtime,size,entry,block) 缓存，
+    `Cache-Control: private, max-age=3600`）；非法 entry/block 返回 404。
+  - `row_html` 缓存 key 增加 `sid`/`device`（手机与水墨屏行 HTML 不同）。
+  测试：viewer 368 pass（+2：render 两设备分支 + /img 端点 200/404/403/缓存头）。
+  线上实测 pi-remote 会话：/data 无 base64，img 标签 1 个，GET /img 返回 468KB JPEG、
+  1280x960，手机截图确认缩略图正常显示。
+
 - **手机输入栏不再挤成一行**：原来 `[图片][↑][输入框][发送]` 四件挤在 393px 一行，输入框只剩一半。
   现在手机（`kind=="phone"`）输出 `<div id="actsrow">`：停下/继续/▼/更多 与右侧 `#saytools`（↑、图片）
   同一行；输入行 `#sayform` 只留 textarea + 发送（宽度约翻倍）。预览行 `#picprev` 在工具栏与输入行之间。

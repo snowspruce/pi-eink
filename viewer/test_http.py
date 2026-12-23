@@ -1497,6 +1497,32 @@ class ProxyEdges(unittest.TestCase):
         self.assertEqual(FakeBridge.seen[0][2], "")
         self.assertIn(status, (200, 409))
 
+    def test_img_endpoint_serves_an_image_block(self):
+        import base64
+        sid = "dddd1111-2222-3333-4444-555566667777"
+        folder = pathlib.Path(base.HOME) / ".pi/agent/sessions" / "--img--"
+        folder.mkdir(parents=True, exist_ok=True)
+        f = folder / "img.jsonl"
+        rows = [
+            {"type": "session", "id": sid, "cwd": "/tmp"},
+            {"type": "message", "id": "imgrow", "timestamp": "t",
+             "message": {"role": "user", "content": [
+                 {"type": "text", "text": "look"},
+                 {"type": "image", "data": "aGVsbG8=", "mimeType": "image/png"}]}},
+        ]
+        f.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        with mock.patch.object(server, "session_index", lambda: {sid: f}):
+            out = {}
+            status, data = request(self.viewer.port, "/img?s=%s&e=imgrow&b=1" % sid, out=out)
+            self.assertEqual(status, 200)
+            self.assertEqual(data, base64.b64decode("aGVsbG8="))
+            self.assertEqual(out.get("Content-Type"), "image/png")
+            self.assertIn("max-age=3600", out.get("Cache-Control", ""))
+            self.assertEqual(request(self.viewer.port, "/img?s=%s&e=imgrow&b=0" % sid)[0], 404)
+            self.assertEqual(request(self.viewer.port, "/img?s=%s&e=nope&b=1" % sid)[0], 404)
+            self.assertEqual(request(self.viewer.port, "/img?s=%s&e=imgrow&b=1" % sid, cookie=False)[0], 403)
+
     def test_post_is_routed_by_pending_pid_when_no_session_is_named(self):
         server.PENDING_FILE.write_text(json.dumps({"id": "p", "pid": os.getpid()}))
         self.addCleanup(server.PENDING_FILE.unlink, missing_ok=True)

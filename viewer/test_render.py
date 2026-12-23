@@ -471,6 +471,34 @@ class RenderPage(unittest.TestCase):
         finally:
             shutil.rmtree(wdir.parents[4], ignore_errors=True)
 
+    def test_image_blocks_render_as_image_on_phone_and_placeholder_on_e_ink(self):
+        """ImageContent 不能走 JSON fallback（会把 base64 灌进页面和 digest）。"""
+        path = write_session("--render-img--", "s.jsonl", [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "message", "id": "imgrow", "timestamp": "t1",
+             "message": {"role": "user", "content": [
+                 {"type": "text", "text": "look"},
+                 {"type": "image", "data": "aGVsbG8=", "mimeType": "image/png"}]}},
+        ])
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn('<img class="upimg" src="/img?s=%s&amp;e=imgrow&amp;b=1"' % SID, phone)
+            self.assertIn("[图片]", phone)
+            self.assertNotIn("aGVsbG8=", phone)
+            self.assertNotIn('"type": "image"', phone)
+            _d, kindle, *_ = server.render(path, 20, False, False, sid=SID)
+            self.assertIn("[图片]", kindle)
+            self.assertNotIn('class="upimg"', kindle)
+            self.assertNotIn("/img?", kindle)
+            self.assertNotIn("aGVsbG8=", kindle)
+            raw = server.image_bytes_for(path, "imgrow", 1)
+            self.assertEqual(raw, (b"hello", "image/png"))
+            self.assertIsNone(server.image_bytes_for(path, "imgrow", 0))
+            self.assertIsNone(server.image_bytes_for(path, "imgrow", 99))
+            self.assertIsNone(server.image_bytes_for(path, "nope", 1))
+        finally:
+            clean("--render-img--")
+
     def test_running_workflows_show_as_a_card_and_finish_disappears(self):
         """pi-extensible-workflows 在后台跑时 agent 是空闲的，只看 busy 就永远看不到它。"""
         wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "r1"
