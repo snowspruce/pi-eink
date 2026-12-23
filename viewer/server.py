@@ -86,7 +86,6 @@ STRINGS = {
     "review": ("\u5ba1\u67e5", "Review"),
     "execute": ("\u6267\u884c", "Run"),
     "status": ("\u72b6\u6001", "Status"),
-    "readonly": ("\u53ea\u8bfb", "Read-only"),
     "unlock": ("\u89e3\u9501", "Unlock"),
     "send": ("\u53d1\u9001", "Send"),
     "photo": ("\u56fe\u7247", "Image"),
@@ -1509,7 +1508,7 @@ def log_visit(ip: str, caps: str, path: str, status: int, ua: str = "") -> None:
     `/data` is a poll (1.2-3 s) and `/static`/`/logo.png` are furniture: logging those
     would bury the answer to "did the phone open it, and when".
     """
-    if path.startswith(("/data", "/static", "/logo", "/favicon")):
+    if path.startswith(("/data", "/static", "/logo", "/favicon", "/img")):
         return
     # strip the token from what we write: the log outlives the URL
     shown = re.sub(r"([?&])k=[^&]*", r"\1k=***", path)[:80]
@@ -2300,10 +2299,17 @@ hr { border-top: 1px solid #d1d1d6; }
 /* 按钮行：停下/继续/▼/更多 + 右侧 ↑/图片；输入行只留 textarea + 发送 */
 #actsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 #actsrow form { margin: 0; }
-#actsrow #more.open { display: inline-flex; gap: 8px; }
+#acts #actsrow #more.open { display: inline-flex; gap: 8px; }
 #saytools { margin-left: auto; display: inline-flex; gap: 8px; }
 #saytools button { min-width: 0; margin: 0; padding: 6px 12px; }
-#acts #picfile { display: none; }
+#acts #picbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.88em; min-height: 40px; padding: 6px 12px; margin: 0;
+  border: 1px solid #d1d1d6; border-radius: 10px;
+  background: #fff; color: #1c1c1e; -webkit-user-select: none; user-select: none;
+}
+/* 视觉隐藏而不是 display:none：<label for> 触发更稳，也不改变布局 */
+#acts #picfile { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 #picprev { display: none; }
 #picprev.on { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 0; font-size: 0.8em; color: #8e8e93; }
 #picprev img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d1d6; }
@@ -2418,6 +2424,7 @@ hr { border-top-color: #38383a; }
 .msg .toolname { color: #ececf0; }
 #pending { border-color: #38383a; background: #242426; }
 #acts button, .btn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
+#acts #picbtn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #acts #sayform textarea, #acts #sayform input {
   background: #2c2c2e; color: #ececf0; border-color: #3a3a3c;
 }
@@ -2851,14 +2858,13 @@ function picShow() {
   el.className = "on";
 }
 (function () {
-  var b = document.getElementById("picbtn");
   var f = document.getElementById("picfile");
-  if (!b || !f) { return; }
-  b.onclick = function () { try { f.click(); } catch (e) {} };
+  if (!f) { return; }
   f.onchange = function () {
     var file = f.files && f.files[0];
     f.value = "";
     if (!file) { return; }
+    if (file.size > 20971520) { showResult(T.photoBig); return; }
     var fr = new FileReader();
     fr.onload = function () {
       var im = new Image();
@@ -3486,6 +3492,27 @@ def load_rows(path: Path):
 
 _IMG_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _IMG_CACHE: dict = {}
+_IMG_CACHE_MAX_BYTES = 32 * 1024 * 1024   # bound decoded bytes held in memory
+_IMG_MAX_B64 = 8_000_000                  # session blocks larger than this are not served
+
+
+def image_html_for_block(block: dict, block_index: int, row: dict, sid: str,
+                         device: str, lang: str) -> str:
+    """One ImageContent block -> phone thumbnail (/img) or e-ink placeholder."""
+    data = block.get("data")
+    if not isinstance(data, str) or not data:
+        return ""
+    mime = as_text(block.get("mimeType") or block.get("mime_type") or "image/jpeg")
+    kb = max(1, (len(data) * 3 // 4 + 1023) // 1024)
+    desc = "%s %s %dKB" % (tr("photo_tag", lang), mime, kb)
+    if device == "phone" and sid and row.get("id"):
+        src = "/img?s=%s&e=%s&b=%d" % (quote(sid, safe=""),
+                                       quote(str(row.get("id")), safe=""), block_index)
+        return ('<div class="body"><a href="%s" target="_blank" rel="noopener">'
+                '<img class="upimg" src="%s" alt="%s"></a>'
+                '<div class="upimgcap">%s</div></div>'
+                % (esc(src), esc(src), esc(desc), esc(desc)))
+    return '<div class="body dim">%s</div>' % esc(desc)
 
 
 def image_bytes_for(path: Path | None, entry_id: str, block_index: int):
@@ -3522,7 +3549,7 @@ def image_bytes_for(path: Path | None, entry_id: str, block_index: int):
     if not isinstance(block, dict) or block.get("type") != "image":
         return None
     data = block.get("data")
-    if not isinstance(data, str) or not data or len(data) > 12_000_000:
+    if not isinstance(data, str) or not data or len(data) > _IMG_MAX_B64:
         return None
     mime = as_text(block.get("mimeType") or block.get("mime_type") or "").lower()
     if mime not in _IMG_TYPES:
@@ -3531,9 +3558,13 @@ def image_bytes_for(path: Path | None, entry_id: str, block_index: int):
         raw = base64.b64decode(data, validate=True)
     except Exception:
         return None
-    if len(_IMG_CACHE) > 24:
-        _IMG_CACHE.clear()
     _IMG_CACHE[key] = (raw, mime)
+    total = sum(len(v[0]) for v in _IMG_CACHE.values())
+    while total > _IMG_CACHE_MAX_BYTES and len(_IMG_CACHE) > 1:
+        oldest = next(iter(_IMG_CACHE))
+        if oldest == key:
+            break
+        total -= len(_IMG_CACHE.pop(oldest)[0])
     return raw, mime
 
 
@@ -3587,22 +3618,9 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
             continue
         kind, text = block_text(b)
         if kind == "image":
-            data = b.get("data")
-            if not isinstance(data, str) or not data:
-                continue
-            mime = as_text(b.get("mimeType") or b.get("mime_type") or "image/jpeg")
-            kb = max(1, (len(data) * 3 // 4 + 1023) // 1024)
-            desc = "%s %s %dKB" % (tr("photo_tag", lang), mime, kb)
-            if device == "phone" and sid and row.get("id"):
-                src = "/img?s=%s&e=%s&b=%d" % (quote(sid, safe=""),
-                                               quote(str(row.get("id")), safe=""), bi)
-                parts.append(
-                    '<div class="body"><a href="%s" target="_blank" rel="noopener">'
-                    '<img class="upimg" src="%s" alt="%s"></a>'
-                    '<div class="upimgcap">%s</div></div>'
-                    % (esc(src), esc(src), esc(desc), esc(desc)))
-            else:
-                parts.append('<div class="body dim">%s</div>' % esc(desc))
+            html = image_html_for_block(b, bi, row, sid, device, lang)
+            if html:
+                parts.append(html)
             continue
         if not text or not str(text).strip():
             continue
@@ -3624,12 +3642,18 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
     if role == "toolResult":
         name = mm.get("toolName") or "result"
         cls = "err" if mm.get("isError") else ""
+        # Images a tool returned (Read screenshot / image viewer) go through the same
+        # /img renderer: on a phone the image itself, on e-ink just the placeholder.
+        imgs = "".join(
+            image_html_for_block(b, bi, row, sid, device, lang)
+            for bi, b in enumerate(blocks)
+            if isinstance(b, dict) and block_text(b)[0] == "image")
         return (str(row.get("id") or index),
                 '<div class="msg"><span class="role tool">%s</span>'
-                '<div class="mono %s">%s</div></div>'
+                '<div class="mono %s">%s</div>%s</div>'
                 % (esc(name), cls, esc(clip("\n".join(
                     block_text(b)[1] for b in blocks
-                    if isinstance(b, dict) and block_text(b)[0] == "text"), 900))))
+                    if isinstance(b, dict) and block_text(b)[0] == "text"), 900)), imgs))
 
     label = {"user": "you", "assistant": "agent"}.get(role, role)
     return (str(row.get("id") or index),
@@ -4344,7 +4368,9 @@ def acts_html(live: bool = True, sid: str = "", caps: str = "full", lang: str = 
     if kind == "phone":
         pic_pre = ('<div id="picprev"></div>'
                    '<input type="file" accept="image/*" id="picfile">')
-        pic_btn = ('<button type="button" id="picbtn" title="%s">%s</button>'
+        # <label for> opens the picker natively: more reliable on iOS Safari than
+        # JS-clicking a hidden input (and the input is visually hidden, not display:none).
+        pic_btn = ('<label for="picfile" id="picbtn" role="button" title="%s">%s</label>'
                    % (esc(tr("photo_pick", lang)), esc(tr("photo", lang))))
         # 手机（393px）里 [图片][↑][输入框][发送] 四件挤一行，输入框只剩一半：
         # 把 ↑ / 图片 挪到上面的按钮行右侧（停下 继续 ▼ ... ↑ 图片），
@@ -4487,6 +4513,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
         # one Cache-Control only: sending no-store plus a max-age made browsers
         # keep re-fetching the favicon (first header wins)
         self.send_header("Cache-Control", cache)

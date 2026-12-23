@@ -164,6 +164,28 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **审查修复（图片/队列/兼容性）**：
+  - **队列投递永久失败不再无限重试**：`deliverNext` 两次 `sendUserMessage` 都失败（坏图/模型不支持图）
+    时标记 `permanent`，只留队列等下次 settle 或「开始投递」，不再每 400ms 自旋；`logBridge` 留痕；
+    新增 bridge 测试（始终 throw 时 calls=2 且 item 仍在队列）。
+  - **base64 严格校验**：`parseImageField` 要求长度 4 倍数、规范 padding、解码回环一致
+    （`A===`/`AAAAA`/`aGVsbG8` 均 400）；新增测试。
+  - **iOS 文件选择器更稳**：图片按钮从 `<button>`+JS `.click()` 改为 `<label for="picfile">`
+    （样式同按钮，56×40），`#picfile` 从 `display:none` 改为视觉隐藏；Playwright 实测点击触发
+    filechooser + 预览正常，无横向溢出。
+  - **纯图消息补默认文本**：没有文字时发「请看这张图片」（防部分 provider 拒收无 text block
+    的 user 消息；测试同步）。
+  - **toolResult 里的图片也显示**（Read 截图等）：与用户上传走同一套 `/img`（手机缩略图、
+    水墨屏占位）+ 测试。
+  - **/img 加固**：缓存按字节上限 32MB LRU（原只限 24 条），单 block ≤8MB；`_send` 全局加
+    `X-Content-Type-Options: nosniff`（测试断言）；`log_visit` 过滤 `/img` 访问日志。
+  - **前端预检**：`file.size > 20MB` 直接提示，不先解码。
+  - **CSS**：`#more.open` 手机规则提高到 `#acts #actsrow #more.open`（不靠层叠顺序）。
+  - 修掉永真测试断言（413 断言现在校验 `ok=false` 与中文 msg）；删除未用的 `STRINGS["readonly"]`。
+  - RUNBOOK 更正架构（VPS 8446 终止 TLS + 9443→8000 隧道 + gzip/TLS session cache 变更），
+    VPS `eink-edge.conf` 快照存 `conf/eink-edge.vps.conf`。
+  viewer 369 pass、bridge 86 pass。
+
 - **手机聊天里的图片自适应**：`.upimg` 之前写死 `max-height: 320px`，竖屏截图被等比压成约
   147×320 的小图。改为 `max-width: 100%; width: auto; height: auto`（限宽不限高，大图缩到屏宽、
   小图保持原尺寸、高度按比例）；iPhone 15 实测 1280×960 → 359×269，竖图 1170×2532 → 359×777。

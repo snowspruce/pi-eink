@@ -528,7 +528,7 @@ class ActionsHtml(unittest.TestCase):
 
     def test_phone_gets_image_upload_and_e_ink_does_not(self):
         phone = server.acts_html(True, "", "full", "zh", "phone")
-        self.assertIn('id="picbtn"', phone)
+        self.assertIn('<label for="picfile" id="picbtn"', phone)
         self.assertIn('id="picfile"', phone)
         self.assertIn('id="picprev"', phone)
         self.assertIn('accept="image/*"', phone)

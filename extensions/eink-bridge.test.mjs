@@ -727,12 +727,15 @@ describe("eink bridge", () => {
 		]);
 	});
 
-	it("accepts an image with no text", async () => {
+	it("accepts an image with no text and adds a default text block", async () => {
 		sent = [];
 		const img = Buffer.from("image-bytes").toString("base64");
 		const res = await post("/act/say", "image=" + encodeURIComponent(img) + "&mime=image%2Fpng");
 		assert.equal(res.status, 200);
-		assert.deepEqual(sent[0].text, [{ type: "image", data: img, mimeType: "image/png" }]);
+		assert.deepEqual(sent[0].text, [
+			{ type: "text", text: "请看这张图片" },
+			{ type: "image", data: img, mimeType: "image/png" },
+		]);
 	});
 
 	it("refuses an image with an unsupported mime or bad base64", async () => {
@@ -741,6 +744,11 @@ describe("eink bridge", () => {
 		assert.equal(bad.status, 400);
 		const bad64 = await post("/act/say", "image=" + encodeURIComponent("<svg/>") + "&mime=image%2Fpng");
 		assert.equal(bad64.status, 400);
+		// 字符集合法但不是规范 base64：坏 padding / 长度非 4 倍数 / 非规范位
+		for (const raw of ["A===", "AAAAA", "aGVsbG8"]) {
+			const res = await post("/act/say", "image=" + encodeURIComponent(raw) + "&mime=image%2Fpng");
+			assert.equal(res.status, 400, raw);
+		}
 		assert.equal(sent.length, 0);
 	});
 
@@ -767,6 +775,32 @@ describe("eink bridge", () => {
 			{ type: "image", data: img, mimeType: "image/jpeg" },
 		]);
 		assert.deepEqual(await queued(), []);
+	});
+
+	it("stops auto-retrying a queued image whose send keeps failing", async () => {
+		await post("/act/qclear");
+		sent = [];
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		const img = Buffer.from("doomed-image").toString("base64");
+		try {
+			await post("/act/say", "image=" + encodeURIComponent(img) + "&mime=image%2Fjpeg");
+		} finally {
+			ctx.isIdle = wasIdle;
+		}
+		const original = pi.sendUserMessage;
+		let calls = 0;
+		pi.sendUserMessage = async () => { calls += 1; throw new Error("model has no vision"); };
+		try {
+			await handlers.agent_settled({ aborted: false }, ctx);
+			await new Promise((r) => setTimeout(r, 800));
+			// 第一次直发 + 一次 steer 重试；两次都失败后不再每 400ms 自动重试
+			assert.equal(calls, 2);
+			assert.equal((await queued()).length, 1, "the item stays queued for a deliberate retry");
+		} finally {
+			pi.sendUserMessage = original;
+			await post("/act/qclear");
+		}
 	});
 
 	it("queues text behind a running turn", async () => {

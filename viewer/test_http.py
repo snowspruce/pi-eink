@@ -1488,7 +1488,9 @@ class ProxyEdges(unittest.TestCase):
         data = res.read()
         conn.close()
         self.assertEqual(res.status, 413)
-        self.assertIn("photo", data.decode("utf-8", "replace").lower() + "photo")
+        payload = json.loads(data)
+        self.assertFalse(payload["ok"])
+        self.assertIn("图片", payload["msg"])
         self.assertEqual(len(FakeBridge.seen), seen_before)
 
     def test_an_oversized_non_say_body_is_still_dropped(self):
@@ -1519,6 +1521,7 @@ class ProxyEdges(unittest.TestCase):
             self.assertEqual(data, base64.b64decode("aGVsbG8="))
             self.assertEqual(out.get("Content-Type"), "image/png")
             self.assertIn("max-age=3600", out.get("Cache-Control", ""))
+            self.assertEqual(out.get("X-Content-Type-Options"), "nosniff")
             self.assertEqual(request(self.viewer.port, "/img?s=%s&e=imgrow&b=0" % sid)[0], 404)
             self.assertEqual(request(self.viewer.port, "/img?s=%s&e=nope&b=1" % sid)[0], 404)
             self.assertEqual(request(self.viewer.port, "/img?s=%s&e=imgrow&b=1" % sid, cookie=False)[0], 403)

@@ -496,8 +496,28 @@ class RenderPage(unittest.TestCase):
             self.assertIsNone(server.image_bytes_for(path, "imgrow", 0))
             self.assertIsNone(server.image_bytes_for(path, "imgrow", 99))
             self.assertIsNone(server.image_bytes_for(path, "nope", 1))
+            # non-whitelisted mime is never served
+            self.assertIsNone(server.image_bytes_for(path, "svgrow", 1))
         finally:
             clean("--render-img--")
+
+    def test_tool_result_image_renders_on_phone_too(self):
+        path = write_session("--render-toolimg--", "s.jsonl", [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "message", "id": "toolrow", "timestamp": "t1",
+             "message": {"role": "toolResult", "toolName": "read", "content": [
+                 {"type": "text", "text": "Read image file [image/png]"},
+                 {"type": "image", "data": "aGVsbG8=", "mimeType": "image/png"}]}},
+        ])
+        try:
+            _d, phone, *_ = server.render(path, 20, False, True, sid=SID, kind="phone")
+            self.assertIn('<img class="upimg" src="/img?s=%s&amp;e=toolrow&amp;b=1"' % SID, phone)
+            self.assertIn("Read image file", phone)
+            _d, kindle, *_ = server.render(path, 20, False, True, sid=SID)
+            self.assertNotIn('class="upimg"', kindle)
+            self.assertIn("[图片]", kindle)
+        finally:
+            clean("--render-toolimg--")
 
     def test_running_workflows_show_as_a_card_and_finish_disappears(self):
         """pi-extensible-workflows 在后台跑时 agent 是空闲的，只看 busy 就永远看不到它。"""

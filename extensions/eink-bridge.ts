@@ -521,6 +521,7 @@ const TEXT: Record<string, [string, string]> = {
 	suggest_more: ["…还有 %s 个（直接发 /model 看全部）", "...%s more (send /model for all)"],
 	photo_bad: ["图片格式不支持（只收 jpeg/png/webp/gif）", "Unsupported image (jpeg/png/webp/gif only)"],
 	photo_big: ["图片太大（压缩后仍超过上限）", "Image too large (still over the limit)"],
+	photo_default: ["请看这张图片", "Please look at this image"],
 };
 
 /** The slash commands this bridge can actually perform, in the order the page offers
@@ -548,12 +549,26 @@ const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif
 const MAX_IMAGE_B64 = 1_300_000;
 const SAY_BODY_MAX = 1_600_000;
 
+/** Canonical base64 only: 4-char blocks, padding only at the end, and the decoded
+ *  bytes must re-encode to exactly the same string. A regex alone lets "A===" or a
+ *  truncated body through, which then fails inside the model call instead of here. */
+function validBase64(raw: string): boolean {
+	if (raw.length === 0 || raw.length % 4 !== 0) return false;
+	if (!/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return false;
+	try {
+		const buf = Buffer.from(raw, "base64");
+		return buf.length > 0 && buf.toString("base64") === raw;
+	} catch {
+		return false;
+	}
+}
+
 function parseImageField(data: unknown, mime: unknown): { image?: QueuedImage; error?: string } {
 	const raw = typeof data === "string" ? data : "";
 	if (!raw) return {};
 	const mimeType = String(mime ?? "").trim().toLowerCase();
 	if (!IMAGE_MIMES.has(mimeType)) return { error: "photo_bad" };
-	if (raw.length > MAX_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(raw)) return { error: "photo_bad" };
+	if (raw.length > MAX_IMAGE_B64 || !validBase64(raw)) return { error: "photo_bad" };
 	return { image: { data: raw, mimeType } };
 }
 
@@ -726,27 +741,38 @@ export default function einkBridge(pi: ExtensionAPI) {
 		const item = queue[0];
 		const text = item.image ? item.text : slashMapped(item.text);
 		const payload = contentFor(text, item.image);
+		let permanent = false;
 		try {
 			try {
 				await pi.sendUserMessage(payload, item.image ? undefined : { expandPromptTemplates: true });
-			} catch {
+			} catch (err) {
 				// a run started between the idle check and the send; a steered message is
 				// delivered as-is (pi expands templates only for an idle send). Steering a
 				// slash command would hand "/eink:reload" or "/skill:foo" to the model as
 				// chat text, so leave it at the head of the queue for the next settle.
 				if (!item.image && text.startsWith("/")) throw new Error("keep the slash command queued");
-				await pi.sendUserMessage(payload, { deliverAs: "steer" });
+				try {
+					await pi.sendUserMessage(payload, { deliverAs: "steer" });
+				} catch (err2) {
+					// Both attempts rejected: this is not the idle/streaming race but a
+					// message pi refuses (bad image, model without vision, ...). Leave the
+					// item queued for a deliberate retry, but do NOT schedule the 400ms pump
+					// below - that turned a permanent failure into an endless retry loop.
+					permanent = true;
+					throw err2;
+				}
 			}
 			queue = queue.filter((q) => q.i !== item.i);
 			saveQueue();
 		} catch {
-			// still queued: the next settle tries again
+			// still queued: the next settle (or 开始投递) tries again
+			if (permanent) logBridge(`queue deliver failed id=${item.i}: ${item.image ? "image" : "text"}`);
 		} finally {
 			delivering = false;
 		}
 		// Only when nothing started: a hook may swallow the message and no run would
 		// ever settle to pump the rest, which would stall the queue for ever.
-		if (queue.length > 0 && !runStarted && ctx?.isIdle()) {
+		if (!permanent && queue.length > 0 && !runStarted && ctx?.isIdle()) {
 			setTimeout(() => {
 				if (!runStarted) void deliverNext();
 			}, 400);
@@ -973,7 +999,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// also gated below for every loopback-only action; kept here so a future
 				// refactor of the dispatcher cannot quietly reopen the free-text path
 				const fields = new URLSearchParams(body);
-				const text = fields.get("text")?.trim() ?? "";
+				let text = fields.get("text")?.trim() ?? "";
 				const parsedImg = parseImageField(fields.get("image"), fields.get("mime"));
 				if (parsedImg.error) {
 					reply(res, "say", tt(lang, parsedImg.error), req, 400);
@@ -985,6 +1011,9 @@ export default function einkBridge(pi: ExtensionAPI) {
 					return;
 				}
 				if (!ctx) throw new Error("no session context");
+				// 只有图片时补一句固定文本：有的 provider 不接受没有 text block 的
+				// user 消息，宁可这里补一句，也不要等模型调用才失败。
+				if (image && !text) text = tt(lang, "photo_default");
 				const clipped = text.slice(0, 2000);
 				// Built-in slash commands live in the TUI, not in sendUserMessage:
 				// expandPromptTemplates only covers extension commands, /skill: and
