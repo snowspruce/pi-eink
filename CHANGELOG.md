@@ -8,6 +8,21 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端支持 ask_user_question 选项弹窗（rpiv-ask-user-question 事件契约）**：
+  - bridge 订阅 `rpiv:ask-user:prompt` / `rpiv:ask-user:blocked` / `rpiv:ask-user:answer-result`，
+    维护 `askOpen`（按 toolCallId，支持并行多份问卷）；`/state` 输出 `ask` 列表（question/header/
+    multiSelect/options[].label+description+hasPreview）；新增 `POST /act/answer`（id + answers JSON
+    或 cancel=1）发 `rpiv:ask-user:answer` 并配对 verdict，404/400 文案区分已关闭/答案无效，
+    答案被拒时问卷保持打开。
+  - viewer：`ask_html()` 渲染卡片（单选 radio / 多选 checkbox / 每题「其他答案」输入 / 提交 / 取消），
+    `render()` 作为 item key="ask" 进 fragment+digest（自动出现/消失），只读网络不显示；`/act/answer`
+    走既有代理（只读 403）；JS 特判 `/act/answer` 收集答案、未答完提示 T.askNeed，取消按钮置 cancel=1
+    后走同一提交路径；手机/水墨屏样式补齐（暗色也配对）。
+  - 测试：bridge 89 pass（+3：prompt→/state+答案回传、取消+blocked 清理、invalid 保持打开/404），
+    viewer 373 pass（+3：ask_html 转义/只读/空、render item+digest、/act/answer 转发+只读 403）；
+    浏览器实测空提交拦截提示、多选+文本 answers JSON、cancel=1，手机截图确认样式。
+  - 注意：正在运行的 pi 进程仍要 `/reload` 才有新 bridge（否则收不到问卷事件）。
+
 - **手机端图片上传**：输入框行加了「图片」按钮（`#picbtn`/`#picfile`，仅 `kind=="phone"` 输出，
   水墨屏 DOM 不变）；选中照片后用 canvas 缩到长边 ≤1280px 重编码 JPEG（约 0.82），显示缩略图 +
   尺寸 + ✕ 移除；提交时把 `image=<base64>&mime=image/jpeg` 一起 POST 到 `/act/say`（可只发图不写字）。

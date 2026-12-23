@@ -1467,6 +1467,16 @@ class ProxyEdges(unittest.TestCase):
         self.assertEqual(status, 502)
         self.assertIn(b"bridge", data)
 
+    def test_answer_is_forwarded_to_the_bridge_and_refused_when_readonly(self):
+        status, _data = request(self.viewer.port, "/act/answer", "POST",
+                                "id=tc1&answers=%5B%5D", accept="application/json")
+        self.assertEqual(status, 200)
+        self.assertIn("id=tc1", FakeBridge.seen[0][2])
+        with mock.patch.object(server, "caps_for", lambda _h: "readonly"):
+            status, _data = request(self.viewer.port, "/act/answer", "POST",
+                                    "id=tc1&answers=%5B%5D", accept="application/json")
+        self.assertEqual(status, 403)
+
     def test_an_image_body_over_8k_is_forwarded_to_the_bridge(self):
         img = "A" * 9000
         body = "text=look&image=" + img + "&mime=image%2Fjpeg"

@@ -471,6 +471,47 @@ class RenderPage(unittest.TestCase):
         finally:
             shutil.rmtree(wdir.parents[4], ignore_errors=True)
 
+    def test_ask_html_renders_questionnaires_with_options_and_escapes(self):
+        state = {"ask": [{"toolCallId": "tc1", "questions": [
+            {"question": "选哪个？\n<第二行>", "header": "类型<1>", "multiSelect": False,
+             "options": [{"label": "A<b>", "description": "aa"},
+                         {"label": "B", "description": ""}]},
+            {"question": "支持哪些", "header": "测试", "multiSelect": True,
+             "options": [{"label": "单测", "description": "u"}]},
+        ]}]}
+        html = server.ask_html(state, SID, "full", "zh")
+        self.assertIn('data-id="tc1"', html)
+        self.assertIn('action="/act/answer?s=%s"' % SID, html)
+        self.assertIn('name="id" value="tc1"', html)
+        self.assertIn('type="radio" name="o_0" value="0"', html)
+        self.assertIn('type="checkbox" name="o_1" value="0"', html)
+        self.assertIn("选哪个？<br>&lt;第二行&gt;", html)
+        self.assertIn("A&lt;b&gt;", html)
+        self.assertIn("类型&lt;1&gt;", html)
+        self.assertNotIn("<b>选", html)
+        self.assertEqual(html.count('class="askcustom"'), 2)
+        self.assertIn('class="btn askcancel"', html)
+        self.assertEqual(server.ask_html(state, SID, "readonly", "zh"), "")
+        self.assertEqual(server.ask_html({"ask": []}, SID, "full", "zh"), "")
+        self.assertEqual(server.ask_html(None, SID, "full", "zh"), "")
+
+    def test_open_questionnaire_becomes_an_item_and_changes_the_digest(self):
+        state = {"idle": False, "ask": [{"toolCallId": "tc9", "questions": [
+            {"question": "Q?", "header": "H", "multiSelect": False,
+             "options": [{"label": "A", "description": "a"}]}]}]}
+        with mock.patch.object(server, "agent_state", lambda _p: state):
+            digest, _frag, _s, _f, items, _b = server.render(self.path, 20, False, False,
+                                                             sid=SID, kind="phone")
+            self.assertTrue(any(k == "ask" for k, _h in items))
+            html = dict(items)["ask"]
+            self.assertIn("Q?", html)
+            self.assertIn("/act/answer", html)
+        with mock.patch.object(server, "agent_state", lambda _p: {"idle": False, "ask": []}):
+            digest2, _frag, _s, _f, items2, _b = server.render(self.path, 20, False, False,
+                                                               sid=SID, kind="phone")
+            self.assertFalse(any(k == "ask" for k, _h in items2))
+            self.assertNotEqual(digest, digest2)
+
     def test_image_blocks_render_as_image_on_phone_and_placeholder_on_e_ink(self):
         """ImageContent 不能走 JSON fallback（会把 base64 灌进页面和 digest）。"""
         path = write_session("--render-img--", "s.jsonl", [

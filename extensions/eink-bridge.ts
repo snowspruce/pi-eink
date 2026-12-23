@@ -522,6 +522,12 @@ const TEXT: Record<string, [string, string]> = {
 	photo_bad: ["图片格式不支持（只收 jpeg/png/webp/gif）", "Unsupported image (jpeg/png/webp/gif only)"],
 	photo_big: ["图片太大（压缩后仍超过上限）", "Image too large (still over the limit)"],
 	photo_default: ["请看这张图片", "Please look at this image"],
+	ask_answered: ["已提交选择", "Answer submitted"],
+	ask_cancelled: ["已取消提问", "Question declined"],
+	ask_gone: ["这个问题已经关闭", "That question is already closed"],
+	ask_bad: ["答案无效：%s", "Invalid answer: %s"],
+	ask_unavailable: ["当前 pi 没有回答事件总线（ask-user-question 未加载或版本过旧）",
+		"pi has no answer event bus (ask-user-question missing or too old)"],
 };
 
 /** The slash commands this bridge can actually perform, in the order the page offers
@@ -572,6 +578,38 @@ function parseImageField(data: unknown, mime: unknown): { image?: QueuedImage; e
 	return { image: { data: raw, mimeType } };
 }
 
+type AskOption = { label: string; description: string; hasPreview: boolean };
+type AskQuestion = { question: string; header: string; multiSelect: boolean; options: AskOption[] };
+
+/** The `rpiv:ask-user:prompt` payload, reduced to what the page needs. Option previews
+ *  are not shipped by the event (`hasPreview` only), so the phone shows label + description. */
+function normalizeAskQuestions(raw: unknown): AskQuestion[] {
+	if (!Array.isArray(raw)) return [];
+	const out: AskQuestion[] = [];
+	for (const q of raw) {
+		if (!q || typeof q !== "object") continue;
+		const rec = q as Record<string, unknown>;
+		const optionsRaw = Array.isArray(rec.options) ? rec.options : [];
+		const options: AskOption[] = [];
+		for (const o of optionsRaw) {
+			if (!o || typeof o !== "object") continue;
+			const or = o as Record<string, unknown>;
+			const label = String(or.label ?? "").trim();
+			if (!label) continue;
+			options.push({ label, description: String(or.description ?? ""), hasPreview: or.hasPreview === true });
+		}
+		const question = String(rec.question ?? "").trim();
+		if (!question || options.length === 0) continue;
+		out.push({
+			question,
+			header: String(rec.header ?? ""),
+			multiSelect: rec.multiSelect === true,
+			options,
+		});
+	}
+	return out;
+}
+
 /** User-message content for an optional image: pi accepts the content-array form
  *  ([{type:"text"},{type:"image",data,mimeType}]) and a plain string otherwise. */
 function contentFor(text: string, image?: QueuedImage): any {
@@ -599,6 +637,46 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// actions are deduped by name within this window.
 	const DEDUPE_MS = 8000;
 	const lastFired = new Map<string, number>();
+
+	// Open ask_user_question questionnaires (rpiv-ask-user-question's public event
+	// contract: rpiv:ask-user:prompt / blocked / answer / answer-result). The package
+	// documents a phone or web bridge as an intended answerer, so the mobile page shows
+	// the options and posts back through /act/answer. Keyed by toolCallId because Pi
+	// runs parallel tool calls (and several questionnaires can be open at once).
+	const askOpen = new Map<string, { toolCallId: string; questions: AskQuestion[]; at: number }>();
+	const askPending = new Map<string, (verdict: Record<string, unknown>) => void>();
+	const bus = (pi as unknown as {
+		events?: {
+			on?: (name: string, fn: (data: unknown) => void) => unknown;
+			emit?: (name: string, data: unknown) => unknown;
+		};
+	}).events;
+	if (bus && typeof bus.on === "function") {
+		try {
+			bus.on("rpiv:ask-user:prompt", (data: unknown) => {
+				const rec = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+				const id = typeof rec.toolCallId === "string" ? rec.toolCallId : "";
+				const questions = normalizeAskQuestions(rec.questions);
+				if (!id || questions.length === 0) return;
+				askOpen.set(id, { toolCallId: id, questions, at: Date.now() });
+			});
+			bus.on("rpiv:ask-user:blocked", (data: unknown) => {
+				const rec = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+				if (rec.active === false && typeof rec.toolCallId === "string") askOpen.delete(rec.toolCallId);
+			});
+			bus.on("rpiv:ask-user:answer-result", (data: unknown) => {
+				const rec = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+				const rid = typeof rec.requestId === "string" ? rec.requestId : "";
+				const cb = rid ? askPending.get(rid) : undefined;
+				if (cb) {
+					askPending.delete(rid);
+					cb(rec);
+				}
+			});
+		} catch {
+			// an older pi without the event bus: questionnaire support stays dark
+		}
+	}
 
 	const send = async (action: Exclude<Action, "stop" | "status">, lang: Lang = "zh") => {
 		const text = PROMPTS[action];
@@ -835,6 +913,78 @@ export default function einkBridge(pi: ExtensionAPI) {
 					// already gone
 				}
 				reply(res, action, tt(lang, action === "approve" ? "allowed" : "denied"), req);
+				return;
+			}
+			if (action === "answer") {
+				const params = new URLSearchParams(body);
+				const id = (params.get("id") ?? "").trim();
+				if (!id || !askOpen.has(id)) {
+					reply(res, "answer", tt(lang, "ask_gone"), req, 404);
+					return;
+				}
+				const cancel = params.get("cancel") === "1";
+				const requestId = randomUUID();
+				let payload: Record<string, unknown>;
+				if (cancel) {
+					payload = { toolCallId: id, requestId, cancel: true };
+				} else {
+					let answers: unknown;
+					try {
+						answers = JSON.parse(params.get("answers") ?? "");
+					} catch {
+						answers = null;
+					}
+					if (!Array.isArray(answers)) {
+						reply(res, "answer", tt(lang, "ask_bad", "answers must be a JSON array"), req, 400);
+						return;
+					}
+					const entries: Record<string, unknown>[] = [];
+					for (const raw of answers) {
+						if (!raw || typeof raw !== "object") continue;
+						const rec = raw as Record<string, unknown>;
+						const qi = Number(rec.questionIndex);
+						if (!Number.isInteger(qi)) continue;
+						const entry: Record<string, unknown> = { questionIndex: qi };
+						if (Array.isArray(rec.optionIndexes)) {
+							const idxs = rec.optionIndexes.filter((n) => Number.isInteger(n)).map((n) => Number(n));
+							if (idxs.length > 0) entry.optionIndexes = idxs;
+						}
+						if (typeof rec.text === "string" && rec.text.trim()) entry.text = rec.text.trim();
+						entries.push(entry);
+					}
+					payload = { toolCallId: id, requestId, answers: entries };
+				}
+				if (!bus || typeof bus.emit !== "function") {
+					reply(res, "answer", tt(lang, "ask_unavailable"), req, 503);
+					return;
+				}
+				const verdict = await new Promise<Record<string, unknown>>((resolve) => {
+					const timer = setTimeout(() => {
+						askPending.delete(requestId);
+						resolve({ ok: false, code: "timeout", reason: "no verdict from ask-user-question" });
+					}, 1000);
+					askPending.set(requestId, (v) => {
+						clearTimeout(timer);
+						resolve(v);
+					});
+					try {
+						bus.emit?.("rpiv:ask-user:answer", payload);
+					} catch (err) {
+						clearTimeout(timer);
+						askPending.delete(requestId);
+						resolve({ ok: false, code: "emit_failed", reason: err instanceof Error ? err.message : String(err) });
+					}
+				});
+				if (verdict.ok === true) {
+					askOpen.delete(id);
+					reply(res, "answer", tt(lang, cancel ? "ask_cancelled" : "ask_answered"), req);
+					return;
+				}
+				const code = typeof verdict.code === "string" ? verdict.code : "";
+				const why = typeof verdict.reason === "string" ? verdict.reason : code || "rejected";
+				if (code === "not_found") askOpen.delete(id);
+				reply(res, "answer", tt(lang, code === "not_found" ? "ask_gone" : "ask_bad", why),
+					req, code === "not_found" ? 404 : 400);
 				return;
 			}
 			if (action === "new") {
@@ -1249,8 +1399,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 
 		if (path === "/state") {
 			const usage = ctx?.getContextUsage();
+			const ask = [...askOpen.values()]
+				.sort((a, b) => a.at - b.at)
+				.map((q) => ({ toolCallId: q.toolCallId, questions: q.questions, at: q.at }));
 			const body = JSON.stringify({
 				idle: ctx ? ctx.isIdle() : true,
+				ask,
 				// pending = pi's own queue (TUI typing, steers): not readable here
 				pending: ctx ? ctx.hasPendingMessages() : false,
 				// queued = the box's queue, which the page renders and edits

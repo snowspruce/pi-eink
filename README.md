@@ -289,6 +289,15 @@ to read-only (API only - the page no longer shows a 只读 button), `/act/new` c
 session inside that session's pi process (and lands on it; refused while that session is
 running).
 
+`ask_user_question` questionnaires (rpiv-ask-user-question's public event contract) are
+shown on the page as an options card: the bridge listens to `rpiv:ask-user:prompt` /
+`blocked`, exposes open questionnaires in `/state.ask` (keyed by `toolCallId`, so parallel
+tool calls can open several at once), renders them via `/act/answer`, and emits
+`rpiv:ask-user:answer` / pairs the `answer-result` verdict. The card supports single-select
+radio, multi-select checkbox, a free-text answer per question, and cancel; read-only
+networks do not get the card (answering is a mutation). TUI-only widgets (plan mode,
+todo overlay, subagent fleet, workflow dashboards) are not mirrored on the page.
+
 On a phone the input row also has an 图片 button: it picks an image, resizes it on a
 canvas (long side <= 1280 px, re-encoded as JPEG ~0.82), shows a thumbnail + size with a
 remove button, and `发送` posts the form to `/act/say` with `image=<base64>` +

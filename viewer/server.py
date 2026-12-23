@@ -98,6 +98,11 @@ STRINGS = {
     "photo_bad": ("\u56fe\u7247\u683c\u5f0f\u4e0d\u652f\u6301", "Unsupported image"),
     "bridge_no_image": ("\u8be5\u4f1a\u8bdd\u7684 bridge \u662f\u65e7\u7248\uff08\u4e0d\u652f\u6301\u56fe\u7247\uff09\uff0c\u5728\u7535\u8111\u4e0a\u8f93\u5165 /reload \u6216\u91cd\u542f pi \u540e\u518d\u53d1",
                         "This session's bridge is an older build (no image support) - run /reload in pi or restart it first"),
+    "ask_title": ("\u4ee3\u7406\u5728\u7b49\u4f60\u9009\u62e9", "The agent is asking"),
+    "ask_submit": ("\u63d0\u4ea4", "Submit"),
+    "ask_cancel": ("\u53d6\u6d88", "Cancel"),
+    "ask_custom": ("\u5176\u4ed6\u7b54\u6848\uff08\u53ef\u9009\uff09", "Other answer (optional)"),
+    "ask_need": ("\u6bcf\u9898\u81f3\u5c11\u9009\u4e00\u4e2a\u6216\u586b\u5199\u7b54\u6848", "Answer every question"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -1180,7 +1185,7 @@ READONLY_ACTIONS = {"stop", "status", "unlock", "readonly"}
 QUEUE_ACTIONS = {"qadd", "qdel", "qedit", "qmove", "qclear", "qrun"}
 BRIDGE_ACTIONS = {"say", "continue", "review", "execute", "approve", "deny", "enter",
                   "stop", "status", "new", "resume", "qadd", "qdel", "qedit", "qmove",
-                  "qclear", "qrun"}
+                  "qclear", "qrun", "answer"}
 
 
 def action_allowed(caps: str, action: str) -> bool:
@@ -1794,6 +1799,68 @@ def pending_owned_by(port: int, data: dict) -> bool:
     return False
 
 
+def ask_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
+    """Open ask_user_question questionnaires from bridge /state (rpiv:ask-user events).
+
+    The bridge keeps the questions and emits rpiv:ask-user:answer when /act/answer is
+    posted; this renders one form per open questionnaire (up to 4 questions each,
+    single/multi-select + free text + cancel). Read-only networks do not get the block:
+    answering is a mutation and would 403.
+    """
+    if caps != "full" or not isinstance(state, dict):
+        return ""
+    items = state.get("ask")
+    if not isinstance(items, list) or not items:
+        return ""
+    suffix = ("?s=" + quote(sid, safe="")) if sid else ""
+    boxes = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        ident = str(item.get("toolCallId") or "")
+        questions = item.get("questions")
+        if not ident or not isinstance(questions, list) or not questions:
+            continue
+        qhtml = []
+        for qi, q in enumerate(questions):
+            if not isinstance(q, dict):
+                continue
+            opts = q.get("options") if isinstance(q.get("options"), list) else []
+            rows = []
+            for oi, o in enumerate(opts):
+                if not isinstance(o, dict):
+                    continue
+                lab = str(o.get("label") or "")
+                desc = str(o.get("description") or "")
+                rows.append(
+                    '<label class="askopt"><input type="%s" name="o_%d" value="%d">'
+                    '<span><b>%s</b>%s</span></label>'
+                    % ("checkbox" if q.get("multiSelect") else "radio", qi, oi, esc(lab),
+                       (' <span class="dim">%s</span>' % esc(desc)) if desc else ""))
+            qhtml.append(
+                '<div class="askq" data-i="%d" data-multi="%d">%s'
+                '<div class="asktext">%s</div>%s'
+                '<input class="askcustom" type="text" name="t_%d" maxlength="2000" '
+                'autocapitalize="off" autocomplete="off" placeholder="%s"></div>'
+                % (qi, 1 if q.get("multiSelect") else 0,
+                   ('<div class="askhdr">%s</div>' % esc(str(q.get("header") or "")))
+                   if q.get("header") else "",
+                   esc(str(q.get("question") or "")).replace("\n", "<br>"),
+                   "".join(rows), qi, esc(tr("ask_custom", lang))))
+        if not qhtml:
+            continue
+        boxes.append(
+            '<div class="ask" data-id="%s"><div class="asktitle">%s</div>'
+            '<form method="POST" action="/act/answer%s" class="askform">'
+            '<input type="hidden" name="id" value="%s">'
+            '<input type="hidden" name="cancel" value="0">%s'
+            '<div class="askrow"><button class="btn" type="submit">%s</button>'
+            '<button class="btn askcancel" type="button">%s</button></div></form></div>'
+            % (esc(ident), esc(tr("ask_title", lang)), suffix, esc(ident), "".join(qhtml),
+               esc(tr("ask_submit", lang)), esc(tr("ask_cancel", lang))))
+    return "".join(boxes)
+
+
 def pending_html(sid: str = "", port: int = 0, caps: str = "full", lang: str = "") -> str:
     data = pending_approval()
     if not data or not pending_owned_by(port, data):
@@ -2060,6 +2127,16 @@ hr { border: none; border-top: 2px solid #000; margin: 16px 0; }
   background: #fff;
 }
 #pending form { display: inline-block; margin: 8px 10px 0 0; line-height: 1; }
+.ask { border: 2px solid #000; padding: 10px; margin: 14px 0 0 0; background: #fff; white-space: normal; }
+.asktitle { font-weight: bold; margin: 0 0 6px 0; }
+.askq { margin: 8px 0; }
+.askhdr { font-size: 0.82em; font-weight: bold; }
+.asktext { margin: 2px 0 4px 0; }
+.askopt { display: block; padding: 3px 0; }
+.askopt input { margin-right: 6px; }
+.askcustom { width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; padding: 4px 6px; }
+.askrow { margin-top: 8px; }
+.askrow .btn { margin: 0 8px 0 0; }
 #acts {
   margin: 6px 0 0 0; padding: 3px 0 0 0;
   border-top: 1px solid #000;
@@ -2165,6 +2242,8 @@ blockquote { border-left-color: #888; color: #eee; }
 hr { border-top-color: #fff; }
 .err { border-left-color: #fff; background: #111; }
 #pending { border-color: #fff; background: #000; }
+.ask { border-color: #fff; background: #000; }
+.askcustom { background: #000; color: #fff; border: 2px solid #fff; }
 #acts { border-top-color: #fff; }
 #acts button, .btn { background: #000; color: #fff; border-color: #fff; }
 #acts #sayform textarea, #acts #sayform input { background: #000; color: #fff; border-color: #fff; }
@@ -2276,6 +2355,16 @@ hr { border-top: 1px solid #d1d1d6; }
 #bar a { color: #0066cc; text-decoration: none; display: inline-block; padding: 6px 8px 6px 0; }
 #pending { border: 1px solid #d1d1d6; border-radius: 12px; padding: 12px 14px; background: #f7f7fa; }
 #pending form { margin: 10px 10px 0 0; }
+.ask { border: 1px solid #d1d1d6; border-radius: 12px; padding: 12px 14px; background: #f7f7fa; margin-top: 12px; }
+.asktitle { font-size: 0.95em; margin-bottom: 4px; }
+.askq { margin: 12px 0; }
+.askhdr { font-size: 0.78em; color: #6c6c70; }
+.asktext { font-size: 0.95em; margin: 2px 0 8px 0; }
+.askopt { display: flex; align-items: flex-start; gap: 8px; min-height: 40px;
+  padding: 8px 10px; margin: 6px 0; border: 1px solid #d1d1d6; border-radius: 10px; background: #fff; }
+.askopt input { width: 20px; height: 20px; margin: 2px 0 0 0; flex: 0 0 auto; }
+.askcustom { font-size: 16px; line-height: 1.35; border: 1px solid #d1d1d6; border-radius: 10px;
+  padding: 9px 12px; background: #fff; color: #1c1c1e; width: 100%; box-sizing: border-box; margin-top: 6px; }
 /* #acts is a nowrap strip in the e-ink sheet (7 buttons on one 511px row). With
    40px touch targets that clips, so on a phone it wraps instead. */
 #acts {
@@ -2425,6 +2514,11 @@ hr { border-top-color: #38383a; }
 .msg .mono.dim { background: #242426; color: #c7c7cc; }
 .msg .toolname { color: #ececf0; }
 #pending { border-color: #38383a; background: #242426; }
+.ask { border-color: #38383a; background: #242426; }
+.askhdr { color: #98989d; }
+.askopt { border-color: #3a3a3c; background: #2c2c2e; }
+.askcustom { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
+.askcustom::placeholder { color: #7c7c80; }
 #acts button, .btn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #acts #picbtn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #acts #sayform textarea, #acts #sayform input {
@@ -2920,14 +3014,48 @@ document.addEventListener("submit", function (e) {
     return;
   }
   disarmSend();
-  var body = "", els = form.querySelectorAll("textarea,input"), i;
-  for (i = 0; i < els.length; i++) {
-    if (!els[i].name) { continue; }
-    body += (body ? "&" : "") + encodeURIComponent(els[i].name) + "=" + encodeURIComponent(els[i].value);
-  }
   var isSay = /\/act\/say/.test(action);
-  if (isSay && PIC) {
-    body += (body ? "&" : "") + "image=" + encodeURIComponent(PIC.data) + "&mime=" + encodeURIComponent(PIC.mime);
+  var isAsk = /\/act\/answer/.test(action);
+  var body = "", els, i;
+  if (isAsk) {
+    var idEl = form.querySelector('input[name="id"]');
+    var canEl = form.querySelector('input[name="cancel"]');
+    body = "id=" + encodeURIComponent(idEl ? idEl.value : "");
+    if (canEl && canEl.value === "1") {
+      body += "&cancel=1";
+    } else {
+      var answers = [], bad = "", qs = form.querySelectorAll(".askq"), qi, k;
+      for (qi = 0; qi < qs.length; qi++) {
+        var q = qs[qi], idx = Number(q.getAttribute("data-i"));
+        var multi = q.getAttribute("data-multi") === "1";
+        var picked = [], ins = q.querySelectorAll('input[type="radio"],input[type="checkbox"]');
+        for (k = 0; k < ins.length; k++) { if (ins[k].checked) { picked.push(Number(ins[k].value)); } }
+        var tEl = q.querySelector(".askcustom");
+        var txt = tEl ? String(tEl.value || "").replace(/^\s+|\s+$/g, "") : "";
+        var entry = { questionIndex: idx };
+        if (multi) {
+          if (picked.length === 0 && !txt) { bad = String(T.askNeed); break; }
+          if (picked.length > 0) { entry.optionIndexes = picked; }
+          if (txt) { entry.text = txt; }
+        } else if (txt) {
+          entry.text = txt;
+        } else if (picked.length === 1) {
+          entry.optionIndexes = picked;
+        } else { bad = String(T.askNeed); break; }
+        answers.push(entry);
+      }
+      if (bad) { showResult(bad); return; }
+      body += "&answers=" + encodeURIComponent(JSON.stringify(answers));
+    }
+  } else {
+    els = form.querySelectorAll("textarea,input");
+    for (i = 0; i < els.length; i++) {
+      if (!els[i].name) { continue; }
+      body += (body ? "&" : "") + encodeURIComponent(els[i].name) + "=" + encodeURIComponent(els[i].value);
+    }
+    if (isSay && PIC) {
+      body += (body ? "&" : "") + "image=" + encodeURIComponent(PIC.data) + "&mime=" + encodeURIComponent(PIC.mime);
+    }
   }
   showResult("…");
   diag("ev=submit&a=" + encodeURIComponent(action));
@@ -2996,6 +3124,24 @@ document.addEventListener("submit", function (e) {
     setTimeout(function () { fetchData(null); }, 400);
   };
   x.send(body);
+}, false);
+// The 取消 button only flips the form's hidden cancel field and re-submits through the
+// normal handler above (same XHR, same guard, same refresh); no second code path.
+document.addEventListener("click", function (e) {
+  var t = e.target;
+  while (t && t !== document) {
+    if (t.className && String(t.className).indexOf("askcancel") >= 0) {
+      var f = t.form;
+      if (f) {
+        var hid = f.querySelector('input[name="cancel"]');
+        if (hid) { hid.value = "1"; }
+        var sub = f.querySelector('button[type="submit"]');
+        if (sub) { sub.click(); }
+      }
+      return;
+    }
+    t = t.parentNode;
+  }
 }, false);
 
 // The on-screen keyboard is the slowest part of this page, so "\u2191" refills the box with a
@@ -4041,6 +4187,9 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
             # agent has not produced anything yet this turn: show a fresh card
             out.append(("working", '<div class="msg"><span class="role assistant">agent %s</span></div>'
                         % spin))
+    ask = ask_html(state, sid, caps, lang)
+    if ask:
+        out.append(("ask", ask))
     pend = pending_html(sid, port, caps, lang)
     if note:
         # inside the fragment, before the approval block: the reader must see that
@@ -5462,7 +5611,8 @@ class Handler(BaseHTTPRequestHandler):
                            "noHistory": tr("js_no_history", lang),
                            "queueWait": tr("js_queue_pending", lang),
                            "photoFail": tr("photo_fail", lang),
-                           "photoBig": tr("photo_big", lang)}, ensure_ascii=False)
+                           "photoBig": tr("photo_big", lang),
+                           "askNeed": tr("ask_need", lang)}, ensure_ascii=False)
         self._send((SHELL % {"css": css, "acts": note_html + hint + acts_html(live_here, sid, caps, lang, kind),
                             "qs": qs, "i18n": i18n,
                             "viewport": viewport_meta(kind),

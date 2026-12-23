@@ -80,7 +80,24 @@ async function load() {
 	spawnRunner = mod.spawnRunner;
 }
 
+const eventHandlers = new Map();
 const pi = {
+	events: {
+		on: (name, fn) => {
+			if (!eventHandlers.has(name)) eventHandlers.set(name, []);
+			eventHandlers.get(name).push(fn);
+			return () => {
+				const list = eventHandlers.get(name) || [];
+				const i = list.indexOf(fn);
+				if (i >= 0) list.splice(i, 1);
+			};
+		},
+		emit: (name, data) => {
+			for (const fn of [...(eventHandlers.get(name) || [])]) {
+				try { fn(data); } catch { /* a listener must not break the emitter */ }
+			}
+		},
+	},
 	on: (name, fn) => {
 		handlers[name] = fn;
 	},
@@ -776,6 +793,92 @@ describe("eink bridge", () => {
 			{ type: "image", data: img, mimeType: "image/jpeg" },
 		]);
 		assert.deepEqual(await queued(), []);
+	});
+
+	it("exposes ask_user_question questionnaires on /state and posts the answer back", async () => {
+		const questions = [
+			{ question: "Which?", header: "Type", multiSelect: false,
+				options: [{ label: "Bug fix", description: "fix it", hasPreview: false },
+					{ label: "Feature", description: "new", hasPreview: false }] },
+			{ question: "Tests?", header: "Testing", multiSelect: true,
+				options: [{ label: "Unit", description: "u", hasPreview: false },
+					{ label: "E2E", description: "e", hasPreview: true }] },
+		];
+		pi.events.emit("rpiv:ask-user:prompt", { toolCallId: "tc-ask-1", questions });
+		const getState = async () => (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		let st = await getState();
+		const open = st.ask.find((x) => x.toolCallId === "tc-ask-1");
+		assert.ok(open, "prompt shows up in /state");
+		assert.equal(open.questions[0].options[0].label, "Bug fix");
+		assert.equal(open.questions[1].multiSelect, true);
+		let captured = null;
+		const off = pi.events.on("rpiv:ask-user:answer", (p) => {
+			captured = p;
+			pi.events.emit("rpiv:ask-user:answer-result", { ok: true, requestId: p.requestId, toolCallId: p.toolCallId });
+		});
+		try {
+			const answers = [
+				{ questionIndex: 0, optionIndexes: [1] },
+				{ questionIndex: 1, optionIndexes: [0, 1], text: "plus docs" },
+			];
+			const res = await post("/act/answer", "id=tc-ask-1&answers=" + encodeURIComponent(JSON.stringify(answers)));
+			assert.equal(res.status, 200);
+			assert.equal(captured.toolCallId, "tc-ask-1");
+			assert.deepEqual(captured.answers, answers);
+			st = await getState();
+			assert.equal(st.ask.some((x) => x.toolCallId === "tc-ask-1"), false, "closed after answering");
+		} finally { off(); }
+	});
+
+	it("cancels a questionnaire and clears it on the blocked=false event", async () => {
+		const questions = [{ question: "Q", header: "H", multiSelect: false,
+			options: [{ label: "A", description: "", hasPreview: false }] }];
+		pi.events.emit("rpiv:ask-user:prompt", { toolCallId: "tc-cancel", questions });
+		let captured = null;
+		const off = pi.events.on("rpiv:ask-user:answer", (p) => {
+			captured = p;
+			pi.events.emit("rpiv:ask-user:answer-result", { ok: true, requestId: p.requestId, toolCallId: p.toolCallId });
+		});
+		try {
+			const res = await post("/act/answer", "id=tc-cancel&cancel=1");
+			assert.equal(res.status, 200);
+			assert.equal(captured.cancel, true);
+		} finally { off(); }
+		pi.events.emit("rpiv:ask-user:prompt", { toolCallId: "tc-par", questions });
+		pi.events.emit("rpiv:ask-user:blocked", { active: false, toolCallId: "tc-par" });
+		const st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		assert.equal(st.ask.some((x) => x.toolCallId === "tc-cancel" || x.toolCallId === "tc-par"), false);
+	});
+
+	it("keeps the questionnaire open when the answer is rejected or unknown", async () => {
+		const questions = [{ question: "Q", header: "H", multiSelect: false,
+			options: [{ label: "A", description: "", hasPreview: false }] }];
+		pi.events.emit("rpiv:ask-user:prompt", { toolCallId: "tc-bad", questions });
+		const off = pi.events.on("rpiv:ask-user:answer", (p) => {
+			pi.events.emit("rpiv:ask-user:answer-result", {
+				ok: false, code: "invalid_answer", reason: "no answer for question 0",
+				requestId: p.requestId, toolCallId: p.toolCallId,
+			});
+		});
+		try {
+			const res = await post("/act/answer", "id=tc-bad&answers=" + encodeURIComponent("[]"));
+			assert.equal(res.status, 400);
+		} finally { off(); }
+		let st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		assert.ok(st.ask.some((x) => x.toolCallId === "tc-bad"), "still open for another try");
+		const gone = await post("/act/answer", "id=nope&answers=%5B%5D");
+		assert.equal(gone.status, 404);
+		pi.events.emit("rpiv:ask-user:blocked", { active: false, toolCallId: "tc-bad" });
+		st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		assert.equal(st.ask.some((x) => x.toolCallId === "tc-bad"), false);
 	});
 
 	it("stops auto-retrying a queued image whose send keeps failing", async () => {
