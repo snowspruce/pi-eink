@@ -185,6 +185,7 @@ describe("eink bridge", () => {
 		assert.equal(body.idle, true);
 		assert.equal(body.model, "test/model");
 		assert.equal(body.context.window, 1000);
+		assert.equal(body.image, true, "advertises image upload support");
 	});
 
 	it("approves a parked command and clears the parking spot", async () => {

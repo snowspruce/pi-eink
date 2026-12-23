@@ -1470,10 +1470,21 @@ class ProxyEdges(unittest.TestCase):
     def test_an_image_body_over_8k_is_forwarded_to_the_bridge(self):
         img = "A" * 9000
         body = "text=look&image=" + img + "&mime=image%2Fjpeg"
-        status, _data = request(self.viewer.port, "/act/say", "POST", body,
-                                accept="application/json")
+        with mock.patch.object(server, "agent_state", lambda _p: {"image": True}):
+            status, _data = request(self.viewer.port, "/act/say", "POST", body,
+                                    accept="application/json")
         self.assertEqual(status, 200)
         self.assertIn("image=" + img, FakeBridge.seen[0][2])
+
+    def test_an_old_bridge_without_image_support_gets_a_clear_error(self):
+        with mock.patch.object(server, "agent_state", lambda _p: {"spawn": True}):
+            status, data = request(self.viewer.port, "/act/say", "POST",
+                                   "image=AAAA&mime=image%2Fjpeg", accept="application/json")
+        self.assertEqual(status, 400)
+        payload = json.loads(data)
+        self.assertFalse(payload["ok"])
+        self.assertIn("bridge", payload["msg"])
+        self.assertEqual(FakeBridge.seen, [], "must not reach the old bridge")
 
     def test_an_oversized_say_is_refused_before_reading_the_body(self):
         import http.client

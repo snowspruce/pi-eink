@@ -164,6 +164,13 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **旧 bridge 发图片会明确提示而不是「没有输入内容」**：手机发图被旧 pi 进程（未 /reload 的 bridge）
+  拒成 400 empty_input，看起来像"没输入内容"。现在 bridge `/state` 带 `image: true`；viewer 在转发带
+  `image=` 的 `/act/say` 前先查 `/state`，旧 bridge → 400 JSON「该会话的 bridge 是旧版（不支持图片），
+  在电脑上输入 /reload 或重启 pi 后再发」，不再把请求丢给旧 bridge。测试：bridge state 断言 image:true，
+  viewer 新增旧 bridge 拒绝且不转发用例。**注意：正在运行的 pi 进程仍要 `/reload` 或重启才会变成
+  新 bridge（本轮如果正忙，/reload 在空闲后才能执行）。**
+
 - **审查修复（图片/队列/兼容性）**：
   - **队列投递永久失败不再无限重试**：`deliverNext` 两次 `sendUserMessage` 都失败（坏图/模型不支持图）
     时标记 `permanent`，只留队列等下次 settle 或「开始投递」，不再每 400ms 自旋；`logBridge` 留痕；

@@ -1258,6 +1258,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// spawn = "/act/new" opens a window elsewhere instead of moving this
 				// process: a bridge without it must not be offered the button
 				spawn: true,
+				// image = this build understands the image/mime fields on /act/say; the
+				// viewer refuses to send an upload to an older bridge instead of letting
+				// it answer "没有输入内容"
+				image: true,
 				armed,
 				model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : null,
 				thinking: ctx?.thinkingLevel ?? null,

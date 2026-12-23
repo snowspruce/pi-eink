@@ -96,6 +96,8 @@ STRINGS = {
     "photo_big": ("\u56fe\u7247\u592a\u5927\uff08\u538b\u7f29\u540e\u4ecd\u8d85\u8fc7\u4e0a\u9650\uff09",
                   "Image too large (still over the limit)"),
     "photo_bad": ("\u56fe\u7247\u683c\u5f0f\u4e0d\u652f\u6301", "Unsupported image"),
+    "bridge_no_image": ("\u8be5\u4f1a\u8bdd\u7684 bridge \u662f\u65e7\u7248\uff08\u4e0d\u652f\u6301\u56fe\u7247\uff09\uff0c\u5728\u7535\u8111\u4e0a\u8f93\u5165 /reload \u6216\u91cd\u542f pi \u540e\u518d\u53d1",
+                        "This session's bridge is an older build (no image support) - run /reload in pi or restart it first"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -4870,6 +4872,16 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 new_dir = ""
             before_sids = set(live_bridges())
+        if action == "say" and b"image=" in body:
+            # An old bridge ignores the image/mime fields and answers "没有输入内容" for
+            # an image-only send (misleading: something WAS sent). Ask /state whether this
+            # build advertises image support and say what to do instead.
+            st = agent_state(port_target) or {}
+            if not st.get("image"):
+                self._send(json.dumps({"ok": False, "msg": tr("bridge_no_image", lang)},
+                                      ensure_ascii=False).encode("utf-8"),
+                           "application/json; charset=utf-8", 400, extra=extra)
+                return
         target = "http://127.0.0.1:%d/act/%s" % (port_target, action)
         req = urllib.request.Request(target, data=body, method="POST")  # noqa: S310 - loopback bridge url, built here
         # forward credentials: the bridge gates on the same cookie
