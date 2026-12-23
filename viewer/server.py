@@ -70,6 +70,9 @@ ACCESS_LOG = Path.home() / ".pi/eink/access.log"   # one line per page view, not
 PROJECT_ROOTS = [p.strip() for p in
                  os.environ.get("EINK_PROJECT_ROOTS", str(Path.home() / "Documents" / "Program")).split(":")
                  if p.strip()]
+# A phone uploads a (canvas-resized) JPEG as base64 in the /act/say form; everything
+# else keeps the old 8 KB cap. The VPS edge allows 2 MB per request.
+SAY_BODY_MAX = 1_600_000
 COOKIE = "pieink"
 LANG_COOKIE = "pielang"
 FONT_COOKIE = "piefs"
@@ -86,6 +89,14 @@ STRINGS = {
     "readonly": ("\u53ea\u8bfb", "Read-only"),
     "unlock": ("\u89e3\u9501", "Unlock"),
     "send": ("\u53d1\u9001", "Send"),
+    "photo": ("\u56fe\u7247", "Image"),
+    "photo_pick": ("\u4e0a\u4f20\u56fe\u7247", "Attach an image"),
+    "photo_tag": ("[\u56fe\u7247]", "[image]"),
+    "photo_fail": ("\u56fe\u7247\u8bfb\u4e0d\u51fa\u6765\uff0c\u6362\u4e00\u5f20\u8bd5\u8bd5",
+                   "Could not read that image - try another"),
+    "photo_big": ("\u56fe\u7247\u592a\u5927\uff08\u538b\u7f29\u540e\u4ecd\u8d85\u8fc7\u4e0a\u9650\uff09",
+                  "Image too large (still over the limit)"),
+    "photo_bad": ("\u56fe\u7247\u683c\u5f0f\u4e0d\u652f\u6301", "Unsupported image"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -1854,10 +1865,14 @@ def queue_html(items: list, external: bool = False, sid: str = "", caps: str = "
                         '<input type="hidden" name="i" value="%d">'
                         '<button class="btn" type="submit">%s</button></form>'
                         % (suffix, ident, esc(tr("queue_del", lang))))
+        shown = text[:400]
+        if item.get("image"):
+            tag = tr("photo_tag", lang)
+            shown = (shown + " " + tag) if shown else tag
         rows.append('<div class="sess"><div class="mono dim">%s</div>'
                     '<div class="body">%s</div><div class="qacts">%s</div></div>'
                     % (esc(("%d \u00b7 " % (n + 1)) + when if when else str(n + 1)),
-                       esc(text[:400]), buttons))
+                       esc(shown), buttons))
     head = '<div class="body"><b>%s</b></div>' % esc(tr("queue_title", lang, len(items)))
     if external:
         head += '<div class="body dim">%s</div>' % esc(tr("queue_external", lang))
@@ -2283,6 +2298,12 @@ hr { border-top: 1px solid #d1d1d6; }
 }
 #acts #sayform button { min-width: 0; margin: 0 0 0 8px; padding: 6px 16px; }
 #acts #sayform #hist { margin: 0 8px 0 0; padding: 6px 12px; }
+#acts #picbtn { min-width: 0; margin: 0 8px 0 0; padding: 6px 12px; }
+#acts #picfile { display: none; }
+#picprev { display: none; }
+#picprev.on { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 0; font-size: 0.8em; color: #8e8e93; }
+#picprev img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d1d6; }
+#picprev button { min-width: 0; min-height: 32px; padding: 0 10px; margin: 0; }
 .sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
 .sess a { color: #1c1c1e; }
 .sess .btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; }
@@ -2400,6 +2421,8 @@ hr { border-top-color: #38383a; }
 #qadd textarea { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #note, #result { color: #ececf0; }
 #activity { color: #98989d; }
+#picprev { color: #98989d; }
+#picprev img { border-color: #3a3a3c; }
 .wf-row { color: #ececf0; }
 .wf-row .wf-stat { color: #98989d; }
 .wf-row.wf-agent .wf-name { color: #98989d; }
@@ -2784,6 +2807,80 @@ function disarmSend() {
   SAY_ARMED = 0;
   if (ARM_TIMER) { clearTimeout(ARM_TIMER); ARM_TIMER = null; }
 }
+// Phone-only image attach. The picked file is decoded, drawn onto a canvas (long side
+// capped at 1280px) and re-encoded as JPEG, so a 4 MB camera shot becomes a few hundred
+// KB of base64 - the VPS edge allows 2 MB per request and the bridge 1.6 MB of form.
+// The preview + remove button live in #picprev, above the input row.
+var PIC = null;
+function picClear() {
+  PIC = null;
+  var el = document.getElementById("picprev");
+  if (el) {
+    while (el.firstChild) { el.removeChild(el.firstChild); }
+    el.className = "";
+  }
+}
+function picShow() {
+  var el = document.getElementById("picprev");
+  if (!el) { return; }
+  while (el.firstChild) { el.removeChild(el.firstChild); }
+  if (!PIC) { el.className = ""; return; }
+  var img = document.createElement("img");
+  img.src = PIC.url;
+  el.appendChild(img);
+  var lab = document.createElement("span");
+  lab.textContent = PIC.w + "x" + PIC.h + "  " + Math.round(PIC.bytes / 1024) + "KB";
+  el.appendChild(lab);
+  var rm = document.createElement("button");
+  rm.type = "button";
+  rm.id = "picrm";
+  rm.textContent = "\u2715";
+  rm.onclick = function () { picClear(); };
+  el.appendChild(rm);
+  el.className = "on";
+}
+(function () {
+  var b = document.getElementById("picbtn");
+  var f = document.getElementById("picfile");
+  if (!b || !f) { return; }
+  b.onclick = function () { try { f.click(); } catch (e) {} };
+  f.onchange = function () {
+    var file = f.files && f.files[0];
+    f.value = "";
+    if (!file) { return; }
+    var fr = new FileReader();
+    fr.onload = function () {
+      var im = new Image();
+      im.onload = function () {
+        try {
+          var MAX = 1280, w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+          if (!w || !h) { showResult(T.photoFail); return; }
+          if (w > MAX || h > MAX) {
+            var sc = Math.min(MAX / w, MAX / h);
+            w = Math.round(w * sc);
+            h = Math.round(h * sc);
+          }
+          var cv = document.createElement("canvas");
+          cv.width = w; cv.height = h;
+          var cx = cv.getContext("2d");
+          cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h);
+          cx.drawImage(im, 0, 0, w, h);
+          var url = cv.toDataURL("image/jpeg", 0.82);
+          var data = url.split(",")[1] || "";
+          if (!data) { showResult(T.photoFail); return; }
+          if (data.length > 1300000) { showResult(T.photoBig); return; }
+          PIC = { url: url, data: data, mime: "image/jpeg", w: w, h: h, bytes: Math.round(data.length * 0.75) };
+          picShow();
+          diag("ev=pic&w=" + w + "&h=" + h + "&n=" + data.length);
+        } catch (e) { showResult(T.photoFail); }
+      };
+      im.onerror = function () { showResult(T.photoFail); };
+      im.src = String(fr.result || "");
+    };
+    fr.onerror = function () { showResult(T.photoFail); };
+    fr.readAsDataURL(file);
+  };
+})();
 document.addEventListener("submit", function (e) {
   var form = e.target;
   var action = form.getAttribute("action") || "";
@@ -2809,6 +2906,10 @@ document.addEventListener("submit", function (e) {
     if (!els[i].name) { continue; }
     body += (body ? "&" : "") + encodeURIComponent(els[i].name) + "=" + encodeURIComponent(els[i].value);
   }
+  var isSay = /\/act\/say/.test(action);
+  if (isSay && PIC) {
+    body += (body ? "&" : "") + "image=" + encodeURIComponent(PIC.data) + "&mime=" + encodeURIComponent(PIC.mime);
+  }
   showResult("…");
   diag("ev=submit&a=" + encodeURIComponent(action));
   // One tap is the decision: without this a second tap on a slow e-ink screen lands
@@ -2829,7 +2930,7 @@ document.addEventListener("submit", function (e) {
     try { x.abort(); } catch (e) {}
     release();
     showResult(T.timeout);
-  }, /\/act\/new/.test(action) ? 45000 : 8000);
+  }, /\/act\/new/.test(action) ? 45000 : (isSay && PIC ? 60000 : 8000));
   var x = new XMLHttpRequest();
   x.open("POST", action, true);
   x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
@@ -2859,6 +2960,7 @@ document.addEventListener("submit", function (e) {
         ta.value = "";
         suggestHide();   // the candidates belonged to the text that was just sent
       }
+      if (isSay) { picClear(); }
     }
     if (ok && /\/act\/(unlock|readonly)/.test(action)) {
       // #acts comes from the shell, not from /data: without a reload the reader
@@ -4099,7 +4201,8 @@ def cookie_refresh(ip: str, current: str = "") -> list:
     return [("Set-Cookie", cookie_value(current or token()))]
 
 
-def acts_html(live: bool = True, sid: str = "", caps: str = "full", lang: str = "") -> str:
+def acts_html(live: bool = True, sid: str = "", caps: str = "full", lang: str = "",
+              kind: str = "other") -> str:
     # relative URLs: the viewer proxies them, so one port covers actions too
     if not live:
         hint = '<div class="body dim">%s</div>' % esc(tr("no_bridge_view", lang))
@@ -4143,14 +4246,27 @@ def acts_html(live: bool = True, sid: str = "", caps: str = "full", lang: str = 
     # networks keep their own, shorter row.
     primary = "".join(form(name) for name in ("stop", "continue"))
     more = "".join(form(name) for name in ACTIONS if name not in ("stop", "continue"))
-    more += form("readonly")
+    # The manual "read-only" button is gone: switching a network read-only was a
+    # foot-gun with no recovery path from the page (the PIN box only returned when
+    # caps_for said so), and it duplicated what the allow_ips/trust rules already do.
+    # Phone-only: an image attach button + preview + hidden file input. The Kindle
+    # markup stays byte-identical (old WebView has no file/canvas support).
+    pic_pre = ""
+    pic_btn = ""
+    if kind == "phone":
+        pic_pre = ('<div id="picprev"></div>'
+                   '<input type="file" accept="image/*" id="picfile">')
+        pic_btn = ('<button type="button" id="picbtn" title="%s">%s</button>'
+                   % (esc(tr("photo_pick", lang)), esc(tr("photo", lang))))
     return (primary
             + '<span id="more">' + more + '</span>'
             # U+22EF (midline ellipsis) is NOT in this font: it rendered as an empty box.
             # U+25BC is one of the shapes measured to be present on the device.
             + '<button type="button" id="morebtn">\u25bc</button>'
+            + pic_pre
             + '<form method="POST" action="/act/say%s" id="sayform">'
-        '<button type="button" id="hist">\u2191</button>'
+        + pic_btn
+        + '<button type="button" id="hist">\u2191</button>'
         '<textarea name="text" rows="1" maxlength="2000" '
         'placeholder="%s"></textarea>'
         '<button type="submit">%s</button></form>'
@@ -4462,11 +4578,20 @@ class Handler(BaseHTTPRequestHandler):
             # superscripts and other unicode digits pass str.isdigit() but are
             # not ints; this used to 500 the request instead of ignoring it
             length = 0
-        body = self.rfile.read(length) if 0 < length <= 8192 else b""
+        action = u.path.rsplit("/", 1)[-1]
+        cap = SAY_BODY_MAX if action == "say" else 8192
+        if action == "say" and length > cap:
+            # Read nothing: we are not going to proxy a body this size. Close the
+            # socket so the unread bytes are not parsed as a second request.
+            self.close_connection = True
+            self._send(json.dumps({"ok": False, "msg": tr("photo_big", lang_of(self))},
+                                  ensure_ascii=False).encode("utf-8"),
+                       "application/json; charset=utf-8", 413, extra=extra)
+            return
+        body = self.rfile.read(length) if 0 < length <= cap else b""
 
         ip = client_ip(self)
         caps = caps_for(self)
-        action = u.path.rsplit("/", 1)[-1]
         sid_hint = (q.get("s") or [""])[0]
         lang = lang_of(self)
         keep = [(k, q[k][0]) for k in ("n", "think", "tools", "s") if k in q]
@@ -5171,7 +5296,7 @@ class Handler(BaseHTTPRequestHandler):
                     '<div id="top">%(status)s</div><div id="wrap">%(frag)s<div id="acts">%(acts)s</div></div>'
                     '<div id="foot">%(foot)s</div></body></html>')
             self._send((page % {"css": css, "head": head, "status": status,
-                               "acts": note_html + hint + acts_html(live_here, sid, caps, lang),
+                               "acts": note_html + hint + acts_html(live_here, sid, caps, lang, kind),
                                "frag": frag, "foot": foot}).encode("utf-8"),
                        "text/html; charset=utf-8", extra=extra)
             return
@@ -5180,8 +5305,10 @@ class Handler(BaseHTTPRequestHandler):
                            "timeout": tr("js_timeout", lang),
                            "netError": tr("js_net_error", lang),
                            "noHistory": tr("js_no_history", lang),
-                           "queueWait": tr("js_queue_pending", lang)}, ensure_ascii=False)
-        self._send((SHELL % {"css": css, "acts": note_html + hint + acts_html(live_here, sid, caps, lang),
+                           "queueWait": tr("js_queue_pending", lang),
+                           "photoFail": tr("photo_fail", lang),
+                           "photoBig": tr("photo_big", lang)}, ensure_ascii=False)
+        self._send((SHELL % {"css": css, "acts": note_html + hint + acts_html(live_here, sid, caps, lang, kind),
                             "qs": qs, "i18n": i18n,
                             "viewport": viewport_meta(kind),
                             "bodyclass": ' class="phone"' if kind == "phone" else "",

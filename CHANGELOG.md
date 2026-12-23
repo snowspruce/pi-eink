@@ -8,6 +8,23 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端图片上传**：输入框行加了「图片」按钮（`#picbtn`/`#picfile`，仅 `kind=="phone"` 输出，
+  水墨屏 DOM 不变）；选中照片后用 canvas 缩到长边 ≤1280px 重编码 JPEG（约 0.82），显示缩略图 +
+  尺寸 + ✕ 移除；提交时把 `image=<base64>&mime=image/jpeg` 一起 POST 到 `/act/say`（可只发图不写字）。
+  前端拒绝 >1.3MB base64；viewer `_do_post` 对 say 放开到 1.6MB（超过返回 413 JSON），
+  其它 action 仍 8KB；bridge `requestHandler` 对 say 同样 1.6MB（超过 413），`say` 解析并校验
+  mime 白名单（jpeg/png/webp/gif）与 base64 形态；有图时跳过斜杠命令解析，用
+  `pi.sendUserMessage([{type:"text"},{type:"image",data,mimeType}])` 发送；忙时进队列
+  （queue item 带 image，`/queue` 返回 `image:true`、队列页显示 `[图片]`，`deliverNext` 仍按
+  content blocks 投递），图片不写进历史命令。测试：bridge 85 pass（+4），viewer 365 pass（+4）。
+  手机端实测截图：图片按钮/预览/✕ 正常，500x1000 缩到 45KB。
+
+### Removed
+
+- **只读按钮**：`acts_html` 的 more 面板不再输出 `/act/readonly` 表单（手机与水墨屏都不再显示）。
+  只读能力本身保留（未知网络自动只读、`/act/readonly` 端点仍在但仅供脚本）；README 同步改口。
+  测试断言按钮不存在；水墨屏其余 DOM 不变。
+
 - **workflow 运行中时长按 5 秒取整**（`_WF_TICK_MS = 5000`，`dur = dur // 5000 * 5000`）：之前正在跑的 agent
   时长是每轮 render 现算 `now - startedAt`，digest 每轮都变 → `/data` 每次都回完整 payload。
   现在 5 秒内 digest 稳定，客户端能走 `same:true` 快路径。新增测试 `test_running_agent_duration_is_rounded_to_5s`

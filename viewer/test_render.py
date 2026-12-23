@@ -543,6 +543,14 @@ class QueueRendering(unittest.TestCase):
         self.assertIn('value="4"', html)
         self.assertIn('value="8"', html)
 
+    def test_queue_row_marks_an_attached_image(self):
+        html = server.queue_html([{"i": 1, "text": "look", "at": 0, "image": True}],
+                                 False, SID, "full", "zh")
+        self.assertIn("[图片]", html)
+        html2 = server.queue_html([{"i": 1, "text": "", "at": 0, "image": True}],
+                                  False, SID, "full", "zh")
+        self.assertIn("[图片]", html2)
+
     def test_a_readonly_network_gets_the_list_without_buttons(self):
         # the mutations would only 403: rendering them is the fake control this
         # project keeps warning about

@@ -285,8 +285,17 @@ picker (top entry `+ New session`, then `/new` to pick the directory), `/queue` 
 `/diag`, `/glyphs`, `/favicon.png`, `/done/<key>` relayed from the bridge's confirmation
 page, and `POST /act/<action>` proxied to the session's bridge. Three actions are
 viewer-local: `/act/unlock` enters the pin to unlock a network, `/act/readonly` drops back
-to read-only, `/act/new` creates a session inside that session's pi process (and lands on
-it; refused while that session is running).
+to read-only (API only - the page no longer shows a 只读 button), `/act/new` creates a
+session inside that session's pi process (and lands on it; refused while that session is
+running).
+
+On a phone the input row also has an 图片 button: it picks an image, resizes it on a
+canvas (long side <= 1280 px, re-encoded as JPEG ~0.82), shows a thumbnail + size with a
+remove button, and `发送` posts the form to `/act/say` with `image=<base64>` +
+`mime=image/jpeg`; the bridge sends it to pi as an `ImageContent` block (text optional
+when an image is attached) and queues it the same way as text while the agent is busy.
+Caps: client refuses > 1.3 MB base64, viewer and bridge accept 1.6 MB bodies, the VPS edge
+2 MB. The Kindle markup has no upload button (old WebView has no file/canvas input).
 
 Bridge on `:8010`+ or `EINK_BRIDGE_PORT`: `GET /`, `/state`, `/queue`, and
 `POST /act/{stop,continue,review,execute,status,say,approve,deny,new,qadd,qedit,qdel,qmove,qclear,qrun}`.
@@ -342,7 +351,7 @@ sniffed a cookie promote an unknown network to `full`.
 | a network already unlocked | `full` |
 | a network the viewer has never served on | `readonly`, read plus 停下 and 状态 only |
 | peer routed in from a subnet you never unlocked | `readonly` |
-| you tapped 只读 | `readonly` everywhere except loopback, until the pin is entered |
+| read-only is automatic for unknown networks (no manual button on the page) |
 
 `readonly` means no free text, no 继续/审查/执行, no session picker (that list exposes every
 project on the machine) and `?s=` is ignored, so only the default session can be read.
@@ -365,8 +374,9 @@ The page is plain HTTP. On a network you do not control, anyone who can capture 
 steal the cookie and get `full` if that network was unlocked, or `readonly` if it was not.
 The Kindle's browser is too old for a modern TLS handshake (TLS 1.2+ with AEAD suites), so
 "add TLS" mostly means "downgrade to TLS 1.0/CBC". For café use prefer a phone hotspot,
-which makes the whole exposure your own WPA2 network. Arriving on any new network, tap 只读
-before you do anything else if you are unsure.
+which makes the whole exposure your own WPA2 network. A new network is read-only until the
+pin is entered (there is no manual 只读 button any more; `POST /act/readonly` remains for
+scripts).
 
 Keep the token out of chat transcripts and screenshots; the page itself is a leak surface.
 Rotate by writing a new `token` or `pin`; both are re-read on every request, so no restart
@@ -398,8 +408,8 @@ the whole reload with no error anywhere. The retry is bounded on purpose: keep i
 
 **The page is read-only and the text box is gone** that network has not been unlocked.
 Enter the pin in the box under the buttons once; `trust.json` remembers both the host
-subnet and the peer subnet, which split-subnet offices need. Tapping 只读 puts it back to
-read-only on purpose; loopback is never affected.
+subnet and the peer subnet, which split-subnet offices need. To put it back to read-only,
+`POST /act/readonly` (or clear `trust.json`'s confirmed list); loopback is never affected.
 
 **No 允许/拒绝 block ever appears** that block is fed by `~/.pi/eink/pending.json`, which
 only `safety-gate` writes. Check that it is loaded in `~/.pi/agent/extensions/safety-gate`.

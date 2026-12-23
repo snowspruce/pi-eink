@@ -714,6 +714,61 @@ describe("eink bridge", () => {
 		assert.match(res.json.msg, /中止|Nothing|没有/);
 	});
 
+	it("sends an attached image to the session as content blocks", async () => {
+		sent = [];
+		const img = "A".repeat(9000);   // > 8 KB: the old body cap would have dropped it
+		const res = await post("/act/say",
+			"text=" + encodeURIComponent("看看这张图") + "&image=" + img + "&mime=image%2Fjpeg");
+		assert.equal(res.status, 200);
+		assert.equal(sent.length, 1);
+		assert.deepEqual(sent[0].text, [
+			{ type: "text", text: "看看这张图" },
+			{ type: "image", data: img, mimeType: "image/jpeg" },
+		]);
+	});
+
+	it("accepts an image with no text", async () => {
+		sent = [];
+		const img = Buffer.from("image-bytes").toString("base64");
+		const res = await post("/act/say", "image=" + encodeURIComponent(img) + "&mime=image%2Fpng");
+		assert.equal(res.status, 200);
+		assert.deepEqual(sent[0].text, [{ type: "image", data: img, mimeType: "image/png" }]);
+	});
+
+	it("refuses an image with an unsupported mime or bad base64", async () => {
+		sent = [];
+		const bad = await post("/act/say", "text=x&image=AAAA&mime=text%2Fhtml");
+		assert.equal(bad.status, 400);
+		const bad64 = await post("/act/say", "image=" + encodeURIComponent("<svg/>") + "&mime=image%2Fpng");
+		assert.equal(bad64.status, 400);
+		assert.equal(sent.length, 0);
+	});
+
+	it("queues an image behind a running turn and delivers it as content blocks", async () => {
+		await post("/act/qclear");
+		sent = [];
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		const img = Buffer.from("queued-image").toString("base64");
+		try {
+			const res = await post("/act/say",
+				"text=later&image=" + encodeURIComponent(img) + "&mime=image%2Fjpeg");
+			assert.equal(res.status, 200);
+			const items = await queued();
+			assert.equal(items.length, 1);
+			assert.equal(items[0].image, true);
+		} finally {
+			ctx.isIdle = wasIdle;
+		}
+		await handlers.agent_settled({ aborted: false }, ctx);
+		assert.equal(sent.length, 1);
+		assert.deepEqual(sent[0].text, [
+			{ type: "text", text: "later" },
+			{ type: "image", data: img, mimeType: "image/jpeg" },
+		]);
+		assert.deepEqual(await queued(), []);
+	});
+
 	it("queues text behind a running turn", async () => {
 		const wasIdle = ctx.isIdle;
 		ctx.isIdle = () => false;

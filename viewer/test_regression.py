@@ -285,6 +285,18 @@ class PageContract(unittest.TestCase):
         for href in ("/sessions", "/theme?d=", "/fs?d=-2", "/fs?d=2", "/lang?l="):
             self.assertIn(href, foot)
 
+    def test_phone_has_image_upload_and_kindle_does_not(self):
+        phone = server.acts_html(True, "", "full", "zh", "phone")
+        kindle = server.acts_html(True, "", "full", "zh")
+        for needle in ('id="picbtn"', 'id="picfile"', 'id="picprev"'):
+            self.assertIn(needle, phone)
+            self.assertNotIn(needle, kindle)
+        self.assertNotIn("/act/readonly", phone)
+        self.assertNotIn("/act/readonly", kindle)
+        page = self._get("/", ua=IPHONE_UA)[1]
+        for fn in ("picShow", "picClear", "photoFail"):
+            self.assertIn(fn, page)
+
     def test_the_action_row_keeps_its_controls(self):
         acts = server.acts_html(True, "sid1", "full", "zh")
         for needle in ('action="/act/stop', 'action="/act/continue', 'id="sayform"',

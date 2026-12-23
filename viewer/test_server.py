@@ -523,7 +523,18 @@ class ActionsHtml(unittest.TestCase):
     def test_full_network_gets_the_text_box(self):
         html = server.acts_html(True, "", "full")
         self.assertIn('name="text"', html)
-        self.assertIn("只读", html)  # the switch to drop to read-only on arrival
+        # the manual read-only switch button is gone (useless on the page)
+        self.assertNotIn("/act/readonly", html)
+
+    def test_phone_gets_image_upload_and_e_ink_does_not(self):
+        phone = server.acts_html(True, "", "full", "zh", "phone")
+        self.assertIn('id="picbtn"', phone)
+        self.assertIn('id="picfile"', phone)
+        self.assertIn('id="picprev"', phone)
+        self.assertIn('accept="image/*"', phone)
+        kindle = server.acts_html(True, "", "full", "zh")
+        for needle in ('id="picbtn"', 'id="picfile"', 'id="picprev"'):
+            self.assertNotIn(needle, kindle)
 
     def test_readonly_network_gets_a_pin_box_instead(self):
         html = server.acts_html(True, "", "readonly")

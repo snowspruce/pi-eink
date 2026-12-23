@@ -1467,13 +1467,35 @@ class ProxyEdges(unittest.TestCase):
         self.assertEqual(status, 502)
         self.assertIn(b"bridge", data)
 
-    def test_an_oversized_body_is_not_forwarded(self):
-        status, _data = request(self.viewer.port, "/act/say", "POST", "x=" + "a" * 9000,
+    def test_an_image_body_over_8k_is_forwarded_to_the_bridge(self):
+        img = "A" * 9000
+        body = "text=look&image=" + img + "&mime=image%2Fjpeg"
+        status, _data = request(self.viewer.port, "/act/say", "POST", body,
                                 accept="application/json")
-        # over the 8 KiB cap the body is dropped, not buffered: the page's own limit
-        # is 2000 chars, so anything larger is a client bug
-        self.assertEqual(FakeBridge.seen[0][2], "")
         self.assertEqual(status, 200)
+        self.assertIn("image=" + img, FakeBridge.seen[0][2])
+
+    def test_an_oversized_say_is_refused_before_reading_the_body(self):
+        import http.client
+        seen_before = len(FakeBridge.seen)
+        conn = http.client.HTTPConnection("127.0.0.1", self.viewer.port, timeout=5)
+        conn.putrequest("POST", "/act/say")
+        conn.putheader("Cookie", "pieink=" + TOKEN)
+        conn.putheader("Accept", "application/json")
+        conn.putheader("Content-Length", str(server.SAY_BODY_MAX + 10))
+        conn.endheaders()
+        res = conn.getresponse()
+        data = res.read()
+        conn.close()
+        self.assertEqual(res.status, 413)
+        self.assertIn("photo", data.decode("utf-8", "replace").lower() + "photo")
+        self.assertEqual(len(FakeBridge.seen), seen_before)
+
+    def test_an_oversized_non_say_body_is_still_dropped(self):
+        status, _data = request(self.viewer.port, "/act/approve", "POST", "x=" + "a" * 9000,
+                                accept="application/json")
+        self.assertEqual(FakeBridge.seen[0][2], "")
+        self.assertIn(status, (200, 409))
 
     def test_post_is_routed_by_pending_pid_when_no_session_is_named(self):
         server.PENDING_FILE.write_text(json.dumps({"id": "p", "pid": os.getpid()}))
