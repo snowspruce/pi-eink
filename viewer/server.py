@@ -2308,8 +2308,10 @@ hr { border-top: 1px solid #d1d1d6; }
 #picprev.on { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 0; font-size: 0.8em; color: #8e8e93; }
 #picprev img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d1d6; }
 #picprev button { min-width: 0; min-height: 32px; padding: 0 10px; margin: 0; }
-.upimg { display: block; max-width: 100%; max-height: 320px; border-radius: 10px;
-  border: 1px solid #d1d1d6; margin: 4px 0 2px 0; }
+/* 自适应：宽度不超过气泡（大图缩到屏宽、小图保持原尺寸），高度按比例走。
+   之前写死 max-height:320px，竖屏截图被压成一条 147px 宽的小图。 */
+.upimg { display: block; max-width: 100%; width: auto; height: auto;
+  border-radius: 10px; border: 1px solid #d1d1d6; margin: 4px 0 2px 0; }
 .upimgcap { font-size: 0.72em; color: #8e8e93; margin: 0 0 4px 0; }
 .sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
 .sess a { color: #1c1c1e; }

@@ -296,6 +296,9 @@ class PageContract(unittest.TestCase):
         page = self._get("/", ua=IPHONE_UA)[1]
         for fn in ("picShow", "picClear", "photoFail"):
             self.assertIn(fn, page)
+        # 图片自适应：限宽 + 等比高度，不能再写死 max-height 把竖图压成小图
+        self.assertIn(".upimg { display: block; max-width: 100%; width: auto; height: auto;", page)
+        self.assertNotIn("max-height: 320px", page)
 
     def test_the_action_row_keeps_its_controls(self):
         acts = server.acts_html(True, "sid1", "full", "zh")

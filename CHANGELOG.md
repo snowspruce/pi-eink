@@ -164,6 +164,11 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **手机聊天里的图片自适应**：`.upimg` 之前写死 `max-height: 320px`，竖屏截图被等比压成约
+  147×320 的小图。改为 `max-width: 100%; width: auto; height: auto`（限宽不限高，大图缩到屏宽、
+  小图保持原尺寸、高度按比例）；iPhone 15 实测 1280×960 → 359×269，竖图 1170×2532 → 359×777。
+  回归测试锁死该规则且不得再出现 max-height:320px。
+
 - **图片消息不再显示成 JSON**：`block_text` 对 `image` 块走 `json.dumps` fallback，把
   `{"type": "image", "data": "/9j/..."}`（含 base64）直接灌进页面和 digest。现在返回 kind `image`，
   由 `build_row` 分支渲染：
