@@ -199,6 +199,16 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **终端 TUI 运行中按 Enter 改为排队（不再插队）**：pi 1.11 运行中 Enter = steer（插进当前
+  任务下一轮），Alt+Enter 才是 followUp。新增本地扩展 `extensions/queue-on-enter.ts`：监听
+  `input` 事件，把 `source=="interactive" && streamingBehavior=="steer"` 的输入用
+  `pi.sendUserMessage(content,{deliverAs:"followUp",expandPromptTemplates:true})` 重新投递
+  followUp 并返回 handled；文本与图片都保留，空闲/斜杠命令/扩展消息/followUp 输入不动。
+  配合 `settings.json` 的 `"followUpMode":"one-at-a-time"` 与把本包排到 packages 末尾
+  （input handler 最后运行），连续输入多个任务按顺序逐条执行。
+  测试：新增 `extensions/queue-on-enter.test.mjs`（3 组：steer→followUp、空闲/扩展/
+  followUp 不动、图片与纯图）；`npm test` 95 pass。
+
 - **全面审查修复**：
   - `ruff check` 唯一报错 S310（`bg_logs` 的 noqa 注释放错行）已修；
   - 长文本表单 body 上限：`answer` / `qadd` / `qedit` 之前沿用 8KB 上限，2000 个中文字符

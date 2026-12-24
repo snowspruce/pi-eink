@@ -474,3 +474,14 @@ Development, tests and manual setup: [DEVELOPMENT.md](DEVELOPMENT.md). Version h
 [CHANGELOG.md](CHANGELOG.md), tags from `v1.0.0` onwards follow it.
 
 MIT, see [LICENSE](LICENSE).
+
+
+## extensions/queue-on-enter.ts
+
+pi 1.11 的 TUI 里，运行中按 Enter 走 `streamingBehavior: "steer"`（插进当前任务），
+只有 Alt+Enter 才是 `followUp`（等当前任务结束）。这个本地扩展用公开的 `input` 事件把
+「交互式 + steer」重新投递为 `followUp`（`pi.sendUserMessage(..., { deliverAs: "followUp",
+expandPromptTemplates: true })` 后返回 `handled`），于是连续 Enter 输入的任务按 FIFO 排队、
+配合 `followUpMode: "one-at-a-time"` 一条做完再执行下一条；空闲输入、斜杠命令、扩展消息、
+Alt+Enter 都不受影响。`settings.json` 里把本包排在 packages 末尾，保证它的 input handler
+在其他 input 扩展（plan-mode、schedule-prompt）之后运行。
