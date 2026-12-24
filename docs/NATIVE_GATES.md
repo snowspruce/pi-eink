@@ -70,7 +70,8 @@ scripts/native_gate.sh
 - 项目列表改进后已重新签名安装到真机并启动：真机截图确认 Home 出现搜索栏、临时会话不再混入项目列表（`pi-wf-eval-*` 等从 projects 移除）。
 - 后续最终构建已重新签名安装并正常启动（无 env）：真机截图确认 PairView「连接 pi」表单（服务器地址/主令牌/设备名/配对并登录）正常渲染；开发构建用 env 启动的 Home 已验证搜索栏/临时会话分离。
 - **Archive/Export 已验证**：`xcodebuild -archivePath /tmp/PiApp.xcarchive -allowProvisioningUpdates archive` → `ARCHIVE SUCCEEDED`；`-exportArchive` method `app-store-connect` → `EXPORT SUCCEEDED`，`/tmp/PiApp-export-asc/Pi.ipa`（1.6MB）由 `Apple Distribution: Yiwen Yao` 签名，`get-task-allow=false`，profile `iOS Team Store Provisioning Profile: com.wangke.pi.app`、`beta-reports-active=true`，可上传 TestFlight；**尚未上传**（需 App Store Connect API key / Apple ID 凭据）。
-- 尚未人工验证：真机 PairView 实际输入配对与 Keychain 重启保持、中文 IME/键盘避让/旋转/相册选图/发送/审批/ask/新建会话/恢复/bg 日志点击、连续使用稳定性。
+- **真机配对与 Keychain 持久化已验证**：真机 PairView 输入 `https://eink.blueberry.cafe` + master token 配对成功；`~/.pi/eink/devices.json` 生成设备 `iPhone`（id `6bb7928ee41849ca`, caps full，文件 0600）；`devicectl terminate + launch`（无任何 env 注入）后 App 直接进入 Home 并拉取真实项目列表（截图确认），说明 Keychain/设备 token 持久化与免登录重启有效。
+- 尚未人工验证：真机中文 IME/键盘避让/旋转/相册选图/发送/审批/ask/新建会话/恢复/bg 日志点击、连续使用稳定性。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。
