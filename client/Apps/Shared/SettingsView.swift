@@ -135,6 +135,7 @@ struct SettingsView: View {
             TextEditor(text: $rootsText)
                 .font(.footnote.monospaced())
                 .frame(minHeight: 96)
+                .disabled(app.isReadOnly)
                 .accessibilityIdentifier("settings.roots.editor")
                 .overlay(alignment: .topLeading) {
                     if rootsText.isEmpty {
@@ -165,7 +166,7 @@ struct SettingsView: View {
                 }
                 .frame(minHeight: 44)
             }
-            .disabled(isSavingRoots)
+            .disabled(isSavingRoots || app.isReadOnly)
             .accessibilityIdentifier("settings.roots.save")
         } header: {
             Text(settings.t("settings.roots.title"))

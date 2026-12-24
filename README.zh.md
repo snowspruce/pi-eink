@@ -218,7 +218,8 @@ viewer 的变量写进服务单元。bridge 的变量必须在启动 `pi` 的那
 | 变量 | 进程 | 默认 | 含义 |
 |---|---|---|---|
 | `EINK_PORT` | 两者 | `8000` | viewer 端口；bridge 也用它重定向自己的 `/` |
-| `EINK_BIND` | 两者 | `0.0.0.0` | 监听网卡；同时有 VPN 或 docker 网卡的机器要钉到局域网地址 |
+| `EINK_BIND` | viewer | `0.0.0.0` | viewer 监听网卡；同时有 VPN 或 docker 网卡的机器要钉到局域网地址 |
+| `EINK_BRIDGE_BIND` | bridge | `127.0.0.1` | bridge 监听网卡（默认仅本机回环；不受 `EINK_BIND` 影响） |
 | `EINK_BRIDGE_PORT` | 两者 | 空 | 首选一个 bridge 端口，不用按会话哈希（被占用时仍向后找） |
 | `EINK_ALLOW_IPS` | 两者 | 空 | `allow_ips` 缺失时的对端兜底白名单（逗号分隔，IP 或 CIDR） |
 | `EINK_ALLOW_UA` | 两者 | `Kindle Build/` | User-Agent 兜底白名单 |
@@ -372,6 +373,38 @@ token 不要留在聊天记录与截图里，页面本身就是泄漏面。轮�
 
 **Kindle 页面批准了另一个 pi 会话在等的命令** 那就是 `pending.pid` 检查防的跨会话 bug。
 `pending.json` 被所有 pi 进程共享，所以 bridge 必须拒绝别的 pid 停住的确认。这个检查永远不要删。
+
+---
+
+## 原生客户端（iOS / macOS）
+
+`client/` 是用 SwiftUI Multiplatform 写的 iPhone/iPad 与 Mac 客户端，通过现有 viewer 的 Bearer 鉴权 JSON + SSE API 通信（契约见 `docs/NATIVE_API_V1.md`，方案与状态见 `docs/NATIVE_CLIENT_PLAN.md`）。Web 手机页与 Kindle 墨水屏端保持不变；反向隧道继续服务两端（VPS nginx 已为 `/api/` 增加 SSE 友好的缓冲/超时配置）。
+
+- `client/PiKit`：无第三方依赖 Swift Package——模型/宽松解码、REST + SSE（游标/重连）、深链解析、Keychain/文件 token、`ServerConfigStore`、JSON 会话缓存、5s 档时长、图片迭代压缩、设备 API。测试：`cd client/PiKit && swift test`（100 tests；18 条跨进程集成测试需 `PIKIT_E2E_*` env 才执行）。
+- `client/Apps/Shared`：共享 SwiftUI——配对登录、项目/会话列表（搜索/分页/临时会话）、虚拟化 transcript + SSE 流式增量、Markdown/代码/工具/图片、运行态栏（5s ticker/点阵 busy）、approval/ask/queue/todos/bg/subagent/workflow 卡片、输入区（中文 IME/图片压缩/斜杠候选/历史 ↑）、设置（主题/中英/字号/thinking/项目根目录/设备管理/只读提示）、深链 `piapp://session/<sid>`、消息/代码/图片/会话链接分享、iOS `BGAppRefreshTask` 后台刷新与冷启动离线缓存。
+- `client/project.yml`：XcodeGen 配置 `PiApp-iOS`（iOS 17+）与 `PiApp-macOS`（macOS 14+）；签名 team `MT6W7TB9G7`。
+- 后端：`viewer/api.py`（`/api/v1/*`）+ `viewer/server.py` 分派；`viewer/test_api.py` 27 条（属于 417 条 viewer 套件）。
+
+本地运行：
+
+```bash
+# 启动后端（重启 viewer 以加载 /api/v1；现有 Web/水墨屏不受影响）
+# 编译并运行 iOS 模拟器
+cd client && xcodegen generate
+xcodebuild -project PiApp.xcodeproj -scheme PiApp-iOS \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -derivedDataPath /tmp/pi-app-dd CODE_SIGNING_ALLOWED=NO build
+```
+
+App 配对：填服务器地址（默认 `https://eink.blueberry.cafe`，模拟器可用 `http://127.0.0.1:8000`）和 `~/.pi/eink/token` 主令牌；App 将返回的设备 token 存入 Keychain，列出项目/会话，通过 SSE 流式显示选中会话，并通过 `/api/v1` 发送文本/图片/动作。设备 token 存 `~/.pi/eink/devices.json`，可在 Settings → 设备中查看/切换只读/撤销（或在文件里删除）。
+
+已完成并有机器门禁（2026-12-24）：真机配对与 Keychain 免登录、项目/会话、SSE transcript、输入/图片/斜杠/历史、队列编辑、ask/approval、设备 caps 与只读 UI 门禁、深链 `piapp://session/<sid>`、消息/代码/图片/会话 ShareLink、后台刷新与离线缓存、macOS 菜单/MenuBarExtra/Settings 基础。门禁：viewer 417、PiKit 100（18 集成）、G1 201/201、G3 2 个 XCUITest、真机 G5a 2 tests、G6 29/29；详见 `docs/NATIVE_GATES.md`。
+
+仍待完成：APNs 推送/Live Activities/Widgets、Share Extension（从其他 App 分享进 pi）、Sparkle 自动更新与公证 DMG、macOS 侧栏/多窗口/完整菜单快捷键/拖放、无障碍全审、真机中文 IME/相册 HEIC/长会话压测/后台调度验证，以及 TestFlight 上传（IPA 可导出，暂缓上传）。运行中的 pi 会话需 `/reload` 或重启才能使用较新的 bridge 能力（ask/bg/图片/qedit）。
+
+物理真机门禁：`scripts/native_device_gate.sh` 在已连接 iPhone 上通过 Mac 局域网跑同一套 XCUITest（需开发者模式 + 同一 Wi‑Fi；App 会处理 Local Network 权限弹窗；fixture 预置 approval/ask/bg 卡片）。
+
+机器门禁：`scripts/native_gate.sh` 跑 G0（回归/静态/双端构建/plist 能力）、G1（真实 viewer + fake bridge 201 项契约）、G2（PiKit 跨进程 HTTP/SSE 集成）、G3（模拟器 XCUITest）、G4（生产反向隧道/TLS）、G6（真实 pi + 真实 `eink-bridge.ts`，不调用 LLM）；`scripts/gates/mutate_check.py` 证明各门禁在故障注入下会变红。
 
 ---
 

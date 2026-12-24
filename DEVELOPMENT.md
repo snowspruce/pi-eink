@@ -6,11 +6,13 @@
 这份文件记两件事：这个项目分几层长出来、每一层为什么这么选；以及**真正花掉时间的坑**
 在哪儿 —— 大多数不是"写错了代码"，而是"以为改好了但没生效"和"从症状猜错层"。
 
+> **完成状态（2026-12-24）**：Web/e-ink 全量回归绿；原生客户端 Phase 0–2 核心（配对/设备管理/caps/项目会话/流式 transcript/队列/审批/ask/卡片/只读门禁/深链/消息代码图片分享/后台刷新/离线缓存/macOS 壳基础）已落地，`scripts/native_gate.sh` G0–G4/G6、真机 `scripts/native_device_gate.sh` G5a、上一轮突变检查 4/4 全绿（本轮小改动未改门禁断言）；仍未完成项见 `docs/NATIVE_CLIENT_PLAN.md` 的 ✅/⚠️/❌ 表（APNs、Share Extension、Sparkle、多窗口、Live Activities/Widgets、无障碍、真机 IME/HEIC 等；TestFlight 上传暂缓）。
+
 规模参考（2026-12-24 用 `wc -l` / 测试命令实测，**数字会随改动变化**，以命令输出为准）：
 - 服务端/桥：`viewer/server.py` 6618 行、`viewer/api.py` 1506 行、`extensions/eink-bridge.ts` 1911 行、`install.sh` 389 行；
 - 原生客户端：`client/PiKit/Sources/PiKit` 3537 行、`client/Apps/Shared` 7211 行、`client/Apps/UITests` 438 行；
 - 门禁脚本：`scripts/native_fixture.py` 491 行、`scripts/native_gate.sh` 98 行、`scripts/native_device_gate.sh` 62 行、`scripts/gates/g1_api_e2e.py` 567 行、`g4_tunnel.py` 129 行、`g6_real_bridge.py` 323 行、`mutate_check.py` 172 行；
-- 测试：Node 98 条（`npm test`）+ Python viewer 417 条（`npm run test:viewer`，含 HTTP 级用例与回归契约集）+ PiKit 99 条（`swift test`，无 `PIKIT_E2E_*` env 时 18 条集成测试 skip）；`ruff check viewer/` 通过。
+- 测试：Node 98 条（`npm test`）+ Python viewer 417 条（`npm run test:viewer`，含 HTTP 级用例与回归契约集）+ PiKit 100 条（`swift test`，无 `PIKIT_E2E_*` env 时 18 条集成测试 skip）；`ruff check viewer/` 通过。
 覆盖率：`npm run test:cov` / `npm run test:cov:viewer`；本次改动未复测覆盖率（历史记录 2026-11 时
 两边都在 90% 行覆盖以上），数字以命令输出为准，这里不留快照。
 
@@ -689,7 +691,7 @@ npm run test:viewer      # viewer：单元 + HTTP 级强制点（约 25s，当�
 npm run test:regression  # 回归门禁：= npm test + npm run test:viewer，改完/推送前必跑
 npm run test:cov         # 扩展覆盖率（node 自带 reporter）
 npm run test:cov:viewer  # viewer 覆盖率（需 `pip install coverage`）
-cd client/PiKit && swift test        # PiKit：当前 99 条（无 PIKIT_E2E_* env 时 18 条集成 skip）
+cd client/PiKit && swift test        # PiKit：当前 100 条（无 PIKIT_E2E_* env 时 18 条集成 skip）
 ruff check viewer/                   # 静态检查
 scripts/native_gate.sh               # 原生客户端机器门禁 G0–G6（见下节与 docs/NATIVE_GATES.md）
 ```
@@ -1271,8 +1273,8 @@ bg kill、safety-gate approve/deny 成功路径不在 G6 里 —— 由 fake-bri
   冷启动先渲染缓存再由 SSE 追平。没有 APNs，所以 App 被系统挂起期间不会收到推送，后台调度时机由 iOS 决定。
 - **最终实测（2026-12-24）**：`npm test` 98 通过；`npm run test:viewer` 417 通过；`ruff check viewer/`
   All checks passed；`cd client/PiKit && swift test` 100 条 / 18 skip / 0 失败（含 `DeepLinkTests` 与
-  session path 转义测试）；G3 模拟器 XCUITest 2 tests 0 failures（62.939s，`testNativeE2EFlow` +
-  `testNativeE2EDeepLink`）；`scripts/native_gate.sh` 全绿（log `20261224-231423`）；真机
+  session path 转义测试）；G3 模拟器 XCUITest 2 tests 0 failures（62.103s，`testNativeE2EFlow` +
+  `testNativeE2EDeepLink`）；`scripts/native_gate.sh` 全绿（log `20261224-232431`）；真机
   `scripts/native_device_gate.sh` 2 tests 通过（log `20261224-231624`：deepLink 23.348s、flow 34.490s）。
   后台刷新 `BGAppRefreshTask` 真实系统调度与 macOS 深链/分享运行态点击未验证（仅编译/plist 断言）；
   Share Extension/APNs 未实现。具体记录见 `docs/NATIVE_GATES.md`。

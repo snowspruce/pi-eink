@@ -1,5 +1,7 @@
 # pi Native API v1（MVP 实现契约）
 
+> 状态：**已实现**（`viewer/api.py` + `viewer/server.py` dispatch）；契约由 `viewer/test_api.py`、G1（201 项黑盒断言）、G2（18 条真实 HTTP/SSE 集成）、G6（真实 `pi` + `eink-bridge.ts` 29 项）验证（2026-12-24）。客户端只读由设备 `caps` 控制；旧 Web/e-ink 网络 PIN unlock 不在 `/api/v1` 暴露。
+
 Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 `Authorization: Bearer <deviceToken>`（也接受现有 `~/.pi/eink/token` 主 token）。
 
@@ -13,12 +15,13 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 
 ## 设备管理
 - `GET /devices`（任意有效 Bearer 可读）→
-  `{"devices":[{"id":"...","name":"...","caps":"full|readonly","createdAt":1234567890,"current":false}]}`
+  `{"devices":[{"id":"...","name":"...","caps":"full|readonly","createdAt":1700000000000,"current":false}]}`
+  - `createdAt` 为 epoch 毫秒（`int(time.time()*1000)`）。
   - 绝不返回 `token` 字段；
   - `current=true` 当且仅当 `ident.id == device.id` 且 `ident.id != "master"`；
   - 稳定排序：按 `createdAt` 升序、再按 `id` 升序。
 - `DELETE /devices/{id}`：仅 `caps="full"` 可调用；只读 403 `{"ok":false,"error":"readonly"}`；不存在 404 `{"ok":false,"error":"not_found"}`；成功删除并原子持久化 `devices.json`（0600）→ 200 `{"ok":true}`。
-- `POST /devices/{id}/caps` body `{"caps":"full"|"readonly"}`：仅 `caps="full"` 可调用；只读 403 `{"ok":false,"error":"readonly"}`；非法 caps 400；不存在 404 `{"ok":false,"error":"not_found"}`；成功持久化 → 200 `{"ok":true,"device":{"id","name","caps","createdAt","current"}}`。
+- `POST /devices/{id}/caps` body `{"caps":"full"|"readonly"}`：仅 `caps="full"` 可调用；只读 403 `{"ok":false,"error":"readonly"}`；非法 caps 400 `{"ok":false,"error":"invalid_caps"}`；当前设备把自己降级为 readonly 400 `{"ok":false,"error":"cannot_downgrade_current"}`；不存在 404 `{"ok":false,"error":"not_found"}`；成功持久化 → 200 `{"ok":true,"device":{"id","name","caps","createdAt","current"}}`。
 - 只读 caps 强制：除 `/pair` 外所有 POST 路由（`projects/enter`、`projects/roots`、`sessions/{sid}/messages`、`sessions/{sid}/actions/*`、`sessions/{sid}/resume`、设备管理写操作）在 `ident.caps != "full"` 时返回 403 `{"ok":false,"error":"readonly"}`；GET/SSE/queue 读取仍允许。
 
 ## 项目 / 会话
@@ -79,10 +82,10 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - 队列/日志：
   - `GET /sessions/{sid}/queue` → bridge `/queue` JSON（`{items:[{i,text,at,image?}],pending,armed}`）
   - `GET /sessions/{sid}/bglog?id=<id>&max=8000` → bridge `/bglog` JSON
-- `POST /projects/enter` `{"path":"/abs"}` → 运行中返回 `{"ok":true,"sessionId":"..."}`；空闲目录尝试走现有 spawn 流程（可后置）。
+- `POST /projects/enter` `{"path":"/abs"}`：运行中目录直接返回 `{"ok":true,"sessionId":"..."}`；空闲目录走 bridge `/act/new` spawn 并等待新会话注册（失败 502 `{ok:false,msg}`）。
 - `POST /sessions/{sid}/resume` → 通过任意 live bridge `/act/resume`（form `file=<session path>`）恢复同一会话；成功 `{"ok":true,"sessionId":"..."}`。
 
 ## 服务端实现约束
-- 新增 `viewer/api.py`，所有逻辑复用 `viewer/server.py` 现成函数（通过 `sys.modules[__name__]` 传入模块对象），不复制解析/鉴权细节、不破坏现有 `/data`、`/act/*`、`/img`、389 条测试。
+- 新增 `viewer/api.py`，所有逻辑复用 `viewer/server.py` 现成函数（通过 `sys.modules[__name__]` 传入模块对象），不复制解析/鉴权细节、不破坏现有 `/data`、`/act/*`、`/img`、现有 viewer 回归套件（当前 417 tests）。
 - 在 `server.py` 的 `_do_get`/`_do_post` 顶部把 `/api/` 交给 `api.handle_get/handle_post`；API 自己校验 Bearer token，不依赖 viewer cookie/OTP。
 - 所有字符串字段防御未知类型；图片 base64 只接受 jpeg/png/webp/gif。

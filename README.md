@@ -244,7 +244,8 @@ starts `pi`: the bridge is an in-process extension and never sees the unit's env
 | `EINK_PORT` | both | `8000` | viewer port; the bridge also uses it to redirect its `/` |
 | `EINK_PROJECT_ROOTS` | both | `~/Documents/Program` | where `+ New session` may start one: the sub-directories listed, colon-separated; a directory that already runs pi is always allowed |
 | `EINK_TERMINAL` | bridge | `iTerm` | macOS app that gets the new window (`iTerm`, `Terminal`, …) |
-| `EINK_BIND` | both | `0.0.0.0` | interface to listen on; set the LAN address on a box that also has VPN or docker interfaces |
+| `EINK_BIND` | viewer | `0.0.0.0` | viewer listen interface; set the LAN address on a box that also has VPN or docker interfaces |
+| `EINK_BRIDGE_BIND` | bridge | `127.0.0.1` | bridge listen interface (loopback by default; `EINK_BIND` does not affect the bridge) |
 | `EINK_BRIDGE_PORT` | both | unset | prefer one bridge port instead of the per-session hash (still walks if taken) |
 | `EINK_ALLOW_IPS` | both | unset | fallback peer allowlist when `allow_ips` is missing (comma separated, IP or CIDR) |
 | `EINK_ALLOW_UA` | both | `Kindle Build/` | fallback User-Agent allowlist |
@@ -510,7 +511,7 @@ location with SSE-friendly buffering/timeouts).
 
 - `client/PiKit` — Swift Package: Codable models, REST/SSE client (cursor + reconnect),
   deep-link parsing, Keychain/file token store, `ServerConfigStore`, JSON session cache,
-  5 s-bucketed duration helpers. Tests: `cd client/PiKit && swift test` (99 tests; the 18
+  5 s-bucketed duration helpers. Tests: `cd client/PiKit && swift test` (100 tests; the 18
   cross-process integration tests skip unless `PIKIT_E2E_*` env is provided).
 - `client/Apps/Shared` — shared SwiftUI views: pair/login, projects, sessions,
   virtualized transcript with streaming SSE + Markdown/code/tool/thinking/images,
@@ -544,7 +545,11 @@ deleting the entry/file.
 Phase 2 adds device management/revocation & readonly caps (Settings → Devices),
 queue-item editing, pair rate limiting, and a macOS menu-bar shell (Pi menu /
 MenuBarExtra / Settings scene; Sparkle auto-update and multi-window remain future
-work).
+work). Completed and machine-gated (2026-12-24): pairing/Keychain on device, projects/
+sessions, SSE transcript, composer/images/slash/history, queue edit, ask/approval,
+read-only UI gating, deep links `piapp://session/<sid>`, message/code/image/session
+ShareLink, `BGAppRefreshTask` + offline cache. Gates: viewer 417, PiKit 100 (18
+integration), G1 201/201, G3 2 XCUITests, G5a device 2 tests, G6 29/29.
 
 Other things the app does:
 

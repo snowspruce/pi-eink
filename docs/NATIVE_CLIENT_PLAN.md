@@ -1,9 +1,21 @@
 # pi 原生客户端（iOS + macOS）方案与工期
 
-> 状态：**实施中**（Phase 0–2 主体已落地并有机器门禁；Phase 3 仅 macOS 壳基础；Phase 4 未开始）。
+> 状态：**实施中**（Phase 0–2 核心已完成并标注 ✅；Phase 3 仅 macOS 壳基础；Phase 4 部分启动：G5a 真机自动化与只读 caps/限流门禁已有，其余未开始）。
+> 最近更新：2026-12-24（深链 / 消息代码图片分享 / 后台刷新 / 审查收口）。
 > 本文件保留原始方案、功能清单与工期估算；逐项落地状态见下方「实施状态」，机器证据见
 > `docs/NATIVE_GATES.md`，接口契约见 `docs/NATIVE_API_V1.md`。
 > 目标：SwiftUI Multiplatform 原生 iOS/macOS 客户端，覆盖现有移动端全部功能与体验清单；保留现有 Web 手机页与 Kindle 墨水屏端不变；保留反向隧道架构。
+
+## 已完成项标记（2026-12-24）
+
+- [x] 后端 `/api/v1`：配对/设备管理/revoke/caps/只读强制/pair 限流/projects 分页搜索/临时会话/roots/sessions/messages/images/SSE/suggest/history/queue/bglog/enter/resume/动作/qedit i+text（G1 201/201、viewer 417 tests、ruff）。
+- [x] PiKit：模型/宽松解码、REST+SSE、Keychain/缓存、图片迭代压缩、设备 API、深链解析、路径转义（100 tests，18 条真实集成）。
+- [x] iOS/macOS App：配对/Keychain（真机重启免登录）、项目/会话/会话导航、流式 transcript/Markdown/工具/图片、运行态 5s 档、approval/ask/队列编辑/todos/bg/subagents/workflow 卡片、输入区/图片压缩/斜杠/历史、设置/设备管理/roots/只读 UI 门禁、macOS 菜单/MenuBarExtra/Settings 壳。
+- [x] 深链 `piapp://session/<sid>`：iOS+macOS scheme 注册、解析校验（字符集/长度/拒绝路径穿越）、路径段转义、Home 替换栈消费；G3/G5a 深链测试通过。
+- [x] 分享：消息文本（`msg.share.<id>`）、代码块（`code.share.<messageId>.<index>`）、全屏图片（`image.share`）与会话链接（`session.share`）ShareLink。
+- [x] 后台刷新：iOS `BGAppRefreshTask` 刷新最近会话 snapshot+cursor 入 `SessionCache`、失败重排/过期取消/404 清理/冷启动离线缓存；真实系统调度仍未验证。
+- [x] 门禁：`scripts/native_gate.sh` G0–G4/G6 全绿、真机 `scripts/native_device_gate.sh` G5a 2 tests 通过、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
+- [ ] 未完成：Share Extension、APNs 推送/通知动作、Sparkle、macOS 多窗口/侧栏、Live Activities/Widgets、无障碍全审、真机 IME/HEIC/压测、TestFlight 上传（暂缓）。
 
 ## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）
 
@@ -35,10 +47,10 @@
 | 工程结构/CI/签名/TestFlight 通道 | ⚠️ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；**CI 未建**；TestFlight 上传暂缓 |
 | 网络层（REST + SSE + 游标重连 + 幂等 + 场景切换） | ⚠️ | REST+SSE+指数退避重连已实现，G2 真实 HTTP/SSE 集成断言；幂等键未做 |
 | 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
-| 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 99 tests |
+| 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 100 tests |
 | SQLite 缓存 + 图片缓存 | ⚠️ | 磁盘 JSON `SessionCache`（非 SQLite）+ 图片内存缓存（`NSCache`，上限 120）；图片磁盘缓存未做 |
 | Markdown/代码高亮/基础组件 | ⚠️ | 围栏代码块等宽横向滚动 + AttributedString markdown + 复制/分享；**无语法高亮** |
-| 设计系统/主题/语言/无障碍基础 | ✅ | `Theme.swift` 语义色/深浅色/字号倍率、zh/en 本地化、Dynamic Type、Reduce Motion（卡片动画） |
+| 设计系统/主题/语言/无障碍基础 | ✅ | `Theme.swift` 语义色/深浅色/字号倍率；zh/en 本地化；Dynamic Type 在 `PiApp.swift`；Reduce Motion 动画在 `CardsView.swift` |
 | 首页/项目/会话列表/新建/恢复/切换 | ✅ | Home 搜索/分页/临时会话、`ProjectSessionsView`、新建（`/projects/enter`）与恢复（`/sessions/{sid}/resume`）；G1/G2/G3/G5a 覆盖 |
 | Transcript 虚拟列表 + 流式增量 + 分页 | ✅ | `TranscriptView` + SSE 增量 + 向上分页；G3/G5a 断言 |
 | 消息/工具/图片渲染集成 | ✅ | user/assistant/tool/note/system/image；G3/G5a + 真机截图确认 |
@@ -46,7 +58,7 @@
 | 斜杠候选 + 历史 ↑ | ✅ | `/suggest` + `/history`；G1/G2 断言 |
 | 控制动作（stop/continue/review/execute/status/approve/deny） | ✅ | G3/G5a 断言 approval/ask 提交与动作表单到达 bridge |
 | 状态/activity/foot/连接态 + 基础设置 | ✅ | 运行态栏 5s 档、busy 点阵、设置页（主题/语言/字号/thinking/roots/设备） |
-| 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 99 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest |
+| 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 100 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest（2 tests） |
 
 ### Phase 2 — 功能全量对齐
 
@@ -61,10 +73,10 @@
 | 只读网络/unlock PIN/readonly/resume 流程 | ⚠️ | 只读改由设备 caps 实现（决定不迁移 PIN unlock）；resume 已实现并被 G2/G3 断言 |
 | 设置完整（设备管理/主题字号/显示开关/诊断） | ⚠️ | 设备列表/caps 切换/撤销、主题/语言/字号/thinking/项目根目录已做；**诊断页未做** |
 | 错误态/重试/权限/非法数据防御完善 | ✅ | `Errors.swift` 错误分类 + 403 readonly 本地化 + 容错解码（PiKit `JSONSupport`，ModelsTests 覆盖） |
-| 通知注册/权限引导/深链路由/前台通知 | ⚠️ | **深链路由 `piapp://session/<sid>` 已实现**（PiKit `DeepLink` + 6 条单测、App `onOpenURL`→`pendingSessionId`→Home 消费、XCUITest 断言见 `docs/NATIVE_GATES.md`）；APNs 通知注册/权限引导/前台通知未做 |
-| 后台唤醒同步 + 冷启动离线恢复 | ⚠️ | `BGAppRefreshTask`（`com.wangke.pi.app.refresh`）刷新最近会话 snapshot+cursor 入 `SessionCache`，冷启动先读缓存；**仅本机调度，无 APNs 静默推送**；本轮未做真机后台调度验证 |
-| 分享消息/代码/图片 + Share Sheet | ⚠️ | 消息（`msg.share.<id>`）、代码块（`code.share`）、全屏图片（`image.share`，PNG 导出）、会话链接（`session.share`）均已用 `ShareLink` 接系统分享面板；**Share Extension（从别的 App 分享进来）未做** |
-| 测试补充（各卡片/动作/同步一致性） | ⚠️ | PiKit 单测/集成 + G1–G6；卡片级 UI 断言只在 G3/G5a 主链路 |
+| 通知注册/权限引导/深链路由/前台通知 | ⚠️ | **深链路由 `piapp://session/<sid>` ✅ 已完成**（iOS+macOS scheme、`DeepLink` 校验/路径转义、`AppModel.handleIncomingURL`→`pendingSessionId`→Home 替换栈消费、G3/G5a 测试）；APNs 通知注册/权限引导/前台通知 ❌ 未做 |
+| 后台唤醒同步 + 冷启动离线恢复 | ⚠️ | `BGAppRefreshTask`（`com.wangke.pi.app.refresh`）✅ 已实现：刷新最近会话 snapshot+cursor 入 `SessionCache`、失败 30min 重排/过期取消/404 清理/冷启动先读缓存；**真实系统调度未验证，无 APNs 静默推送** |
+| 分享消息/代码/图片 + Share Sheet | ⚠️ | ✅ 消息（`msg.share.<id>`）、代码块（`code.share.<messageId>.<index>`）、全屏图片（`image.share`，PNG 导出）、会话链接（`session.share`）均已用 `ShareLink` 接系统分享面板；**Share Extension（从别的 App 分享进来）❌ 未做** |
+| 测试补充（各卡片/动作/同步一致性） | ⚠️ | PiKit 单测/集成（100 tests / 18 真实集成）+ G1–G6；卡片级 UI 断言只在 G3/G5a 主链路 |
 | 原型打磨与内部反馈修复 | ⚠️ | 仅真机自测与审查修复，无正式内测反馈轮次 |
 
 ### Phase 3 — macOS 桌面原生与系统集成
@@ -196,7 +208,7 @@
 - 数据源：解析 session JSONL（增量读取缓存）+ 汇总 bridge 运行态 + 现有 `$TMPDIR/pi-subagents-*`、workflow `state.json`、todos 快照、bg 任务接口。
 - 推送服务：APNs HTTP/2 提供方（p8 key）、设备表、事件触发/去重/合并、静默同步推送。
 - 反向隧道适配：现有 VPS nginx `eink-edge.conf` 增加 `/api/` SSE 配置（`proxy_buffering off`、`proxy_read_timeout`、HTTP/1.1 keepalive、关闭 SSE gzip）、图片上传体积；保留健康检查与旧路由兼容；配置快照进仓库/文档。
-- 安全与测试：鉴权/越权/只读网络/限流/SSE 断线重放/contract tests/对 Web viewer 回归（现有 390 测试保持全绿）。
+- 安全与测试：鉴权/越权/只读网络/限流/SSE 断线重放/contract tests/对 Web viewer 回归（当前 417 tests 保持全绿；写作时为 390 条）。
 
 ## 三、体验清单逐项落地方式
 
@@ -354,7 +366,7 @@ macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subage
 | D6–D10（W2） | 设备配对/me/caps；projects/sessions；结构化消息分页（复用现有解析器）；图片上传与媒体接口 | REST 客户端 + Keychain/配对页；SQLite 缓存/模型；SSE 客户端重连/快照 resync | 真机完成配对并列出会话 |
 | D11–D15（W3） | SSE `/events` + seq/ring buffer + bridge runtime/activity/queue 扩展；动作 API（say/stop/continue/review/execute/status/approve/deny/answer） | 事件 reducer；虚拟列表 + 流式增量 + Markdown/代码/工具/图片 cell；5s 档时长 | 打开真实会话看到实时 transcript |
 | D16–D20（W4） | 隧道 nginx `/api/` SSE 配置 + 联调（缓冲/超时/keepalive）；历史/斜杠/ask 接口；幂等/错误码完善 | 项目/会话首页、进入/切换；输入区（IME/键盘/旋转/发送）；图片选择压缩上传；斜杠/历史；ask 表单 | 反向隧道端到端可发文字+图片 |
-| D21–D25（W5） | 回归现有 Web 测试（390 全绿）；契约测试；联调 bug 修复；真机网络弱网测试支持 | 动作按钮/审批卡；忙时入队提示；基础设置（主题/语言）；错误态/重试/只读提示；缓存冷启动 | 常用动作全通，可连续使用 |
+| D21–D25（W5） | 回归现有 Web 测试（当前 417 tests 全绿；当时基线 390）；契约测试；联调 bug 修复；真机网络弱网测试支持 | 动作按钮/审批卡；忙时入队提示；基础设置（主题/语言）；错误态/重试/只读提示；缓存冷启动 | 常用动作全通，可连续使用 |
 | D26–D30（W6） | 监控/日志脱敏；API 文档；准备内测环境（稳定隧道、healthz） | 真机修 bug（中文 IME、键盘、滚动、长会话）；TestFlight 打包/签名/内测分发 | **Day 30 前后首个内测包** |
 | D31–D40（W7–W8） | 后端缺陷修复支持 | TestFlight 真实使用反馈修复、稳定性/性能、崩溃修复 | **MVP 可用（Day 38–40，约 8 周）** |
 
@@ -382,11 +394,11 @@ macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subage
 
 ## 九、并行 coding agent（workflow + worktree）模式重估
 
-> 第六、七节是“2 人串行 + 20–30% agent 提效”的保守基线，仍适用于没有成熟 web 参照、没有并行 agent 编排的情况。实际已有完整 Web 移动端实现 + 390 条 viewer 测试 + 回归契约，且可用 workflow 长任务 + 多 worktree 并行开发，工期应按下表重估。
+> 第六、七节是“2 人串行 + 20–30% agent 提效”的保守基线，仍适用于没有成熟 web 参照、没有并行 agent 编排的情况。实际已有完整 Web 移动端实现 + viewer 回归契约（当时 390 条，当前 417 条）+ 工作台并行开发，工期应按下表重估。
 
 ### 为什么可以显著缩短
 - **行为参照已存在**：当前 Web 移动端已把所有交互/边界（忙时入队、ask 多问卷、批准/拒绝、5s 档时长、图片压缩与 `/img`、SSE/轮询语义、只读权限等）跑通；原生端不需要重新定义需求，只需按黄金参照对齐，省掉需求澄清与设计返工。
-- **测试可转契约**：现有 `test_render.py` / `test_http.py` / `test_regression.py`（390 条）可直接翻译成 API fixture 与 contract tests；后端 Python 的解析/渲染/判定逻辑可复用重构成结构化 API，而不是从零写。
+- **测试可转契约**：现有 `test_render.py` / `test_http.py` / `test_regression.py`（当时 390 条，当前 viewer 417 条）可直接翻译成 API fixture 与 contract tests；后端 Python 的解析/渲染/判定逻辑可复用重构成结构化 API，而不是从零写。
 - **任务可切成独立 worktree**：新增文件为主（`viewer/api/*.py`、`extensions/api-*`、`PiKit/*`、各 SwiftUI feature 模块），避免多人改同一文件；每个 agent 负责一个清晰边界的模块 + 自带测试。
 - **并行波次**：契约冻结后，后端、桥接、客户端 core、UI 各线并行；集成与真机验证由人把关。
 
@@ -427,5 +439,5 @@ macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subage
 2. **集成与契约漂移**：并行波次后需要人审 diff、跑契约测试、处理跨模块不一致；多 agent 产出量越大，review/merge 成为新的瓶颈（预留 20–30% 时间）。
 3. **真机体验验证**：中文 IME/键盘/滚动/触觉/大小屏/弱网/蜂窝切换/反向隧道长连接，只能真机人测；agent 无法验证手感。
 4. **签名/TestFlight/公证/商店审核**：Apple 证书/描述文件、内部/外部 Beta 审核、App Store 审核时间不可压缩。
-5. **已有 Web 端兼容**：新增 API 不得破坏现有 viewer/水墨屏，现有 390 条测试须全绿，这部分回归必须真实跑。
+5. **已有 Web 端兼容**：新增 API 不得破坏现有 viewer/水墨屏，现有 viewer 回归套件须全绿（当前 417 tests），这部分回归必须真实跑。
 6. **Agent 成本与上下文**：长任务拆得越细，契约/接口说明成本越高；若接口边界不清晰会出现重复实现与合并冲突，实际可能退回 4–6 周。建议每波次结束做一次全量构建+真机冒烟再进入下一波。
