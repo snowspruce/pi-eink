@@ -157,6 +157,21 @@
 - **含完整上架（TestFlight/App Store）**：约 **55–70 pd**；2 人并行约 **7–9 周**，1 人 + agent 约 **11–14 周**（凭据/能力到位是前提）。
 - **只补 Web 对齐 + UI 打磨（不含 APNs/Share Extension/Sparkle/上架）**：约 **12–15 pd**（I1）→ 1 人 + agent **2–3 周**。
 
+### 执行流水线（已落地）
+
+- **Workflow 函数**：`nativePipelineFlow`（`~/Documents/Program/pi-expert-workflows` v0.9.0，需 `/reload` 在当前 pi 会话注册）。
+  - 输入：`wave`（w1/w2/w3/all）、`workstream`（B/I1/I2/M/Q/all）、`capabilities`（apns/app-group/testflight）、`maxRounds`、`verifyCommand`、`finalVerifyCommand`、`dryRun`、自定义 `task`；
+  - 每任务：专业 agent bot 实现 → `qa` 验证 → 确定性门禁 → `code-reviewer` 审查（blocker 路径核对）→ 失败回退重做；
+  - 内置任务目录覆盖 B/I1/I2/M/Q 的 W1–W3 任务；缺能力的任务记入 `blocked`（非 dryRun 时 `ok:false`）；`dryRun` 可先看计划。
+- **专业 agent bots**（源码 `~/Documents/Program/pi-expert-workflows/agents/`，已安装到 `~/.pi/agent/agents/`）：
+  `native-backend-engineer`（B）、`native-ios-ui-engineer`（I1）、`native-ios-platform-engineer`（I2）、`native-macos-engineer`（M）、`native-qa-release`（Q）；验证/审查复用 `qa`/`code-reviewer`。
+- **推荐执行顺序**：
+  1. `/reload` 加载新 workflow 与 bots；
+  2. `dryRun:true` 查看 W1 计划；
+  3. 先跑无阻塞的 W1（B + I1 + I2 骨架/M 可分 worktree 并行），`finalVerifyCommand: "scripts/native_gate.sh"`；
+  4. 具备 `apns`/`app-group` 凭据后跑 W2；`testflight` 就绪后跑 W3。
+- **测试**：`pi-expert-workflows` 44 条单测通过（含 nativePipelineFlow dryRun/成功/回退/门禁失败/final gate/blocked/bot 绑定）。
+
 ### 文件/合并边界（防冲突）
 - `client/PiKit/**`：B（仅协议类型/接口）与 I2（平台调用）需先定接口再并行；`Models.swift`/`APIClient.swift` 单写者。
 - `client/Apps/Shared/CardsView.swift`、`MessageRowView.swift`、`MarkdownText.swift`、`Localization.swift`：I1 主写；I2 新文件优先（MacShell/AppBackground/ShareExtension/Widgets）。
