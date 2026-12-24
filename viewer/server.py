@@ -4464,6 +4464,71 @@ def workflow_html(sid: str, lang: str = "", rich: bool = False) -> str:
             % (esc(tr("workflow_role", lang)), "".join(rows)))
 
 
+_TODO_STATUSES = {"pending", "in_progress", "completed", "deleted"}
+
+
+def _todo_is_task(t) -> bool:
+    if not isinstance(t, dict):
+        return False
+    tid = t.get("id")
+    if not isinstance(tid, int) or isinstance(tid, bool):
+        return False
+    if not isinstance(t.get("subject"), str) or t.get("status") not in _TODO_STATUSES:
+        return False
+    for key in ("description", "activeForm", "owner"):
+        if t.get(key) is not None and not isinstance(t.get(key), str):
+            return False
+    if t.get("blockedBy") is not None:
+        b = t.get("blockedBy")
+        if not isinstance(b, list) or any(not isinstance(x, int) or isinstance(x, bool) for x in b):
+            return False
+    return t.get("metadata") is None or isinstance(t.get("metadata"), dict)
+
+
+def _todo_is_details(value) -> bool:
+    if not isinstance(value, dict):
+        return False
+    tasks = value.get("tasks")
+    if not isinstance(tasks, list) or not all(_todo_is_task(t) for t in tasks):
+        return False
+    nid = value.get("nextId")
+    return isinstance(nid, int) and not isinstance(nid, bool)
+
+
+def _todo_snapshot(rows: list):
+    """(details, snapshot_index, from_custom) mirroring rpiv-todo's replay.
+
+    `custom / rpiv-todo-state` entries are authoritative once any valid one exists
+    (last-write-wins); older sessions without them fall back to `toolResult` messages
+    for the `todo` tool whose `details` is a valid TaskDetails. A corrupt snapshot is
+    skipped whole so it never hides an earlier valid list.
+    """
+    custom = None
+    custom_idx = -1
+    tool = None
+    tool_idx = -1
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        if row.get("type") == "custom" and row.get("customType") == "rpiv-todo-state":
+            data = row.get("data")
+            if _todo_is_details(data):
+                custom = data
+                custom_idx = i
+            continue
+        if row.get("type") == "message":
+            msg = row.get("message")
+            if (isinstance(msg, dict) and msg.get("role") == "toolResult"
+                    and msg.get("toolName") == "todo" and _todo_is_details(msg.get("details"))):
+                tool = msg.get("details")
+                tool_idx = i
+    if custom is not None:
+        return custom, custom_idx, True
+    if tool is not None:
+        return tool, tool_idx, False
+    return None, -1, False
+
+
 def todo_state(rows: list) -> list:
     """Latest rpiv-todo snapshot on this session, or [] when there is none.
 
@@ -4472,15 +4537,7 @@ def todo_state(rows: list) -> list:
     its state by last-write-wins from the session, so the viewer can show the list
     without any bridge event. `deleted` tasks are tombstones and stay hidden.
     """
-    snap = None
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        if row.get("type") != "custom" or row.get("customType") != "rpiv-todo-state":
-            continue
-        data = row.get("data")
-        if isinstance(data, dict) and isinstance(data.get("tasks"), list):
-            snap = data
+    snap, _idx, _custom = _todo_snapshot(rows)
     if not snap:
         return []
     out = []
@@ -4526,21 +4583,13 @@ def todo_turn_state(rows: list) -> tuple:
     later turn started. todo_html uses both to drop finished rows instead of leaving a
     completed list on the phone forever.
     """
-    snap_idx = -1
-    snap_seen = False
+    snap, snap_idx, _custom = _todo_snapshot(rows)
+    if snap is None:
+        return -1, -1, False
     last_user = -1
     ended_after = False
     for i, row in enumerate(rows):
-        if not isinstance(row, dict):
-            continue
-        if row.get("type") == "custom" and row.get("customType") == "rpiv-todo-state":
-            data = row.get("data")
-            if isinstance(data, dict) and isinstance(data.get("tasks"), list):
-                snap_idx = i
-                snap_seen = True
-                ended_after = False
-            continue
-        if row.get("type") != "message":
+        if not isinstance(row, dict) or row.get("type") != "message":
             continue
         msg = row.get("message")
         if not isinstance(msg, dict):
@@ -4548,7 +4597,7 @@ def todo_turn_state(rows: list) -> tuple:
         role = msg.get("role")
         if role == "user":
             last_user = i
-        elif role == "assistant" and snap_seen:
+        elif role == "assistant" and i > snap_idx:
             stop = str(msg.get("stopReason") or "")
             if stop and stop not in ("toolUse", "pending"):
                 ended_after = True

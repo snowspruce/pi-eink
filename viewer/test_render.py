@@ -621,16 +621,18 @@ class RenderPage(unittest.TestCase):
             clean("--render-todo-stale--")
 
     def test_todo_card_truncates_and_hides_when_only_deleted(self):
-        rows = [{"type": "custom", "customType": "rpiv-todo-state", "data": {"tasks": [
-            {"id": i, "subject": "t%d" % i, "status": "pending"} for i in range(1, 16)]}}]
+        rows = [{"type": "custom", "customType": "rpiv-todo-state",
+                 "data": {"nextId": 16, "tasks": [
+                     {"id": i, "subject": "t%d" % i, "status": "pending"} for i in range(1, 16)]}}]
         html = server.todo_html(rows, "zh", rich=True)
         self.assertIn("任务清单 (0/15)", html)
         self.assertIn("另 3 项", html)
         html_en = server.todo_html(rows, "en", rich=True)
         self.assertIn("Todos (0/15)", html_en)
         self.assertIn("3 more", html_en)
-        deleted = [{"type": "custom", "customType": "rpiv-todo-state", "data": {"tasks": [
-            {"id": 1, "subject": "gone", "status": "deleted"}]}}]
+        deleted = [{"type": "custom", "customType": "rpiv-todo-state",
+                    "data": {"nextId": 2, "tasks": [
+                        {"id": 1, "subject": "gone", "status": "deleted"}]}}]
         self.assertEqual(server.todo_html(deleted, "zh", rich=True), "")
         self.assertEqual(server.todo_html([], "zh", rich=True), "")
 
@@ -684,6 +686,29 @@ class RenderPage(unittest.TestCase):
             self.assertNotIn("aGVsbG8=", phone)
         finally:
             clean("--render-cm-arr--")
+
+    def test_todo_snapshot_validation_and_old_toolresult_fallback(self):
+        # toolResult fallback for sessions written before custom entries existed
+        old_rows = [{"type": "message", "id": "tr1", "timestamp": "t1",
+                     "message": {"role": "toolResult", "toolName": "todo",
+                                 "content": [{"type": "text", "text": "ok"}],
+                                 "details": {"action": "create", "params": {}, "nextId": 3,
+                                             "tasks": [{"id": 1, "subject": "旧任务",
+                                                        "status": "pending"}]}}}]
+        self.assertEqual([t["subject"] for t in server.todo_state(old_rows)], ["旧任务"])
+        html = server.todo_html(old_rows, "zh", rich=True)
+        self.assertIn("任务清单 (0/1)", html)
+        # custom snapshot is authoritative even when toolResult agrees; a corrupt newer
+        # snapshot is skipped whole instead of replacing the last valid one
+        rows = [
+            {"type": "custom", "customType": "rpiv-todo-state",
+             "data": {"nextId": 3, "tasks": [{"id": 1, "subject": "有效", "status": "pending"}]}},
+            {"type": "custom", "customType": "rpiv-todo-state",
+             "data": {"nextId": "bad", "tasks": [{"id": 1, "subject": "坏的", "status": "done?"}]}},
+        ]
+        self.assertEqual([t["subject"] for t in server.todo_state(rows)], ["有效"])
+        self.assertEqual(server.todo_state([{"type": "custom", "customType": "rpiv-todo-state",
+                                            "data": {"tasks": []}}]), [])
 
     def test_ask_html_renders_questionnaires_with_options_and_escapes(self):
         state = {"ask": [{"toolCallId": "tc1", "questions": [

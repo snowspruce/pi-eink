@@ -199,6 +199,14 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **剩余 P3 收尾**：
+  - todos 快照校验与旧会话回退：`_todo_is_task`/`_todo_is_details`/`_todo_snapshot` 对齐
+    rpiv-todo `replay.ts`——custom 条目需完整 TaskDetails（nextId 整数、任务字段合法）才采用，
+    损坏的新快照整条跳过保留上一个有效；没有 custom 条目的旧会话回退 `toolResult(toolName=todo).details`。
+  - safety-gate：`rm -rf a/tmp b/tmp` 同名不同路径目标不再自动改写（mv 会嵌套成 trash/tmp/tmp），
+    交回人工确认。safety-gate 245+21 pass。
+  - viewer 388 pass / npm test 98 pass / ruff 全过。
+
 - **独立 subagent 审查修复**：
   - **paint() 不再整批移动 DOM 节点**（`viewer/server.py`）：改为仅在新 key/顺序变化时
     `insertBefore`，已有的问卷输入节点原位保留；Playwright 实测在新增消息触发重绘后，
