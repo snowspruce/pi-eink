@@ -590,26 +590,37 @@ type AskQuestion = { question: string; header: string; multiSelect: boolean; opt
 
 /** The `rpiv:ask-user:prompt` payload, reduced to what the page needs. Option previews
  *  are not shipped by the event (`hasPreview` only), so the phone shows label + description. */
+function clipAsk(value: unknown, max: number): string {
+	const s = String(value ?? "").trim();
+	return s.length > max ? s.slice(0, max) + "\u2026" : s;
+}
+
 function normalizeAskQuestions(raw: unknown): AskQuestion[] {
 	if (!Array.isArray(raw)) return [];
 	const out: AskQuestion[] = [];
-	for (const q of raw) {
+	// Question/description carry no maxLength in the ask-user-question tool schema, so
+	// clamp here: this payload rides /state on every 1–3 s poll and the card HTML.
+	for (const q of raw.slice(0, 8)) {
 		if (!q || typeof q !== "object") continue;
 		const rec = q as Record<string, unknown>;
 		const optionsRaw = Array.isArray(rec.options) ? rec.options : [];
 		const options: AskOption[] = [];
-		for (const o of optionsRaw) {
+		for (const o of optionsRaw.slice(0, 12)) {
 			if (!o || typeof o !== "object") continue;
 			const or = o as Record<string, unknown>;
-			const label = String(or.label ?? "").trim();
+			const label = clipAsk(or.label, 160);
 			if (!label) continue;
-			options.push({ label, description: String(or.description ?? ""), hasPreview: or.hasPreview === true });
+			options.push({
+				label,
+				description: clipAsk(or.description, 800),
+				hasPreview: or.hasPreview === true,
+			});
 		}
-		const question = String(rec.question ?? "").trim();
+		const question = clipAsk(rec.question, 2000);
 		if (!question || options.length === 0) continue;
 		out.push({
 			question,
-			header: String(rec.header ?? ""),
+			header: clipAsk(rec.header, 120),
 			multiSelect: rec.multiSelect === true,
 			options,
 		});
@@ -760,7 +771,11 @@ export default function einkBridge(pi: ExtensionAPI) {
 			? (resp.result as Record<string, unknown>) : null;
 		const raw = result && Array.isArray(result.tasks) ? result.tasks : [];
 		const out: BgTask[] = [];
-		for (const t of raw.slice(0, 24)) {
+		// Keep running + newest terminal tasks: registry caps recent tasks at 100 and
+		// allTasks() is insertion order, so slicing the head used to drop the newest
+		// (possibly running) tasks once more than 24 existed in one session.
+		const list = raw.slice(0, 120);
+		for (const t of list) {
 			if (!t || typeof t !== "object") continue;
 			const rec = t as Record<string, unknown>;
 			const id = String(rec.id ?? "");
@@ -1221,7 +1236,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					reply(res, "qedit", tt(lang, "queue_missing"), req, 404);
 					return;
 				}
-				if (!clipped) {
+				if (!clipped && !queue[idx].image) {
 					reply(res, "qedit", tt(lang, "empty_input"), req, 400);
 					return;
 				}
@@ -1380,10 +1395,14 @@ export default function einkBridge(pi: ExtensionAPI) {
 						await pi.sendUserMessage(payload, image ? undefined : { expandPromptTemplates: true });
 					} catch (err) {
 						// a run can start between the idle check and the send; sendUserMessage
-						// rejects without deliverAs in that case. A real send failure (model
-						// without image support, bad payload) must stay a visible error.
-						if (image) throw err;
-						await pi.sendUserMessage(payload, { deliverAs: "steer" });
+						// rejects without deliverAs in that case. Retry as steer for text and
+						// images alike; surface the original error only if that also fails.
+						if (!image && clipped.startsWith("/")) throw err;
+						try {
+							await pi.sendUserMessage(payload, { deliverAs: "steer" });
+						} catch {
+							throw err;
+						}
 					}
 					reply(res, "say", tt(lang, "sent"), req);
 					return;

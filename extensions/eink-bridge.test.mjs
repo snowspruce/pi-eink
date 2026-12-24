@@ -959,6 +959,58 @@ describe("eink bridge", () => {
 		assert.equal(st.ask.some((x) => x.toolCallId === "tc-bad"), false);
 	});
 
+	it("clamps oversized ask payloads before exposing them on /state", async () => {
+		pi.events.emit("rpiv:ask-user:prompt", {
+			toolCallId: "tc-bigask",
+			questions: Array.from({ length: 12 }, (_, qi) => ({
+				question: "Q".repeat(5000), header: "H".repeat(300), multiSelect: false,
+				options: Array.from({ length: 20 }, (_, oi) => ({
+					label: "L".repeat(400), description: "D".repeat(3000), hasPreview: false,
+				})),
+			})),
+		});
+		const st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		const q = st.ask.find((x) => x.toolCallId === "tc-bigask");
+		assert.ok(q);
+		assert.equal(q.questions.length, 8);
+		assert.ok(q.questions[0].question.length <= 2001);
+		assert.equal(q.questions[0].options.length, 12);
+		assert.ok(q.questions[0].options[0].label.length <= 161);
+		pi.events.emit("rpiv:ask-user:blocked", { active: false, toolCallId: "tc-bigask" });
+	});
+
+	it("keeps running/latest background tasks when more than 24 exist", async () => {
+		const baseCmds = pi.getCommands;
+		pi.getCommands = () => [...baseCmds(),
+			{ name: "bg", description: "bg", source: "extension", sourceInfo: {} }];
+		const tasks = Array.from({ length: 30 }, (_, i) => ({
+			id: "b" + (i + 1), name: "task" + (i + 1),
+			status: i === 29 ? "running" : "completed",
+			command: "echo " + i, outputPath: ".pi/tasks/b" + (i + 1), startTime: 1000 + i,
+			endTime: i === 29 ? 0 : 2000 + i, exitCode: 0, error: "", isAgent: false,
+		}));
+		const off = pi.events.on("pi-background-tasks:request:v1", (req) => {
+			if (req.operation !== "status") return;
+			pi.events.emit("pi-background-tasks:response:v1", {
+				schema_version: "pi-background-tasks.extension-response.v1",
+				request_id: req.request_id, operation: "status", ok: true, result: { tasks },
+			});
+		});
+		try {
+			const st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+				headers: { Cookie: `pieink=${TOKEN}` },
+			})).json();
+			assert.equal(st.bg.length, 30);
+			assert.equal(st.bg[29].id, "b30");
+			assert.equal(st.bg[29].status, "running");
+		} finally {
+			off();
+			pi.getCommands = baseCmds;
+		}
+	});
+
 	it("accepts a long URL-encoded answer body (> 8 KB)", async () => {
 		const questions = [{ question: "Q", header: "H", multiSelect: false,
 			options: [{ label: "A", description: "", hasPreview: false }] }];

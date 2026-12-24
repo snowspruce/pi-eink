@@ -199,6 +199,30 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **独立 subagent 审查修复**：
+  - **paint() 不再整批移动 DOM 节点**（`viewer/server.py`）：改为仅在新 key/顺序变化时
+    `insertBefore`，已有的问卷输入节点原位保留；Playwright 实测在新增消息触发重绘后，
+    聚焦中的 `.askcustom` 输入框仍保持 `activeElement` 且 value 不丢。
+  - **问卷输入得到键盘避让**：`showBox()` 在 `activeElement` 是 `#content` 内 INPUT 时
+    `scrollIntoView({block:"center"})` 而非跳页底；focus 监听覆盖 INPUT。`.askcustom` 加入
+    16px 输入字号回归清单。
+  - **后台任务面板不再截断前 24 条**：bridge `bgTasks()` 返回最多 120 条（注册表上限 100），
+    超过 24 个任务后最新/运行中任务也能显示、看日志、停止；新增 bridge 30 任务测试。
+  - **畸形 workflow state.json 不再 500**：新增 `_num_int`/`_num_float` 安全转换、
+    `_workflow_item()` 整体 try/except；`accounting.input="12.5"` 等坏值降级显示；新增测试。
+  - **触摸目标/可访问性/对比度**：`#picprev button` 40×40、`.bgsmall` min-height 40；
+    `#picbtn` label 加 `tabindex="0"` + Enter/Space 触发选择器；新卡片次要文字 `#8e8e93`→`#6c6c70`、
+    暗色 placeholder `#7c7c80`→`#98989d`；回归测试补 PAIRS/触摸/输入字号断言。
+  - **i18n 补齐**：`… 另 N 个 agent/项`、`Todos` 标题改走 `tr()`（zh `任务清单 (x/y)` /
+    en `Todos (x/y)`），新增 en 测试。
+  - **ask 载荷上限**：`normalizeAskQuestions` 限 8 题×12 选项并裁剪 question 2000/header 120/
+    label 160/description 800；新增 bridge 测试。
+  - **其他**：`image_html_for_block` 对非白名单 mime/超 8MB 的图输出占位而非 404 `<img>`；
+    `_IMG_CACHE` 加锁；`custom_message` 数组 content 提取文本+图片占位；图片 `/act/say` idle→busy
+    竞态改投 steer 重试；`qedit` 带图任务允许空文本；选图解码加 generation 令牌防乱序覆盖；
+    `queue-on-enter` sendUserMessage 失败回退 `continue`。
+  测试：viewer 387 pass、pi-eink npm test 98 pass、ruff 全过；safety-gate 244+21 pass（P0 修复）。
+
 - **完成后 todos 不再一直留在手机页面**：对齐 rpiv-todo TUI overlay 的生命周期：
   `todo_turn_state(rows)` 记录快照位置、最后一条 user 消息位置、以及快照之后是否有
   assistant 非 toolUse 的结束消息；`todo_html` 在「新用户回合开始（last_user > 快照）」时

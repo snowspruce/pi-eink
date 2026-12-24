@@ -26,10 +26,16 @@ export default function (pi: ExtensionAPI) {
 		if (text) parts.push({ type: "text", text });
 		for (const img of images) parts.push(img as Record<string, unknown>);
 		const content = parts.length === 1 && parts[0].type === "text" ? text : parts;
-		await pi.sendUserMessage(content as never, {
-			deliverAs: "followUp",
-			expandPromptTemplates: true,
-		} as never);
+		try {
+			await pi.sendUserMessage(content as never, {
+				deliverAs: "followUp",
+				expandPromptTemplates: true,
+			} as never);
+		} catch {
+			// let pi's normal steer path handle it rather than turning a queueing failure
+			// into an extension error (the runner catches thrown handler errors anyway).
+			return { action: "continue" };
+		}
 		return { action: "handled" };
 	});
 }

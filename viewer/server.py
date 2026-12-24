@@ -116,6 +116,10 @@ STRINGS = {
     "bg_logs_title": ("\u4efb\u52a1\u65e5\u5fd7", "Task log"),
     "bg_logs_fail": ("\u8bfb\u4e0d\u5230\u4efb\u52a1\u65e5\u5fd7", "Could not read task log"),
     "body_too_big": ("\u5185\u5bb9\u592a\u957f", "Payload too large"),
+    "more_agents": ("\u2026 \u53e6 %s \u4e2a agent", "\u2026 %s more agent(s)"),
+    "more_tasks": ("\u2026 \u53e6 %s \u9879", "\u2026 %s more"),
+    "more_bg": ("\u2026 \u53e6 %s \u4e2a", "\u2026 %s more"),
+    "todo_heading": ("\u4efb\u52a1\u6e05\u5355 (%s/%s)", "Todos (%s/%s)"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -2419,23 +2423,23 @@ hr { border-top: 1px solid #d1d1d6; }
 /* 视觉隐藏而不是 display:none：<label for> 触发更稳，也不改变布局 */
 #acts #picfile { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 #picprev { display: none; }
-#picprev.on { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 0; font-size: 0.8em; color: #8e8e93; }
+#picprev.on { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 0; font-size: 0.8em; color: #6c6c70; }
 #picprev img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d1d6; }
-#picprev button { min-width: 0; min-height: 32px; padding: 0 10px; margin: 0; }
+#picprev button { min-width: 40px; min-height: 40px; padding: 0 12px; margin: 0; }
 /* 自适应：宽度不超过气泡（大图缩到屏宽、小图保持原尺寸），高度按比例走。
    之前写死 max-height:320px，竖屏截图被压成一条 147px 宽的小图。 */
 .upimg { display: block; max-width: 100%; width: auto; height: auto;
   border-radius: 10px; border: 1px solid #d1d1d6; margin: 4px 0 2px 0; }
-.upimgcap { font-size: 0.72em; color: #8e8e93; margin: 0 0 4px 0; }
+.upimgcap { font-size: 0.72em; color: #6c6c70; margin: 0 0 4px 0; }
 /* rpiv-todo 的 Todos 卡片（手机）：对应 TUI 的 overlay 列表 */
 .todo { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.68em; line-height: 1.6; color: #1c1c1e; }
 .todo-head { font-weight: 600; margin-bottom: 2px; }
 .todo-head.done { color: #6c6c70; font-weight: 500; }
 .todo-subj { white-space: normal; word-break: break-word; }
-.todo-row.done .todo-subj { color: #8e8e93; text-decoration: line-through; }
+.todo-row.done .todo-subj { color: #6c6c70; text-decoration: line-through; }
 .todo-row.cur .todo-subj { color: #0066cc; font-weight: 600; }
-.todo-row.todo-more .todo-subj { color: #8e8e93; }
+.todo-row.todo-more .todo-subj { color: #6c6c70; }
 /* 后台任务完成通知（pi-background-tasks 的 background-task-notification custom_message） */
 .bg { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.7em; line-height: 1.5; color: #1c1c1e; }
@@ -2457,7 +2461,7 @@ hr { border-top: 1px solid #d1d1d6; }
 .bgacts { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bgacts form { margin: 0; }
 .bgsmall { display: inline-flex; align-items: center; justify-content: center; font: inherit;
-  font-size: 0.88em; min-height: 34px; padding: 2px 12px; margin: 0;
+  font-size: 0.88em; min-height: 40px; padding: 4px 12px; margin: 0;
   border: 1px solid #d1d1d6; border-radius: 8px; background: #fff; color: #1c1c1e;
   text-decoration: none; }
 .sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
@@ -2494,7 +2498,7 @@ hr { border-top: 1px solid #d1d1d6; }
 .wf-row .wf-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wf-row .wf-stat { flex: 0 0 auto; color: #6c6c70; white-space: nowrap; }
 .wf-row.wf-agent .wf-name { color: #6c6c70; }
-.wf-row.wf-more .wf-name { color: #8e8e93; }
+.wf-row.wf-more .wf-name { color: #6c6c70; }
 .wf-row.wf-head .wf-name { font-weight: 600; }
 /* 手机太窄：agent 行（名字 + 模型/tokens/成本/时长）放不下同一行——名字独占一行、
    数据折到第二行（第一版 name 只剩 "P…"） */
@@ -2568,15 +2572,15 @@ hr { border-top-color: #38383a; }
 .askhdr { color: #98989d; }
 .askopt { border-color: #3a3a3c; background: #2c2c2e; }
 .askcustom { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
-.askcustom::placeholder { color: #7c7c80; }
+.askcustom::placeholder { color: #98989d; }
 #acts button, .btn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #acts #picbtn { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 #acts #sayform textarea, #acts #sayform input {
   background: #2c2c2e; color: #ececf0; border-color: #3a3a3c;
 }
 #acts #sayform textarea::-webkit-input-placeholder,
-#acts #sayform input::-webkit-input-placeholder { color: #7c7c80; }
-#acts #sayform textarea::placeholder, #acts #sayform input::placeholder { color: #7c7c80; }
+#acts #sayform input::-webkit-input-placeholder { color: #98989d; }
+#acts #sayform textarea::placeholder, #acts #sayform input::placeholder { color: #98989d; }
 .sess { border-bottom-color: #38383a; }
 .sess a { color: #ececf0; }
 .sess .dot { background: #4da3ff; }
@@ -2776,8 +2780,25 @@ var MAX_VH = window.innerHeight || 0;
 function keyboardUp() {
   return (window.innerHeight || 0) < MAX_VH - 120;
 }
+function inContent(el) {
+  while (el && el !== document) {
+    if (el.id === "content") { return true; }
+    el = el.parentNode;
+  }
+  return false;
+}
 function showBox() {
   if (!keyboardUp()) { return; }
+  var active = document.activeElement;
+  // The keyboard also opens for an inline questionnaire field (.askcustom): bring that
+  // field into view instead of jumping to the bottom (which is the input row and would
+  // scroll the question being typed out of the viewport).
+  if (active && active.tagName && active.tagName.toUpperCase() === "INPUT" && inContent(active)) {
+    try { active.scrollIntoView({ block: "center" }); } catch (e) {
+      try { active.scrollIntoView(false); } catch (e2) {}
+    }
+    return;
+  }
   var box = document.querySelector("#sayform textarea");
   if (!box) { return; }
   try { window.scrollTo(0, document.body.scrollHeight); } catch (e) {}
@@ -2808,7 +2829,9 @@ window.addEventListener("resize", function () {
 window.addEventListener("resize", function () { setTimeout(fitToScreen, 160); }, false);
 document.addEventListener("focus", function (e) {
   var el = e.target;
-  if (el && el.tagName && el.tagName.toUpperCase() === "TEXTAREA") { setTimeout(showBox, 350); }
+  if (!el || !el.tagName) { return; }
+  var tag = el.tagName.toUpperCase();
+  if (tag === "TEXTAREA" || (tag === "INPUT" && inContent(el))) { setTimeout(showBox, 350); }
 }, true);
 // 「现在在干什么」那一行放到正在跑的那张卡的 agent 徽章（点阵）下面，而不是输入框下面。
 // 文本为空（空闲 / 本轮还没产出）就清空，元素由 #activity:empty { display:none } 收起来。
@@ -2854,7 +2877,7 @@ function paint(j) {
     }
   }
 
-  var frag = document.createDocumentFragment(), newKeys = [];
+  var prev = null, newKeys = [];
   for (i = 0; i < items.length; i++) {
     k = items[i].k;
     var html = items[i].h, node = NODES[k];
@@ -2866,10 +2889,14 @@ function paint(j) {
       node.innerHTML = html;
     }
     node.__h = html;
-    frag.appendChild(node);
     newKeys.push(k);
+    // Keep unchanged nodes where they are: moving every node through a fragment on
+    // each repaint blurs any focused input inside it (typing an ask answer would lose
+    // focus and collapse the iOS keyboard whenever an unrelated item changes).
+    var wantNext = prev ? prev.nextSibling : content.firstChild;
+    if (node !== wantNext) { content.insertBefore(node, wantNext); }
+    prev = node;
   }
-  content.appendChild(frag);
   KEYS = newKeys;
   if (!items.length) { content.innerHTML = j.html; }
   // 卡片 html 刚被换过：那一行跟着重新挂回点阵徽章下面
@@ -2991,8 +3018,9 @@ function disarmSend() {
 // capped at 1280px) and re-encoded as JPEG, so a 4 MB camera shot becomes a few hundred
 // KB of base64 - the VPS edge allows 2 MB per request and the bridge 1.6 MB of form.
 // The preview + remove button live in #picprev, above the input row.
-var PIC = null;
+var PIC = null, PIC_GEN = 0;
 function picClear() {
+  PIC_GEN++;   // invalidate an in-flight decode so it cannot repopulate a cleared picker
   PIC = null;
   var el = document.getElementById("picprev");
   if (el) {
@@ -3022,15 +3050,28 @@ function picShow() {
 (function () {
   var f = document.getElementById("picfile");
   if (!f) { return; }
+  var b = document.getElementById("picbtn");
+  if (b) {
+    b.onkeydown = function (e) {
+      var k = e.key || "";
+      if (k === "Enter" || k === " " || e.keyCode === 13 || e.keyCode === 32) {
+        e.preventDefault();
+        try { f.click(); } catch (err) {}
+      }
+    };
+  }
   f.onchange = function () {
     var file = f.files && f.files[0];
     f.value = "";
     if (!file) { return; }
     if (file.size > 20971520) { showResult(T.photoBig); return; }
+    var gen = ++PIC_GEN;
     var fr = new FileReader();
     fr.onload = function () {
+      if (gen !== PIC_GEN) { return; }
       var im = new Image();
       im.onload = function () {
+        if (gen !== PIC_GEN) { return; }
         try {
           var MAX = 1280, w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
           if (!w || !h) { showResult(T.photoFail); return; }
@@ -3053,10 +3094,10 @@ function picShow() {
           diag("ev=pic&w=" + w + "&h=" + h + "&n=" + data.length);
         } catch (e) { showResult(T.photoFail); }
       };
-      im.onerror = function () { showResult(T.photoFail); };
+      im.onerror = function () { if (gen === PIC_GEN) { showResult(T.photoFail); } };
       im.src = String(fr.result || "");
     };
-    fr.onerror = function () { showResult(T.photoFail); };
+    fr.onerror = function () { if (gen === PIC_GEN) { showResult(T.photoFail); } };
     fr.readAsDataURL(file);
   };
 })();
@@ -3712,8 +3753,8 @@ def bg_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
             "id": ident,
             "name": str(t.get("name") or "").strip(),
             "status": str(t.get("status") or ""),
-            "startTime": int(t.get("startTime") or 0),
-            "endTime": int(t.get("endTime") or 0),
+            "startTime": _num_int(t.get("startTime")),
+            "endTime": _num_int(t.get("endTime")),
             "error": str(t.get("error") or "").strip(),
         })
     if not tasks:
@@ -3758,8 +3799,8 @@ def bg_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
                          '<div class="bgacts">%s</div></div>'
                          % (cls, line, err, "".join(acts)))
     if hidden > 0:
-        rows_html.append('<div class="bgtask"><div class="bgline dim">\u2026 \u53e6 %d \u4e2a</div></div>'
-                         % hidden)
+        rows_html.append('<div class="bgtask"><div class="bgline dim">%s</div></div>'
+                         % esc(tr("more_bg", lang, hidden)))
     head = tr("bg_panel_head", lang, active_n, len(tasks))
     return ('<div class="msg workflow bgpanel"><span class="role tool">%s</span>'
             '<div class="bglist"><div class="bgphead">%s</div>%s</div></div>'
@@ -3809,7 +3850,21 @@ def custom_message_html(row: dict, lang: str = "") -> str:
             bits.append('<div class="bg-row err">%s</div>' % esc(err[:400]))
         return ('<div class="msg workflow bgcard"><span class="role tool">%s</span>'
                 '<div class="bg">%s</div></div>' % (esc(tr("bg_role", lang)), "".join(bits)))
-    content = as_text(row.get("content") or "").strip()
+    raw_content = row.get("content")
+    if isinstance(raw_content, list):
+        pieces = []
+        for b in raw_content:
+            if isinstance(b, dict):
+                kind, text = block_text(b)
+                if kind == "text" and text.strip():
+                    pieces.append(text)
+                elif kind == "image":
+                    pieces.append(tr("photo_tag", lang))
+            elif isinstance(b, str) and b.strip():
+                pieces.append(b)
+        content = "\n".join(pieces).strip()
+    else:
+        content = as_text(raw_content or "").strip()
     if not content:
         return ""
     return ('<div class="msg workflow"><span class="role tool">%s</span>'
@@ -3872,6 +3927,7 @@ def load_rows(path: Path):
 
 _IMG_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _IMG_CACHE: dict = {}
+_IMG_LOCK = threading.Lock()
 _IMG_CACHE_MAX_BYTES = 32 * 1024 * 1024   # bound decoded bytes held in memory
 _IMG_MAX_B64 = 8_000_000                  # session blocks larger than this are not served
 
@@ -3885,6 +3941,10 @@ def image_html_for_block(block: dict, block_index: int, row: dict, sid: str,
     mime = as_text(block.get("mimeType") or block.get("mime_type") or "image/jpeg")
     kb = max(1, (len(data) * 3 // 4 + 1023) // 1024)
     desc = "%s %s %dKB" % (tr("photo_tag", lang), mime, kb)
+    # /img refuses non-whitelisted mime / oversized blocks with 404; do not emit an
+    # <img> that can only show a broken-image icon - keep the placeholder instead.
+    if mime.lower() not in _IMG_TYPES or len(data) > _IMG_MAX_B64:
+        return '<div class="body dim">%s</div>' % esc(desc)
     if device == "phone" and sid and row.get("id"):
         src = "/img?s=%s&e=%s&b=%d" % (quote(sid, safe=""),
                                        quote(str(row.get("id")), safe=""), block_index)
@@ -3910,7 +3970,8 @@ def image_bytes_for(path: Path | None, entry_id: str, block_index: int):
     except Exception:
         return None
     key = (str(path), st.st_mtime, st.st_size, entry_id, block_index)
-    hit = _IMG_CACHE.get(key)
+    with _IMG_LOCK:
+        hit = _IMG_CACHE.get(key)
     if hit is not None:
         return hit
     rows, _tot = load_rows(path)
@@ -3938,13 +3999,14 @@ def image_bytes_for(path: Path | None, entry_id: str, block_index: int):
         raw = base64.b64decode(data, validate=True)
     except Exception:
         return None
-    _IMG_CACHE[key] = (raw, mime)
-    total = sum(len(v[0]) for v in _IMG_CACHE.values())
-    while total > _IMG_CACHE_MAX_BYTES and len(_IMG_CACHE) > 1:
-        oldest = next(iter(_IMG_CACHE))
-        if oldest == key:
-            break
-        total -= len(_IMG_CACHE.pop(oldest)[0])
+    with _IMG_LOCK:
+        _IMG_CACHE[key] = (raw, mime)
+        total = sum(len(v[0]) for v in _IMG_CACHE.values())
+        while total > _IMG_CACHE_MAX_BYTES and len(_IMG_CACHE) > 1:
+            oldest = next(iter(_IMG_CACHE))
+            if oldest == key:
+                break
+            total -= len(_IMG_CACHE.pop(oldest)[0])
     return raw, mime
 
 
@@ -4219,11 +4281,65 @@ def _wf_agents(raw) -> list:
             "label": str(a.get("label") or a.get("name") or ""),
             "state": state,
             "model": ("%s:%s" % (mn, th)) if (mn and th) else mn,
-            "tokens": int(acc.get("input") or 0) + int(acc.get("output") or 0),
-            "cost": acc.get("cost") or 0,
+            "tokens": _num_int(acc.get("input")) + _num_int(acc.get("output")),
+            "cost": _num_float(acc.get("cost")),
             "ms": dur,
         })
     return out
+
+
+def _num_float(value) -> float:
+    try:
+        if isinstance(value, bool):
+            return 0.0
+        return float(value) if value is not None else 0.0
+    except Exception:
+        return 0.0
+
+
+def _num_int(value) -> int:
+    """int() that never raises on dict/str/float from third-party state files."""
+    try:
+        if isinstance(value, bool):
+            return 0
+        if isinstance(value, (int, float)):
+            return int(value)
+        return int(float(str(value).strip()))
+    except Exception:
+        return 0
+
+
+def _workflow_item(data: dict):
+    """One active workflow dict from its state.json payload, or None when unusable."""
+    try:
+        state = str(data.get("state") or "")
+        if not state or state in _WORKFLOW_DONE:
+            return None
+        agents = _wf_agents(data.get("agents"))
+        usage_raw = data.get("usage")
+        usage = usage_raw if isinstance(usage_raw, dict) else {}
+        history = []
+        raw_hist = data.get("phaseHistory")
+        if isinstance(raw_hist, list):
+            for h in raw_hist:
+                if isinstance(h, dict) and str(h.get("phase") or "").strip():
+                    history.append({"phase": str(h.get("phase")).strip(),
+                                    "after": max(0, _num_int(h.get("afterAgent")))})
+        phase = str(data.get("phase") or "")
+        if not history and phase.strip():
+            history = [{"phase": phase.strip(), "after": 0}]
+        return {
+            "name": str(data.get("workflowName") or ""),
+            "state": state,
+            "phase": phase,
+            "history": history,
+            "agents": agents,
+            "tokens": usage.get("tokens") or 0,
+            "cost": usage.get("costUsd") or 0,
+            "ms": usage.get("durationMs") or 0,
+        }
+    except Exception:
+        return None
 
 
 def active_workflows(sid: str) -> list:
@@ -4253,35 +4369,9 @@ def active_workflows(sid: str) -> list:
             data = _workflow_state(run / "state.json")
             if data is None:
                 continue
-            state = str(data.get("state") or "")
-            if not state or state in _WORKFLOW_DONE:
-                continue
-            agents = _wf_agents(data.get("agents"))
-            usage_raw = data.get("usage")
-            usage = usage_raw if isinstance(usage_raw, dict) else {}
-            history = []
-            raw_hist = data.get("phaseHistory")
-            if isinstance(raw_hist, list):
-                for h in raw_hist:
-                    if isinstance(h, dict) and str(h.get("phase") or "").strip():
-                        try:
-                            after = max(0, int(h.get("afterAgent") or 0))
-                        except Exception:
-                            after = 0
-                        history.append({"phase": str(h.get("phase")).strip(), "after": after})
-            phase = str(data.get("phase") or "")
-            if not history and phase.strip():
-                history = [{"phase": phase.strip(), "after": 0}]
-            out.append({
-                "name": str(data.get("workflowName") or ""),
-                "state": state,
-                "phase": phase,
-                "history": history,
-                "agents": agents,
-                "tokens": usage.get("tokens") or 0,
-                "cost": usage.get("costUsd") or 0,
-                "ms": usage.get("durationMs") or 0,
-            })
+            item = _workflow_item(data)
+            if item is not None:
+                out.append(item)
     return out
 
 
@@ -4295,7 +4385,7 @@ def _wf_row(cls: str, left_html: str, right: str = "") -> str:
     return '<div class="wf-row %s"><span class="wf-name">%s</span>%s</div>' % (cls, left_html, stat)
 
 
-def _wf_rich(w: dict) -> str:
+def _wf_rich(w: dict, lang: str = "") -> str:
     """一张 workflow 卡的富版（手机）：照 TUI 的 phase 树 —— 标题行 + 每个 phase 一行 +
     当前 phase 展开最近几个 agent（模型 / tokens / 成本 / 已跑时长）。"""
     agents = w["agents"]
@@ -4347,7 +4437,7 @@ def _wf_rich(w: dict) -> str:
                 _wf_stats(a["model"], _wf_tokens(a["tokens"]), _wf_cost(a["cost"]), _wf_elapsed(a["ms"])),
             ))
         if hidden > 0:
-            rows.append(_wf_row("wf-agent wf-more", "%s \u2026 \u53e6 %d \u4e2a agent" % (stem, hidden)))
+            rows.append(_wf_row("wf-agent wf-more", "%s %s" % (stem, tr("more_agents", lang, hidden))))
     return '<div class="wf">%s</div>' % "".join(rows)
 
 
@@ -4359,7 +4449,7 @@ def workflow_html(sid: str, lang: str = "", rich: bool = False) -> str:
     rows = []
     for w in active_workflows(sid):
         if rich:
-            rows.append(_wf_rich(w))
+            rows.append(_wf_rich(w, lang))
             continue
         running = [a["label"] for a in w["agents"] if a["state"] == "running"]
         done = sum(1 for a in w["agents"] if a["state"] in _WORKFLOW_SETTLED)
@@ -4515,9 +4605,9 @@ def todo_html(rows: list, lang: str = "", rich: bool = False) -> str:
         body.append('<div class="%s"><span class="todo-subj">%s %s</span></div>'
                     % (cls, branch, esc(label)))
     if hidden > 0:
-        body.append('<div class="todo-row todo-more"><span class="todo-subj">… 另 %d 项</span></div>'
-                    % hidden)
-    head = "%s Todos (%d/%d)" % ("●" if active else "○", done, total)
+        body.append('<div class="todo-row todo-more"><span class="todo-subj">%s</span></div>'
+                    % esc(tr("more_tasks", lang, hidden)))
+    head = "%s %s" % ("●" if active else "○", tr("todo_heading", lang, done, total))
     head_cls = "todo-head" + ("" if active else " done")
     return ('<div class="msg workflow todo-msg"><span class="role tool">todos</span>'
             '<div class="todo"><div class="%s">%s</div>%s</div></div>'
@@ -4918,8 +5008,10 @@ def acts_html(live: bool = True, sid: str = "", caps: str = "full", lang: str = 
                    '<input type="file" accept="image/*" id="picfile">')
         # <label for> opens the picker natively: more reliable on iOS Safari than
         # JS-clicking a hidden input (and the input is visually hidden, not display:none).
-        pic_btn = ('<label for="picfile" id="picbtn" role="button" title="%s">%s</label>'
-                   % (esc(tr("photo_pick", lang)), esc(tr("photo", lang))))
+        pic_btn = ('<label for="picfile" id="picbtn" role="button" tabindex="0" title="%s" '
+                   'aria-label="%s">%s</label>'
+                   % (esc(tr("photo_pick", lang)), esc(tr("photo_pick", lang)),
+                      esc(tr("photo", lang))))
         # 手机（393px）里 [图片][↑][输入框][发送] 四件挤一行，输入框只剩一半：
         # 把 ↑ / 图片 挪到上面的按钮行右侧（停下 继续 ▼ ... ↑ 图片），
         # 输入行只留 textarea + 发送。

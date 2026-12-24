@@ -46,6 +46,18 @@ describe("queue-on-enter", () => {
 		assert.equal(sent.length, 0);
 	});
 
+	it("falls back to continue when queueing throws", async () => {
+		let inputHandler = null;
+		await mod({
+			on: (name, fn) => { if (name === "input") inputHandler = fn; },
+			sendUserMessage: async () => { throw new Error("rejected"); },
+		});
+		const res = await inputHandler({
+			source: "interactive", streamingBehavior: "steer", text: "task", images: [],
+		});
+		assert.equal(res.action, "continue");
+	});
+
 	it("keeps attached images and handles image-only input", async () => {
 		const { inputHandler, sent } = await setup();
 		const img = { type: "image", data: "AA==", mimeType: "image/png" };

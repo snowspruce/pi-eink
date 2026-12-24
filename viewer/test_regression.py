@@ -147,6 +147,12 @@ class Readability(unittest.TestCase):
         ("PHONE_DARK_CSS", ".msg .mono.dim", "color", "background", 4.5),
         ("PHONE_CSS", ".role.assistant:has(.spin)", "color", "background", 4.5),
         ("PHONE_DARK_CSS", ".role.assistant:has(.spin)", "color", "background", 4.5),
+        ("PHONE_CSS", "#picprev.on", "color", "page_light", 4.5),
+        ("PHONE_CSS", ".upimgcap", "color", "page_light", 4.5),
+        ("PHONE_CSS", ".todo-row.done .todo-subj", "color", "page_light", 4.5),
+        ("PHONE_CSS", ".todo-row.todo-more .todo-subj", "color", "page_light", 4.5),
+        ("PHONE_CSS", ".wf-row.wf-more .wf-name", "color", "page_light", 4.5),
+        ("PHONE_DARK_CSS", ".askcustom::placeholder", "color", "page", 4.5),
     ]
 
     def _bg(self, table: str, css: str, selector: str, prop: str, fallback: str) -> str:
@@ -178,7 +184,8 @@ class Readability(unittest.TestCase):
 
     def test_primary_touch_targets_are_at_least_40px(self):
         css = server.PHONE_CSS
-        for selector in ("#acts button, .btn", "#acts .resume .btn"):
+        for selector in ("#acts button, .btn", "#acts .resume .btn", "#acts #picbtn",
+                         "#picprev button", ".bgsmall"):
             height = _prop(_rule(css, selector), "min-height").replace("px", "")
             self.assertGreaterEqual(float(height or 0), 40, selector)
 
@@ -186,7 +193,7 @@ class Readability(unittest.TestCase):
         """iOS Safari 在输入框字号 < 16px 时会把整页放大，这是实测过的坑。"""
         css = server.PHONE_CSS
         for selector in ("#acts #sayform textarea, #acts #sayform input", "#qadd textarea",
-                         "#home form input, #home form button"):
+                         "#home form input, #home form button", ".askcustom"):
             size = _prop(_rule(css, selector), "font-size").replace("px", "")
             self.assertGreaterEqual(float(size or 0), 16, selector)
 

@@ -556,7 +556,7 @@ class RenderPage(unittest.TestCase):
         ])
         try:
             _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
-            self.assertIn("Todos (1/2)", phone)
+            self.assertIn("任务清单 (1/2)", phone)
             self.assertIn("todo-head", phone)
             self.assertNotIn("旧任务", phone)
             self.assertNotIn("已删除", phone)
@@ -566,7 +566,7 @@ class RenderPage(unittest.TestCase):
             self.assertIn("← #1", phone)
             _d, kindle, *_ = server.render(path, 20, False, False, sid=SID)
             self.assertNotIn("todo-head", kindle)
-            self.assertNotIn("Todos (", kindle)
+            self.assertNotIn("任务清单 (", kindle)
             rows, _tot = server.load_rows(path)
             self.assertEqual([t["status"] for t in server.todo_state(rows)],
                              ["completed", "in_progress"])
@@ -601,7 +601,7 @@ class RenderPage(unittest.TestCase):
         path = write_session("--render-todo-open--", "s.jsonl", rows_with(done_tasks, []))
         try:
             _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
-            self.assertIn("Todos (2/2)", phone)
+            self.assertIn("任务清单 (2/2)", phone)
         finally:
             clean("--render-todo-open--")
         # completed rows from an earlier turn are hidden once a new user turn starts,
@@ -614,7 +614,7 @@ class RenderPage(unittest.TestCase):
         ]))
         try:
             _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
-            self.assertIn("Todos (0/1)", phone)
+            self.assertIn("任务清单 (0/1)", phone)
             self.assertIn("新任务", phone)
             self.assertNotIn("旧的已完成", phone)
         finally:
@@ -624,12 +624,66 @@ class RenderPage(unittest.TestCase):
         rows = [{"type": "custom", "customType": "rpiv-todo-state", "data": {"tasks": [
             {"id": i, "subject": "t%d" % i, "status": "pending"} for i in range(1, 16)]}}]
         html = server.todo_html(rows, "zh", rich=True)
-        self.assertIn("Todos (0/15)", html)
+        self.assertIn("任务清单 (0/15)", html)
         self.assertIn("另 3 项", html)
+        html_en = server.todo_html(rows, "en", rich=True)
+        self.assertIn("Todos (0/15)", html_en)
+        self.assertIn("3 more", html_en)
         deleted = [{"type": "custom", "customType": "rpiv-todo-state", "data": {"tasks": [
             {"id": 1, "subject": "gone", "status": "deleted"}]}}]
         self.assertEqual(server.todo_html(deleted, "zh", rich=True), "")
         self.assertEqual(server.todo_html([], "zh", rich=True), "")
+
+    def test_malformed_workflow_state_does_not_break_render(self):
+        wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "rbad"
+        wdir.mkdir(parents=True, exist_ok=True)
+        try:
+            (wdir / "state.json").write_text(json.dumps({
+                "workflowName": "w", "state": "running", "phase": "P",
+                "phaseHistory": [{"phase": "P", "afterAgent": "x"}],
+                "agents": [{"label": "a", "state": "completed",
+                            "accounting": {"input": "12.5", "output": {"bad": 1}, "cost": "n/a"}}],
+                "usage": {"tokens": "oops", "costUsd": None, "durationMs": "?"},
+            }))
+            _d, phone, *_ = server.render(self.path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn("wf-head", phone)
+            self.assertEqual(server._num_int("12.5"), 12)
+            self.assertEqual(server._num_int("not-a-number"), 0)
+            empty = server._wf_rich({"name": "w", "state": "running", "phase": "",
+                                     "history": [], "agents": [],
+                                     "tokens": "bad", "cost": "bad", "ms": "bad"}, "en")
+            self.assertIn('class="wf-row wf-head"', empty)
+        finally:
+            shutil.rmtree(wdir.parents[4], ignore_errors=True)
+
+    def test_image_with_unsupported_mime_or_too_large_stays_a_placeholder(self):
+        path = write_session("--render-img-bad--", "s.jsonl", [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "message", "id": "svgrow", "timestamp": "t1",
+             "message": {"role": "user", "content": [
+                 {"type": "image", "data": "PHN2Zy8+", "mimeType": "image/svg+xml"}]}},
+        ])
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertNotIn('class="upimg"', phone)
+            self.assertIn("[图片] image/svg+xml", phone)
+        finally:
+            clean("--render-img-bad--")
+
+    def test_custom_message_with_array_content_extracts_text_and_image_placeholder(self):
+        path = write_session("--render-cm-arr--", "s.jsonl", [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "custom_message", "id": "cm-arr", "customType": "other-note", "display": True,
+             "content": [{"type": "text", "text": "hello <x>"},
+                         {"type": "image", "data": "aGVsbG8=", "mimeType": "image/png"}]},
+        ])
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn("hello &lt;x&gt;", phone)
+            self.assertIn("[图片]", phone)
+            self.assertNotIn("aGVsbG8=", phone)
+        finally:
+            clean("--render-cm-arr--")
 
     def test_ask_html_renders_questionnaires_with_options_and_escapes(self):
         state = {"ask": [{"toolCallId": "tc1", "questions": [
