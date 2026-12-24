@@ -1,0 +1,635 @@
+"""HTTP tests for the native client API v1 (viewer/api.py).
+
+Uses the same temp HOME / fake bridge pattern as test_http.py. Every test drives a
+real server.Handler so the `/api/` dispatch in server.py is covered too.
+"""
+
+import base64
+import json
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import test_server as base  # noqa: E402  (sets up the temp HOME first)
+
+server = base.server
+TOKEN = "a" * 32
+PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+           "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+
+
+class ApiBridge(BaseHTTPRequestHandler):
+    seen: list = []
+    routes: dict = {}
+    default = b'{"ok": true, "msg": "fake bridge"}'
+
+    def log_message(self, format, *args):
+        pass
+
+    def _record(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        ApiBridge.seen.append({
+            "method": self.command,
+            "path": self.path,
+            "body": body.decode("utf-8", "replace"),
+            "headers": dict(self.headers),
+        })
+        route = self.path.split("?", 1)[0]
+        entry = ApiBridge.routes.get(self.path, ApiBridge.routes.get(route, ApiBridge.default))
+        status = 200
+        if isinstance(entry, tuple):
+            status, entry = entry
+        payload = entry if isinstance(entry, bytes) else json.dumps(entry).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    do_GET = _record
+    do_POST = _record
+
+
+class Viewer:
+    def __init__(self):
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def api_request(port, path, method="GET", token=None, body=None, headers=None, timeout=5):
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    hdrs = {"User-Agent": "ApiTest/1.0"}
+    if token is not None:
+        hdrs["Authorization"] = "Bearer " + token
+    payload = None
+    if body is not None:
+        if isinstance(body, (dict, list)):
+            payload = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        elif isinstance(body, bytes):
+            payload = body
+        else:
+            payload = body.encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+    if headers:
+        hdrs.update(headers)
+    conn.request(method, path, body=payload, headers=hdrs)
+    res = conn.getresponse()
+    data = res.read()
+    out_headers = dict(res.getheaders())
+    status = res.status
+    conn.close()
+    return status, data, out_headers
+
+
+def write_session(sid, cwd, rows):
+    path = server.SESSIONS / "--api-test--" / (sid + ".jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    server.ROWS_CACHE[:] = [None, [], {}]
+    server.SESSION_META_CACHE.clear()
+    return path
+
+
+def cleanup_session(path):
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    try:
+        path.parent.rmdir()
+    except OSError:
+        pass
+    server.ROWS_CACHE[:] = [None, [], {}]
+    server.SESSION_META_CACHE.clear()
+
+
+class AuthAndPair(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.viewer = Viewer()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.viewer.close()
+
+    def test_health_is_public(self):
+        status, data, _h = api_request(self.viewer.port, "/api/v1/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data), {"ok": True, "version": "1"})
+
+    def test_pair_rejects_bad_token(self):
+        status, data, _h = api_request(self.viewer.port, "/api/v1/pair", "POST",
+                                       body={"token": "wrong", "name": "iPhone"})
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(data), {"error": "invalid_token"})
+
+    def test_pair_issues_device_token_and_me_reads_it(self):
+        status, data, _h = api_request(self.viewer.port, "/api/v1/pair", "POST",
+                                       body={"token": TOKEN, "name": "iPhone"})
+        self.assertEqual(status, 200, data[:200])
+        pair = json.loads(data)
+        self.assertTrue(pair["deviceToken"])
+        self.assertTrue(pair["deviceId"])
+        self.assertEqual(pair["name"], "iPhone")
+        self.assertEqual(pair["caps"], "full")
+        devices = json.loads((server.TOKEN_FILE.parent / "devices.json").read_text())
+        self.assertTrue(any(d.get("token") == pair["deviceToken"]
+                            for d in devices.get("devices", [])))
+        status, data, _h = api_request(self.viewer.port, "/api/v1/me", token=pair["deviceToken"])
+        self.assertEqual(status, 200)
+        me = json.loads(data)
+        self.assertEqual(me["id"], pair["deviceId"])
+        self.assertEqual(me["name"], "iPhone")
+        self.assertEqual(me["caps"], "full")
+        self.assertEqual(me["version"], "1")
+
+    def test_master_token_is_accepted(self):
+        status, data, _h = api_request(self.viewer.port, "/api/v1/me", token=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data)["caps"], "full")
+
+    def test_api_requires_bearer_not_viewer_cookie(self):
+        status, data, _h = api_request(self.viewer.port, "/api/v1/me",
+                                       headers={"Cookie": "pieink=" + TOKEN})
+        self.assertEqual(status, 401)
+        self.assertEqual(json.loads(data), {"error": "unauthorized"})
+        status, _d, _h = api_request(self.viewer.port,
+                                     "/api/v1/sessions/nope/snapshot", token="bad")
+        self.assertEqual(status, 401)
+
+
+class SessionApi(unittest.TestCase):
+    SID = "11112222-3333-4444-5555-666677778888"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.viewer = Viewer()
+        rows = [
+            {"type": "session", "id": cls.SID, "cwd": "/tmp/api-demo"},
+            {"type": "message", "id": "m1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hello"}]}},
+            {"type": "message", "id": "m2", "timestamp": 1700000002000,
+             "message": {"role": "assistant", "content": [
+                 {"type": "thinking", "thinking": "think"},
+                 {"type": "toolCall", "name": "bash", "arguments": {"command": "ls"}},
+                 {"type": "text", "text": "answer"},
+             ]}},
+            {"type": "message", "id": "m3", "timestamp": 1700000003000,
+             "message": {"role": "toolResult", "toolName": "bash", "isError": False,
+                         "content": [{"type": "text", "text": "ok"}]}},
+            {"type": "message", "id": "m4", "timestamp": 1700000004000,
+             "message": {"role": "user", "content": [
+                 {"type": "text", "text": "look"},
+                 {"type": "image", "data": PNG_B64, "mimeType": "image/png"},
+             ]}},
+            {"type": "custom_message", "id": "cm1", "timestamp": 1700000005000,
+             "customType": "other-note", "display": True, "content": "visible note"},
+            {"type": "custom_message", "id": "cm2", "timestamp": 1700000006000,
+             "customType": "other-note", "display": False, "content": "hidden note"},
+            {"type": "custom_message", "id": "cm3", "timestamp": 1700000007000,
+             "customType": "subagent-notify", "display": False, "content": "sub done"},
+            {"type": "custom_message", "id": "cm4", "timestamp": 1700000008000,
+             "customType": "background-task-notification", "display": True,
+             "content": "bg done"},
+            {"type": "compaction", "id": "cp1", "timestamp": 1700000009000,
+             "tokensBefore": 100, "summary": "compacted summary"},
+        ]
+        cls.path = write_session(cls.SID, "/tmp/api-demo", rows)
+        cls.patch = mock.patch.object(server, "live_bridges", dict)
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+        cleanup_session(cls.path)
+        cls.viewer.close()
+
+    def test_snapshot_has_session_runtime_cards_and_messages(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot?limit=50" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        snap = json.loads(data)
+        session = snap["session"]
+        self.assertEqual(session["id"], self.SID)
+        self.assertEqual(session["cwd"], "/tmp/api-demo")
+        self.assertEqual(session["project"], "/tmp/api-demo")
+        self.assertEqual(session["title"], "look")
+        self.assertFalse(session["live"])
+        self.assertIsNone(session["port"])
+        self.assertFalse(session["busy"])
+        self.assertEqual(session["caps"], "full")
+        self.assertEqual(set(session["usage"]), {"input", "output"})
+        self.assertEqual(snap["runtime"]["usage"], session["usage"])
+        self.assertIsInstance(snap["runtime"]["seq"], int)
+        self.assertEqual(snap["cursor"], str(snap["runtime"]["seq"]))
+        self.assertEqual(set(snap["cards"]),
+                         {"ask", "approval", "queue", "todos", "bg", "workflows", "subagents"})
+        self.assertIsNone(snap["cards"]["approval"])
+        self.assertEqual(snap["cards"]["ask"], [])
+
+        roles = [m["role"] for m in snap["messages"]]
+        self.assertEqual(roles, [
+            "user", "assistant", "tool", "user", "note", "note", "note", "compaction",
+        ])
+        assistant = snap["messages"][1]
+        self.assertEqual(assistant["blocks"][0], {"type": "thinking", "text": "think"})
+        self.assertEqual(assistant["blocks"][1]["type"], "tool_call")
+        self.assertEqual(assistant["blocks"][1]["name"], "bash")
+        self.assertEqual(json.loads(assistant["blocks"][1]["arguments"]), {"command": "ls"})
+        self.assertEqual(assistant["blocks"][2], {"type": "text", "text": "answer"})
+        tool = snap["messages"][2]
+        self.assertEqual(tool["name"], "bash")
+        self.assertFalse(tool["isError"])
+        image = snap["messages"][3]["blocks"][1]
+        self.assertEqual(image["type"], "image")
+        self.assertEqual(image["mime"], "image/png")
+        self.assertEqual(image["url"],
+                         "/api/v1/sessions/%s/images/m4/1" % self.SID)
+        notes = snap["messages"][4:7]
+        self.assertEqual([n["customType"] for n in notes],
+                         ["other-note", "subagent-notify", "background-task-notification"])
+        self.assertEqual(notes[0]["text"], "visible note")
+        self.assertEqual(notes[1]["text"], "sub done")
+        self.assertEqual(snap["messages"][-1]["role"], "compaction")
+
+    def test_messages_pagination_tail_and_before_cursor(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages?limit=2" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:200])
+        page = json.loads(data)
+        self.assertEqual([m["id"] for m in page["messages"]], ["cm4", "cp1"])
+        self.assertEqual(page["nextBefore"], "cm4")
+        self.assertEqual(page["total"], 8)
+        status, data, _h = api_request(
+            self.viewer.port,
+            "/api/v1/sessions/%s/messages?limit=2&before=cm4" % self.SID, token=TOKEN)
+        page = json.loads(data)
+        self.assertEqual([m["id"] for m in page["messages"]], ["cm1", "cm3"])
+        self.assertEqual(page["nextBefore"], "cm1")
+        self.assertEqual(page["total"], 8)
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages?limit=100" % self.SID, token=TOKEN)
+        page = json.loads(data)
+        self.assertEqual(len(page["messages"]), 8)
+        self.assertIsNone(page["nextBefore"])
+
+    def test_images_serves_bytes_with_bearer(self):
+        status, data, headers = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/images/m4/1" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(data, base64.b64decode(PNG_B64))
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        status, _d, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/images/m4/1" % self.SID)
+        self.assertEqual(status, 401)
+        status, _d, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/images/m4/0" % self.SID, token=TOKEN)
+        self.assertEqual(status, 404)
+
+    def test_history_merges_box_history_and_past_user_messages(self):
+        server.history_push(self.SID, "from box")
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/history" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200)
+        items = json.loads(data)["items"]
+        self.assertEqual(items[0], "from box")
+        self.assertIn("look", items)
+        self.assertIn("hello", items)
+
+    def test_unknown_session_is_404_json(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/missing/snapshot", token=TOKEN)
+        self.assertEqual(status, 404)
+        self.assertIn("error", json.loads(data))
+
+
+class LiveActions(unittest.TestCase):
+    SID = "aaaa1111-2222-3333-4444-555566667777"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bridge = ThreadingHTTPServer(("127.0.0.1", 0), ApiBridge)
+        cls.bridge_port = cls.bridge.server_address[1]
+        threading.Thread(target=cls.bridge.serve_forever, daemon=True).start()
+        cls.viewer = Viewer()
+        cls.tmp = tempfile.mkdtemp(prefix="pi-eink-api-proj-")
+        rows = [
+            {"type": "session", "id": cls.SID, "cwd": cls.tmp},
+            {"type": "message", "id": "m1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}},
+            {"type": "message", "id": "m2", "timestamp": 1700000002000,
+             "message": {"role": "assistant", "content": [
+                 {"type": "toolCall", "name": "bash", "arguments": {"command": "sleep"}},
+             ]}},
+        ]
+        cls.path = write_session(cls.SID, cls.tmp, rows)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        cls.live = {
+            cls.SID: {"pid": os.getpid(), "port": cls.bridge_port, "cwd": cls.tmp,
+                      "updatedAt": stamp},
+        }
+        cls.patch = mock.patch.object(server, "live_bridges", lambda: cls.live)
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+        cleanup_session(cls.path)
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        cls.viewer.close()
+        cls.bridge.shutdown()
+        cls.bridge.server_close()
+
+    def setUp(self):
+        ApiBridge.seen = []
+        ApiBridge.routes = {
+            "/state": {
+                "idle": False,
+                "ask": [{"toolCallId": "tc1", "at": 1, "questions": [
+                    {"question": "Pick?", "header": "H", "multiSelect": False,
+                     "options": [{"label": "A", "description": "first"}]}]}],
+                "bg": [{"id": "b1", "name": "job", "status": "running",
+                        "startTime": 1000, "endTime": 0, "error": ""}],
+                "pending": False,
+                "queued": 1,
+                "image": True,
+                "model": "openai/gpt",
+                "thinking": "medium",
+                "context": {"tokens": 10, "window": 100, "percent": 10},
+            },
+            "/queue": {"items": [{"i": 1, "text": "queued", "at": 123}],
+                       "pending": False, "armed": True},
+            "/suggest": {"items": [
+                {"label": "/model", "desc": "pick model", "insert": "/model "},
+                {"label": "gpt", "desc": "当前 \u00b7 openai", "insert": "/model openai/gpt "},
+                {"text": "/help", "desc": "help", "current": False},
+            ]},
+            "/bglog": {"ok": True, "id": "b1", "text": "line one\nline two"},
+        }
+
+    def test_snapshot_reflects_live_bridge_runtime_and_cards(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        snap = json.loads(data)
+        session = snap["session"]
+        self.assertTrue(session["live"])
+        self.assertEqual(session["port"], self.bridge_port)
+        self.assertTrue(session["busy"])
+        self.assertEqual(session["model"], "openai/gpt")
+        self.assertEqual(session["thinking"], "medium")
+        self.assertEqual(session["context"], {"tokens": 10, "window": 100, "percent": 10})
+        self.assertEqual(session["queued"], 1)
+        self.assertTrue(snap["runtime"]["activity"].startswith("\u25b8"))
+        self.assertEqual(snap["cards"]["ask"][0]["toolCallId"], "tc1")
+        self.assertEqual(snap["cards"]["ask"][0]["questions"][0]["options"][0]["label"], "A")
+        self.assertEqual(snap["cards"]["bg"][0]["id"], "b1")
+        self.assertEqual(snap["cards"]["queue"][0]["text"], "queued")
+
+    def test_queue_bglog_and_suggest_proxy(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/queue" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data)["items"][0]["text"], "queued")
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/bglog?id=b1&max=8000" % self.SID,
+            token=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data), {"ok": True, "id": "b1", "text": "line one\nline two"})
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/suggest?q=%%2Fmo" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200)
+        items = json.loads(data)["items"]
+        self.assertEqual(items[0], {"text": "/model", "desc": "pick model", "current": False})
+        self.assertTrue(items[1]["current"])
+        self.assertEqual(items[2], {"text": "/help", "desc": "help", "current": False})
+
+    def test_answer_action_maps_json_to_bridge_form(self):
+        body = {"toolCallId": "tc1", "cancel": False,
+                "answers": [{"questionIndex": 0, "optionIndexes": [0], "text": ""}]}
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/answer" % self.SID, "POST",
+            token=TOKEN, body=body, headers={"X-Eink-Lang": "en"})
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(json.loads(data), {"ok": True, "msg": "fake bridge"})
+        self.assertEqual(len(ApiBridge.seen), 1)
+        seen = ApiBridge.seen[0]
+        self.assertEqual(seen["path"], "/act/answer")
+        form = urllib.parse.parse_qs(seen["body"])
+        self.assertEqual(form["id"], ["tc1"])
+        self.assertEqual(form["cancel"], ["0"])
+        self.assertEqual(json.loads(form["answers"][0]), body["answers"])
+        self.assertEqual(seen["headers"].get("Accept"), "application/json")
+        self.assertEqual(seen["headers"].get("X-Eink-Lang"), "en")
+        self.assertEqual(seen["headers"].get("Cookie"), "pieink=" + TOKEN)
+
+    def test_action_forms_for_bgkill_queue_and_plain_actions(self):
+        cases = [
+            ("bgkill", {"id": "b1"}, "/act/bgkill", {"id": ["b1"]}),
+            ("qadd", {"text": "later"}, "/act/qadd", {"text": ["later"]}),
+            ("qedit", {"text": "changed"}, "/act/qedit", {"text": ["changed"]}),
+            ("qdel", {"i": 2}, "/act/qdel", {"i": ["2"]}),
+            ("qmove", {"i": 2, "d": -1}, "/act/qmove", {"i": ["2"], "d": ["-1"]}),
+        ]
+        for action, body, path, expected in cases:
+            ApiBridge.seen = []
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/actions/%s" % (self.SID, action),
+                "POST", token=TOKEN, body=body)
+            self.assertEqual(status, 200, (action, data[:200]))
+            self.assertEqual(ApiBridge.seen[0]["path"], path)
+            form = urllib.parse.parse_qs(ApiBridge.seen[0]["body"])
+            for key, value in expected.items():
+                self.assertEqual(form[key], value)
+        ApiBridge.seen = []
+        status, _data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/stop" % self.SID,
+            "POST", token=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(ApiBridge.seen[0]["path"], "/act/stop")
+        self.assertEqual(ApiBridge.seen[0]["body"], "")
+
+    def test_unknown_action_and_bridge_error_status(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/nope" % self.SID,
+            "POST", token=TOKEN, body={})
+        self.assertEqual(status, 404)
+        self.assertFalse(json.loads(data)["ok"])
+        ApiBridge.routes["/act/approve"] = (409, {"ok": False, "msg": "already answered"})
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/approve" % self.SID,
+            "POST", token=TOKEN)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(data), {"ok": False, "msg": "already answered"})
+
+    def test_post_message_text_and_image_validation(self):
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+            token=TOKEN, body={"text": "hello"})
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(ApiBridge.seen[0]["path"], "/act/say")
+        form = urllib.parse.parse_qs(ApiBridge.seen[0]["body"])
+        self.assertEqual(form["text"], ["hello"])
+        self.assertNotIn("image", form)
+
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+            token=TOKEN, body={"text": "pic", "image": "aGVsbG8=", "mime": "image/png"})
+        self.assertEqual(status, 200, data[:200])
+        form = urllib.parse.parse_qs(ApiBridge.seen[0]["body"])
+        self.assertEqual(form["image"], ["aGVsbG8="])
+        self.assertEqual(form["mime"], ["image/png"])
+
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+            token=TOKEN, body={"text": "x", "image": "aGVsbG8=", "mime": "image/svg+xml"})
+        self.assertEqual(status, 400)
+        self.assertFalse(json.loads(data)["ok"])
+        status, _d, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+            token=TOKEN, body={"text": "x", "image": "not-base64!!", "mime": "image/png"})
+        self.assertEqual(status, 400)
+        self.assertEqual(ApiBridge.seen, [])
+
+    def test_post_message_oversized_image_is_413(self):
+        ApiBridge.seen = []
+        huge = "A" * 1_300_004
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+            token=TOKEN, body={"text": "", "image": huge, "mime": "image/png"})
+        self.assertEqual(status, 413, data[:200])
+        payload = json.loads(data)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(ApiBridge.seen, [])
+
+    def test_projects_and_sessions_list(self):
+        status, data, _h = api_request(self.viewer.port, "/api/v1/projects", token=TOKEN)
+        self.assertEqual(status, 200)
+        projects = json.loads(data)["projects"]
+        entry = next((p for p in projects if p["path"] == self.tmp), None)
+        self.assertIsNotNone(entry, projects)
+        self.assertTrue(entry["live"])
+        self.assertEqual(entry["sessionId"], self.SID)
+        self.assertEqual(entry["name"], pathlib.Path(self.tmp).name)
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
+            token=TOKEN)
+        self.assertEqual(status, 200)
+        sessions = json.loads(data)["sessions"]
+        self.assertEqual(sessions[0]["id"], self.SID)
+        self.assertTrue(sessions[0]["live"])
+        self.assertEqual(sessions[0]["port"], self.bridge_port)
+        self.assertEqual(sessions[0]["messageCount"], 2)
+
+    def test_projects_enter_running_directory(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/projects/enter", "POST", token=TOKEN,
+            body={"path": self.tmp})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data), {"ok": True, "sessionId": self.SID})
+
+
+class EventsStream(unittest.TestCase):
+    SID = "bbbb1111-2222-3333-4444-555566667777"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.viewer = Viewer()
+        cls.patch = mock.patch.object(server, "live_bridges", dict)
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+        cls.viewer.close()
+
+    def test_events_sends_snapshot_then_update_on_change(self):
+        path = write_session(self.SID, "/tmp/api-sse", [
+            {"type": "session", "id": self.SID, "cwd": "/tmp/api-sse"},
+            {"type": "message", "id": "s1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "one"}]}},
+        ])
+        self.addCleanup(cleanup_session, path)
+        import http.client
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.viewer.port, timeout=5)
+        conn.request("GET", "/api/v1/sessions/%s/events" % self.SID, headers={
+            "Authorization": "Bearer " + TOKEN,
+            "Accept": "text/event-stream",
+        })
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        self.assertEqual(res.getheader("Content-Type"), "text/event-stream; charset=utf-8")
+
+        def read_event():
+            lines = []
+            while True:
+                raw = res.readline()
+                if not raw:
+                    return None
+                line = raw.decode("utf-8").rstrip("\n")
+                if line == "":
+                    if lines:
+                        break
+                    continue
+                lines.append(line)
+            event = {"event": "", "id": "", "data": ""}
+            for line in lines:
+                if line.startswith("event: "):
+                    event["event"] = line[7:]
+                elif line.startswith("id: "):
+                    event["id"] = line[4:]
+                elif line.startswith("data: "):
+                    event["data"] = line[6:]
+            return event
+
+        first = read_event()
+        self.assertIsNotNone(first)
+        self.assertEqual(first["event"], "snapshot")
+        first_payload = json.loads(first["data"])
+        self.assertEqual(first_payload["cursor"], first["id"])
+        self.assertEqual(len(first_payload["messages"]), 1)
+
+        with path.open("a") as fh:
+            fh.write(json.dumps({
+                "type": "message", "id": "s2", "timestamp": 1700000002000,
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "two"}]},
+            }) + "\n")
+        server.ROWS_CACHE[:] = [None, [], {}]
+        server.SESSION_META_CACHE.clear()
+
+        second = read_event()
+        self.assertIsNotNone(second)
+        self.assertEqual(second["event"], "update")
+        self.assertGreater(int(second["id"]), int(first["id"]))
+        update = json.loads(second["data"])
+        self.assertEqual(update["cursor"], second["id"])
+        self.assertEqual([m["id"] for m in update["messages"]], ["s1", "s2"])
+        conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

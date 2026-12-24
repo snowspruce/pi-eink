@@ -1,0 +1,449 @@
+import XCTest
+@testable import PiKit
+
+final class ModelsTests: XCTestCase {
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+    }
+
+    func testDecodesFullSnapshotFixture() throws {
+        let snapshot = try decode(SessionSnapshot.self, Fixtures.snapshotJSON)
+
+        XCTAssertEqual(snapshot.cursor, "12")
+        XCTAssertEqual(snapshot.session.id, "sess-1")
+        XCTAssertEqual(snapshot.session.cwd, "/Users/demo/proj")
+        XCTAssertEqual(snapshot.session.title, "Demo session")
+        XCTAssertTrue(snapshot.session.live)
+        XCTAssertEqual(snapshot.session.port, 8012)
+        XCTAssertFalse(snapshot.session.busy)
+        XCTAssertEqual(snapshot.session.model, "provider/model")
+        XCTAssertEqual(snapshot.session.thinking, "medium")
+        XCTAssertEqual(snapshot.session.context, ContextUsage(tokens: 1200, window: 100000, percent: 12))
+        XCTAssertEqual(snapshot.session.queued, 2)
+        XCTAssertFalse(snapshot.session.pending)
+        XCTAssertEqual(snapshot.session.caps, "full")
+        XCTAssertTrue(snapshot.session.canWrite)
+        XCTAssertEqual(snapshot.session.usage, Usage(input: 1200, output: 345))
+
+        XCTAssertEqual(snapshot.runtime, RuntimeInfo(seq: 12, busy: true, activity: "bash ls", usage: Usage(input: 10, output: 20)))
+
+        XCTAssertEqual(snapshot.messages.count, 5)
+        let first = snapshot.messages[0]
+        XCTAssertEqual(first.id, "m1")
+        XCTAssertEqual(first.role, .user)
+        XCTAssertEqual(first.timestamp, 1_700_000_000_000)
+        XCTAssertEqual(first.blocks, [.text("hello")])
+        XCTAssertEqual(first.plainText, "hello")
+
+        let second = snapshot.messages[1]
+        XCTAssertEqual(second.role, .assistant)
+        XCTAssertEqual(second.timestamp, 1_700_000_001_000)
+        XCTAssertEqual(second.name, "agent")
+        XCTAssertEqual(second.blocks.count, 5)
+        XCTAssertEqual(second.blocks[0], .thinking("thinking..."))
+        XCTAssertEqual(second.blocks[1], .toolCall(name: "bash", arguments: #"{"command":"ls"}"#))
+        XCTAssertEqual(second.blocks[2], .text("**done**"))
+        XCTAssertEqual(second.blocks[3], .image(mime: "image/jpeg", url: "/api/v1/sessions/sess-1/images/m2/3"))
+        XCTAssertEqual(second.blocks[4], .unknown(type: "mystery"))
+
+        let note = snapshot.messages[2]
+        XCTAssertEqual(note.role, .note)
+        XCTAssertEqual(note.customType, "subagent-notify")
+        XCTAssertEqual(note.text, "subagent done")
+        XCTAssertEqual(snapshot.messages[3].role, .compaction)
+        XCTAssertEqual(snapshot.messages[4].role, .other("futureRole"))
+
+        let cards = snapshot.cards
+        XCTAssertEqual(cards.ask.count, 1)
+        XCTAssertEqual(cards.ask[0].toolCallId, "call-1")
+        XCTAssertEqual(cards.ask[0].at, 1_700_000_002_000)
+        XCTAssertEqual(cards.ask[0].questions.count, 1)
+        XCTAssertEqual(cards.ask[0].questions[0].question, "Pick one")
+        XCTAssertEqual(cards.ask[0].questions[0].header, "Choice")
+        XCTAssertFalse(cards.ask[0].questions[0].multiSelect)
+        XCTAssertEqual(cards.ask[0].questions[0].options, [
+            AskOption(label: "A", description: "first", hasPreview: false),
+            AskOption(label: "B", description: "", hasPreview: true),
+        ])
+
+        XCTAssertEqual(cards.approval?.id, "pend-1")
+        XCTAssertEqual(cards.approval?.pid, 1234)
+        XCTAssertEqual(cards.approval?.reason, "risky")
+        XCTAssertEqual(cards.approval?.command, "rm -rf build")
+        XCTAssertEqual(cards.approval?.timeoutMs, 120000)
+
+        XCTAssertEqual(cards.queue.count, 2)
+        XCTAssertEqual(cards.queue[0].i, 0)
+        XCTAssertEqual(cards.queue[0].text, "next task")
+        XCTAssertFalse(cards.queue[0].image)
+        XCTAssertEqual(cards.queue[1].at, 1_700_000_004_000)
+        XCTAssertTrue(cards.queue[1].image)
+
+        XCTAssertEqual(cards.todos.count, 3)
+        XCTAssertEqual(cards.todos[0].id, 1)
+        XCTAssertEqual(cards.todos[0].status, .inProgress)
+        XCTAssertEqual(cards.todos[0].activeForm, "Writing tests")
+        XCTAssertEqual(cards.todos[1].status, .completed)
+        XCTAssertEqual(cards.todos[1].activeForm, "Shipping")
+        XCTAssertEqual(cards.todos[1].blockedBy, [1])
+        XCTAssertEqual(cards.todos[2].status, .deleted)
+
+        XCTAssertEqual(cards.bg.count, 1)
+        XCTAssertEqual(cards.bg[0].id, "task-1")
+        XCTAssertEqual(cards.bg[0].name, "build")
+        XCTAssertTrue(cards.bg[0].isRunning)
+        XCTAssertEqual(cards.bg[0].command, "swift build")
+        XCTAssertEqual(cards.bg[0].outputPath, "/tmp/out.log")
+        XCTAssertEqual(cards.bg[0].startTime, 1_700_000_000_000)
+        XCTAssertNil(cards.bg[0].exitCode)
+
+        XCTAssertEqual(cards.workflows.count, 1)
+        let workflow = cards.workflows[0]
+        XCTAssertEqual(workflow.name, "release")
+        XCTAssertEqual(workflow.state, "running")
+        XCTAssertEqual(workflow.phase, "test")
+        XCTAssertEqual(workflow.history, [WorkflowPhase(phase: "build", after: 0), WorkflowPhase(phase: "test", after: 1)])
+        XCTAssertEqual(workflow.tokens, 350)
+        XCTAssertEqual(workflow.cost, 0.025)
+        XCTAssertEqual(workflow.ms, 7500)
+        XCTAssertEqual(workflow.agents.count, 2)
+        XCTAssertEqual(workflow.agents[0].label, "builder")
+        XCTAssertEqual(workflow.agents[0].model, "gpt:high")
+        XCTAssertEqual(workflow.agents[0].tokens, 150)
+        XCTAssertEqual(workflow.agents[0].cost, 0.02)
+        XCTAssertEqual(workflow.agents[0].ms, 5000)
+        XCTAssertEqual(workflow.agents[1].model, "provider/m")
+        XCTAssertEqual(workflow.agents[1].tokens, 200)
+        XCTAssertEqual(workflow.agents[1].ms, 2500)
+
+        XCTAssertEqual(cards.subagents.count, 2)
+        XCTAssertEqual(cards.subagents[0].id, "run-1")
+        XCTAssertTrue(cards.subagents[0].active)
+        XCTAssertEqual(cards.subagents[0].agent, "worker")
+        XCTAssertEqual(cards.subagents[0].task, "fix bug")
+        XCTAssertEqual(cards.subagents[0].lastTool, "bash ls")
+        XCTAssertEqual(cards.subagents[0].tokens, 500)
+        XCTAssertEqual(cards.subagents[0].turns, 3)
+        XCTAssertEqual(cards.subagents[0].step, 1)
+        XCTAssertEqual(cards.subagents[0].stepCount, 2)
+        XCTAssertEqual(cards.subagents[1].id, "run-2")
+        XCTAssertFalse(cards.subagents[1].active)
+        XCTAssertEqual(cards.subagents[1].agent, "reviewer")
+    }
+
+    func testToolCallArgumentsObjectSerializedToString() throws {
+        let block = try decode(MessageBlock.self, #"{"type":"tool_call","name":"x","arguments":{"b":2,"a":"hi"}}"#)
+        XCTAssertEqual(block, .toolCall(name: "x", arguments: #"{"a":"hi","b":2}"#))
+    }
+
+    func testMessageBlockRoundtrip() throws {
+        let blocks: [MessageBlock] = [
+            .text("hello"),
+            .thinking("hmm"),
+            .toolCall(name: "bash", arguments: #"{"command":"ls"}"#),
+            .image(mime: "image/png", url: "/api/v1/sessions/s/images/m/3"),
+            .unknown(type: "audio"),
+        ]
+        let message = Message(
+            id: "m1",
+            role: .assistant,
+            timestamp: 123,
+            name: "agent",
+            isError: false,
+            customType: "note-type",
+            text: "text",
+            blocks: blocks
+        )
+        let encoded = try JSONEncoder().encode(message)
+        let decoded = try JSONDecoder().decode(Message.self, from: encoded)
+        XCTAssertEqual(decoded, message)
+    }
+
+    func testMessageRoleTolerantDecoding() throws {
+        let roles: [(String, MessageRole)] = [
+            ("user", .user),
+            ("assistant", .assistant),
+            ("tool", .tool),
+            ("toolResult", .tool),
+            ("tool_result", .tool),
+            ("system", .system),
+            ("note", .note),
+            ("compaction", .compaction),
+            ("weird", .other("weird")),
+        ]
+        for (raw, expected) in roles {
+            let message = try decode(Message.self, #"{"id":"x","role":"\#(raw)","blocks":[]}"#)
+            XCTAssertEqual(message.role, expected, "role \(raw)")
+        }
+        let missingRole = try decode(Message.self, #"{"id":"x"}"#)
+        XCTAssertEqual(missingRole.role, .other(""))
+        XCTAssertEqual(missingRole.blocks, [])
+        XCTAssertFalse(missingRole.isError)
+    }
+
+    func testCardsLenientDecoding() throws {
+        let json = #"""
+        {
+          "ask": [1, {"toolCallId": "ok", "questions": [{"question": "Q", "options": [{"label": "L"}, 7]}]}],
+          "approval": "not-an-object",
+          "queue": {"items": [{"i": 5, "text": "q"}], "pending": true, "armed": false},
+          "todos": [{"id": "2", "subject": "S", "status": 9, "blockedBy": ["1", 2]}],
+          "bg": null,
+          "workflows": [42],
+          "subagents": {}
+        }
+        """#
+        let cards = try decode(Cards.self, json)
+        XCTAssertEqual(cards.ask.count, 1)
+        XCTAssertEqual(cards.ask[0].toolCallId, "ok")
+        XCTAssertEqual(cards.ask[0].questions.count, 1)
+        XCTAssertEqual(cards.ask[0].questions[0].options.count, 1)
+        XCTAssertNil(cards.approval)
+        XCTAssertEqual(cards.queue, [QueueItem(i: 5, text: "q", at: 0, image: false)])
+        XCTAssertEqual(cards.todos.count, 1)
+        XCTAssertEqual(cards.todos[0].id, 2)
+        XCTAssertEqual(cards.todos[0].status, .pending)
+        XCTAssertEqual(cards.todos[0].blockedBy, [1, 2])
+        XCTAssertTrue(cards.bg.isEmpty)
+        XCTAssertTrue(cards.workflows.isEmpty)
+        XCTAssertTrue(cards.subagents.isEmpty)
+    }
+
+    func testCardsDefaultsWhenMissingOrNull() throws {
+        let empty = try decode(Cards.self, "{}")
+        XCTAssertEqual(empty, Cards())
+        let nulled = try decode(Cards.self, #"{"ask":null,"approval":null,"queue":null,"todos":null,"bg":null,"workflows":null,"subagents":null}"#)
+        XCTAssertEqual(nulled, Cards())
+    }
+
+    func testSnapshotToleratesMissingSections() throws {
+        let snapshot = try decode(SessionSnapshot.self, #"{"cursor": 7, "messages": [{"id":"m1"}, null], "cards": "bad"}"#)
+        XCTAssertEqual(snapshot.cursor, "7")
+        XCTAssertEqual(snapshot.session, SessionInfo())
+        XCTAssertEqual(snapshot.runtime, RuntimeInfo())
+        XCTAssertEqual(snapshot.cards, Cards())
+        XCTAssertEqual(snapshot.messages.count, 1)
+        XCTAssertEqual(snapshot.messages[0].id, "m1")
+    }
+
+    func testMessagePageDecoding() throws {
+        let page = try decode(MessagePage.self, Fixtures.messagePageJSON)
+        XCTAssertEqual(page.messages.map(\.id), ["m1", "m2"])
+        XCTAssertEqual(page.nextBefore, "m1")
+        XCTAssertEqual(page.total, 42)
+
+        let tail = try decode(MessagePage.self, #"{"messages": [], "nextBefore": null, "total": 0}"#)
+        XCTAssertNil(tail.nextBefore)
+        XCTAssertEqual(tail.total, 0)
+
+        let missingTotal = try decode(MessagePage.self, #"{"messages": [{"id":"m"}], "nextBefore": ""}"#)
+        XCTAssertNil(missingTotal.nextBefore)
+        XCTAssertEqual(missingTotal.total, 1)
+    }
+
+    func testDecodesProjectsAndSessionsLeniently() throws {
+        struct ProjectsEnvelope: Decodable {
+            let projects: [Project]
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                self.projects = c.lossyArray(Project.self, forKey: .projects)
+            }
+            enum CodingKeys: String, CodingKey { case projects }
+        }
+        let projects = try decode(ProjectsEnvelope.self, Fixtures.projectsJSON).projects
+        XCTAssertEqual(projects.count, 2)
+        XCTAssertEqual(projects[0].path, "/Users/demo/proj")
+        XCTAssertEqual(projects[0].name, "proj")
+        XCTAssertEqual(projects[0].shortPath, "~/proj")
+        XCTAssertTrue(projects[0].live)
+        XCTAssertEqual(projects[0].sessionId, "sess-1")
+        XCTAssertEqual(projects[1].name, "idle")
+        XCTAssertEqual(projects[1].shortPath, "/Users/demo/idle")
+        XCTAssertFalse(projects[1].live)
+        XCTAssertNil(projects[1].sessionId)
+
+        struct SessionsEnvelope: Decodable {
+            let sessions: [SessionSummary]
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                self.sessions = c.lossyArray(SessionSummary.self, forKey: .sessions)
+            }
+            enum CodingKeys: String, CodingKey { case sessions }
+        }
+        let sessions = try decode(SessionsEnvelope.self, Fixtures.sessionsJSON).sessions
+        XCTAssertEqual(sessions.count, 2)
+        XCTAssertEqual(sessions[0].id, "sess-1")
+        XCTAssertEqual(sessions[0].port, 8012)
+        XCTAssertEqual(sessions[0].updatedAt, "2025-01-01T00:00:00Z")
+        XCTAssertEqual(sessions[0].messageCount, 12)
+        XCTAssertEqual(sessions[1].live, false)
+        XCTAssertNil(sessions[1].port)
+        XCTAssertEqual(sessions[1].updatedAt, "1700000000")
+        XCTAssertEqual(sessions[1].messageCount, 3)
+    }
+
+    func testDecodesQueueSuggestionsHistoryBgLog() throws {
+        let queue = try decode(Queue.self, Fixtures.queueJSON)
+        XCTAssertEqual(queue.items.count, 2)
+        XCTAssertEqual(queue.items[0].i, 0)
+        XCTAssertEqual(queue.items[0].text, "queued one")
+        XCTAssertEqual(queue.items[0].at, 1_700_000_000_000)
+        XCTAssertFalse(queue.items[0].image)
+        XCTAssertTrue(queue.items[1].image)
+        XCTAssertTrue(queue.pending)
+        XCTAssertFalse(queue.armed)
+
+        let emptyQueue = try decode(Queue.self, "{}")
+        XCTAssertTrue(emptyQueue.items.isEmpty)
+        XCTAssertFalse(emptyQueue.pending)
+        XCTAssertTrue(emptyQueue.armed)
+
+        struct SuggestionsEnvelope: Decodable {
+            let items: [Suggestion]
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                self.items = c.lossyArray(Suggestion.self, forKey: .items)
+            }
+            enum CodingKeys: String, CodingKey { case items }
+        }
+        let suggestions = try decode(SuggestionsEnvelope.self, Fixtures.suggestionsJSON).items
+        XCTAssertEqual(suggestions.count, 2)
+        XCTAssertEqual(suggestions[0], Suggestion(text: "/model", desc: "provider/model", current: true))
+        XCTAssertEqual(suggestions[1].text, "/help")
+        XCTAssertFalse(suggestions[1].current)
+
+        let history = try decode(History.self, Fixtures.historyJSON)
+        XCTAssertEqual(history.items, ["first prompt", "second prompt", "42"])
+
+        let bgLog = try decode(BgLog.self, Fixtures.bgLogJSON)
+        XCTAssertTrue(bgLog.ok)
+        XCTAssertEqual(bgLog.id, "task-1")
+        XCTAssertEqual(bgLog.text, "line one\nline two\n")
+        let failed = try decode(BgLog.self, #"{"ok":false,"error":"boom"}"#)
+        XCTAssertFalse(failed.ok)
+        XCTAssertEqual(failed.msg, "boom")
+    }
+
+    func testDecodesActionResultPairMeHealth() throws {
+        let action = try decode(ActionResult.self, #"{"ok":true,"msg":"已发送","extra":{"x":1}}"#)
+        XCTAssertTrue(action.ok)
+        XCTAssertEqual(action.msg, "已发送")
+        XCTAssertNil(action.sessionId)
+
+        let entered = try decode(ActionResult.self, #"{"ok":true,"sessionId":"sess-9"}"#)
+        XCTAssertTrue(entered.ok)
+        XCTAssertEqual(entered.sessionId, "sess-9")
+        XCTAssertEqual(entered.msg, "")
+
+        let failed = try decode(ActionResult.self, #"{"ok":false,"error":"bad"}"#)
+        XCTAssertFalse(failed.ok)
+        XCTAssertEqual(failed.msg, "bad")
+
+        let pair = try decode(PairResponse.self, Fixtures.pairJSON)
+        XCTAssertEqual(pair, PairResponse(deviceToken: "dev-token-1", deviceId: "dev-1", name: "iPhone", caps: "full"))
+
+        let me = try decode(MeResponse.self, Fixtures.meJSON)
+        XCTAssertEqual(me.id, "dev-1")
+        XCTAssertEqual(me.name, "iPhone")
+        XCTAssertEqual(me.caps, "full")
+        XCTAssertEqual(me.version, "1")
+        XCTAssertTrue(me.canWrite)
+        let readOnly = try decode(MeResponse.self, #"{"id":"x","caps":"readonly"}"#)
+        XCTAssertFalse(readOnly.canWrite)
+
+        let health = try decode(HealthResponse.self, Fixtures.healthJSON)
+        XCTAssertEqual(health, HealthResponse(ok: true, version: "1"))
+    }
+
+    func testActionPayloadEncodingAndDecoding() throws {
+        let answer = ActionPayload.answer(
+            toolCallId: "call-1",
+            cancel: false,
+            answers: [AskAnswer(questionIndex: 0, optionIndexes: [0], text: "")]
+        )
+        let answerData = try JSONEncoder().encode(answer)
+        let answerObject = try XCTUnwrap(JSONSerialization.jsonObject(with: answerData) as? [String: Any])
+        XCTAssertEqual(answerObject["toolCallId"] as? String, "call-1")
+        XCTAssertEqual(answerObject["cancel"] as? Bool, false)
+        let answers = try XCTUnwrap(answerObject["answers"] as? [[String: Any]])
+        XCTAssertEqual(answers.count, 1)
+        XCTAssertEqual(answers[0]["questionIndex"] as? Int, 0)
+        XCTAssertEqual(answers[0]["optionIndexes"] as? [Int], [0])
+        XCTAssertEqual(answers[0]["text"] as? String, "")
+        XCTAssertNil(answerObject["id"])
+        XCTAssertNil(answerObject["text"])
+        XCTAssertNil(answerObject["i"])
+        XCTAssertNil(answerObject["d"])
+
+        let bgkill = try JSONEncoder().encode(ActionPayload.bgkill(id: "task-1"))
+        let bgkillObject = try XCTUnwrap(JSONSerialization.jsonObject(with: bgkill) as? [String: Any])
+        XCTAssertEqual(bgkillObject["id"] as? String, "task-1")
+        XCTAssertEqual(bgkillObject.count, 1)
+
+        let text = try JSONEncoder().encode(ActionPayload.text("hello"))
+        let textObject = try XCTUnwrap(JSONSerialization.jsonObject(with: text) as? [String: Any])
+        XCTAssertEqual(textObject["text"] as? String, "hello")
+        XCTAssertEqual(textObject.count, 1)
+
+        let index = try JSONEncoder().encode(ActionPayload.index(2))
+        let indexObject = try XCTUnwrap(JSONSerialization.jsonObject(with: index) as? [String: Any])
+        XCTAssertEqual(indexObject["i"] as? Int, 2)
+
+        let move = try JSONEncoder().encode(ActionPayload.move(i: 1, d: -1))
+        let moveObject = try XCTUnwrap(JSONSerialization.jsonObject(with: move) as? [String: Any])
+        XCTAssertEqual(moveObject["i"] as? Int, 1)
+        XCTAssertEqual(moveObject["d"] as? Int, -1)
+        XCTAssertEqual(moveObject.count, 2)
+    }
+
+    func testTodoStatusAliases() {
+        XCTAssertEqual(TodoStatus(rawValue: "pending"), .pending)
+        XCTAssertEqual(TodoStatus(rawValue: "in_progress"), .inProgress)
+        XCTAssertEqual(TodoStatus(rawValue: "in-progress"), .inProgress)
+        XCTAssertEqual(TodoStatus(rawValue: "completed"), .completed)
+        XCTAssertEqual(TodoStatus(rawValue: "deleted"), .deleted)
+        XCTAssertEqual(TodoStatus(rawValue: "custom"), .other("custom"))
+        XCTAssertEqual(TodoStatus(rawValue: ""), .pending)
+    }
+
+    func testDecodesBackendNormalizedCards() throws {
+        let json = #"""
+        {
+          "ask": [{"toolCallId": "call-2", "questions": [{"header": "", "question": "Q", "multiSelect": false, "options": [{"label": "A", "description": ""}]}], "at": 1700}],
+          "approval": {"id": "p", "command": "ls", "reason": "r", "at": 1, "timeoutMs": 120000},
+          "queue": [{"i": 0, "text": "q", "at": 1700000000000}],
+          "todos": [{"id": 1, "subject": "S", "status": "in_progress", "active": "Doing", "blocked": [2]}],
+          "bg": [{"id": "t1", "name": "n", "status": "running", "startTime": 10, "endTime": 0, "error": ""}],
+          "workflows": [{"name": "wf", "state": "running", "phase": "p", "history": [{"phase": "p", "after": 0}], "agents": [{"label": "a", "state": "running", "model": "prov/m", "tokens": 0, "cost": 0.0, "ms": 5000}], "tokens": 0, "cost": 0.0, "ms": 0}],
+          "subagents": [{"active": true, "state": "running", "agent": "worker", "task": "", "lastTool": "", "tokens": 0, "cost": 0.0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": 0, "endTime": 0, "ms": 0}]
+        }
+        """#
+        let cards = try decode(Cards.self, json)
+        XCTAssertEqual(cards.ask[0].toolCallId, "call-2")
+        XCTAssertFalse(cards.ask[0].questions[0].options[0].hasPreview)
+        XCTAssertEqual(cards.approval?.command, "ls")
+        XCTAssertNil(cards.approval?.pid)
+        XCTAssertEqual(cards.queue[0].at, 1_700_000_000_000)
+        XCTAssertEqual(cards.todos[0].activeForm, "Doing")
+        XCTAssertEqual(cards.todos[0].blockedBy, [2])
+        XCTAssertEqual(cards.bg[0].name, "n")
+        XCTAssertEqual(cards.bg[0].command, "")
+        XCTAssertNil(cards.bg[0].exitCode)
+        XCTAssertEqual(cards.workflows[0].agents[0].model, "prov/m")
+        XCTAssertNil(cards.subagents[0].id)
+        XCTAssertTrue(cards.subagents[0].active)
+    }
+
+    func testSubagentActiveDerivedFromState() throws {
+        let running = try decode(SubagentRun.self, #"{"state":"running"}"#)
+        XCTAssertTrue(running.active)
+        XCTAssertEqual(running.step, 1)
+        XCTAssertEqual(running.stepCount, 1)
+        let done = try decode(SubagentRun.self, #"{"state":"completed","active":true}"#)
+        XCTAssertTrue(done.active)
+        let queued = try decode(SubagentRun.self, #"{"state":"queued"}"#)
+        XCTAssertTrue(queued.active)
+        let failed = try decode(SubagentRun.self, #"{"state":"failed"}"#)
+        XCTAssertFalse(failed.active)
+    }
+}

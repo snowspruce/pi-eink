@@ -8,6 +8,27 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **原生 iOS/macOS 客户端 MVP（`client/` + `/api/v1`）**：
+  - `viewer/api.py`：Bearer 设备配对（`POST /api/v1/pair`，`~/.pi/eink/devices.json`，
+    master token 换设备 token）、projects/sessions、结构化消息分页、snapshot +
+    SSE（snapshot/update + seq id + 15s 心跳 + 重连总收完整 snapshot）、图片字节、
+    suggest/history、消息发送（文本+base64 图片，413/400/502）、动作代理
+    （stop/continue/review/execute/status/approve/deny/answer/bgkill/q*）、queue/bglog、
+    enter/resume；`viewer/server.py` 在 cookie/OTP 之前分派 `/api/`；
+    `viewer/test_api.py` 20 条测试，viewer 总测试 410 pass、ruff 通过。
+  - `client/PiKit`：无第三方依赖的 Swift Package（模型/容错解码、REST+SSE 客户端与
+    指数退避重连、Keychain/File token store、ServerConfigStore、磁盘 SessionCache、
+    5s 档时长格式化），`swift test` 62 pass。
+  - `client/Apps/Shared` + `client/project.yml`：SwiftUI Multiplatform iOS 17+/macOS 14+
+    共享代码（配对/项目/会话、虚拟化 transcript + SSE 流式增量 + Markdown/代码/工具/
+    图片、运行态栏 5s ticker/点阵 busy、approval/ask/queue/todos/bg/subagent/workflow
+    卡片、输入区 IME/图片压缩上传/斜杠候选/历史召回、设置主题/语言/字号/thinking）。
+  - 反向隧道保留：VPS nginx `eink-edge.conf` 增加 `/api/`（`proxy_buffering off`、
+    `proxy_read_timeout 3600s`、gzip off），公网 `/api/v1/health`、配对、snapshot、
+    SSE 实测可用；配置快照存 `~/Library/Application Support/pi-eink-tls/conf/eink-edge.vps.conf`。
+  - 文档：`docs/NATIVE_API_V1.md`、`docs/NATIVE_CLIENT_PLAN.md`（并行 agent 工期重估）、
+    README「Native client」章节。
+
 - **手机端 pi-subagents 异步 run 状态**：
   - viewer 读取 `$TMPDIR/pi-subagents-*/async-subagent-runs/*/status.json`（支持
     `PI_SUBAGENTS_TEMP_ROOT`），按 `sessionId == 当前父会话文件` 过滤并缓存

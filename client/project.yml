@@ -1,0 +1,121 @@
+name: PiApp
+
+options:
+  bundleIdPrefix: com.wangke.pi
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: zh-Hans
+  groupSortPosition: top
+
+packages:
+  PiKit:
+    path: PiKit
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  PiApp-iOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Apps/Shared
+      - path: Apps/iOS/Assets.xcassets
+        buildPhase: resources
+    info:
+      path: Apps/iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Pi
+        CFBundleName: Pi
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSPhotoLibraryUsageDescription: 需要访问相册以选择要发送给 pi 的图片。
+        NSCameraUsageDescription: 需要访问相机以拍摄要发送给 pi 的照片。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wangke.pi.app
+        PRODUCT_NAME: PiApp
+        DEVELOPMENT_TEAM: MT6W7TB9G7
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_PREVIEWS: YES
+    dependencies:
+      - package: PiKit
+        product: PiKit
+
+  PiApp-macOS:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Apps/Shared
+      - path: Apps/macOS/Assets.xcassets
+        buildPhase: resources
+    info:
+      path: Apps/macOS/Info.plist
+      properties:
+        CFBundleDisplayName: Pi
+        CFBundleName: Pi
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "14.0"
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wangke.pi.app.mac
+        PRODUCT_NAME: PiApp
+        DEVELOPMENT_TEAM: MT6W7TB9G7
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        COMBINE_HIDPI_IMAGES: YES
+    dependencies:
+      - package: PiKit
+        product: PiKit
+
+schemes:
+  PiApp-iOS:
+    build:
+      targets:
+        PiApp-iOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+
+  PiApp-macOS:
+    build:
+      targets:
+        PiApp-macOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release

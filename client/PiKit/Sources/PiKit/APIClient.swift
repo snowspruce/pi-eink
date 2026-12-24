@@ -1,0 +1,652 @@
+import Foundation
+
+public struct APIError: Error, Sendable, Equatable, LocalizedError, CustomStringConvertible {
+    public enum Kind: String, Sendable, Equatable {
+        case http
+        case transport
+        case decoding
+        case encoding
+        case invalidURL
+        case invalidResponse
+    }
+
+    public let kind: Kind
+    public let statusCode: Int?
+    public let message: String
+    /// The server's `error` field or error code when present (e.g. `invalid_token`).
+    public let code: String?
+    public let body: String?
+
+    public init(
+        kind: Kind = .http,
+        statusCode: Int? = nil,
+        message: String,
+        code: String? = nil,
+        body: String? = nil
+    ) {
+        self.kind = kind
+        self.statusCode = statusCode
+        self.message = message
+        self.code = code
+        self.body = body
+    }
+
+    public var errorDescription: String? { message }
+
+    public var description: String {
+        if let statusCode {
+            return "HTTP \(statusCode): \(message)"
+        }
+        return "\(kind.rawValue): \(message)"
+    }
+
+    public var isUnauthorized: Bool {
+        statusCode == 401 || statusCode == 403
+    }
+}
+
+/// Native API v1 client for the pi-eink `/api/v1` contract.
+public final class APIClient: @unchecked Sendable {
+    public let baseURL: URL
+    public let tokenStore: TokenStore
+    public let urlSession: URLSession
+    public let retryPolicy: SSERetryPolicy
+
+    public init(
+        baseURL: URL,
+        tokenStore: TokenStore,
+        urlSession: URLSession = .shared,
+        retryPolicy: SSERetryPolicy = .default
+    ) {
+        self.baseURL = baseURL
+        self.tokenStore = tokenStore
+        self.urlSession = urlSession
+        self.retryPolicy = retryPolicy
+    }
+
+    public convenience init(
+        config: ServerConfig,
+        tokenStore: TokenStore,
+        urlSession: URLSession = .shared,
+        retryPolicy: SSERetryPolicy = .default
+    ) {
+        self.init(
+            baseURL: config.baseURL,
+            tokenStore: tokenStore,
+            urlSession: urlSession,
+            retryPolicy: retryPolicy
+        )
+    }
+
+    // MARK: - Auth / health
+
+    public func health() async throws -> HealthResponse {
+        let request = try makeRequest(method: "GET", path: "health", requiresAuth: false)
+        return try await perform(request, as: HealthResponse.self)
+    }
+
+    public func pair(token: String, name: String) async throws -> PairResponse {
+        let body = try encodeBody(PairRequest(token: token, name: name))
+        let request = try makeRequest(
+            method: "POST",
+            path: "pair",
+            body: body,
+            contentType: "application/json",
+            requiresAuth: false
+        )
+        let response = try await perform(request, as: PairResponse.self)
+        if !response.deviceToken.isEmpty {
+            try tokenStore.saveToken(response.deviceToken)
+        }
+        return response
+    }
+
+    public func me() async throws -> MeResponse {
+        let request = try makeRequest(method: "GET", path: "me")
+        return try await perform(request, as: MeResponse.self)
+    }
+
+    // MARK: - Projects / sessions
+
+    public func projects() async throws -> [Project] {
+        let request = try makeRequest(method: "GET", path: "projects")
+        let response = try await perform(request, as: ProjectsResponse.self)
+        return response.projects
+    }
+
+    public func sessions(project: String) async throws -> [SessionSummary] {
+        let request = try makeRequest(
+            method: "GET",
+            path: "sessions",
+            query: [URLQueryItem(name: "project", value: project)]
+        )
+        let response = try await perform(request, as: SessionsResponse.self)
+        return response.sessions
+    }
+
+    public func snapshot(sessionId: String, limit: Int = 50) async throws -> SessionSnapshot {
+        let request = try makeRequest(
+            method: "GET",
+            path: "sessions/\(sessionId)/snapshot",
+            query: [URLQueryItem(name: "limit", value: String(limit))]
+        )
+        return try await perform(request, as: SessionSnapshot.self)
+    }
+
+    public func messages(sessionId: String, before: String? = nil, limit: Int = 50) async throws -> MessagePage {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before, !before.isEmpty {
+            query.append(URLQueryItem(name: "before", value: before))
+        }
+        let request = try makeRequest(
+            method: "GET",
+            path: "sessions/\(sessionId)/messages",
+            query: query
+        )
+        return try await perform(request, as: MessagePage.self)
+    }
+
+    public func sendMessage(
+        sessionId: String,
+        text: String,
+        imageBase64: String? = nil,
+        mime: String? = nil
+    ) async throws -> ActionResult {
+        let body = try encodeBody(SendMessageRequest(text: text, image: imageBase64, mime: mime))
+        let request = try makeRequest(
+            method: "POST",
+            path: "sessions/\(sessionId)/messages",
+            body: body,
+            contentType: "application/json"
+        )
+        return try await performActionResult(request)
+    }
+
+    public func action(sessionId: String, action: String, payload: ActionPayload? = nil) async throws -> ActionResult {
+        var body: Data?
+        if let payload {
+            body = try encodeBody(payload)
+        }
+        let request = try makeRequest(
+            method: "POST",
+            path: "sessions/\(sessionId)/actions/\(action)",
+            body: body,
+            contentType: body == nil ? nil : "application/json"
+        )
+        return try await performActionResult(request)
+    }
+
+    public func queue(sessionId: String) async throws -> Queue {
+        let request = try makeRequest(method: "GET", path: "sessions/\(sessionId)/queue")
+        return try await perform(request, as: Queue.self)
+    }
+
+    public func bgLog(sessionId: String, id: String, max: Int = 8000) async throws -> BgLog {
+        let request = try makeRequest(
+            method: "GET",
+            path: "sessions/\(sessionId)/bglog",
+            query: [
+                URLQueryItem(name: "id", value: id),
+                URLQueryItem(name: "max", value: String(max)),
+            ]
+        )
+        return try await perform(request, as: BgLog.self)
+    }
+
+    public func suggest(sessionId: String, q: String) async throws -> [Suggestion] {
+        let request = try makeRequest(
+            method: "GET",
+            path: "sessions/\(sessionId)/suggest",
+            query: [URLQueryItem(name: "q", value: q)]
+        )
+        let response = try await perform(request, as: SuggestionsResponse.self)
+        return response.items
+    }
+
+    public func history(sessionId: String) async throws -> History {
+        let request = try makeRequest(method: "GET", path: "sessions/\(sessionId)/history")
+        return try await perform(request, as: History.self)
+    }
+
+    public func imageData(sessionId: String, entryId: String, blockIndex: Int) async throws -> ImageData {
+        let request = try makeRequest(
+            method: "GET",
+            path: "sessions/\(sessionId)/images/\(entryId)/\(blockIndex)",
+            accept: "image/*, */*"
+        )
+        let (data, response) = try await execute(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw Self.error(status: http.statusCode, data: data)
+        }
+        let mime = Self.normalizedMimeType(http.value(forHTTPHeaderField: "Content-Type"))
+            ?? "application/octet-stream"
+        return ImageData(data: data, mimeType: mime)
+    }
+
+    public func enterProject(path: String) async throws -> ActionResult {
+        let body = try encodeBody(EnterProjectRequest(path: path))
+        let request = try makeRequest(
+            method: "POST",
+            path: "projects/enter",
+            body: body,
+            contentType: "application/json"
+        )
+        return try await performActionResult(request)
+    }
+
+    public func resumeSession(sessionId: String) async throws -> ActionResult {
+        let request = try makeRequest(method: "POST", path: "sessions/\(sessionId)/resume")
+        return try await performActionResult(request)
+    }
+
+    // MARK: - SSE
+
+    public func events(sessionId: String, lastEventId: String? = nil) -> AsyncThrowingStream<SessionEvent, Error> {
+        let apiBase = Self.normalizeBaseURL(baseURL)
+        let urlSession = self.urlSession
+        let tokenStore = self.tokenStore
+        let retryPolicy = self.retryPolicy
+        return AsyncThrowingStream<SessionEvent, Error> { continuation in
+            let task = Task {
+                await Self.runEventStream(
+                    apiBase: apiBase,
+                    urlSession: urlSession,
+                    tokenStore: tokenStore,
+                    retryPolicy: retryPolicy,
+                    sessionId: sessionId,
+                    initialLastEventId: lastEventId,
+                    continuation: continuation
+                )
+            }
+            continuation.onTermination = { @Sendable _ in
+                task.cancel()
+            }
+        }
+    }
+
+    // MARK: - Request plumbing
+
+    private func makeRequest(
+        method: String,
+        path: String,
+        query: [URLQueryItem] = [],
+        body: Data? = nil,
+        contentType: String? = nil,
+        requiresAuth: Bool = true,
+        accept: String = "application/json"
+    ) throws -> URLRequest {
+        let url = try makeURL(path: path, query: query)
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = body
+            if let contentType {
+                request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            }
+        }
+        if requiresAuth, let token = try tokenStore.loadToken(), !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private func makeURL(path: String, query: [URLQueryItem]) throws -> URL {
+        var url = Self.normalizeBaseURL(baseURL)
+        for component in path.split(separator: "/", omittingEmptySubsequences: true) {
+            url.appendPathComponent(String(component))
+        }
+        if !query.isEmpty {
+            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+                throw APIError(kind: .invalidURL, message: "Invalid URL: \(url.absoluteString)")
+            }
+            components.queryItems = query
+            guard let built = components.url else {
+                throw APIError(kind: .invalidURL, message: "Invalid URL: \(url.absoluteString)")
+            }
+            url = built
+        }
+        return url
+    }
+
+    private static func normalizeBaseURL(_ url: URL) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        var path = components.path
+        while path.hasSuffix("/") {
+            path.removeLast()
+        }
+        if !path.hasSuffix("/api/v1") {
+            path += "/api/v1"
+        }
+        components.path = path
+        components.query = nil
+        components.fragment = nil
+        return components.url ?? url
+    }
+
+    private func encodeBody<T: Encodable>(_ value: T) throws -> Data {
+        do {
+            return try JSONEncoder().encode(value)
+        } catch {
+            throw APIError(kind: .encoding, message: "Failed to encode \(T.self): \(error)")
+        }
+    }
+
+    private func execute(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await urlSession.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch let error as APIError {
+            throw error
+        } catch {
+            throw APIError(kind: .transport, message: error.localizedDescription)
+        }
+    }
+
+    private func perform<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
+        let (data, response) = try await execute(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw Self.error(status: http.statusCode, data: data)
+        }
+        return try decode(type, from: data, status: http.statusCode)
+    }
+
+    private func performActionResult(_ request: URLRequest) async throws -> ActionResult {
+        let (data, response) = try await execute(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw Self.error(status: http.statusCode, data: data)
+        }
+        if data.isEmpty {
+            return ActionResult(ok: true, msg: "")
+        }
+        return try decode(ActionResult.self, from: data, status: http.statusCode)
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data, status: Int) throws -> T {
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            throw APIError(
+                kind: .decoding,
+                statusCode: status,
+                message: "Failed to decode \(T.self): \(error)"
+            )
+        }
+    }
+
+    private static func normalizedMimeType(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let first = raw.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        let trimmed = first.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func error(status: Int, data: Data?) -> APIError {
+        var message: String?
+        var code: String?
+        if let data, !data.isEmpty {
+            if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if let raw = object["msg"] as? String, !raw.isEmpty {
+                    message = raw
+                }
+                if let raw = object["error"] as? String, !raw.isEmpty {
+                    code = raw
+                    if message == nil { message = raw }
+                }
+                if message == nil, let raw = object["message"] as? String, !raw.isEmpty {
+                    message = raw
+                }
+                if code == nil, let raw = object["code"] as? String, !raw.isEmpty {
+                    code = raw
+                }
+            }
+            if message == nil {
+                let raw = String(data: data, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let raw, !raw.isEmpty {
+                    message = String(raw.prefix(300))
+                }
+            }
+        }
+        let finalMessage = message ?? HTTPURLResponse.localizedString(forStatusCode: status)
+        let bodyText = data.flatMap { String(data: $0, encoding: .utf8) }.map { String($0.prefix(512)) }
+        return APIError(kind: .http, statusCode: status, message: finalMessage, code: code, body: bodyText)
+    }
+
+    // MARK: - SSE stream runner
+
+    private static func runEventStream(
+        apiBase: URL,
+        urlSession: URLSession,
+        tokenStore: TokenStore,
+        retryPolicy: SSERetryPolicy,
+        sessionId: String,
+        initialLastEventId: String?,
+        continuation: AsyncThrowingStream<SessionEvent, Error>.Continuation
+    ) async {
+        var lastId = initialLastEventId
+        var attempt = 0
+        while !Task.isCancelled {
+            var receivedAny = false
+            do {
+                let token = try tokenStore.loadToken()
+                let request = try makeEventRequest(
+                    apiBase: apiBase,
+                    token: token,
+                    sessionId: sessionId,
+                    lastEventId: lastId
+                )
+                let (bytes, response) = try await urlSession.bytes(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    let data = try await collectErrorBody(from: bytes)
+                    throw Self.error(status: http.statusCode, data: data)
+                }
+                var parser = SSEParser(lastEventId: lastId)
+                // URLSession.AsyncBytes.lines drops empty lines, but SSE dispatches on
+                // the blank line, so frame lines from raw bytes instead.
+                var lineBytes: [UInt8] = []
+                var pendingCR = false
+                func flushLine() throws {
+                    let line = String(decoding: lineBytes, as: UTF8.self)
+                    lineBytes.removeAll(keepingCapacity: true)
+                    guard let raw = parser.consume(line: line) else { return }
+                    if let parserId = parser.lastEventId, !parserId.isEmpty {
+                        lastId = parserId
+                    }
+                    if let event = try Self.decodeEvent(raw) {
+                        if let id = event.id, !id.isEmpty {
+                            lastId = id
+                        }
+                        receivedAny = true
+                        continuation.yield(event)
+                    }
+                }
+                for try await byte in bytes {
+                    if Task.isCancelled { break }
+                    if pendingCR {
+                        pendingCR = false
+                        if byte == 0x0A { continue }
+                    }
+                    switch byte {
+                    case 0x0D: // \r
+                        try flushLine()
+                        pendingCR = true
+                    case 0x0A: // \n
+                        try flushLine()
+                    default:
+                        lineBytes.append(byte)
+                    }
+                }
+                if Task.isCancelled { break }
+            } catch is CancellationError {
+                break
+            } catch let error as TokenStoreError {
+                continuation.finish(throwing: error)
+                return
+            } catch let error as APIError {
+                if Task.isCancelled { break }
+                switch error.kind {
+                case .decoding, .encoding, .invalidURL, .invalidResponse:
+                    continuation.finish(throwing: error)
+                    return
+                case .http:
+                    if let status = error.statusCode,
+                       (400..<500).contains(status),
+                       status != 408,
+                       status != 429 {
+                        continuation.finish(throwing: error)
+                        return
+                    }
+                case .transport:
+                    break
+                }
+            } catch {
+                if Task.isCancelled { break }
+            }
+
+            if Task.isCancelled { break }
+            if receivedAny {
+                attempt = 0
+            }
+            let delay = retryPolicy.delay(forAttempt: attempt)
+            attempt += 1
+            if delay > 0 {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                } catch {
+                    break
+                }
+            }
+        }
+        continuation.finish()
+    }
+
+    private static func makeEventRequest(
+        apiBase: URL,
+        token: String?,
+        sessionId: String,
+        lastEventId: String?
+    ) throws -> URLRequest {
+        var url = apiBase
+        for component in "sessions/\(sessionId)/events".split(separator: "/", omittingEmptySubsequences: true) {
+            url.appendPathComponent(String(component))
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 120
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        if let token, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let lastEventId, !lastEventId.isEmpty {
+            request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID")
+        }
+        return request
+    }
+
+    private static func collectErrorBody(from bytes: URLSession.AsyncBytes) async throws -> Data {
+        var data = Data()
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count >= 65_536 {
+                break
+            }
+        }
+        return data
+    }
+
+    private static func decodeEvent(_ raw: SSERawEvent) throws -> SessionEvent? {
+        let name = raw.event.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let kind: SessionEvent.Kind
+        switch name {
+        case "snapshot":
+            kind = .snapshot
+        case "update":
+            kind = .update
+        default:
+            return nil
+        }
+        let trimmedData = raw.data.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedData.isEmpty else { return nil }
+        do {
+            let snapshot = try JSONDecoder().decode(SessionSnapshot.self, from: Data(raw.data.utf8))
+            return SessionEvent(kind: kind, event: raw.event, id: raw.id, data: raw.data, snapshot: snapshot)
+        } catch {
+            throw APIError(kind: .decoding, message: "Failed to decode SSE \(raw.event): \(error)")
+        }
+    }
+}
+
+// MARK: - Private request/response envelopes
+
+private struct PairRequest: Encodable {
+    let token: String
+    let name: String
+}
+
+private struct SendMessageRequest: Encodable {
+    let text: String
+    let image: String?
+    let mime: String?
+}
+
+private struct EnterProjectRequest: Encodable {
+    let path: String
+}
+
+private struct ProjectsResponse: Decodable {
+    let projects: [Project]
+
+    private enum CodingKeys: String, CodingKey {
+        case projects
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.projects = container.lossyArray(Project.self, forKey: .projects)
+    }
+}
+
+private struct SessionsResponse: Decodable {
+    let sessions: [SessionSummary]
+
+    private enum CodingKeys: String, CodingKey {
+        case sessions
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessions = container.lossyArray(SessionSummary.self, forKey: .sessions)
+    }
+}
+
+private struct SuggestionsResponse: Decodable {
+    let items: [Suggestion]
+
+    private enum CodingKeys: String, CodingKey {
+        case items
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.items = container.lossyArray(Suggestion.self, forKey: .items)
+    }
+}

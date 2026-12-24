@@ -1,0 +1,343 @@
+import SwiftUI
+import PiKit
+
+private struct ScrollBottomPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Applies scroll tracking on iOS 18 / macOS 15+, where scroll phase and geometry are
+/// available. On older systems the transcript falls back to preference-based tracking.
+private struct ScrollFollowModifier: ViewModifier {
+    @Binding var distanceFromBottom: CGFloat
+    @Binding var userScrolling: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content
+                .onScrollPhaseChange { _, newPhase in
+                    let user = newPhase == .tracking || newPhase == .interacting || newPhase == .decelerating
+                    if userScrolling != user {
+                        userScrolling = user
+                    }
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
+                    let value = geometry.contentSize.height - visibleBottom
+                    return value.isFinite ? value : 0
+                } action: { _, newValue in
+                    let clamped = max(-48, newValue)
+                    if abs(distanceFromBottom - clamped) > 0.5 {
+                        distanceFromBottom = clamped
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+struct TranscriptScrollView: View {
+    @ObservedObject var vm: SessionViewModel
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    @State private var isFollowing = true
+    @State private var userScrolling = false
+    @State private var distanceFromBottom: CGFloat = .greatestFiniteMagnitude
+    @State private var unreadWhileAway = false
+    @State private var lastSeenTailId: String?
+    @State private var modernScrollAPI = false
+
+    private let bottomID = "pi.transcript.bottom"
+
+    init(vm: SessionViewModel) {
+        self.vm = vm
+        if #available(iOS 18.0, macOS 15.0, *) {
+            _modernScrollAPI = State(initialValue: true)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { outer in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if vm.hasMoreHistory && !vm.messages.isEmpty {
+                            loadOlderRow(proxy: proxy)
+                        }
+                        if vm.messages.isEmpty {
+                            emptyOrLoadingState
+                        } else {
+                            ForEach(vm.messages) { message in
+                                MessageRow(
+                                    message: message,
+                                    sessionId: vm.sessionId,
+                                    showThinking: settings.showThinking,
+                                    scale: CGFloat(settings.fontScale)
+                                )
+                                .equatable()
+                                .id(message.id)
+                            }
+                        }
+                        RuntimeCardsSection(vm: vm)
+                        askCardsSection
+                        approvalCardSection
+                        bottomAnchor
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .coordinateSpace(name: "pi.transcript")
+                .scrollDismissesKeyboard(.interactively)
+                .modifier(
+                    ScrollFollowModifier(
+                        distanceFromBottom: $distanceFromBottom,
+                        userScrolling: $userScrolling
+                    )
+                )
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 10)
+                        .onChanged { _ in
+                            if !modernScrollAPI && !userScrolling {
+                                userScrolling = true
+                            }
+                        }
+                        .onEnded { _ in
+                            if !modernScrollAPI && userScrolling {
+                                userScrolling = false
+                            }
+                        }
+                )
+                .onChange(of: distanceFromBottom) { _, newValue in
+                    handleDistance(newValue, proxy: proxy)
+                }
+                .onChange(of: userScrolling) { _, scrolling in
+                    if !scrolling {
+                        handleScrollEnded()
+                    }
+                }
+                .onChange(of: vm.messages.last) { _, newLast in
+                    if isFollowing && !userScrolling {
+                        proxy.scrollTo(bottomID, anchor: .bottom)
+                    } else if !isFollowing, let newLast, newLast.id != lastSeenTailId {
+                        unreadWhileAway = true
+                    }
+                    lastSeenTailId = newLast?.id
+                }
+                .onChange(of: vm.cards.approval?.id) { _, _ in
+                    cardsChanged(proxy: proxy)
+                }
+                .onChange(of: vm.cards.ask.count) { _, _ in
+                    cardsChanged(proxy: proxy)
+                }
+                .onPreferenceChange(ScrollBottomPreferenceKey.self) { bottomY in
+                    guard !modernScrollAPI else { return }
+                    let viewport = outer.size.height
+                    guard viewport > 0 else { return }
+                    let distance = bottomY - viewport
+                    let clamped = max(-48, distance.isFinite ? distance : 0)
+                    if abs(distanceFromBottom - clamped) > 0.5 {
+                        distanceFromBottom = clamped
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !isFollowing && !vm.messages.isEmpty {
+                        jumpToBottomButton(proxy: proxy)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Rows
+
+    @ViewBuilder
+    private var askCardsSection: some View {
+        if !vm.cards.ask.isEmpty {
+            VStack(spacing: 8) {
+                ForEach(vm.cards.ask) { card in
+                    AskCardView(
+                        card: card,
+                        isBusy: vm.busyAction != nil,
+                        isSubmitting: vm.busyAction == "answer:\(card.toolCallId)",
+                        onSubmit: { answers in
+                            let toolCallId = card.toolCallId
+                            Task { await vm.submitAsk(toolCallId: toolCallId, answers: answers) }
+                        },
+                        onCancel: {
+                            let toolCallId = card.toolCallId
+                            Task { await vm.cancelAsk(toolCallId: toolCallId) }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var approvalCardSection: some View {
+        if let approval = vm.cards.approval {
+            ApprovalCardView(
+                card: approval,
+                isBusy: vm.busyAction != nil,
+                onApprove: { Task { await vm.performAction("approve") } },
+                onDeny: { Task { await vm.performAction("deny") } }
+            )
+        }
+    }
+
+    private var bottomAnchor: some View {
+        Color.clear
+            .frame(height: 1)
+            .id(bottomID)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: ScrollBottomPreferenceKey.self,
+                        value: geo.frame(in: .named("pi.transcript")).maxY
+                    )
+                }
+            )
+    }
+
+    private func loadOlderRow(proxy: ScrollViewProxy) -> some View {
+        HStack {
+            Spacer(minLength: 0)
+            if vm.isLoadingOlder {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(settings.t("transcript.loadingOlder"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 44)
+            } else {
+                Button {
+                    let anchor = vm.messages.first?.id
+                    Task {
+                        await vm.loadOlder()
+                        if let anchor {
+                            proxy.scrollTo(anchor, anchor: .top)
+                        }
+                    }
+                } label: {
+                    Label(settings.t("transcript.loadOlder"), systemImage: "arrow.up.circle")
+                        .font(.caption.weight(.medium))
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 8)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(settings.t("transcript.loadOlder"))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var emptyOrLoadingState: some View {
+        if vm.isLoading {
+            LoadingStateView(text: settings.t("session.loading"))
+                .padding(.top, 50)
+        } else if let message = vm.errorMessage {
+            ErrorStateView(
+                message: message,
+                retryTitle: settings.t("common.retry")
+            ) {
+                Task { await vm.retry() }
+            }
+            .padding(.top, 32)
+        } else {
+            EmptyStateView(
+                icon: "text.bubble",
+                title: settings.t("session.empty.title"),
+                message: settings.t("session.empty.message")
+            )
+            .padding(.top, 50)
+        }
+    }
+
+    private func jumpToBottomButton(proxy: ScrollViewProxy) -> some View {
+        Button {
+            unreadWhileAway = false
+            setFollowing(true)
+            proxy.scrollTo(bottomID, anchor: .bottom)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+                Text(unreadWhileAway ? settings.t("transcript.newMessages") : settings.t("transcript.jumpBottom"))
+                    .font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(.regularMaterial)
+            .clipShape(Capsule())
+            .shadow(color: Color.black.opacity(0.2), radius: 6, x: 0, y: 2)
+            .padding(.trailing, 12)
+            .padding(.bottom, 10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(settings.t("transcript.jumpBottom"))
+    }
+
+    // MARK: - Follow logic
+
+    private func cardsChanged(proxy: ScrollViewProxy) {
+        if isFollowing && !userScrolling {
+            proxy.scrollTo(bottomID, anchor: .bottom)
+        } else if !isFollowing {
+            unreadWhileAway = true
+        }
+    }
+
+    private func handleDistance(_ value: CGFloat, proxy: ScrollViewProxy) {
+        if modernScrollAPI {
+            if userScrolling {
+                if value <= 60 {
+                    setFollowing(true)
+                } else if isFollowing {
+                    setFollowing(false)
+                }
+            } else if isFollowing {
+                // Content grew while we were pinned (streaming, images, new messages):
+                // re-pin without fighting a user drag.
+                if value > 30 {
+                    proxy.scrollTo(bottomID, anchor: .bottom)
+                }
+            } else if value <= 60 {
+                setFollowing(true)
+            }
+        } else {
+            if value <= 80 {
+                setFollowing(true)
+            } else if userScrolling {
+                setFollowing(false)
+            }
+        }
+    }
+
+    private func handleScrollEnded() {
+        if distanceFromBottom <= 80 {
+            setFollowing(true)
+        } else if isFollowing {
+            setFollowing(false)
+        }
+    }
+
+    private func setFollowing(_ following: Bool) {
+        if isFollowing != following {
+            isFollowing = following
+        }
+        if following && unreadWhileAway {
+            unreadWhileAway = false
+        }
+    }
+}

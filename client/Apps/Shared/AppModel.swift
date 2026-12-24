@@ -1,0 +1,211 @@
+import Foundation
+import SwiftUI
+import PiKit
+
+/// Keychain-backed token store with a file fallback for environments where Keychain
+/// access is unavailable (for example unsigned local macOS builds).
+final class ResilientTokenStore: TokenStore, @unchecked Sendable {
+    private let keychain: KeychainTokenStore
+    private let fallback: FileTokenStore
+
+    init(
+        service: String = "pi-eink",
+        account: String = "device-token",
+        fallback: FileTokenStore = FileTokenStore(fileURL: FileTokenStore.defaultFileURL())
+    ) {
+        self.keychain = KeychainTokenStore(service: service, account: account)
+        self.fallback = fallback
+    }
+
+    func loadToken() throws -> String? {
+        if let token = try? keychain.loadToken(), !token.isEmpty {
+            return token
+        }
+        return try fallback.loadToken()
+    }
+
+    func saveToken(_ token: String) throws {
+        do {
+            try keychain.saveToken(token)
+            try? fallback.deleteToken()
+        } catch {
+            try fallback.saveToken(token)
+        }
+    }
+
+    func deleteToken() throws {
+        try? keychain.deleteToken()
+        try fallback.deleteToken()
+    }
+}
+
+enum PairError: Error {
+    case invalidServer
+    case emptyToken
+    case emptyResponse
+    case server(APIError)
+    case storage(String)
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let defaultServerString = "https://eink.blueberry.cafe"
+
+    private static let lastServerKey = "pi.lastServerURL"
+
+    @Published private(set) var isPaired: Bool
+    @Published private(set) var serverURL: URL
+    @Published private(set) var deviceName: String
+    @Published private(set) var deviceId: String?
+    @Published private(set) var lastServerString: String
+    @Published private(set) var sessionGeneration = 0
+
+    let settings: AppSettings
+    let tokenStore: TokenStore
+    let configStore: ServerConfigStore
+    let cache: SessionCache
+    private(set) var api: APIClient
+
+    static var defaultDeviceName: String {
+        #if os(iOS)
+        return "iPhone"
+        #else
+        return "Mac"
+        #endif
+    }
+
+    init(
+        settings: AppSettings,
+        tokenStore: TokenStore? = nil,
+        configStore: ServerConfigStore? = nil,
+        cache: SessionCache? = nil
+    ) {
+        self.settings = settings
+        let resolvedTokenStore = tokenStore ?? ResilientTokenStore()
+        let resolvedConfigStore = configStore ?? ServerConfigStore.defaultStore()
+        let resolvedCache = cache ?? SessionCache()
+        self.tokenStore = resolvedTokenStore
+        self.configStore = resolvedConfigStore
+        self.cache = resolvedCache
+
+        let storedConfig = try? resolvedConfigStore.load()
+        let persistedServerString = UserDefaults.standard.string(forKey: Self.lastServerKey) ?? ""
+        let resolvedURL = storedConfig?.baseURL
+            ?? AppModel.normalizeServerURL(persistedServerString)
+            ?? URL(string: Self.defaultServerString)!
+        let token = (try? resolvedTokenStore.loadToken()) ?? nil
+        let paired = !(token ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        self.serverURL = resolvedURL
+        self.lastServerString = persistedServerString.isEmpty ? resolvedURL.absoluteString : persistedServerString
+        self.deviceName = storedConfig?.deviceName ?? AppModel.defaultDeviceName
+        self.deviceId = storedConfig?.deviceId
+        self.isPaired = paired
+        self.api = APIClient(baseURL: resolvedURL, tokenStore: resolvedTokenStore)
+    }
+
+    /// Accepts `host`, `http://host:port`, `https://host/` or a URL already ending in
+    /// `/api/v1` and returns the normalized base URL without trailing slash or API path.
+    nonisolated static func normalizeServerURL(_ raw: String) -> URL? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if !text.contains("://") {
+            text = "https://" + text
+        }
+        guard var components = URLComponents(string: text) else { return nil }
+        guard let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        guard let host = components.host, !host.isEmpty else { return nil }
+        components.query = nil
+        components.fragment = nil
+        var path = components.path
+        while path.hasSuffix("/") {
+            path.removeLast()
+        }
+        if path.hasSuffix("/api/v1") {
+            path = String(path.dropLast("/api/v1".count))
+        }
+        components.path = path
+        return components.url
+    }
+
+    func pair(serverInput: String, masterToken: String, deviceName rawName: String) async throws {
+        guard let url = AppModel.normalizeServerURL(serverInput) else {
+            throw PairError.invalidServer
+        }
+        let master = masterToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !master.isEmpty else { throw PairError.emptyToken }
+        let trimmedName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = trimmedName.isEmpty ? AppModel.defaultDeviceName : trimmedName
+
+        let client = APIClient(baseURL: url, tokenStore: tokenStore)
+        let response: PairResponse
+        do {
+            response = try await client.pair(token: master, name: finalName)
+        } catch let error as APIError {
+            throw PairError.server(error)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw PairError.server(APIError(kind: .transport, message: error.localizedDescription))
+        }
+        guard !response.deviceToken.isEmpty else { throw PairError.emptyResponse }
+        do {
+            try configStore.save(ServerConfig(baseURL: url, deviceName: finalName, deviceId: response.deviceId))
+        } catch {
+            throw PairError.storage(error.localizedDescription)
+        }
+        UserDefaults.standard.set(serverInput.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Self.lastServerKey)
+        lastServerString = serverInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        api = client
+        serverURL = url
+        deviceName = finalName
+        deviceId = response.deviceId
+        isPaired = true
+        sessionGeneration += 1
+    }
+
+    func describePairError(_ error: Error) -> String {
+        if let pairError = error as? PairError {
+            switch pairError {
+            case .invalidServer:
+                return settings.t("pair.error.invalidServer")
+            case .emptyToken:
+                return settings.t("pair.error.emptyToken")
+            case .emptyResponse:
+                return settings.t("pair.error.emptyResponse")
+            case .storage(let message):
+                return "\(settings.t("pair.error.storage")): \(message)"
+            case .server(let apiError):
+                if apiError.statusCode == 403 || apiError.code == "invalid_token" {
+                    return settings.t("pair.error.invalidToken")
+                }
+                if apiError.statusCode == 404 {
+                    return settings.t("pair.error.notFound")
+                }
+                if apiError.kind == .transport {
+                    return "\(settings.t("pair.error.network")): \(apiError.message)"
+                }
+                if apiError.kind == .decoding || apiError.kind == .invalidResponse {
+                    return settings.t("pair.error.notFound")
+                }
+                return "HTTP \(apiError.statusCode ?? 0): \(apiError.message)"
+            }
+        }
+        if error is CancellationError { return settings.t("error.cancelled") }
+        return error.localizedDescription
+    }
+
+    func logout() {
+        let previous = serverURL.absoluteString
+        try? tokenStore.deleteToken()
+        try? configStore.clear()
+        UserDefaults.standard.set(previous, forKey: Self.lastServerKey)
+        lastServerString = previous
+        deviceId = nil
+        api = APIClient(baseURL: serverURL, tokenStore: tokenStore)
+        isPaired = false
+        sessionGeneration += 1
+    }
+}

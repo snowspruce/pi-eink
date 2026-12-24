@@ -1,0 +1,236 @@
+import SwiftUI
+import PiKit
+
+struct SessionView: View {
+    let sessionId: String
+    let initialTitle: String
+
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appScale) private var scale
+
+    @StateObject private var vm: SessionViewModel
+    @State private var showSettings = false
+    @State private var showQueue = false
+
+    init(
+        sessionId: String,
+        initialTitle: String,
+        api: APIClient,
+        cache: SessionCache,
+        settings: AppSettings
+    ) {
+        self.sessionId = sessionId
+        self.initialTitle = initialTitle
+        _vm = StateObject(
+            wrappedValue: SessionViewModel(
+                sessionId: sessionId,
+                api: api,
+                cache: cache,
+                settings: settings
+            )
+        )
+    }
+
+    var body: some View {
+        TranscriptScrollView(vm: vm)
+            .environmentObject(vm.imageLoader)
+            .background(Color.piBackground.ignoresSafeArea())
+            .navigationTitle(titleText)
+            .toolbar { toolbarContent }
+            .safeAreaInset(edge: .top, spacing: 0) { topBanner }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
+            .task { await vm.start() }
+            .onDisappear { vm.stop() }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    vm.handleForeground()
+                }
+            }
+            .sheet(isPresented: $showQueue) {
+                QueueSheet(vm: vm)
+                    .environmentObject(settings)
+                    .sheetSizing(minWidth: 460, minHeight: 520)
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+                    .environmentObject(app)
+                    .environmentObject(settings)
+                    .sheetSizing()
+            }
+            .toastOverlay($vm.toast)
+    }
+
+    private var titleText: String {
+        let liveTitle = vm.sessionInfo.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !liveTitle.isEmpty { return liveTitle }
+        let initial = initialTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !initial.isEmpty { return initial }
+        return settings.t("session.titleFallback")
+    }
+
+    private var queueBadgeCount: Int {
+        max(vm.queue.count, max(vm.sessionInfo.queued, vm.cards.queue.count))
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            HStack(spacing: 14) {
+                Button {
+                    showQueue = true
+                } label: {
+                    Image(systemName: "list.bullet.rectangle")
+                        .overlay(alignment: .topTrailing) {
+                            if queueBadgeCount > 0 {
+                                Text("\(min(queueBadgeCount, 99))")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 3)
+                                    .padding(.vertical, 1)
+                                    .background(Color.orange)
+                                    .clipShape(Capsule())
+                                    .offset(x: 8, y: -6)
+                            }
+                        }
+                }
+                .accessibilityLabel(settings.t("session.queue"))
+
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel(settings.t("session.settings"))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var topBanner: some View {
+        switch vm.connection {
+        case .idle, .live:
+            EmptyView()
+        case .connecting:
+            bannerRow(
+                icon: "antenna.radiowaves.left.and.right",
+                text: settings.t("conn.connecting"),
+                color: .secondary,
+                showsProgress: true,
+                retry: nil
+            )
+        case .reconnecting(let attempt):
+            bannerRow(
+                icon: "arrow.triangle.2.circlepath",
+                text: "\(settings.t("conn.reconnecting")) (\(attempt))",
+                color: .orange,
+                showsProgress: true,
+                retry: nil
+            )
+        case .failed(let message):
+            bannerRow(
+                icon: "exclamationmark.triangle.fill",
+                text: message,
+                color: .red,
+                showsProgress: false,
+                retry: { vm.reconnect() }
+            )
+        }
+    }
+
+    private func bannerRow(
+        icon: String,
+        text: String,
+        color: Color,
+        showsProgress: Bool,
+        retry: (() -> Void)?
+    ) -> some View {
+        HStack(spacing: 8) {
+            if showsProgress {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: icon)
+                    .foregroundStyle(color)
+            }
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(color)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            if let retry {
+                Button(action: retry) {
+                    Text(settings.t("conn.reconnect"))
+                        .font(.caption.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 6)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(color)
+                .accessibilityLabel(settings.t("conn.reconnect"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, showsProgress ? 6 : 0)
+        .frame(maxWidth: .infinity)
+        .background(color.opacity(0.1))
+    }
+
+    private var bottomPanel: some View {
+        VStack(spacing: 0) {
+            Divider()
+            RuntimeStatusBar(vm: vm)
+            ControlBar(vm: vm)
+            ComposerView(vm: vm)
+        }
+        .background(.bar)
+    }
+}
+
+struct ControlBar: View {
+    @ObservedObject var vm: SessionViewModel
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                actionButton("stop", icon: "stop.circle.fill", title: settings.t("action.stop"), tint: .red)
+                actionButton("continue", icon: "play.circle.fill", title: settings.t("action.continue"), tint: .green)
+                actionButton("review", icon: "eye.circle", title: settings.t("action.review"), tint: .blue)
+                actionButton("execute", icon: "bolt.circle", title: settings.t("action.execute"), tint: .orange)
+                actionButton("status", icon: "info.circle", title: settings.t("action.status"), tint: .secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 2)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func actionButton(_ action: String, icon: String, title: String, tint: Color) -> some View {
+        Button {
+            Task { await vm.performAction(action) }
+        } label: {
+            HStack(spacing: 4) {
+                if vm.busyAction == action {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: icon)
+                }
+                Text(title)
+                    .font(piFont(13, weight: .medium, scale: scale))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
+        .tint(tint)
+        .disabled(vm.busyAction != nil || !vm.sessionInfo.live)
+        .accessibilityLabel(title)
+        .accessibilityHint(vm.sessionInfo.live ? "" : settings.t("action.offlineHint"))
+    }
+}

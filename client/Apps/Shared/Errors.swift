@@ -1,0 +1,48 @@
+import Foundation
+import PiKit
+
+@MainActor
+enum APIErrorMessage {
+    /// Turns transport / HTTP errors into a short, localized explanation.
+    static func describe(_ error: Error, settings: AppSettings) -> String {
+        if error is CancellationError {
+            return settings.t("error.cancelled")
+        }
+        if let api = error as? APIError {
+            switch api.kind {
+            case .transport:
+                return "\(settings.t("error.network")): \(api.message)"
+            case .http:
+                guard let status = api.statusCode else { return api.message }
+                if status == 401 || status == 403 {
+                    return "\(settings.t("error.unauthorized")) (HTTP \(status))"
+                }
+                if status == 404 {
+                    return api.message.isEmpty ? settings.t("error.notFound") : api.message
+                }
+                if status == 413 {
+                    return api.message.isEmpty ? settings.t("error.tooLarge") : api.message
+                }
+                if status == 502 || status == 503 || status == 504 {
+                    return api.message.isEmpty ? settings.t("error.badGateway") : api.message
+                }
+                return api.message.isEmpty ? "HTTP \(status)" : "HTTP \(status): \(api.message)"
+            case .decoding, .invalidResponse:
+                return settings.t("error.badResponse")
+            case .encoding, .invalidURL:
+                return settings.t("error.invalidRequest")
+            }
+        }
+        return error.localizedDescription
+    }
+
+    /// True for cancellation that we can safely ignore in UI code.
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let api = error as? APIError {
+            return api.kind == .transport && api.message.lowercased().contains("cancel")
+        }
+        let ns = error as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
+}

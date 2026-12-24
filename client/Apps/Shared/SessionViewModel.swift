@@ -1,0 +1,465 @@
+import Foundation
+import SwiftUI
+import PiKit
+
+enum ConnectionState: Equatable {
+    case idle
+    case connecting
+    case live
+    case reconnecting(attempt: Int)
+    case failed(String)
+
+    var isLive: Bool {
+        if case .live = self { return true }
+        return false
+    }
+}
+
+@MainActor
+final class SessionViewModel: ObservableObject {
+    static let pageSize = 50
+
+    private static let queueActions: Set<String> = ["qadd", "qedit", "qdel", "qmove", "qclear", "qrun"]
+
+    let sessionId: String
+    let api: APIClient
+    let cache: SessionCache
+    let settings: AppSettings
+    let imageLoader: ImageLoader
+
+    @Published private(set) var snapshot: SessionSnapshot?
+    @Published private(set) var sessionInfo = SessionInfo()
+    @Published private(set) var runtime = RuntimeInfo()
+    @Published private(set) var cards = Cards()
+    @Published private(set) var messages: [Message] = []
+    @Published private(set) var connection: ConnectionState = .idle
+    @Published private(set) var isLoading = false
+    @Published private(set) var isLoadingOlder = false
+    @Published private(set) var hasMoreHistory = false
+    @Published private(set) var errorMessage: String?
+    @Published private(set) var busyAction: String?
+    @Published private(set) var sending = false
+    @Published private(set) var busySinceMs: Int?
+    @Published private(set) var queue: [QueueItem] = []
+    @Published var toast: ToastMessage?
+
+    private var olderMessages: [Message] = []
+    private var tailMessages: [Message] = []
+    private var loadedAllOlder = false
+    private var streamTask: Task<Void, Never>?
+    private var started = false
+    private var lastEventId: String?
+    private var reconnectAttempt = 0
+    private var authFailed = false
+    private var lastRefreshAt: Date?
+
+    init(sessionId: String, api: APIClient, cache: SessionCache, settings: AppSettings) {
+        self.sessionId = sessionId
+        self.api = api
+        self.cache = cache
+        self.settings = settings
+        self.imageLoader = ImageLoader(api: api, sessionId: sessionId)
+    }
+
+    // MARK: - Lifecycle
+
+    /// Cold-start path: render cached snapshot first, refresh via REST, then subscribe
+    /// to the SSE stream (which pushes a fresh snapshot and incremental updates).
+    func start() async {
+        guard !started else { return }
+        started = true
+        if snapshot == nil {
+            isLoading = true
+            await loadCached()
+            await refreshSnapshot(silent: false)
+        } else {
+            await refreshSnapshot(silent: true)
+        }
+        subscribe()
+    }
+
+    /// Cancels the active event stream. Called when the view disappears or the session
+    /// is switched so no stale stream keeps updating the UI.
+    func stop() {
+        streamTask?.cancel()
+        streamTask = nil
+        started = false
+        if connection.isLive {
+            connection = .idle
+        }
+    }
+
+    func handleForeground() {
+        guard started else { return }
+        if authFailed { return }
+        if !connection.isLive {
+            reconnectAttempt = 0
+            subscribe()
+        }
+        // Skip the refresh when `start()` just loaded the snapshot during the same
+        // launch; real background returns are always older than the threshold.
+        let last = lastRefreshAt ?? .distantPast
+        if snapshot == nil || Date().timeIntervalSince(last) > 1.5 {
+            Task { await refreshSnapshot(silent: snapshot != nil) }
+        }
+    }
+
+    func reconnect() {
+        guard started else { return }
+        reconnectAttempt = 0
+        authFailed = false
+        errorMessage = nil
+        connection = .connecting
+        subscribe()
+        Task { await refreshSnapshot(silent: snapshot != nil) }
+    }
+
+    func retry() async {
+        errorMessage = nil
+        await refreshSnapshot(silent: snapshot != nil)
+        if streamTask == nil || !connection.isLive {
+            reconnectAttempt = 0
+            authFailed = false
+            subscribe()
+        }
+    }
+
+    // MARK: - Loading
+
+    private func loadCached() async {
+        do {
+            guard let cached = try await cache.loadSession(for: sessionId) else { return }
+            if let cursor = cached.cursor, !cursor.isEmpty {
+                lastEventId = cursor
+            }
+            if let cachedSnapshot = cached.snapshot {
+                applySnapshot(cachedSnapshot, persist: false)
+                isLoading = false
+            }
+        } catch {
+            // Best effort: the network refresh below is authoritative.
+        }
+    }
+
+    func refreshSnapshot(silent: Bool = false) async {
+        if !silent && snapshot == nil {
+            isLoading = true
+        }
+        defer { isLoading = false }
+        do {
+            let fresh = try await api.snapshot(sessionId: sessionId, limit: Self.pageSize)
+            applySnapshot(fresh)
+            errorMessage = nil
+            authFailed = false
+            lastRefreshAt = Date()
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            if let apiError = error as? APIError, apiError.isUnauthorized {
+                let message = settings.t("conn.authFailed")
+                errorMessage = message
+                authFailed = true
+                connection = .failed(message)
+            } else if snapshot == nil && !silent {
+                errorMessage = APIErrorMessage.describe(error, settings: settings)
+            }
+        }
+    }
+
+    func loadOlder() async {
+        guard !isLoadingOlder, hasMoreHistory else { return }
+        guard let before = messages.first?.id, !before.isEmpty else {
+            hasMoreHistory = false
+            return
+        }
+        isLoadingOlder = true
+        defer { isLoadingOlder = false }
+        do {
+            let page = try await api.messages(sessionId: sessionId, before: before, limit: Self.pageSize)
+            if page.messages.isEmpty {
+                loadedAllOlder = true
+                hasMoreHistory = false
+                return
+            }
+            var seen = Set(olderMessages.map(\.id))
+            seen.formUnion(messages.map(\.id))
+            var prepended: [Message] = []
+            for message in page.messages where seen.insert(message.id).inserted {
+                prepended.append(message)
+            }
+            olderMessages = prepended + olderMessages
+            if page.nextBefore == nil {
+                loadedAllOlder = true
+            }
+            hasMoreHistory = page.nextBefore != nil
+            rebuildMessages()
+
+            let pageCopy = page
+            let sid = sessionId
+            let cacheActor = cache
+            Task {
+                try? await cacheActor.saveMessages(pageCopy, for: sid, before: before)
+            }
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+        }
+    }
+
+    func refreshQueue(showErrors: Bool = true) async {
+        do {
+            let fetched = try await api.queue(sessionId: sessionId)
+            queue = fetched.items
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            if showErrors {
+                showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            }
+        }
+    }
+
+    // MARK: - Snapshot application
+
+    private func applySnapshot(_ snap: SessionSnapshot, persist: Bool = true) {
+        let wasBusy = sessionInfo.busy
+        snapshot = snap
+        sessionInfo = snap.session
+        runtime = snap.runtime
+        cards = snap.cards
+        queue = snap.cards.queue
+
+        if snap.session.busy {
+            if busySinceMs == nil || !wasBusy {
+                busySinceMs = AppFormatting.nowMilliseconds()
+            }
+        } else {
+            busySinceMs = nil
+        }
+
+        tailMessages = snap.messages
+        rebuildMessages()
+        updateHistoryFlag(tailCount: snap.messages.count)
+
+        if lastEventId == nil, !snap.cursor.isEmpty {
+            lastEventId = snap.cursor
+        }
+
+        if persist {
+            let snapshotCopy = snap
+            let sid = sessionId
+            let cacheActor = cache
+            Task {
+                try? await cacheActor.saveSnapshot(snapshotCopy, for: sid)
+                let cursor = snapshotCopy.cursor.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cursor.isEmpty {
+                    try? await cacheActor.saveCursor(cursor, for: sid)
+                }
+            }
+        }
+    }
+
+    private func rebuildMessages() {
+        var seen = Set<String>()
+        var merged: [Message] = []
+        merged.reserveCapacity(olderMessages.count + tailMessages.count)
+        for message in olderMessages where seen.insert(message.id).inserted {
+            merged.append(message)
+        }
+        for message in tailMessages where seen.insert(message.id).inserted {
+            merged.append(message)
+        }
+        if merged != messages {
+            messages = merged
+        }
+    }
+
+    private func updateHistoryFlag(tailCount: Int) {
+        if loadedAllOlder {
+            hasMoreHistory = false
+        } else if olderMessages.isEmpty {
+            hasMoreHistory = tailCount >= Self.pageSize
+        } else {
+            hasMoreHistory = true
+        }
+    }
+
+    // MARK: - SSE
+
+    private func subscribe() {
+        streamTask?.cancel()
+        streamTask = nil
+        if !connection.isLive, !authFailed {
+            if case .reconnecting = connection {
+                // Keep showing the reconnect banner while the next attempt starts.
+            } else {
+                connection = .connecting
+            }
+        }
+        let api = self.api
+        let sid = self.sessionId
+        let initialLastId = lastEventId
+        streamTask = Task { [weak self] in
+            let stream = api.events(sessionId: sid, lastEventId: initialLastId)
+            do {
+                for try await event in stream {
+                    if Task.isCancelled { break }
+                    guard let self else { break }
+                    self.handle(event: event)
+                }
+                if Task.isCancelled { return }
+                guard let self else { return }
+                self.scheduleReconnect()
+            } catch {
+                if Task.isCancelled { return }
+                if APIErrorMessage.isCancellation(error) { return }
+                guard let self else { return }
+                if let apiError = error as? APIError, apiError.isUnauthorized {
+                    self.authFailed = true
+                    self.connection = .failed(self.settings.t("conn.authFailed"))
+                    return
+                }
+                self.scheduleReconnect()
+            }
+        }
+    }
+
+    private func handle(event: SessionEvent) {
+        if let id = event.id, !id.isEmpty {
+            lastEventId = id
+        } else if !event.snapshot.cursor.isEmpty {
+            lastEventId = event.snapshot.cursor
+        }
+        reconnectAttempt = 0
+        authFailed = false
+        applySnapshot(event.snapshot)
+        if connection != .live {
+            connection = .live
+        }
+    }
+
+    private func scheduleReconnect() {
+        guard started else { return }
+        reconnectAttempt += 1
+        let attempt = reconnectAttempt
+        connection = .reconnecting(attempt: attempt)
+        streamTask?.cancel()
+        let delay = api.retryPolicy.delay(forAttempt: attempt)
+        streamTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            } catch {
+                return
+            }
+            if Task.isCancelled { return }
+            guard let self else { return }
+            self.subscribe()
+        }
+    }
+
+    // MARK: - Sending
+
+    func send(text: String, imageBase64: String?, mime: String?) async -> Bool {
+        guard !sending else { return false }
+        sending = true
+        defer { sending = false }
+        do {
+            let result = try await api.sendMessage(
+                sessionId: sessionId,
+                text: text,
+                imageBase64: imageBase64,
+                mime: mime
+            )
+            if result.ok {
+                let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                let willQueue = sessionInfo.busy || sessionInfo.pending || sessionInfo.queued > 0
+                let fallback = willQueue ? settings.t("toast.queued") : settings.t("toast.sent")
+                showToast(msg.isEmpty ? fallback : msg, style: .success)
+                await refreshSnapshot(silent: true)
+                return true
+            }
+            showToast(result.msg.isEmpty ? settings.t("toast.sendFailed") : result.msg, style: .error)
+            return false
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
+
+    // MARK: - Actions
+
+    func performAction(_ action: String, payload: ActionPayload? = nil) async {
+        _ = await runAction(action, payload: payload, busyKey: action)
+    }
+
+    func submitAsk(toolCallId: String, answers: [AskAnswer]) async {
+        _ = await runAction(
+            "answer",
+            payload: .answer(toolCallId: toolCallId, cancel: false, answers: answers),
+            busyKey: "answer:\(toolCallId)"
+        )
+    }
+
+    func cancelAsk(toolCallId: String) async {
+        _ = await runAction(
+            "answer",
+            payload: .answer(toolCallId: toolCallId, cancel: true, answers: []),
+            busyKey: "answer:\(toolCallId)"
+        )
+    }
+
+    func killBackground(id: String) async {
+        _ = await runAction("bgkill", payload: .bgkill(id: id), busyKey: "bgkill:\(id)")
+    }
+
+    func deleteQueueItem(index: Int) async {
+        _ = await runAction("qdel", payload: .index(index), busyKey: "qdel")
+    }
+
+    func moveQueueItem(index: Int, delta: Int) async {
+        _ = await runAction("qmove", payload: .move(i: index, d: delta), busyKey: "qmove")
+    }
+
+    @discardableResult
+    func addQueueItem(text: String) async -> Bool {
+        await runAction("qadd", payload: .text(text), busyKey: "qadd")
+    }
+
+    func clearQueue() async {
+        _ = await runAction("qclear", payload: nil, busyKey: "qclear")
+    }
+
+    func runQueue() async {
+        _ = await runAction("qrun", payload: nil, busyKey: "qrun")
+    }
+
+    @discardableResult
+    private func runAction(_ action: String, payload: ActionPayload?, busyKey: String) async -> Bool {
+        guard busyAction == nil else { return false }
+        busyAction = busyKey
+        defer { busyAction = nil }
+        do {
+            let result = try await api.action(sessionId: sessionId, action: action, payload: payload)
+            if result.ok {
+                let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                showToast(msg.isEmpty ? settings.t("toast.done") : msg, style: .success)
+            } else {
+                showToast(result.msg.isEmpty ? settings.t("toast.actionFailed") : result.msg, style: .error)
+            }
+            if Self.queueActions.contains(action) {
+                await refreshQueue(showErrors: false)
+            }
+            await refreshSnapshot(silent: true)
+            return result.ok
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
+
+    // MARK: - Toast
+
+    func showToast(_ text: String, style: ToastStyle) {
+        toast = ToastMessage(text: text, style: style)
+    }
+}

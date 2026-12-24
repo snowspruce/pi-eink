@@ -1,0 +1,71 @@
+# pi Native API v1（MVP 实现契约）
+
+Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
+`Authorization: Bearer <deviceToken>`（也接受现有 `~/.pi/eink/token` 主 token）。
+
+## 认证
+- `POST /pair` body `{"token":"<viewer master token>","name":"iPhone"}`
+  → 200 `{"deviceToken":"...","deviceId":"...","name":"...","caps":"full"}`；错误 403 `{"error":"invalid_token"}`。设备存 `~/.pi/eink/devices.json`。
+- `GET /me` → `{"id":"...","name":"...","caps":"full","version":"1"}`
+- `GET /health` → `{"ok":true,"version":"1"}`（无需鉴权）
+
+## 项目 / 会话
+- `GET /projects` → `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"sessionId":"..."}]}`
+- `GET /sessions?project=/abs` → `{"sessions":[{"id","project","cwd","title","live":bool,"port":int|null,"updatedAt":"...","messageCount":int}]}`（live 优先，最近 50）
+- `GET /sessions/{sid}/snapshot?limit=50` →
+```json
+{
+  "session": {"id":"...","cwd":"...","project":"...","title":"...","live":true,"port":8012,
+    "busy":false,"activity":"","model":"provider/id","thinking":"medium",
+    "context":{"tokens":1,"window":100,"percent":1},"queued":0,"pending":false,
+    "caps":"full","usage":{"input":0,"output":0}},
+  "messages": [Message],
+  "runtime": {"seq":12,"busy":false,"activity":"","usage":{"input":0,"output":0}},
+  "cards": {"ask":[],"approval":null,"queue":[],"todos":[],"bg":[],"workflows":[],"subagents":[]},
+  "cursor": "12"
+}
+```
+- `GET /sessions/{sid}/messages?limit=50&before=<messageId>` →
+  `{"messages":[Message],"nextBefore":"<id or null>","total":N}`（无 before 取尾部）
+- Message:
+```json
+{"id":"...","role":"user|assistant|tool|system|note|compaction","timestamp":123,
+ "name":"bash","isError":false,
+ "blocks":[{"type":"text","text":"markdown raw"},{"type":"thinking","text":"..."},
+   {"type":"tool_call","name":"bash","arguments":"{\"command\":\"ls\"}"},
+   {"type":"image","mime":"image/jpeg","url":"/api/v1/sessions/<sid>/images/<messageId>/<blockIndex>"}]}
+```
+   `role=note` 附带 `customType` 与 `text`（如 `subagent-notify`、`background-task-notification`、其它可见 custom_message）。
+- `GET /sessions/{sid}/images/{entryId}/{blockIndex}` → 原始图片字节 + 正确 `Content-Type`（鉴权 Bearer）。
+- `GET /sessions/{sid}/suggest?q=/mo` → `{"items":[{"text":"/model","desc":"...","current":false}]}`（透传 bridge `/suggest`）。
+- `GET /sessions/{sid}/history` → `{"items":["..."]}`（history_list / past_user_messages 合并）。
+
+## 实时事件（SSE）
+- `GET /sessions/{sid}/events`，`Accept: text/event-stream`，可选 `Last-Event-ID`。
+  连接立即发 `event: snapshot`（同 `/snapshot` 的 payload，`id: <seq>`）。
+  之后轮询（≤1s 检测变化）只在内容 digest 变化时发 `event: update`（payload 同 snapshot），`id: <seq>` 递增。
+  每 15s 发 `: ping\n\n`；断开退出线程。
+  payload 内 `cursor` 与事件 `id` 一致；重连总是先收到当前完整 snapshot，因此天然可恢复/去重。实现见 `viewer/api.py`（`Last-Event-ID` 仅用于抬高 seq floor，不做事件 ring buffer 重放）。
+
+## 动作
+- `POST /sessions/{sid}/messages` JSON `{"text":"...","image":"<base64>?","mime":"image/jpeg?"}` →
+  转发 bridge `/act/say`（form `text`,`image`,`mime`），返回 bridge JSON `{ok,msg,...}` 同状态码。
+  图片超限返回 413 JSON `{ok:false,msg:"..."}`。
+- `POST /sessions/{sid}/actions/{action}` JSON：
+  `action ∈ stop|continue|review|execute|status|approve|deny|bgkill|answer|qadd|qedit|qdel|qmove|qclear|qrun`
+  - `answer`: `{"toolCallId":"...","cancel":false,"answers":[{"questionIndex":0,"optionIndexes":[0],"text":""}]}`
+    → 转发 bridge form `id=<toolCallId>&cancel=0|1&answers=<json array>`（bridge 契约见 `eink-bridge.ts`）
+  - `bgkill`: `{"id":"..."}` → form `id=`
+  - 队列：`qadd/qedit` `{text}`；`qdel/qmove/qclear/qrun` `{i,d}`
+  - 其余无 body → 转发 bridge `/act/<action>`
+  返回 `{ok:bool,msg:string,...}`（bridge 原始 JSON，状态码一致）。
+- 队列/日志：
+  - `GET /sessions/{sid}/queue` → bridge `/queue` JSON（`{items:[{i,text,at,image?}],pending,armed}`）
+  - `GET /sessions/{sid}/bglog?id=<id>&max=8000` → bridge `/bglog` JSON
+- `POST /projects/enter` `{"path":"/abs"}` → 运行中返回 `{"ok":true,"sessionId":"..."}`；空闲目录尝试走现有 spawn 流程（可后置）。
+- `POST /sessions/{sid}/resume` → 通过任意 live bridge `/act/resume`（form `file=<session path>`）恢复同一会话；成功 `{"ok":true,"sessionId":"..."}`。
+
+## 服务端实现约束
+- 新增 `viewer/api.py`，所有逻辑复用 `viewer/server.py` 现成函数（通过 `sys.modules[__name__]` 传入模块对象），不复制解析/鉴权细节、不破坏现有 `/data`、`/act/*`、`/img`、389 条测试。
+- 在 `server.py` 的 `_do_get`/`_do_post` 顶部把 `/api/` 交给 `api.handle_get/handle_post`；API 自己校验 Bearer token，不依赖 viewer cookie/OTP。
+- 所有字符串字段防御未知类型；图片 base64 只接受 jpeg/png/webp/gif。

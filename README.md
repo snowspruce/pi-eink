@@ -499,3 +499,48 @@ expandPromptTemplates: true })` 后返回 `handled`），于是连续 Enter 输�
 配合 `followUpMode: "one-at-a-time"` 一条做完再执行下一条；空闲输入、斜杠命令、扩展消息、
 Alt+Enter 都不受影响。`settings.json` 里把本包排在 packages 末尾，保证它的 input handler
 在其他 input 扩展（plan-mode、schedule-prompt）之后运行。
+
+## Native client (iOS / macOS, MVP)
+
+`client/` is a SwiftUI Multiplatform client for iPhone/iPad and Mac, talking to the
+existing viewer through a Bearer-authenticated JSON + SSE API (`docs/NATIVE_API_V1.md`,
+plan and estimates in `docs/NATIVE_CLIENT_PLAN.md`). The Web viewer and Kindle pages are
+untouched; the reverse tunnel keeps serving both (the VPS nginx now has an `/api/`
+location with SSE-friendly buffering/timeouts).
+
+- `client/PiKit` — Swift Package: Codable models, REST/SSE client (cursor + reconnect),
+  Keychain/file token store, `ServerConfigStore`, JSON session cache, 5 s-bucketed
+  duration helpers. Tests: `cd client/PiKit && swift test` (62 tests).
+- `client/Apps/Shared` — shared SwiftUI views: pair/login, projects, sessions,
+  virtualized transcript with streaming SSE + Markdown/code/tool/thinking/images,
+  runtime bar (5 s ticker), approval/ask/queue/todos/bg/subagent/workflow cards,
+  composer (Chinese IME-safe, image picker + compression, slash suggestions, history ↑),
+  settings (theme / zh-en / Dynamic Type scale / thinking toggle).
+- `client/project.yml` — XcodeGen spec for `PiApp-iOS` (iOS 17+) and `PiApp-macOS`
+  (macOS 14+); signing team `MT6W7TB9G7`.
+- Backend: `viewer/api.py` (`/api/v1/*`) + `viewer/server.py` dispatch; `viewer/test_api.py`
+  (20 tests). Everything reuses the existing viewer/bridge logic and old endpoints.
+
+Run locally:
+
+```bash
+# backend (restart the viewer so /api/v1 loads; existing Web/e-ink unaffected)
+# app: build & run on the iPhone 17 Pro simulator
+cd client && xcodegen generate
+xcodebuild -project PiApp.xcodeproj -scheme PiApp-iOS \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -derivedDataPath /tmp/pi-app-dd CODE_SIGNING_ALLOWED=NO build
+```
+
+Pair from the app with the server URL (default `https://eink.blueberry.cafe` or
+`http://127.0.0.1:8000` on the simulator) and the master token from
+`~/.pi/eink/token`; the app stores the returned device token in Keychain and lists
+projects/sessions, streams the selected session over SSE, and sends text/images/actions
+through `/api/v1`. Device tokens live in `~/.pi/eink/devices.json` and can be revoked by
+deleting the entry/file.
+
+MVP gaps (tracked in `docs/NATIVE_CLIENT_PLAN.md`): APNs push / Live Activities /
+Widgets / Share extension, bg log viewer, macOS sidebar/multi-window/MenuBarExtra/Sparkle,
+full accessibility audit, camera capture, and interaction-level XCUITests. Running pi
+sessions need `/reload` (or restart) to pick up newer bridge features (ask/bg/image/qedit)
+that the API proxies.

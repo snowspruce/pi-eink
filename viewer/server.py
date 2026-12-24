@@ -20,6 +20,7 @@ import re
 import secrets
 import socket
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -29,6 +30,8 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit
+
+import api
 
 PORT = int(os.environ.get("EINK_PORT", "8000"))
 # Bind one interface when the box has more (utun, docker bridges): 0.0.0.0 exposes
@@ -5082,6 +5085,21 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
 ACTIONS = ["stop", "continue", "review", "execute", "status"]   # labels live in STRINGS
 
 
+class _ServerModuleProxy:
+    """Live attribute view of this module for tests that load server.py via
+    importlib.util.spec_from_file_location without registering it in sys.modules."""
+
+    def __getattr__(self, name):
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
+def _server_module():
+    return sys.modules.get(__name__) or _ServerModuleProxy()
+
+
 def cookie_value(value: str = "", ttl: int = COOKIE_MAX_AGE, secure: bool = False) -> str:
     """The token cookie. `secure` is set when the TLS terminator says the request arrived
     over https (X-Forwarded-Proto): without it, a cookie handed out on the public entry
@@ -5585,6 +5603,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _do_post(self):
         u = urlparse(self.path)
+        if u.path.startswith("/api/"):
+            api.handle_post(self, _server_module())
+            return
         q = parse_qs(u.query)
         if u.path == "/otp":
             raw_len = (self.headers.get("Content-Length") or "").strip()
@@ -5961,6 +5982,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _do_get(self):
         u = urlparse(self.path)
+        if u.path.startswith("/api/"):
+            api.handle_get(self, _server_module())
+            return
         q = parse_qs(u.query)
         if u.path in ("/favicon.ico", "/favicon.png"):
             self._send(FAVICON, "image/png", cache="public, max-age=86400")

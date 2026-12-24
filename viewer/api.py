@@ -1,0 +1,1222 @@
+"""Native client API v1.
+
+Every handler receives the loaded `viewer/server.py` module object (`srv`) so this
+file shares the server's paths, bridge registry, row cache and auth state instead of
+importing a second copy of that module.  Authentication is Bearer-only and happens
+here: the viewer's browser cookie / OTP gate never runs for `/api/`.
+
+Contract: docs/NATIVE_API_V1.md.
+"""
+
+import base64
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import select
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
+
+API_PREFIX = "/api/v1"
+VERSION = "1"
+_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+_MAX_IMAGE_B64 = 1_300_000
+_ACTION_BODY_MAX = 131_072
+_PAIR_BODY_MAX = 32_768
+_SSE_POLL = 0.5
+_SSE_HEARTBEAT = 15.0
+
+_DEVICES_LOCK = threading.Lock()
+_SEQ_LOCK = threading.Lock()
+_SEQ_STATE: dict = {}
+
+
+# ---------------------------------------------------------------- small helpers
+
+
+def _send_bytes(handler, code: int, body: bytes, ctype: str, cache: str = "no-store", extra=()):
+    handler.send_response(code)
+    handler.send_header("Content-Type", ctype)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Cache-Control", cache)
+    for key, value in extra:
+        handler.send_header(key, value)
+    try:
+        handler.end_headers()
+        handler.wfile.write(body)
+    except (BrokenPipeError, ConnectionResetError):
+        handler.close_connection = True
+
+
+def _send_json(handler, code: int, payload) -> None:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    _send_bytes(handler, code, body, "application/json; charset=utf-8")
+
+
+def _error(handler, code: int, msg: str, ok: bool = True) -> None:
+    if ok:
+        _send_json(handler, code, {"error": msg})
+    else:
+        _send_json(handler, code, {"ok": False, "msg": msg})
+
+
+def _lang(handler, srv) -> str:
+    raw = (handler.headers.get("X-Eink-Lang") or "").strip().lower()
+    if raw in ("zh", "en"):
+        return raw
+    if raw.startswith("en"):
+        return "en"
+    if raw.startswith("zh"):
+        return "zh"
+    return srv.DEFAULT_LANG
+
+
+def _parts(path: str):
+    if not path.startswith(API_PREFIX):
+        return None
+    rest = path[len(API_PREFIX):]
+    if rest and not rest.startswith("/"):
+        return None
+    rest = rest.strip("/")
+    if not rest:
+        return []
+    return [unquote(part) for part in rest.split("/") if part]
+
+
+def _int(value, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    try:
+        return int(str(value).strip())
+    except Exception:
+        return default
+
+
+def _number(value, default=0):
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        text = str(value).strip()
+        return int(text) if text.lstrip("-").isdigit() else float(text)
+    except Exception:
+        return default
+
+
+def _timestamp(value) -> int:
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, (int, float)):
+        return int(value)
+    text = str(value or "").strip()
+    if not text:
+        return 0
+    try:
+        return int(text)
+    except Exception:
+        pass
+    try:
+        return int(datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
+    except Exception:
+        return 0
+
+
+def _read_json_body(handler, cap: int):
+    raw_len = (handler.headers.get("Content-Length") or "").strip()
+    try:
+        length = int(raw_len) if raw_len.isdigit() else 0
+    except Exception:
+        length = 0
+    if length > cap:
+        handler.close_connection = True
+        return None, 413
+    data = handler.rfile.read(length) if length > 0 else b""
+    if not data.strip():
+        return {}, None
+    try:
+        obj = json.loads(data.decode("utf-8"))
+    except Exception:
+        return None, 400
+    if not isinstance(obj, dict):
+        return None, 400
+    return obj, None
+
+
+def _valid_base64(raw: str) -> bool:
+    if not raw or len(raw) % 4:
+        return False
+    if any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+           for c in raw):
+        return False
+    try:
+        decoded = base64.b64decode(raw, validate=True)
+        return bool(decoded) and base64.b64encode(decoded).decode("ascii") == raw
+    except Exception:
+        return False
+
+
+# ------------------------------------------------------------------- devices
+
+
+def _devices_path(srv) -> Path:
+    return Path(srv.TOKEN_FILE).parent / "devices.json"
+
+
+def _load_devices(srv) -> list:
+    try:
+        data = json.loads(_devices_path(srv).read_text())
+    except Exception:
+        return []
+    raw = data.get("devices") if isinstance(data, dict) else None
+    if isinstance(raw, list):
+        return [d for d in raw if isinstance(d, dict)]
+    if isinstance(raw, dict):
+        out = []
+        for key, value in raw.items():
+            if isinstance(value, dict):
+                item = dict(value)
+                item.setdefault("id", key)
+                out.append(item)
+        return out
+    return []
+
+
+def _authenticate(handler, srv):
+    raw = (handler.headers.get("Authorization") or "").strip()
+    parts = raw.split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    given = parts[1].strip()
+    if not given:
+        return None
+    master = srv.token()
+    if master and hmac.compare_digest(given, master):
+        return {"id": "master", "name": "master", "caps": "full"}
+    for device in _load_devices(srv):
+        stored = srv.as_text(device.get("token") or "")
+        if stored and hmac.compare_digest(given, stored):
+            return {
+                "id": srv.as_text(device.get("id") or device.get("deviceId") or ""),
+                "name": srv.as_text(device.get("name") or "device"),
+                "caps": srv.as_text(device.get("caps") or "full"),
+            }
+    return None
+
+
+# ---------------------------------------------------------- session / rows
+
+
+def _real(path: str) -> str:
+    if not path:
+        return ""
+    try:
+        return os.path.realpath(os.path.expanduser(path))
+    except Exception:
+        return path
+
+
+def _resolve_path(srv, sid: str):
+    path = srv.session_path_by_id(sid)
+    if path is not None:
+        return path
+    info = srv.live_bridges().get(sid)
+    if isinstance(info, dict) and info.get("sessionFile"):
+        candidate = Path(str(info["sessionFile"]))
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _session_valid(srv, sid: str) -> bool:
+    return bool(sid) and bool(srv.session_selected(sid))
+
+
+def _block_arguments(srv, args) -> str:
+    if isinstance(args, str):
+        return args
+    if args is None:
+        return "{}"
+    try:
+        return json.dumps(args, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        return srv.as_text(args)
+
+
+def _convert_blocks(srv, sid: str, entry_id: str, content) -> list:
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}] if content else []
+    if not isinstance(content, list):
+        return []
+    out = []
+    for index, block in enumerate(content):
+        if isinstance(block, str):
+            if block:
+                out.append({"type": "text", "text": block})
+            continue
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind == "text" or (kind is None and "text" in block):
+            out.append({"type": "text", "text": srv.as_text(block.get("text", ""))})
+        elif kind == "thinking":
+            value = block.get("thinking")
+            if value is None:
+                value = block.get("text", "")
+            out.append({"type": "thinking", "text": srv.as_text(value)})
+        elif kind == "toolCall":
+            name = srv.as_text(block.get("name") or block.get("toolName") or "tool")
+            args = block.get("arguments")
+            if args is None:
+                args = block.get("args")
+            if args is None:
+                args = block.get("input")
+            out.append({"type": "tool_call", "name": name, "arguments": _block_arguments(srv, args)})
+        elif kind == "image":
+            mime = srv.as_text(block.get("mimeType") or block.get("mime_type") or "image/jpeg").lower()
+            url = "%s/sessions/%s/images/%s/%d" % (
+                API_PREFIX, quote(sid, safe=""), quote(entry_id, safe=""), index)
+            out.append({"type": "image", "mime": mime, "url": url})
+        else:
+            text = block.get("text")
+            if isinstance(text, str) and text:
+                out.append({"type": "text", "text": text})
+    return out
+
+
+def _content_text(srv, content) -> str:
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                if block:
+                    parts.append(block)
+                continue
+            if not isinstance(block, dict):
+                continue
+            kind = block.get("type")
+            if kind == "text":
+                text = srv.as_text(block.get("text", ""))
+            elif kind == "thinking":
+                text = srv.as_text(block.get("thinking") or block.get("text") or "")
+            elif kind == "image":
+                text = "[image]"
+            else:
+                text = srv.as_text(block.get("text") or "")
+            if text:
+                parts.append(text)
+        return "\n".join(parts).strip()
+    if content is None:
+        return ""
+    return srv.as_text(content).strip()
+
+
+def _messages_from_rows(srv, rows: list, sid: str) -> list:
+    out = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("type")
+        entry_id = srv.as_text(row.get("id") or ("row-%d" % index))
+        timestamp = _timestamp(row.get("timestamp"))
+        if kind == "compaction":
+            text = _content_text(srv, row.get("summary") if row.get("summary") is not None
+                                 else row.get("content"))
+            blocks = [{"type": "text", "text": text}] if text else []
+            out.append({"id": entry_id, "role": "compaction", "timestamp": timestamp, "blocks": blocks})
+            continue
+        if kind == "custom_message":
+            custom_type = srv.as_text(row.get("customType") or "")
+            visible = row.get("display") is not False
+            if not visible and custom_type not in ("subagent-notify", "background-task-notification"):
+                continue
+            text = _content_text(srv, row.get("content"))
+            if not text and custom_type == "background-task-notification":
+                details = row.get("details") if isinstance(row.get("details"), dict) else {}
+                bits = [
+                    srv.as_text(details.get("status") or ""),
+                    srv.as_text(details.get("name") or details.get("id") or ""),
+                ]
+                text = " ".join(bit for bit in bits if bit).strip()
+            blocks = [{"type": "text", "text": text}] if text else []
+            out.append({
+                "id": entry_id, "role": "note", "timestamp": timestamp,
+                "customType": custom_type, "text": text, "blocks": blocks,
+            })
+            continue
+        if kind != "message":
+            continue
+        message = row.get("message")
+        if not isinstance(message, dict):
+            continue
+        raw_role = srv.as_text(message.get("role") or "")
+        role = {
+            "user": "user", "assistant": "assistant",
+            "toolResult": "tool", "tool": "tool", "system": "system",
+        }.get(raw_role)
+        if not role:
+            continue
+        blocks = _convert_blocks(srv, sid, entry_id, message.get("content"))
+        item = {
+            "id": entry_id, "role": role, "timestamp": timestamp, "blocks": blocks,
+        }
+        if role == "tool":
+            item["name"] = srv.as_text(message.get("toolName") or message.get("name") or "")
+            item["isError"] = bool(message.get("isError"))
+        out.append(item)
+    return out
+
+
+# ------------------------------------------------------- bridge / snapshot
+
+
+def _bridge_request(srv, port: int, method: str, path: str, data=None, lang: str = "",
+                    timeout: float = 10.0):
+    url = "http://127.0.0.1:%d%s" % (port, path)
+    req = urllib.request.Request(url, data=data, method=method)  # noqa: S310 - loopback bridge url, built here
+    req.add_header("Cookie", "%s=%s" % (srv.COOKIE, srv.token()))
+    req.add_header("User-Agent", "viewer")
+    req.add_header("Accept", "application/json")
+    req.add_header("X-Eink-Lang", lang or "zh")
+    if data:
+        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with srv._bridge_opener().open(req, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200)), resp.read(), dict(resp.getheaders())
+    except urllib.error.HTTPError as err:
+        try:
+            body = err.read()
+        except Exception:
+            body = b""
+        try:
+            err.close()
+        except Exception:
+            pass
+        return int(err.code), body, dict(err.headers.items()) if err.headers else {}
+    except Exception as err:
+        return 502, None, {"error": str(err)}
+
+
+def _parse_bridge_body(raw) -> dict:
+    if raw is None:
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _proxy_json(handler, srv, status: int, raw, lang: str, fallback_msg: str) -> None:
+    if raw is None:
+        _send_json(handler, 502, {"ok": False, "msg": srv.tr("bridge_not_running_short", lang)})
+        return
+    payload = _parse_bridge_body(raw)
+    if payload:
+        _send_json(handler, status, payload)
+        return
+    text = raw.decode("utf-8", "replace").strip()[:500] or fallback_msg
+    _send_json(handler, status, {"ok": status < 400, "msg": text})
+
+
+def _normalize_queue_item(srv, item: dict) -> dict:
+    out = {
+        "i": _int(item.get("i")),
+        "text": srv.as_text(item.get("text") or ""),
+        "at": _int(item.get("at")),
+    }
+    if item.get("image"):
+        out["image"] = True
+    return out
+
+
+def _normalize_bg(srv, raw) -> list:
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for task in raw:
+        if not isinstance(task, dict):
+            continue
+        ident = srv.as_text(task.get("id") or "").strip()
+        if not ident:
+            continue
+        out.append({
+            "id": ident,
+            "name": srv.as_text(task.get("name") or "").strip(),
+            "status": srv.as_text(task.get("status") or ""),
+            "startTime": _int(task.get("startTime")),
+            "endTime": _int(task.get("endTime")),
+            "error": srv.as_text(task.get("error") or "").strip(),
+        })
+    return out
+
+
+def _ask_items(srv, state, sid: str, caps: str) -> list:
+    if caps != "full" or not isinstance(state, dict):
+        return []
+    boxes = srv.ask_boxes(state, sid, caps, "en")
+    valid = {key.split(":", 1)[1] for key, _html in boxes if key.startswith("ask:")}
+    raw = state.get("ask")
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        ident = srv.as_text(item.get("toolCallId") or "")
+        if not ident or ident not in valid:
+            continue
+        questions = []
+        for question in item.get("questions") or []:
+            if not isinstance(question, dict):
+                continue
+            options = []
+            for option in question.get("options") or []:
+                if not isinstance(option, dict):
+                    continue
+                options.append({
+                    "label": srv.as_text(option.get("label") or ""),
+                    "description": srv.as_text(option.get("description") or ""),
+                })
+            questions.append({
+                "header": srv.as_text(question.get("header") or ""),
+                "question": srv.as_text(question.get("question") or ""),
+                "multiSelect": bool(question.get("multiSelect")),
+                "options": options,
+            })
+        out.append({"toolCallId": ident, "questions": questions, "at": _int(item.get("at"))})
+    return out
+
+
+def _approval_card(srv, port: int, caps: str):
+    if caps != "full" or not port:
+        return None
+    data = srv.pending_approval()
+    if not data or not srv.pending_owned_by(port, data):
+        return None
+    return {
+        "id": srv.as_text(data.get("id") or ""),
+        "command": srv.as_text(data.get("command") or ""),
+        "reason": srv.as_text(data.get("reason") or ""),
+        "at": _int(data.get("at")),
+        "timeoutMs": _int(data.get("timeoutMs") or 120000),
+    }
+
+
+def _todo_tasks(srv, rows: list) -> list:
+    tasks = srv.todo_state(rows)
+    if not tasks:
+        return []
+    snap_index, last_user, ended_after = srv.todo_turn_state(rows)
+    if last_user > snap_index:
+        tasks = [task for task in tasks if task.get("status") != "completed"]
+    if not tasks:
+        return []
+    if not any(task.get("status") != "completed" for task in tasks) and ended_after:
+        return []
+    return tasks
+
+
+def _session_meta_fields(srv, sid: str, path):
+    meta = srv.session_meta(path) if path is not None else {}
+    info = srv.live_bridges().get(sid)
+    cwd = srv.as_text(meta.get("cwd") or (info.get("cwd") if isinstance(info, dict) else "") or "")
+    title = ""
+    if path is not None:
+        title = srv.session_last_user(path) or srv.as_text(meta.get("first") or "")
+    if not title:
+        title = srv.as_text(meta.get("first") or "")
+    return cwd, cwd, title
+
+
+def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
+    path = _resolve_path(srv, sid)
+    if path is not None:
+        rows, totals = srv.load_rows(path)
+    else:
+        rows, totals = [], srv.usage_totals([])
+    info = srv.live_bridges().get(sid)
+    live = isinstance(info, dict)
+    port = srv.bridge_port_for(sid)
+    state = srv.agent_state(port) if port else None
+    busy = bool(state) and state.get("idle") is False
+    activity = srv.running_activity(rows) if busy else ""
+    usage = {
+        "input": srv.as_int(totals.get("input")),
+        "output": srv.as_int(totals.get("output")),
+    }
+    cwd, project, title = _session_meta_fields(srv, sid, path)
+    model = srv.as_text((state or {}).get("model") or "")
+    thinking = srv.as_text((state or {}).get("thinking") or "")
+    raw_context = (state or {}).get("context")
+    if isinstance(raw_context, dict):
+        context = {
+            "tokens": _int(raw_context.get("tokens")),
+            "window": _int(raw_context.get("window")),
+            "percent": _number(raw_context.get("percent")),
+        }
+    else:
+        context = {"tokens": 0, "window": 0, "percent": 0}
+    queue_items = []
+    if port:
+        got = srv.bridge_queue(port)
+        if got is not None:
+            queue_items = [_normalize_queue_item(srv, item)
+                           for item in got[0] if isinstance(item, dict)]
+    if state is not None and (state or {}).get("queued") is not None:
+        queued = _int((state or {}).get("queued"))
+    else:
+        queued = len(queue_items)
+    pending = bool((state or {}).get("pending")) if state else False
+    all_messages = _messages_from_rows(srv, rows, sid)
+    messages = all_messages[-limit:] if limit > 0 else all_messages
+    workflows = srv.active_workflows(sid)
+    if not isinstance(workflows, list):
+        workflows = []
+    subagents = srv.subagent_runs(path)
+    if not isinstance(subagents, list):
+        subagents = []
+    cards = {
+        "ask": _ask_items(srv, state, sid, caps),
+        "approval": _approval_card(srv, port, caps),
+        "queue": queue_items,
+        "todos": _todo_tasks(srv, rows),
+        "bg": _normalize_bg(srv, (state or {}).get("bg")),
+        "workflows": workflows,
+        "subagents": subagents,
+    }
+    session = {
+        "id": sid, "cwd": cwd, "project": project, "title": title,
+        "live": live, "port": int(port) if port else None, "busy": busy,
+        "activity": activity, "model": model, "thinking": thinking,
+        "context": context, "queued": queued, "pending": pending,
+        "caps": caps, "usage": usage,
+    }
+    runtime = {"busy": busy, "activity": activity, "usage": dict(usage)}
+    return {"session": session, "messages": messages, "runtime": runtime, "cards": cards}
+
+
+def _digest(payload: dict) -> str:
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _sync_seq(sid: str, digest: str) -> int:
+    with _SEQ_LOCK:
+        state = _SEQ_STATE.get(sid)
+        if state is None:
+            state = {"seq": 1, "digest": digest}
+            _SEQ_STATE[sid] = state
+        elif state["digest"] != digest:
+            state["seq"] += 1
+            state["digest"] = digest
+        return int(state["seq"])
+
+
+def _raise_seq(sid: str, floor: int) -> None:
+    if floor <= 0:
+        return
+    with _SEQ_LOCK:
+        state = _SEQ_STATE.get(sid)
+        if state is None:
+            _SEQ_STATE[sid] = {"seq": max(1, floor), "digest": None}
+        elif int(state["seq"]) < floor:
+            state["seq"] = floor
+
+
+def _snapshot_payload(srv, sid: str, limit: int, caps: str):
+    content = _snapshot_content(srv, sid, limit, caps)
+    digest = _digest(content)
+    seq = _sync_seq(sid, digest)
+    content["runtime"]["seq"] = seq
+    content["cursor"] = str(seq)
+    return content, digest, seq
+
+
+# ----------------------------------------------------------------- endpoints
+
+
+def _projects(srv) -> dict:
+    choices, _hidden = srv.project_choices()
+    out = []
+    for directory, has_live in choices:
+        path = os.path.abspath(os.path.expanduser(str(directory)))
+        live_sid = srv.live_session_in(path)
+        out.append({
+            "path": path,
+            "name": Path(path).name or path,
+            "shortPath": srv.short_path(path),
+            "live": bool(live_sid or has_live),
+            "sessionId": live_sid,
+        })
+    return {"projects": out}
+
+
+def _sessions(srv, project: str) -> dict:
+    live = srv.live_bridges()
+    want = _real(project) if project else ""
+    out = []
+    seen = set()
+    live_items = []
+    for sid_raw, info in live.items():
+        if isinstance(info, dict):
+            live_items.append((sid_raw, info))
+    live_items.sort(key=lambda kv: srv.as_text(kv[1].get("updatedAt") or ""), reverse=True)
+    for sid_raw, info in live_items:
+        sid = srv.as_text(sid_raw)
+        path = _resolve_path(srv, sid)
+        meta = srv.session_meta(path) if path is not None else {}
+        cwd = srv.as_text(info.get("cwd") or meta.get("cwd") or "")
+        if want and _real(cwd) != want:
+            continue
+        if path is not None:
+            rows, _totals = srv.load_rows(path)
+        else:
+            rows = []
+        messages = _messages_from_rows(srv, rows, sid)
+        title = (srv.session_last_user(path) if path is not None else "") or srv.as_text(meta.get("first") or "")
+        out.append({
+            "id": sid,
+            "project": cwd,
+            "cwd": cwd,
+            "title": title,
+            "live": True,
+            "port": _int(info.get("port")) or None,
+            "updatedAt": srv.as_text(info.get("updatedAt") or ""),
+            "messageCount": len(messages),
+        })
+        seen.add(sid)
+    dead = []
+    for path in srv.session_index().values():
+        meta = srv.session_meta(path)
+        sid = srv.as_text(meta.get("id") or "")
+        if not sid or sid in live or sid in seen:
+            continue
+        cwd = srv.as_text(meta.get("cwd") or "")
+        if want and _real(cwd) != want:
+            continue
+        try:
+            mtime = path.stat().st_mtime
+        except Exception:
+            continue
+        dead.append((mtime, path, sid, meta, cwd))
+    dead.sort(key=lambda item: item[0], reverse=True)
+    for mtime, path, sid, meta, cwd in dead:
+        if len(out) >= 50:
+            break
+        rows, _totals = srv.load_rows(path)
+        messages = _messages_from_rows(srv, rows, sid)
+        title = srv.session_last_user(path) or srv.as_text(meta.get("first") or "")
+        out.append({
+            "id": sid,
+            "project": cwd,
+            "cwd": cwd,
+            "title": title,
+            "live": False,
+            "port": None,
+            "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+            "messageCount": len(messages),
+        })
+    return {"sessions": out[:50]}
+
+
+def _messages_page(srv, sid: str, limit: int, before: str) -> dict:
+    path = _resolve_path(srv, sid)
+    if path is not None:
+        rows, _totals = srv.load_rows(path)
+    else:
+        rows = []
+    messages = _messages_from_rows(srv, rows, sid)
+    total = len(messages)
+    end = total
+    if before:
+        for index, message in enumerate(messages):
+            if message["id"] == before:
+                end = index
+                break
+    start = max(0, end - limit)
+    page = messages[start:end]
+    next_before = page[0]["id"] if page and start > 0 else None
+    return {"messages": page, "nextBefore": next_before, "total": total}
+
+
+def _history_items(srv, sid: str) -> list:
+    items = []
+    for value in srv.history_list(sid):
+        text = srv.as_text(value)
+        if text and text not in items:
+            items.append(text)
+    path = _resolve_path(srv, sid)
+    if path is not None:
+        for value in srv.past_user_messages(path):
+            text = srv.as_text(value)
+            if text and text not in items:
+                items.append(text)
+    return items
+
+
+def _suggest_items(srv, sid: str, query: str) -> list:
+    port = srv.bridge_port_for(sid)
+    if not port:
+        return []
+    raw_items = srv.bridge_suggest(port, query)
+    items = []
+    for raw in raw_items or []:
+        if not isinstance(raw, dict):
+            continue
+        text = raw.get("text")
+        if not isinstance(text, str) or not text:
+            text = raw.get("label")
+        if not isinstance(text, str) or not text:
+            text = srv.as_text(raw.get("insert") or "").strip()
+        desc = srv.as_text(raw.get("desc") or raw.get("description") or "")
+        current_raw = raw.get("current")
+        if isinstance(current_raw, bool):
+            current = current_raw
+        else:
+            current = desc.startswith("当前 \u00b7 ") or desc.lower().startswith("current \u00b7 ")
+        items.append({"text": srv.as_text(text), "desc": desc, "current": bool(current)})
+    return items
+
+
+def _peer_closed(handler) -> bool:
+    conn = getattr(handler, "connection", None)
+    if conn is None:
+        return True
+    try:
+        readable, _w, _x = select.select([conn], [], [], 0)
+        if not readable:
+            return False
+        return conn.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
+
+
+def _stream_events(handler, srv, sid: str, limit: int, caps: str) -> None:
+    last_event = (handler.headers.get("Last-Event-ID") or "").strip()
+    if last_event.isdigit():
+        _raise_seq(sid, int(last_event))
+    payload, digest, seq = _snapshot_payload(srv, sid, limit, caps)
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+    handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("X-Accel-Buffering", "no")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.close_connection = True
+    last_digest = digest
+    try:
+        def emit(name: str, body: dict, ident: int) -> None:
+            line = "event: %s\nid: %d\ndata: %s\n\n" % (
+                name, ident, json.dumps(body, ensure_ascii=False, separators=(",", ":")))
+            handler.wfile.write(line.encode("utf-8"))
+            handler.wfile.flush()
+
+        emit("snapshot", payload, seq)
+        next_ping = time.monotonic() + _SSE_HEARTBEAT
+        while True:
+            if _peer_closed(handler):
+                break
+            time.sleep(_SSE_POLL)
+            if _peer_closed(handler):
+                break
+            srv.begin_request()
+            fresh, fresh_digest, fresh_seq = _snapshot_payload(srv, sid, limit, caps)
+            if fresh_digest != last_digest:
+                last_digest = fresh_digest
+                emit("update", fresh, fresh_seq)
+            now = time.monotonic()
+            if now >= next_ping:
+                handler.wfile.write(b": ping\n\n")
+                handler.wfile.flush()
+                next_ping = now + _SSE_HEARTBEAT
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError, ValueError):
+        pass
+
+
+def _handle_get(handler, srv, parts, q, ident) -> None:
+    caps = srv.as_text(ident.get("caps") or "full")
+    if parts == ["me"]:
+        _send_json(handler, 200, {
+            "id": srv.as_text(ident.get("id") or ""),
+            "name": srv.as_text(ident.get("name") or ""),
+            "caps": caps,
+            "version": VERSION,
+        })
+        return
+    if parts == ["projects"]:
+        _send_json(handler, 200, _projects(srv))
+        return
+    if parts == ["sessions"]:
+        project = (q.get("project") or [""])[0]
+        _send_json(handler, 200, _sessions(srv, project))
+        return
+    if len(parts) >= 3 and parts[0] == "sessions":
+        sid = parts[1]
+        sub = parts[2]
+        if len(parts) == 3 and sub in (
+                "snapshot", "messages", "history", "suggest", "events", "queue", "bglog"):
+            if not _session_valid(srv, sid):
+                _error(handler, 404, "session_not_found")
+                return
+            if sub == "snapshot":
+                limit = srv.qint(q, "limit", 50, 1, 200)
+                payload, _digest_value, _seq = _snapshot_payload(srv, sid, limit, caps)
+                _send_json(handler, 200, payload)
+                return
+            if sub == "messages":
+                limit = srv.qint(q, "limit", 50, 1, 200)
+                before = (q.get("before") or [""])[0]
+                _send_json(handler, 200, _messages_page(srv, sid, limit, before))
+                return
+            if sub == "history":
+                _send_json(handler, 200, {"items": _history_items(srv, sid)})
+                return
+            if sub == "suggest":
+                query = (q.get("q") or [""])[0][:120]
+                _send_json(handler, 200, {"items": _suggest_items(srv, sid, query)})
+                return
+            if sub == "events":
+                limit = srv.qint(q, "limit", 50, 1, 200)
+                _stream_events(handler, srv, sid, limit, caps)
+                return
+            if sub == "queue":
+                port = srv.bridge_port_for(sid)
+                lang = _lang(handler, srv)
+                if not port:
+                    _error(handler, 502, srv.tr("session_no_bridge", lang), ok=False)
+                    return
+                status, raw, _headers = _bridge_request(srv, port, "GET", "/queue", lang=lang)
+                _proxy_json(handler, srv, status, raw, lang, "queue unavailable")
+                return
+            if sub == "bglog":
+                lang = _lang(handler, srv)
+                task_id = (q.get("id") or [""])[0].strip()
+                max_bytes = srv.qint(q, "max", 8000, 200, 32000)
+                if not task_id:
+                    _error(handler, 400, "id required", ok=False)
+                    return
+                port = srv.bridge_port_for(sid)
+                if not port:
+                    _error(handler, 502, srv.tr("session_no_bridge", lang), ok=False)
+                    return
+                path = "/bglog?" + urlencode({"id": task_id, "max": max_bytes})
+                status, raw, _headers = _bridge_request(srv, port, "GET", path, lang=lang)
+                _proxy_json(handler, srv, status, raw, lang, "bglog unavailable")
+                return
+        if len(parts) == 5 and sub == "images":
+            if not _session_valid(srv, sid):
+                _error(handler, 404, "session_not_found")
+                return
+            entry_id = parts[3]
+            try:
+                block_index = int(parts[4])
+            except Exception:
+                block_index = -1
+            path = _resolve_path(srv, sid)
+            image = srv.image_bytes_for(path, entry_id, block_index)
+            if image is None:
+                _error(handler, 404, "not_found")
+                return
+            _send_bytes(handler, 200, image[0], image[1], cache="private, max-age=3600")
+            return
+    _error(handler, 404, "not_found")
+
+
+def _post_pair(handler, srv) -> None:
+    body, err = _read_json_body(handler, _PAIR_BODY_MAX)
+    if err:
+        _send_json(handler, err, {"error": "payload_too_large" if err == 413 else "bad_request"})
+        return
+    want = srv.token()
+    given = srv.as_text(body.get("token") or "")
+    if not want or not hmac.compare_digest(given, want):
+        _send_json(handler, 403, {"error": "invalid_token"})
+        return
+    name = srv.as_text(body.get("name") or "").strip()[:100] or "device"
+    device_id = secrets.token_hex(8)
+    device_token = secrets.token_urlsafe(32)
+    device = {
+        "id": device_id,
+        "name": name,
+        "token": device_token,
+        "caps": "full",
+        "createdAt": int(time.time() * 1000),
+    }
+    path = _devices_path(srv)
+    with _DEVICES_LOCK:
+        devices = _load_devices(srv)
+        devices.append(device)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            srv.atomic_write(path, json.dumps({"devices": devices}, ensure_ascii=False, indent=2))
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+        except Exception:
+            _send_json(handler, 500, {"error": "store_failed"})
+            return
+    _send_json(handler, 200, {
+        "deviceToken": device_token,
+        "deviceId": device_id,
+        "name": name,
+        "caps": "full",
+    })
+
+
+def _post_message(handler, srv, sid: str, lang: str) -> None:
+    if not _session_valid(srv, sid):
+        _error(handler, 404, "session_not_found", ok=False)
+        return
+    body, err = _read_json_body(handler, srv.SAY_BODY_MAX)
+    if err == 413:
+        _error(handler, 413, srv.tr("photo_big", lang), ok=False)
+        return
+    if err:
+        _error(handler, 400, "invalid json", ok=False)
+        return
+    port = srv.bridge_port_for(sid)
+    if not port:
+        _error(handler, 502, srv.tr("session_no_bridge", lang), ok=False)
+        return
+    text = srv.as_text(body.get("text") if body.get("text") is not None else "")
+    image = body.get("image")
+    mime = body.get("mime")
+    fields = [("text", text)]
+    if image is not None and image != "":
+        if not isinstance(image, str):
+            _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+            return
+        mime_text = srv.as_text(mime if mime is not None else "image/jpeg").strip().lower()
+        if not mime_text:
+            mime_text = "image/jpeg"
+        if mime_text not in _IMAGE_MIMES:
+            _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+            return
+        if len(image) > _MAX_IMAGE_B64:
+            _error(handler, 413, srv.tr("photo_big", lang), ok=False)
+            return
+        if not _valid_base64(image):
+            _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+            return
+        fields = [("text", text), ("image", image), ("mime", mime_text)]
+    elif not text.strip():
+        _error(handler, 400, "empty message", ok=False)
+        return
+    form = urlencode(fields).encode("utf-8")
+    if len(form) > srv.SAY_BODY_MAX:
+        _error(handler, 413, srv.tr("photo_big", lang), ok=False)
+        return
+    status, raw, _headers = _bridge_request(srv, port, "POST", "/act/say", data=form, lang=lang)
+    if status < 400 and raw is not None and text.strip():
+        srv.history_push(sid, text)
+    _proxy_json(handler, srv, status, raw, lang, "say failed")
+
+
+def _action_form(srv, action: str, body: dict):
+    if action == "answer":
+        tool_call_id = srv.as_text(body.get("toolCallId") or body.get("id") or "").strip()
+        if not tool_call_id:
+            return None, "toolCallId required"
+        cancel_raw = body.get("cancel")
+        if isinstance(cancel_raw, bool):
+            cancel = cancel_raw
+        else:
+            cancel = srv.as_text(cancel_raw).strip().lower() in ("1", "true", "yes")
+        answers = body.get("answers")
+        if answers is None:
+            answers = []
+        if not isinstance(answers, list):
+            return None, "answers must be an array"
+        try:
+            answers_json = json.dumps(answers, ensure_ascii=False, separators=(",", ":"))
+        except Exception:
+            return None, "answers must be JSON serializable"
+        return [("id", tool_call_id), ("cancel", "1" if cancel else "0"),
+                ("answers", answers_json)], None
+    if action == "bgkill":
+        task_id = srv.as_text(body.get("id") or "").strip()
+        if not task_id:
+            return None, "id required"
+        return [("id", task_id)], None
+    if action in ("qadd", "qedit"):
+        return [("text", srv.as_text(body.get("text") if body.get("text") is not None else ""))], None
+    if action in ("qdel", "qmove", "qclear", "qrun"):
+        fields = []
+        if body.get("i") is not None:
+            fields.append(("i", srv.as_text(body.get("i"))))
+        if body.get("d") is not None:
+            fields.append(("d", srv.as_text(body.get("d"))))
+        return fields, None
+    return None, None
+
+
+def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
+    allowed = {
+        "stop", "continue", "review", "execute", "status", "approve", "deny",
+        "bgkill", "answer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun",
+    }
+    if action not in allowed:
+        _error(handler, 404, srv.tr("unknown_action", lang), ok=False)
+        return
+    if not _session_valid(srv, sid):
+        _error(handler, 404, "session_not_found", ok=False)
+        return
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _error(handler, 413, srv.tr("body_too_big", lang), ok=False)
+        return
+    if err:
+        _error(handler, 400, "invalid json", ok=False)
+        return
+    port = srv.bridge_port_for(sid)
+    if not port:
+        _error(handler, 502, srv.tr("session_no_bridge", lang), ok=False)
+        return
+    fields, problem = _action_form(srv, action, body)
+    if problem:
+        _error(handler, 400, problem, ok=False)
+        return
+    data = urlencode(fields).encode("utf-8") if fields else b""
+    status, raw, _headers = _bridge_request(
+        srv, port, "POST", "/act/" + action, data=data, lang=lang)
+    _proxy_json(handler, srv, status, raw, lang, "action failed")
+
+
+def _post_enter(handler, srv, lang: str) -> None:
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _error(handler, 413, srv.tr("body_too_big", lang), ok=False)
+        return
+    if err:
+        _error(handler, 400, "invalid json", ok=False)
+        return
+    path = srv.as_text(body.get("path") or "").strip()
+    if not path:
+        _error(handler, 400, "path required", ok=False)
+        return
+    live_sid = srv.live_session_in(path)
+    if live_sid:
+        _send_json(handler, 200, {"ok": True, "sessionId": live_sid})
+        return
+    port = srv.newest_bridge_port()
+    if not port:
+        _error(handler, 502, srv.tr("new_session_none", lang), ok=False)
+        return
+    before = set(srv.live_bridges())
+    form = urlencode([("dir", path)]).encode("utf-8")
+    status, raw, _headers = _bridge_request(srv, port, "POST", "/act/new", data=form, lang=lang)
+    if raw is None:
+        _error(handler, 502, srv.tr("bridge_not_running_short", lang), ok=False)
+        return
+    if status >= 400:
+        _proxy_json(handler, srv, status, raw, lang, "spawn failed")
+        return
+    new_sid = srv.wait_for_new_session_in(path, before)
+    if not new_sid:
+        _error(handler, 502, srv.tr("new_session_failed", lang), ok=False)
+        return
+    _send_json(handler, 200, {"ok": True, "sessionId": new_sid})
+
+
+def _post_resume(handler, srv, sid: str, lang: str) -> None:
+    if not _session_valid(srv, sid):
+        _error(handler, 404, "session_not_found", ok=False)
+        return
+    path = _resolve_path(srv, sid)
+    if path is None:
+        _error(handler, 404, srv.tr("resume_no_file", lang), ok=False)
+        return
+    meta = srv.session_meta(path)
+    if not srv.as_text(meta.get("cwd") or ""):
+        _error(handler, 404, srv.tr("resume_no_file", lang), ok=False)
+        return
+    if srv.bridge_port_for(sid):
+        _send_json(handler, 200, {"ok": True, "sessionId": sid})
+        return
+    port = srv.newest_bridge_port()
+    if not port:
+        _error(handler, 502, srv.tr("resume_no_bridge", lang), ok=False)
+        return
+    form = urlencode([("file", str(path))]).encode("utf-8")
+    status, raw, _headers = _bridge_request(srv, port, "POST", "/act/resume", data=form, lang=lang)
+    if raw is None:
+        _error(handler, 502, srv.tr("bridge_not_running_short", lang), ok=False)
+        return
+    if status >= 400:
+        _proxy_json(handler, srv, status, raw, lang, "resume failed")
+        return
+    if not srv.wait_for_bridge(sid):
+        _error(handler, 502, srv.tr("resume_failed", lang), ok=False)
+        return
+    _send_json(handler, 200, {"ok": True, "sessionId": sid})
+
+
+def _handle_post(handler, srv, parts, q, ident) -> None:
+    lang = _lang(handler, srv)
+    if parts == ["pair"]:
+        _post_pair(handler, srv)
+        return
+    if parts == ["projects", "enter"]:
+        _post_enter(handler, srv, lang)
+        return
+    if len(parts) == 3 and parts[0] == "sessions":
+        sid = parts[1]
+        if parts[2] == "messages":
+            _post_message(handler, srv, sid, lang)
+            return
+        if parts[2] == "resume":
+            _post_resume(handler, srv, sid, lang)
+            return
+    if len(parts) == 4 and parts[0] == "sessions" and parts[2] == "actions":
+        _post_action(handler, srv, parts[1], parts[3], lang)
+        return
+    _error(handler, 404, "not_found")
+
+
+def handle_get(handler, srv) -> None:
+    parts = _parts(urlsplit(handler.path).path)
+    if parts is None:
+        _error(handler, 404, "not_found")
+        return
+    if parts == ["health"]:
+        _send_json(handler, 200, {"ok": True, "version": VERSION})
+        return
+    ident = _authenticate(handler, srv)
+    if ident is None:
+        _send_json(handler, 401, {"error": "unauthorized"})
+        return
+    q = parse_qs(urlsplit(handler.path).query)
+    _handle_get(handler, srv, parts, q, ident)
+
+
+def handle_post(handler, srv) -> None:
+    parts = _parts(urlsplit(handler.path).path)
+    if parts is None:
+        _error(handler, 404, "not_found")
+        return
+    if parts == ["pair"]:
+        _post_pair(handler, srv)
+        return
+    ident = _authenticate(handler, srv)
+    if ident is None:
+        _send_json(handler, 401, {"error": "unauthorized"})
+        return
+    q = parse_qs(urlsplit(handler.path).query)
+    _handle_post(handler, srv, parts, q, ident)

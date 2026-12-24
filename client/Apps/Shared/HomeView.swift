@@ -1,0 +1,296 @@
+import SwiftUI
+import PiKit
+
+enum HomeRoute: Hashable {
+    case project(Project)
+    case session(id: String, title: String)
+}
+
+struct HomeView: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: AppSettings
+    @StateObject private var vm: HomeViewModel
+    @State private var path: [HomeRoute] = []
+    @State private var showSettings = false
+
+    init(api: APIClient) {
+        _vm = StateObject(wrappedValue: HomeViewModel(api: api))
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content
+                .navigationTitle(settings.t("home.title"))
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        HStack(spacing: 14) {
+                            Button {
+                                Task { await vm.load() }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .accessibilityLabel(settings.t("home.refresh"))
+
+                            Button {
+                                showSettings = true
+                            } label: {
+                                Image(systemName: "gearshape")
+                            }
+                            .accessibilityLabel(settings.t("home.settings"))
+                        }
+                    }
+                }
+                .navigationDestination(for: HomeRoute.self) { route in
+                    switch route {
+                    case .project(let project):
+                        ProjectSessionsView(project: project, api: app.api)
+                    case .session(let id, let title):
+                        SessionView(
+                            sessionId: id,
+                            initialTitle: title,
+                            api: app.api,
+                            cache: app.cache,
+                            settings: app.settings
+                        )
+                    }
+                }
+                .sheet(isPresented: $showSettings) {
+                    SettingsView()
+                        .environmentObject(app)
+                        .environmentObject(settings)
+                        .sheetSizing()
+                }
+                .task { await vm.loadIfNeeded() }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if vm.isLoading && vm.projects.isEmpty {
+            LoadingStateView(text: settings.t("home.loading"))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.piBackground.ignoresSafeArea())
+        } else if let error = vm.error, vm.projects.isEmpty {
+            ErrorStateView(
+                message: APIErrorMessage.describe(error, settings: settings),
+                retryTitle: settings.t("common.retry")
+            ) {
+                Task { await vm.load() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.piBackground.ignoresSafeArea())
+        } else if vm.projects.isEmpty {
+            EmptyStateView(
+                icon: "folder",
+                title: settings.t("home.empty.title"),
+                message: settings.t("home.empty.message")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.piBackground.ignoresSafeArea())
+        } else {
+            List {
+                if let error = vm.error {
+                    Section {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                            Text(APIErrorMessage.describe(error, settings: settings))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Section {
+                    ForEach(vm.projects, id: \.path) { project in
+                        NavigationLink(value: HomeRoute.project(project)) {
+                            ProjectRow(
+                                project: project,
+                                liveText: settings.t("home.live")
+                            )
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .refreshable { await vm.load() }
+            .background(Color.piBackground.ignoresSafeArea())
+        }
+    }
+}
+
+struct ProjectRow: View {
+    let project: Project
+    let liveText: String
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: project.live ? "folder.fill" : "folder")
+                .foregroundStyle(project.live ? Color.green : Color.accentColor)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(project.name.isEmpty ? project.path : project.name)
+                        .font(piFont(15, weight: .semibold, scale: scale))
+                        .lineLimit(1)
+                    if project.live {
+                        LiveBadge(text: liveText)
+                    }
+                }
+                Text(project.shortPath.isEmpty ? project.path : project.shortPath)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(project.name.isEmpty ? project.path : project.name)
+    }
+}
+
+struct ProjectSessionsView: View {
+    let project: Project
+    let api: APIClient
+
+    @EnvironmentObject private var settings: AppSettings
+    @State private var sessions: [SessionSummary] = []
+    @State private var isLoading = false
+    @State private var error: Error?
+    @State private var hasLoaded = false
+
+    var body: some View {
+        Group {
+            if isLoading && sessions.isEmpty {
+                LoadingStateView(text: settings.t("project.loading"))
+            } else if let error, sessions.isEmpty {
+                ErrorStateView(
+                    message: APIErrorMessage.describe(error, settings: settings),
+                    retryTitle: settings.t("common.retry")
+                ) {
+                    Task { await load() }
+                }
+            } else if sessions.isEmpty {
+                EmptyStateView(
+                    icon: "bubble.left.and.bubble.right",
+                    title: settings.t("project.empty.title"),
+                    message: settings.t("project.empty.message")
+                )
+            } else {
+                List {
+                    if project.live, let liveId = project.sessionId, !liveId.isEmpty {
+                        Section {
+                            NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .foregroundStyle(.green)
+                                    Text(settings.t("project.liveNow"))
+                                        .font(.subheadline.weight(.medium))
+                                    Spacer(minLength: 0)
+                                }
+                                .frame(minHeight: 44)
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                    }
+                    Section {
+                        ForEach(sessions) { session in
+                            NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
+                                SessionRow(session: session, settings: settings)
+                            }
+                        }
+                    } header: {
+                        Text("\(settings.t("project.title")) · \(sessions.count)")
+                    }
+                }
+                .listStyle(.plain)
+                .refreshable { await load() }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.piBackground.ignoresSafeArea())
+        .navigationTitle(project.name.isEmpty ? settings.t("project.title") : project.name)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await load() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .accessibilityLabel(settings.t("common.refresh"))
+            }
+        }
+        .task {
+            if !hasLoaded { await load() }
+        }
+    }
+
+    private func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let items = try await api.sessions(project: project.path)
+            sessions = items
+            error = nil
+            hasLoaded = true
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            self.error = error
+        }
+    }
+}
+
+struct SessionRow: View {
+    let session: SessionSummary
+    let settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if session.live {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 8, height: 8)
+                }
+                Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
+                    .font(piFont(15, weight: .medium, scale: scale))
+                    .lineLimit(2)
+                if session.live {
+                    LiveBadge(text: settings.t("home.live"))
+                }
+            }
+            HStack(spacing: 8) {
+                let timeText = AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+                if !timeText.isEmpty {
+                    Text(timeText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if session.messageCount > 0 {
+                    Text(String(format: settings.t("project.messages"), session.messageCount))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let port = session.port {
+                    Text(":\(port)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            if !session.id.isEmpty {
+                Text(String(session.id.prefix(24)))
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+}

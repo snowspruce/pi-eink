@@ -1,0 +1,807 @@
+import Foundation
+
+// MARK: - Projects / sessions
+
+public struct Project: Codable, Sendable, Equatable, Hashable {
+    public var path: String
+    public var name: String
+    public var shortPath: String
+    public var live: Bool
+    public var sessionId: String?
+
+    public init(path: String, name: String = "", shortPath: String = "", live: Bool = false, sessionId: String? = nil) {
+        self.path = path
+        self.name = name
+        self.shortPath = shortPath
+        self.live = live
+        self.sessionId = sessionId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case path, name, shortPath, live, sessionId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let path = container.string(.path)
+        let decodedName = container.string(.name)
+        let decodedShortPath = container.string(.shortPath)
+        let session = container.optionalString(.sessionId)
+        self.path = path
+        self.name = decodedName.isEmpty
+            ? (path as NSString).lastPathComponent
+            : decodedName
+        self.shortPath = decodedShortPath.isEmpty ? path : decodedShortPath
+        self.live = container.bool(.live, default: false)
+        self.sessionId = session?.isEmpty == true ? nil : session
+    }
+}
+
+public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var project: String
+    public var cwd: String
+    public var title: String
+    public var live: Bool
+    public var port: Int?
+    public var updatedAt: String
+    public var messageCount: Int
+
+    public init(
+        id: String,
+        project: String = "",
+        cwd: String = "",
+        title: String = "",
+        live: Bool = false,
+        port: Int? = nil,
+        updatedAt: String = "",
+        messageCount: Int = 0
+    ) {
+        self.id = id
+        self.project = project
+        self.cwd = cwd
+        self.title = title
+        self.live = live
+        self.port = port
+        self.updatedAt = updatedAt
+        self.messageCount = messageCount
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, project, cwd, title, live, port, updatedAt, messageCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = container.string(.id)
+        self.project = container.string(.project)
+        self.cwd = container.string(.cwd)
+        self.title = container.string(.title)
+        self.live = container.bool(.live, default: false)
+        self.port = container.optionalInt(.port)
+        self.updatedAt = container.string(.updatedAt)
+        self.messageCount = container.int(.messageCount, default: 0)
+    }
+}
+
+public struct ContextUsage: Codable, Sendable, Equatable, Hashable {
+    public var tokens: Int
+    public var window: Int
+    public var percent: Double
+
+    public init(tokens: Int = 0, window: Int = 0, percent: Double = 0) {
+        self.tokens = tokens
+        self.window = window
+        self.percent = percent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tokens, window, percent
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.tokens = container.int(.tokens, default: 0)
+        self.window = container.int(.window, default: 0)
+        self.percent = container.double(.percent, default: 0)
+    }
+}
+
+public struct Usage: Codable, Sendable, Equatable, Hashable {
+    public var input: Int
+    public var output: Int
+
+    public init(input: Int = 0, output: Int = 0) {
+        self.input = input
+        self.output = output
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case input, output
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.input = container.int(.input, default: 0)
+        self.output = container.int(.output, default: 0)
+    }
+}
+
+public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var cwd: String
+    public var project: String
+    public var title: String
+    public var live: Bool
+    public var port: Int?
+    public var busy: Bool
+    public var activity: String
+    public var model: String
+    public var thinking: String
+    public var context: ContextUsage?
+    public var queued: Int
+    public var pending: Bool
+    public var caps: String
+    public var usage: Usage
+
+    public init(
+        id: String = "",
+        cwd: String = "",
+        project: String = "",
+        title: String = "",
+        live: Bool = false,
+        port: Int? = nil,
+        busy: Bool = false,
+        activity: String = "",
+        model: String = "",
+        thinking: String = "",
+        context: ContextUsage? = nil,
+        queued: Int = 0,
+        pending: Bool = false,
+        caps: String = "",
+        usage: Usage = Usage()
+    ) {
+        self.id = id
+        self.cwd = cwd
+        self.project = project
+        self.title = title
+        self.live = live
+        self.port = port
+        self.busy = busy
+        self.activity = activity
+        self.model = model
+        self.thinking = thinking
+        self.context = context
+        self.queued = queued
+        self.pending = pending
+        self.caps = caps
+        self.usage = usage
+    }
+
+    public var canWrite: Bool { caps == "full" }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, cwd, project, title, live, port, busy, activity, model, thinking, context, queued, pending, caps, usage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = container.string(.id)
+        self.cwd = container.string(.cwd)
+        self.project = container.string(.project)
+        self.title = container.string(.title)
+        self.live = container.bool(.live, default: false)
+        self.port = container.optionalInt(.port)
+        self.busy = container.bool(.busy, default: false)
+        self.activity = container.string(.activity)
+        self.model = container.string(.model)
+        self.thinking = container.string(.thinking)
+        self.context = try? container.decode(ContextUsage.self, forKey: .context)
+        self.queued = container.int(.queued, default: 0)
+        self.pending = container.bool(.pending, default: false)
+        self.caps = container.string(.caps)
+        self.usage = (try? container.decode(Usage.self, forKey: .usage)) ?? Usage()
+    }
+}
+
+public struct RuntimeInfo: Codable, Sendable, Equatable, Hashable {
+    public var seq: Int
+    public var busy: Bool
+    public var activity: String
+    public var usage: Usage
+
+    public init(seq: Int = 0, busy: Bool = false, activity: String = "", usage: Usage = Usage()) {
+        self.seq = seq
+        self.busy = busy
+        self.activity = activity
+        self.usage = usage
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case seq, busy, activity, usage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.seq = container.int(.seq, default: 0)
+        self.busy = container.bool(.busy, default: false)
+        self.activity = container.string(.activity)
+        self.usage = (try? container.decode(Usage.self, forKey: .usage)) ?? Usage()
+    }
+}
+
+public struct SessionSnapshot: Codable, Sendable, Equatable, Hashable {
+    public var session: SessionInfo
+    public var messages: [Message]
+    public var runtime: RuntimeInfo
+    public var cards: Cards
+    public var cursor: String
+
+    public init(
+        session: SessionInfo = SessionInfo(),
+        messages: [Message] = [],
+        runtime: RuntimeInfo = RuntimeInfo(),
+        cards: Cards = Cards(),
+        cursor: String = ""
+    ) {
+        self.session = session
+        self.messages = messages
+        self.runtime = runtime
+        self.cards = cards
+        self.cursor = cursor
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case session, messages, runtime, cards, cursor
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.session = (try? container.decode(SessionInfo.self, forKey: .session)) ?? SessionInfo()
+        self.messages = container.lossyArray(Message.self, forKey: .messages)
+        self.runtime = (try? container.decode(RuntimeInfo.self, forKey: .runtime)) ?? RuntimeInfo()
+        self.cards = (try? container.decode(Cards.self, forKey: .cards)) ?? Cards()
+        self.cursor = container.string(.cursor)
+    }
+}
+
+// MARK: - Messages
+
+public enum MessageRole: Sendable, Equatable, Hashable {
+    case user
+    case assistant
+    case tool
+    case system
+    case note
+    case compaction
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "user":
+            self = .user
+        case "assistant":
+            self = .assistant
+        case "tool", "toolresult", "tool_result", "tool-result":
+            self = .tool
+        case "system":
+            self = .system
+        case "note":
+            self = .note
+        case "compaction", "compact":
+            self = .compaction
+        default:
+            self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .user: return "user"
+        case .assistant: return "assistant"
+        case .tool: return "tool"
+        case .system: return "system"
+        case .note: return "note"
+        case .compaction: return "compaction"
+        case .other(let value): return value
+        }
+    }
+}
+
+extension MessageRole: Codable {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(String.self) {
+            self.init(rawValue: value)
+        } else {
+            self = .other("")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public enum MessageBlock: Codable, Sendable, Equatable, Hashable {
+    case text(String)
+    case thinking(String)
+    case toolCall(name: String, arguments: String)
+    case image(mime: String, url: String)
+    case unknown(type: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, text, name, arguments, mime, url
+    }
+
+    public init(from decoder: Decoder) throws {
+        guard let container = try? decoder.container(keyedBy: CodingKeys.self) else {
+            self = .unknown(type: "")
+            return
+        }
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        let type = container.string(.type).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch type {
+        case "text":
+            self = .text(container.string(.text))
+        case "thinking":
+            self = .thinking(container.string(.text))
+        case "tool_call", "toolcall", "tool-call", "tool":
+            let name = container.string(.name)
+            var arguments = container.string(.arguments)
+            if let raw = try? container.decode(JSONValue.self, forKey: .arguments) {
+                switch raw {
+                case .string(let value):
+                    arguments = value
+                case .null:
+                    arguments = ""
+                default:
+                    arguments = raw.compactJSON
+                }
+            } else if let alias = alt?.optionalString(.args) {
+                arguments = alias
+            }
+            self = .toolCall(name: name, arguments: arguments)
+        case "image":
+            var mime = container.string(.mime)
+            if mime.isEmpty, let alias = alt?.optionalString(.mimeType) {
+                mime = alias
+            }
+            self = .image(mime: mime, url: container.string(.url))
+        default:
+            self = .unknown(type: type)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .text(let text):
+            try container.encode("text", forKey: .type)
+            try container.encode(text, forKey: .text)
+        case .thinking(let text):
+            try container.encode("thinking", forKey: .type)
+            try container.encode(text, forKey: .text)
+        case .toolCall(let name, let arguments):
+            try container.encode("tool_call", forKey: .type)
+            try container.encode(name, forKey: .name)
+            try container.encode(arguments, forKey: .arguments)
+        case .image(let mime, let url):
+            try container.encode("image", forKey: .type)
+            try container.encode(mime, forKey: .mime)
+            try container.encode(url, forKey: .url)
+        case .unknown(let type):
+            try container.encode(type, forKey: .type)
+        }
+    }
+}
+
+public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var role: MessageRole
+    public var timestamp: Int?
+    public var name: String?
+    public var isError: Bool
+    public var customType: String?
+    public var text: String?
+    public var blocks: [MessageBlock]
+
+    public init(
+        id: String,
+        role: MessageRole = .assistant,
+        timestamp: Int? = nil,
+        name: String? = nil,
+        isError: Bool = false,
+        customType: String? = nil,
+        text: String? = nil,
+        blocks: [MessageBlock] = []
+    ) {
+        self.id = id
+        self.role = role
+        self.timestamp = timestamp
+        self.name = name
+        self.isError = isError
+        self.customType = customType
+        self.text = text
+        self.blocks = blocks
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, role, timestamp, name, isError, customType, text, blocks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        self.id = container.string(.id)
+        self.role = MessageRole(rawValue: container.string(.role))
+        self.timestamp = container.optionalInt(.timestamp)
+        let decodedName = container.optionalString(.name)
+        self.name = decodedName?.isEmpty == true ? nil : decodedName
+        self.isError = container.bool(.isError, default: false)
+        let decodedCustomType = container.optionalString(.customType)
+        self.customType = decodedCustomType?.isEmpty == true ? nil : decodedCustomType
+        var decodedText = container.optionalString(.text)
+        if decodedText == nil, let content = alt?.optionalString(.content) {
+            decodedText = content
+        }
+        self.text = decodedText
+        self.blocks = container.lossyArray(MessageBlock.self, forKey: .blocks)
+    }
+
+    /// Text for simple display: the concatenated text blocks, falling back to the
+    /// top-level `text` field used by note/custom messages.
+    public var plainText: String {
+        let joined = blocks.compactMap { block -> String? in
+            if case .text(let text) = block { return text }
+            return nil
+        }.joined(separator: "\n")
+        if !joined.isEmpty { return joined }
+        return text ?? ""
+    }
+}
+
+public struct MessagePage: Codable, Sendable, Equatable, Hashable {
+    public var messages: [Message]
+    public var nextBefore: String?
+    public var total: Int
+
+    public init(messages: [Message] = [], nextBefore: String? = nil, total: Int? = nil) {
+        self.messages = messages
+        self.nextBefore = nextBefore
+        self.total = total ?? messages.count
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case messages, nextBefore, total
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedMessages = container.lossyArray(Message.self, forKey: .messages)
+        let next = container.optionalString(.nextBefore)
+        self.messages = decodedMessages
+        self.nextBefore = next?.isEmpty == true ? nil : next
+        self.total = container.hasValue(.total) ? container.int(.total, default: 0) : decodedMessages.count
+    }
+}
+
+// MARK: - Actions / auth / small responses
+
+public struct AskAnswer: Codable, Sendable, Equatable, Hashable {
+    public var questionIndex: Int
+    public var optionIndexes: [Int]
+    public var text: String
+
+    public init(questionIndex: Int, optionIndexes: [Int] = [], text: String = "") {
+        self.questionIndex = questionIndex
+        self.optionIndexes = optionIndexes
+        self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case questionIndex, optionIndexes, text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.questionIndex = container.int(.questionIndex, default: 0)
+        self.optionIndexes = container.intArray(.optionIndexes)
+        self.text = container.string(.text)
+    }
+}
+
+/// Request body for `POST /sessions/{sid}/actions/{action}`. Nil fields are omitted
+/// from the encoded JSON so each action only carries the keys it needs.
+public struct ActionPayload: Codable, Sendable, Equatable, Hashable {
+    public var toolCallId: String?
+    public var cancel: Bool?
+    public var answers: [AskAnswer]?
+    public var id: String?
+    public var text: String?
+    public var i: Int?
+    public var d: Int?
+
+    public init(
+        toolCallId: String? = nil,
+        cancel: Bool? = nil,
+        answers: [AskAnswer]? = nil,
+        id: String? = nil,
+        text: String? = nil,
+        i: Int? = nil,
+        d: Int? = nil
+    ) {
+        self.toolCallId = toolCallId
+        self.cancel = cancel
+        self.answers = answers
+        self.id = id
+        self.text = text
+        self.i = i
+        self.d = d
+    }
+
+    public static func answer(toolCallId: String, cancel: Bool = false, answers: [AskAnswer] = []) -> ActionPayload {
+        ActionPayload(toolCallId: toolCallId, cancel: cancel, answers: answers)
+    }
+
+    public static func bgkill(id: String) -> ActionPayload {
+        ActionPayload(id: id)
+    }
+
+    public static func text(_ text: String) -> ActionPayload {
+        ActionPayload(text: text)
+    }
+
+    public static func index(_ i: Int) -> ActionPayload {
+        ActionPayload(i: i)
+    }
+
+    public static func move(i: Int, d: Int) -> ActionPayload {
+        ActionPayload(i: i, d: d)
+    }
+}
+
+public struct ActionResult: Codable, Sendable, Equatable, Hashable {
+    public var ok: Bool
+    public var msg: String
+    public var sessionId: String?
+
+    public init(ok: Bool = true, msg: String = "", sessionId: String? = nil) {
+        self.ok = ok
+        self.msg = msg
+        self.sessionId = sessionId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, msg, sessionId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        self.ok = container.bool(.ok, default: false)
+        let decodedMsg = container.string(.msg)
+        self.msg = decodedMsg.isEmpty ? (alt?.string(.error) ?? "") : decodedMsg
+        let session = container.optionalString(.sessionId)
+        self.sessionId = session?.isEmpty == true ? nil : session
+    }
+}
+
+public struct PairResponse: Codable, Sendable, Equatable, Hashable {
+    public var deviceToken: String
+    public var deviceId: String
+    public var name: String
+    public var caps: String
+
+    public init(deviceToken: String, deviceId: String = "", name: String = "", caps: String = "") {
+        self.deviceToken = deviceToken
+        self.deviceId = deviceId
+        self.name = name
+        self.caps = caps
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case deviceToken, deviceId, name, caps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        let token = container.string(.deviceToken)
+        self.deviceToken = token.isEmpty ? (alt?.string(.token) ?? "") : token
+        let deviceId = container.string(.deviceId)
+        self.deviceId = deviceId.isEmpty ? (alt?.string(.id) ?? "") : deviceId
+        self.name = container.string(.name)
+        self.caps = container.string(.caps)
+    }
+}
+
+public struct MeResponse: Codable, Sendable, Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var caps: String
+    public var version: String
+
+    public init(id: String = "", name: String = "", caps: String = "", version: String = "") {
+        self.id = id
+        self.name = name
+        self.caps = caps
+        self.version = version
+    }
+
+    public var canWrite: Bool { caps == "full" }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, caps, version
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        let decodedId = container.string(.id)
+        self.id = decodedId.isEmpty ? (alt?.string(.deviceId) ?? "") : decodedId
+        self.name = container.string(.name)
+        self.caps = container.string(.caps)
+        self.version = container.string(.version)
+    }
+}
+
+public struct HealthResponse: Codable, Sendable, Equatable, Hashable {
+    public var ok: Bool
+    public var version: String
+
+    public init(ok: Bool = false, version: String = "") {
+        self.ok = ok
+        self.version = version
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, version
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = container.bool(.ok, default: false)
+        self.version = container.string(.version)
+    }
+}
+
+public struct QueueItem: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var i: Int
+    public var text: String
+    public var at: Double
+    public var image: Bool
+
+    public init(i: Int, text: String, at: Double = 0, image: Bool = false) {
+        self.i = i
+        self.text = text
+        self.at = at
+        self.image = image
+    }
+
+    public var id: Int { i }
+
+    private enum CodingKeys: String, CodingKey {
+        case i, text, at, image
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.i = container.int(.i, default: 0)
+        self.text = container.string(.text)
+        self.at = container.double(.at, default: 0)
+        self.image = container.bool(.image, default: false)
+    }
+}
+
+public struct Queue: Codable, Sendable, Equatable, Hashable {
+    public var items: [QueueItem]
+    public var pending: Bool
+    public var armed: Bool
+
+    public init(items: [QueueItem] = [], pending: Bool = false, armed: Bool = true) {
+        self.items = items
+        self.pending = pending
+        self.armed = armed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case items, pending, armed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.items = container.lossyArray(QueueItem.self, forKey: .items)
+        self.pending = container.bool(.pending, default: false)
+        self.armed = container.bool(.armed, default: true)
+    }
+}
+
+public struct Suggestion: Codable, Sendable, Equatable, Hashable {
+    public var text: String
+    public var desc: String
+    public var current: Bool
+
+    public init(text: String, desc: String = "", current: Bool = false) {
+        self.text = text
+        self.desc = desc
+        self.current = current
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case text, desc, current
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        let decodedText = container.string(.text)
+        if !decodedText.isEmpty {
+            self.text = decodedText
+        } else if let label = alt?.optionalString(.label), !label.isEmpty {
+            self.text = label
+        } else {
+            self.text = alt?.string(.insert) ?? ""
+        }
+        let decodedDesc = container.string(.desc)
+        self.desc = decodedDesc.isEmpty ? (alt?.string(.description) ?? "") : decodedDesc
+        self.current = container.bool(.current, default: false)
+    }
+}
+
+public struct History: Codable, Sendable, Equatable, Hashable {
+    public var items: [String]
+
+    public init(items: [String] = []) {
+        self.items = items
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.items = container.stringArray(.items)
+    }
+}
+
+public struct BgLog: Codable, Sendable, Equatable, Hashable {
+    public var ok: Bool
+    public var id: String?
+    public var msg: String
+    public var text: String
+
+    public init(ok: Bool = true, id: String? = nil, msg: String = "", text: String = "") {
+        self.ok = ok
+        self.id = id
+        self.msg = msg
+        self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, id, msg, text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        self.ok = container.bool(.ok, default: false)
+        let decodedId = container.optionalString(.id)
+        self.id = decodedId?.isEmpty == true ? nil : decodedId
+        let decodedMsg = container.string(.msg)
+        self.msg = decodedMsg.isEmpty ? (alt?.string(.error) ?? "") : decodedMsg
+        self.text = container.string(.text)
+    }
+}
+
+public struct ImageData: Sendable, Equatable {
+    public let data: Data
+    public let mimeType: String
+
+    public init(data: Data, mimeType: String) {
+        self.data = data
+        self.mimeType = mimeType
+    }
+}
