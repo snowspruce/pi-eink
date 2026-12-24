@@ -61,6 +61,14 @@ scripts/native_gate.sh
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
 | 突变检查 | PASS | `python3 scripts/gates/mutate_check.py`：G1（api cursor 改类型）exit=1；G2（PiKit snapshot 路径改坏）exit=1；G3（approval.approve identifier 改坏）exit=65；G4（错误 Bearer token）exit=1；全部自动还原，文件字节一致；`MUTATION CHECK OK` |
 
+### 真机安装记录（G5 部分完成）
+
+- 设备：iPhone 15 Pro（`00008130-000478A102D3803A`，iOS 27.2.1），USB 连接；
+- 自动签名：`xcodebuild -destination 'platform=iOS,id=00008130-000478A102D3803A' -allowProvisioningUpdates build` → `BUILD SUCCEEDED`（Apple Development: Yiwen Yao / team MT6W7TB9G7，自动生成 `com.wangke.pi.app` 开发描述文件）；
+- 安装+启动：`xcrun devicectl device install app` / `process launch com.wangke.pi.app` 成功；
+- 真机 + 公网隧道实测：通过 `devicectl` 注入 `PI_E2E_BASE_URL=https://eink.blueberry.cafe` 启动，真机截图确认 Home「项目」列表成功加载真实 projects（ai-shop/design-engine/pi/pi-eink 等 LIVE 标记），说明真机网络/TLS/API 链路可用。
+- 尚未人工验证：真机中文 IME/键盘避让/旋转/相册选图/发送/审批/ask 点击、TestFlight 分发（需 App Store Connect API key 或 Distribution profile 导出）。
+
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。
 - macOS 桌面行为（侧栏/多窗口/MenuBarExtra/Sparkle）、APNs 推送/Live Activities/Widgets/Share（功能尚未实现）。
