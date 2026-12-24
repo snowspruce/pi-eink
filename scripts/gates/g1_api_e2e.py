@@ -14,6 +14,11 @@ import sys
 import urllib.parse
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "viewer"))
+from contract import SchemaValidator  # noqa: E402
+
+VALIDATOR = SchemaValidator()
 PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
            "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 CHECKS = []
@@ -25,6 +30,11 @@ def check(name, condition, detail=""):
     print("[%s] %s%s" % (mark, name, (" — " + str(detail)) if detail and not condition else ""))
     if not condition:
         raise AssertionError("%s: %s" % (name, detail))
+
+
+def validate_contract(name, payload, schema):
+    errors = VALIDATOR.validate(payload, schema)
+    check(name, not errors, "; ".join(errors[:6]))
 
 
 def request(base_url, path, method="GET", token=None, body=None, headers=None, timeout=8):
@@ -154,23 +164,29 @@ def main():
     status, _h, raw, data = request(base, "/api/v1/health")
     check("health 200", status == 200)
     check("health json", data == {"ok": True, "version": "1"}, data)
+    validate_contract("contract health schema", data, "HealthResponse")
     status, _h, _raw, data = request(base, "/api/v1/me")
     check("me without bearer is 401", status == 401 and data == {"error": "unauthorized"},
           (status, data))
+    validate_contract("contract unauthorized schema", data, "ErrorResponse")
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/snapshot" % sid, token="bad")
     check("bad bearer is 401", status == 401)
+    validate_contract("contract bad bearer schema", data, "ErrorResponse")
 
     # --- pair + me
     status, _h, _raw, data = request(base, "/api/v1/pair", "POST",
                                      body={"token": "wrong", "name": "gate"})
     check("pair wrong token 403", status == 403 and data == {"error": "invalid_token"})
+    validate_contract("contract pair error schema", data, "ErrorResponse")
     status, _h, _raw, pair = request(base, "/api/v1/pair", "POST",
                                      body={"token": token, "name": "gate-phone"})
     check("pair ok", status == 200 and pair.get("deviceToken") and pair.get("deviceId"), pair)
+    validate_contract("contract pair response schema", pair, "PairResponse")
     device = pair["deviceToken"]
     status, _h, _raw, me = request(base, "/api/v1/me", token=device)
     check("me via device token", status == 200 and me.get("name") == "gate-phone"
           and me.get("caps") == "full" and me.get("version") == "1", me)
+    validate_contract("contract me schema", me, "MeResponse")
     devices_path = workdir / ".pi" / "eink" / "devices.json"
     check("devices.json written", devices_path.exists())
     mode = stat.S_IMODE(devices_path.stat().st_mode)
@@ -185,6 +201,7 @@ def main():
     status, _h, raw, data = request(base, "/api/v1/devices", token=token)
     check("devices list 200 with master token", status == 200 and isinstance(data, dict)
           and isinstance(data.get("devices"), list), (status, data))
+    validate_contract("contract devices schema", data, "DevicesResponse")
     listed = {d.get("id"): d for d in data.get("devices", [])}
     check("devices list contains fixture-other current=false",
           other_device_id in listed and listed[other_device_id].get("current") is False,
@@ -226,6 +243,7 @@ def main():
                                      "POST", token=readonly_device_token)
     check("readonly device POST action 403", status == 403
           and data == {"ok": False, "error": "readonly"}, (status, data))
+    validate_contract("contract readonly error schema", data, "ErrorResponse")
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid,
                                      "POST", token=readonly_device_token,
                                      body={"text": "blocked"})
@@ -237,6 +255,7 @@ def main():
         body={"caps": "readonly"})
     check("caps set readonly 200", status == 200 and data.get("ok") is True
           and data.get("device", {}).get("caps") == "readonly", (status, data))
+    validate_contract("contract device caps response schema", data, "DeviceCapsResponse")
     status, _h, _raw, me_toggle = request(base, "/api/v1/me", token=toggle_device_token)
     check("caps update applies to device token",
           status == 200 and me_toggle.get("caps") == "readonly", (status, me_toggle))
@@ -249,6 +268,7 @@ def main():
         base, "/api/v1/devices/%s/caps" % toggle_device_id, "POST", token=token,
         body={"caps": "admin"})
     check("caps invalid 400", status == 400, (status, data))
+    validate_contract("contract caps invalid schema", data, "ErrorResponse")
     status, _h, _raw, data = request(
         base, "/api/v1/devices/%s/caps" % toggle_device_id, "POST",
         token=readonly_device_token, body={"caps": "full"})
@@ -262,10 +282,12 @@ def main():
     status, _h, _raw, data = request(
         base, "/api/v1/devices/%s" % other_device_id, "DELETE", token=token)
     check("delete device 200", status == 200 and data == {"ok": True}, (status, data))
+    validate_contract("contract delete device schema", data, "OkResponse")
     status, _h, _raw, data = request(
         base, "/api/v1/devices/%s" % other_device_id, "DELETE", token=token)
     check("delete device again 404", status == 404
           and data == {"ok": False, "error": "not_found"}, (status, data))
+    validate_contract("contract delete device 404 schema", data, "ErrorResponse")
     status, _h, _raw, data = request(base, "/api/v1/devices", token=token)
     check("devices list excludes deleted device", status == 200
           and other_device_id not in [d.get("id") for d in data.get("devices", [])], data)
@@ -277,6 +299,7 @@ def main():
     # --- projects / sessions
     status, _h, _raw, projects = request(base, "/api/v1/projects", token=device)
     check("projects 200", status == 200 and isinstance(projects.get("projects"), list))
+    validate_contract("contract projects schema", projects, "ProjectsResponse")
     for key in ("total", "hidden", "hasMore", "roots", "tempSessions"):
         check("projects has %s" % key, key in projects, projects)
     check("projects roots match configured root",
@@ -323,6 +346,7 @@ def main():
                                         body={"roots": [extra_root]})
     check("project roots update ok", status == 200 and updated.get("ok") is True
           and updated.get("roots") == [extra_root], (status, updated))
+    validate_contract("contract project roots schema", updated, "ProjectRootsResponse")
     status, _h, _raw, pg = request(base, "/api/v1/projects", token=device)
     check("projects reflect new root", any(p.get("name") == "gamma"
           for p in pg.get("projects", [])) and pg.get("roots") == [extra_root], pg)
@@ -339,12 +363,14 @@ def main():
     hit = [s for s in rows if s.get("id") == sid]
     check("sessions lists fixture", len(hit) == 1 and hit[0].get("live") is True
           and hit[0].get("title") == "Native E2E Session", rows)
+    validate_contract("contract sessions schema", sessions, "SessionsResponse")
 
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)
     check("snapshot 200", status == 200)
     validate_snapshot(snap, sid)
+    validate_contract("contract snapshot schema", snap, "Snapshot")
     roles = [m["role"] for m in snap["messages"]]
     check("snapshot roles", roles == ["user", "assistant", "tool"], roles)
     assistant = [m for m in snap["messages"] if m["role"] == "assistant"][0]
@@ -371,25 +397,31 @@ def main():
     ids = [m["id"] for m in page.get("messages", [])]
     check("messages tail page", status == 200 and ids == ["m2", "m3"]
           and page.get("nextBefore") == "m2" and page.get("total") == 3, page)
+    validate_contract("contract message page schema", page, "MessagePage")
     status, _h, _raw, page2 = request(
         base, "/api/v1/sessions/%s/messages?limit=2&before=m2" % sid, token=device)
     check("messages older page", status == 200
           and [m["id"] for m in page2.get("messages", [])] == ["m1"]
           and page2.get("nextBefore") is None, page2)
+    validate_contract("contract message older page schema", page2, "MessagePage")
 
     # --- suggest / history
     status, _h, _raw, sug = request(base, "/api/v1/sessions/%s/suggest?q=/mo" % sid,
                                     token=device)
     check("suggest proxy", status == 200
           and any(i.get("text") == "/model" for i in sug.get("items", [])), sug)
+    validate_contract("contract suggest schema", sug, "SuggestResponse")
     status, _h, _raw, hist = request(base, "/api/v1/sessions/%s/history" % sid, token=device)
     check("history proxy", status == 200 and isinstance(hist.get("items"), list)
           and any("Native E2E Session" in str(x) for x in hist["items"]), hist)
+    validate_contract("contract history schema", hist, "HistoryResponse")
     status, _h, _raw, queue = request(base, "/api/v1/sessions/%s/queue" % sid, token=device)
     check("queue proxy", status == 200 and isinstance(queue.get("items"), list), queue)
+    validate_contract("contract queue schema", queue, "QueueResponse")
     status, _h, _raw, bglog = request(base, "/api/v1/sessions/%s/bglog?id=bg-1" % sid,
                                       token=device)
     check("bglog proxy", status == 200 and bglog.get("text") == "fixture bg log", bglog)
+    validate_contract("contract bglog schema", bglog, "BgLogResponse")
 
     # --- SSE snapshot -> append -> update, then reconnect
     conn, res = open_sse(base, "/api/v1/sessions/%s/events?limit=50" % sid, device)
@@ -400,6 +432,7 @@ def main():
     check("SSE first snapshot event", first and first["event"] == "snapshot"
           and isinstance(first["data"], dict) and first["id"], first)
     validate_snapshot(first["data"], sid)
+    validate_contract("contract SSE snapshot event schema", first, "SseEvent")
     snap_seq = int(first["id"])
     control(control_url, "/__control/append", "POST",
             {"role": "assistant", "text": "SSE_UPDATE_MARKER"})
@@ -414,6 +447,7 @@ def main():
     check("SSE update after append", update is not None)
     check("SSE update id increased", int(update["id"]) > snap_seq,
           (snap_seq, update.get("id")))
+    validate_contract("contract SSE update event schema", update, "SseEvent")
     texts = [b.get("text", "") for m in update["data"]["messages"]
              for b in m.get("blocks", []) if b.get("type") == "text"]
     check("SSE update contains marker", any("SSE_UPDATE_MARKER" in t for t in texts))
@@ -424,6 +458,7 @@ def main():
     reconnect = read_sse_event(res2)
     check("SSE reconnect snapshot", reconnect and reconnect["event"] == "snapshot"
           and int(reconnect["id"]) >= int(update_id), reconnect)
+    validate_contract("contract SSE reconnect event schema", reconnect, "SseEvent")
     # marker message should be present in reconnected snapshot
     rtexts = [b.get("text", "") for m in reconnect["data"]["messages"]
               for b in m.get("blocks", []) if b.get("type") == "text"]
@@ -458,14 +493,26 @@ def main():
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/stop" % sid,
                                      "POST", token=device)
     check("action stop", status == 200 and data.get("ok") is True, data)
+    validate_contract("contract action response schema", data, "ActionResponse")
     actions = control(control_url, "/__control/actions")["actions"]
     check("bridge saw stop", len(actions) == 1 and actions[0]["action"] == "stop", actions)
 
     answer_body = {"toolCallId": "ask-1", "cancel": False, "answers": [
         {"questionIndex": 0, "optionIndexes": [1], "text": "custom"}]}
+    for action_name, payload, schema_name in (
+            ("stop", {}, "EmptyActionRequest"),
+            ("answer", answer_body, "AnswerActionRequest"),
+            ("bgkill", {"id": "bg-1"}, "BgkillActionRequest"),
+            ("qadd", {"text": "queued text"}, "QAddActionRequest"),
+            ("qedit", {"i": 1, "text": "edited"}, "QEditActionRequest"),
+            ("qdel", {"i": 1}, "QMoveActionRequest")):
+        validate_contract("contract action body %s" % action_name, payload, schema_name)
+        validate_contract("contract ActionRequest accepts %s" % action_name,
+                          payload, "ActionRequest")
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/answer" % sid,
                                      "POST", token=device, body=answer_body)
     check("action answer", status == 200 and data.get("ok") is True, data)
+    validate_contract("contract answer response schema", data, "ActionResponse")
     actions = control(control_url, "/__control/actions")["actions"]
     check("bridge saw answer", len(actions) == 1 and actions[0]["action"] == "answer", actions)
     fields = actions[0]["fields"]
@@ -477,6 +524,7 @@ def main():
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/bgkill" % sid, "POST",
                                      token=device, body={"id": "bg-1"})
     check("action bgkill", status == 200 and data.get("ok") is True)
+    validate_contract("contract bgkill response schema", data, "ActionResponse")
     actions = control(control_url, "/__control/actions")["actions"]
     check("bridge saw bgkill", actions and actions[0]["action"] == "bgkill"
           and actions[0]["fields"].get("id") == "bg-1", actions)
@@ -503,6 +551,7 @@ def main():
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/unknown" % sid, "POST",
                                      token=device)
     check("unknown action 404", status == 404 and data and data.get("ok") is False, (status, data))
+    validate_contract("contract unknown action schema", data, "ErrorResponse")
 
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/qdel" % sid, "POST",
                                      token=device, body={"i": 1})
@@ -513,6 +562,7 @@ def main():
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
                                      token=device, body={"text": "from-gate-api"})
     check("post message text", status == 200 and data.get("ok") is True, data)
+    validate_contract("contract post message schema", data, "ActionResponse")
     actions = control(control_url, "/__control/actions")["actions"]
     check("bridge saw say text", len(actions) == 1 and actions[0]["action"] == "say"
           and actions[0]["fields"].get("text") == "from-gate-api", actions)
@@ -533,14 +583,17 @@ def main():
                                      token=device, body={"text": "bad", "image": PNG_B64,
                                                          "mime": "application/pdf"})
     check("bad image mime 400", status == 400 and data and data.get("ok") is False)
+    validate_contract("contract bad image mime schema", data, "ErrorResponse")
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
                                      token=device, body={"text": ""})
     check("empty message 400", status == 400)
+    validate_contract("contract empty message schema", data, "ErrorResponse")
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
                                      token=device, body={"text": "big", "image": "A" * 1_400_000,
                                                          "mime": "image/png"})
     check("oversized image 413", status == 413 and data and data.get("ok") is False,
           (status, data))
+    validate_contract("contract oversized image schema", data, "ErrorResponse")
 
     # --- pair failure rate limit (last: no /pair calls after this)
     for attempt in range(5):
@@ -553,6 +606,7 @@ def main():
                                      body={"token": "wrong-final", "name": "gate"})
     check("pair 6th failure is 429", status == 429
           and data == {"error": "too_many_attempts"}, (status, data))
+    validate_contract("contract pair rate limit schema", data, "ErrorResponse")
 
     passed = sum(1 for _n, ok, _d in CHECKS if ok)
     print("G1 OK: %d/%d checks passed" % (passed, len(CHECKS)))

@@ -1,9 +1,16 @@
 # pi Native API v1（MVP 实现契约）
 
-> 状态：**已实现**（`viewer/api.py` + `viewer/server.py` dispatch）；契约由 `viewer/test_api.py`、G1（201 项黑盒断言）、G2（18 条真实 HTTP/SSE 集成）、G6（真实 `pi` + `eink-bridge.ts` 29 项）验证（2026-12-24）。客户端只读由设备 `caps` 控制；旧 Web/e-ink 网络 PIN unlock 不在 `/api/v1` 暴露。
+> 状态：**已实现**（`viewer/api.py` + `viewer/server.py` dispatch）；独立契约文件 `docs/api/native_api_v1.openapi.json`（OpenAPI 3.1）+ `docs/api/native_api_v1.schemas.json`（JSON Schema 2020-12），由 `viewer/test_contract.py`、`viewer/test_api.py`、G1（247 项黑盒断言，含 46 项契约 schema 校验）、G2（18 条真实 HTTP/SSE 集成）、G6（真实 `pi` + `eink-bridge.ts` 29 项）验证（2026-12-25）。客户端只读由设备 `caps` 控制；旧 Web/e-ink 网络 PIN unlock 不在 `/api/v1` 暴露。
 
 Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 `Authorization: Bearer <deviceToken>`（也接受现有 `~/.pi/eink/token` 主 token）。
+
+## 契约文件（机器可校验）
+
+- `docs/api/native_api_v1.schemas.json`：JSON Schema 2020-12 `$defs`，覆盖 `HealthResponse`、`PairRequest/Response`、`MeResponse`、`Device*`、`ProjectsResponse`、`SessionsResponse`、`Snapshot`（`SessionState`/`Runtime`/`Cards` 及各卡片）、`Message`/`MessageBlock`、`PostMessageRequest`、`ActionRequest`（`AnswerActionRequest`/`BgkillActionRequest`/`QAddActionRequest`/`QEditActionRequest`/`QMoveActionRequest`/`EmptyActionRequest`）、`ActionResponse`、`ErrorResponse`、`SseEvent` 等。
+- `docs/api/native_api_v1.openapi.json`：OpenAPI 3.1.0；`servers: [{"url":"/api/v1"}]`，全局 `bearerAuth`（仅 `/health`、`/pair` 显式 `security: []`），每条路由的请求/响应 `$ref` 指向上述 `$defs`；`/sessions/{sid}/events` 标注 `text/event-stream`，`/sessions/{sid}/images/...` 标注 `image/*` binary。
+- 校验方式：`viewer/contract.py`（纯标准库 JSON Schema 子集校验器，含自身负例测试）在 `viewer/test_contract.py` 中对真实 viewer + fake bridge fixture 的 devices/projects/sessions/snapshot/actions/SSE 响应与动作请求体做 schema 校验；`scripts/gates/g1_api_e2e.py` 对 `scripts/native_fixture.py` 的实时响应追加同类契约断言。契约变更必须同步修改这两个文件 + `viewer/contract.py`（若用了新关键字）并跑门禁。
+- CI：`.github/workflows/native.yml` 运行 viewer tests（含契约测试）、`ruff check viewer/`、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build。
 
 ## 认证
 - `POST /pair` body `{"token":"<viewer master token>","name":"iPhone","readonly":true?}`
@@ -86,6 +93,6 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `POST /sessions/{sid}/resume` → 通过任意 live bridge `/act/resume`（form `file=<session path>`）恢复同一会话；成功 `{"ok":true,"sessionId":"..."}`。
 
 ## 服务端实现约束
-- 新增 `viewer/api.py`，所有逻辑复用 `viewer/server.py` 现成函数（通过 `sys.modules[__name__]` 传入模块对象），不复制解析/鉴权细节、不破坏现有 `/data`、`/act/*`、`/img`、现有 viewer 回归套件（当前 417 tests）。
+- 新增 `viewer/api.py`，所有逻辑复用 `viewer/server.py` 现成函数（通过 `sys.modules[__name__]` 传入模块对象），不复制解析/鉴权细节、不破坏现有 `/data`、`/act/*`、`/img`、现有 viewer 回归套件（当前 430 tests，含 13 条契约测试）。
 - 在 `server.py` 的 `_do_get`/`_do_post` 顶部把 `/api/` 交给 `api.handle_get/handle_post`；API 自己校验 Bearer token，不依赖 viewer cookie/OTP。
 - 所有字符串字段防御未知类型；图片 base64 只接受 jpeg/png/webp/gif。

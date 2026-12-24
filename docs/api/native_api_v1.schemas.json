@@ -1,0 +1,677 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pi-eink.local/contracts/native_api_v1.schemas.json",
+  "title": "pi Native API v1 payload schemas",
+  "description": "JSON Schema (2020-12) payload definitions for /api/v1. Referenced by native_api_v1.openapi.json and validated against fixture responses by viewer/test_contract.py and scripts/gates/g1_api_e2e.py.",
+  "$defs": {
+    "Caps": {
+      "type": "string",
+      "enum": ["full", "readonly"]
+    },
+    "ErrorResponse": {
+      "description": "Non-2xx JSON error body. Viewer errors use {\"error\"} or {\"ok\":false,\"error\"}; bridged/bridge failures use {\"ok\":false,\"msg\"}.",
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["error"],
+          "properties": {"error": {"type": "string"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["ok", "error"],
+          "properties": {
+            "ok": {"const": false},
+            "error": {"type": "string"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["ok", "msg"],
+          "properties": {
+            "ok": {"const": false},
+            "msg": {"type": "string"}
+          },
+          "additionalProperties": true
+        }
+      ]
+    },
+    "HealthResponse": {
+      "type": "object",
+      "required": ["ok", "version"],
+      "properties": {
+        "ok": {"const": true},
+        "version": {"const": "1"}
+      },
+      "additionalProperties": false
+    },
+    "PairRequest": {
+      "type": "object",
+      "required": ["token"],
+      "properties": {
+        "token": {"type": "string", "minLength": 1},
+        "name": {"type": "string"},
+        "readonly": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "PairResponse": {
+      "type": "object",
+      "required": ["deviceToken", "deviceId", "name", "caps"],
+      "properties": {
+        "deviceToken": {"type": "string", "minLength": 1},
+        "deviceId": {"type": "string", "minLength": 1},
+        "name": {"type": "string"},
+        "caps": {"$ref": "#/$defs/Caps"}
+      },
+      "additionalProperties": false
+    },
+    "MeResponse": {
+      "type": "object",
+      "required": ["id", "name", "caps", "version"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "caps": {"$ref": "#/$defs/Caps"},
+        "version": {"const": "1"}
+      },
+      "additionalProperties": false
+    },
+    "Device": {
+      "type": "object",
+      "required": ["id", "name", "caps", "createdAt", "current"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "caps": {"$ref": "#/$defs/Caps"},
+        "createdAt": {"type": "integer"},
+        "current": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "DevicesResponse": {
+      "type": "object",
+      "required": ["devices"],
+      "properties": {
+        "devices": {"type": "array", "items": {"$ref": "#/$defs/Device"}}
+      },
+      "additionalProperties": false
+    },
+    "DeviceCapsRequest": {
+      "type": "object",
+      "required": ["caps"],
+      "properties": {"caps": {"$ref": "#/$defs/Caps"}},
+      "additionalProperties": true
+    },
+    "DeviceCapsResponse": {
+      "type": "object",
+      "required": ["ok", "device"],
+      "properties": {
+        "ok": {"const": true},
+        "device": {"$ref": "#/$defs/Device"}
+      },
+      "additionalProperties": false
+    },
+    "OkResponse": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {"ok": {"const": true}},
+      "additionalProperties": false
+    },
+    "Project": {
+      "type": "object",
+      "required": ["path", "name", "shortPath", "live", "sessionId", "sessionIds"],
+      "properties": {
+        "path": {"type": "string"},
+        "name": {"type": "string"},
+        "shortPath": {"type": "string"},
+        "live": {"type": "boolean"},
+        "sessionId": {"type": ["string", "null"]},
+        "sessionIds": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "TempSession": {
+      "type": "object",
+      "required": ["id", "cwd", "project", "shortPath", "title"],
+      "properties": {
+        "id": {"type": "string"},
+        "cwd": {"type": "string"},
+        "project": {"type": "string"},
+        "shortPath": {"type": "string"},
+        "title": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "ProjectsResponse": {
+      "type": "object",
+      "required": ["projects", "total", "hidden", "hasMore", "nextOffset", "roots",
+                   "tempSessions"],
+      "properties": {
+        "projects": {"type": "array", "items": {"$ref": "#/$defs/Project"}},
+        "total": {"type": "integer", "minimum": 0},
+        "hidden": {"type": "integer", "minimum": 0},
+        "hasMore": {"type": "boolean"},
+        "nextOffset": {"type": ["integer", "null"]},
+        "roots": {"type": "array", "items": {"type": "string"}},
+        "tempSessions": {"type": "array", "items": {"$ref": "#/$defs/TempSession"}}
+      },
+      "additionalProperties": false
+    },
+    "ProjectRootsRequest": {
+      "type": "object",
+      "required": ["roots"],
+      "properties": {
+        "roots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "additionalProperties": true
+    },
+    "ProjectRootsResponse": {
+      "type": "object",
+      "required": ["ok", "roots"],
+      "properties": {
+        "ok": {"const": true},
+        "roots": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "EnterRequest": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {"path": {"type": "string", "minLength": 1}},
+      "additionalProperties": true
+    },
+    "SessionSummary": {
+      "type": "object",
+      "required": ["id", "project", "cwd", "title", "live", "port", "updatedAt",
+                   "messageCount"],
+      "properties": {
+        "id": {"type": "string"},
+        "project": {"type": "string"},
+        "cwd": {"type": "string"},
+        "title": {"type": "string"},
+        "live": {"type": "boolean"},
+        "port": {"type": ["integer", "null"]},
+        "updatedAt": {"type": "string"},
+        "messageCount": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "SessionsResponse": {
+      "type": "object",
+      "required": ["sessions"],
+      "properties": {
+        "sessions": {"type": "array", "items": {"$ref": "#/$defs/SessionSummary"}}
+      },
+      "additionalProperties": false
+    },
+    "SessionIdResponse": {
+      "type": "object",
+      "required": ["ok", "sessionId"],
+      "properties": {
+        "ok": {"const": true},
+        "sessionId": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "TextBlock": {
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": {"const": "text"},
+        "text": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "ThinkingBlock": {
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": {"const": "thinking"},
+        "text": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "ToolCallBlock": {
+      "type": "object",
+      "required": ["type", "name", "arguments"],
+      "properties": {
+        "type": {"const": "tool_call"},
+        "name": {"type": "string"},
+        "arguments": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "ImageBlock": {
+      "type": "object",
+      "required": ["type", "mime", "url"],
+      "properties": {
+        "type": {"const": "image"},
+        "mime": {"type": "string"},
+        "url": {"type": "string", "pattern": "^/api/v1/sessions/.+/images/.+/[0-9]+$"}
+      },
+      "additionalProperties": false
+    },
+    "MessageBlock": {
+      "oneOf": [
+        {"$ref": "#/$defs/TextBlock"},
+        {"$ref": "#/$defs/ThinkingBlock"},
+        {"$ref": "#/$defs/ToolCallBlock"},
+        {"$ref": "#/$defs/ImageBlock"}
+      ]
+    },
+    "Message": {
+      "type": "object",
+      "required": ["id", "role", "timestamp", "blocks"],
+      "properties": {
+        "id": {"type": "string"},
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant", "tool", "system", "note", "compaction"]
+        },
+        "timestamp": {"type": "integer"},
+        "blocks": {"type": "array", "items": {"$ref": "#/$defs/MessageBlock"}},
+        "name": {"type": "string"},
+        "isError": {"type": "boolean"},
+        "customType": {"type": "string"},
+        "text": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "MessagePage": {
+      "type": "object",
+      "required": ["messages", "nextBefore", "total"],
+      "properties": {
+        "messages": {"type": "array", "items": {"$ref": "#/$defs/Message"}},
+        "nextBefore": {"type": ["string", "null"]},
+        "total": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "PostMessageRequest": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string"},
+        "image": {"type": "string", "maxLength": 1300000},
+        "mime": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Context": {
+      "type": "object",
+      "required": ["tokens", "window", "percent"],
+      "properties": {
+        "tokens": {"type": "integer"},
+        "window": {"type": "integer"},
+        "percent": {"type": "number"}
+      },
+      "additionalProperties": false
+    },
+    "Usage": {
+      "type": "object",
+      "required": ["input", "output"],
+      "properties": {
+        "input": {"type": "integer", "minimum": 0},
+        "output": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "SessionState": {
+      "type": "object",
+      "required": ["id", "cwd", "project", "title", "live", "port", "busy",
+                   "activity", "model", "thinking", "context", "queued", "pending",
+                   "caps", "usage"],
+      "properties": {
+        "id": {"type": "string"},
+        "cwd": {"type": "string"},
+        "project": {"type": "string"},
+        "title": {"type": "string"},
+        "live": {"type": "boolean"},
+        "port": {"type": ["integer", "null"]},
+        "busy": {"type": "boolean"},
+        "activity": {"type": "string"},
+        "model": {"type": "string"},
+        "thinking": {"type": "string"},
+        "context": {"$ref": "#/$defs/Context"},
+        "queued": {"type": "integer", "minimum": 0},
+        "pending": {"type": "boolean"},
+        "caps": {"$ref": "#/$defs/Caps"},
+        "usage": {"$ref": "#/$defs/Usage"}
+      },
+      "additionalProperties": false
+    },
+    "Runtime": {
+      "type": "object",
+      "required": ["busy", "activity", "usage", "seq"],
+      "properties": {
+        "busy": {"type": "boolean"},
+        "activity": {"type": "string"},
+        "usage": {"$ref": "#/$defs/Usage"},
+        "seq": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "AskOption": {
+      "type": "object",
+      "required": ["label", "description"],
+      "properties": {
+        "label": {"type": "string"},
+        "description": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "AskQuestion": {
+      "type": "object",
+      "required": ["header", "question", "multiSelect", "options"],
+      "properties": {
+        "header": {"type": "string"},
+        "question": {"type": "string"},
+        "multiSelect": {"type": "boolean"},
+        "options": {"type": "array", "items": {"$ref": "#/$defs/AskOption"}}
+      },
+      "additionalProperties": false
+    },
+    "AskItem": {
+      "type": "object",
+      "required": ["toolCallId", "questions", "at"],
+      "properties": {
+        "toolCallId": {"type": "string"},
+        "questions": {"type": "array", "items": {"$ref": "#/$defs/AskQuestion"}},
+        "at": {"type": "integer"}
+      },
+      "additionalProperties": false
+    },
+    "ApprovalCard": {
+      "type": "object",
+      "required": ["id", "command", "reason", "at", "timeoutMs"],
+      "properties": {
+        "id": {"type": "string"},
+        "command": {"type": "string"},
+        "reason": {"type": "string"},
+        "at": {"type": "integer"},
+        "timeoutMs": {"type": "integer"}
+      },
+      "additionalProperties": false
+    },
+    "QueueItem": {
+      "type": "object",
+      "required": ["i", "text", "at"],
+      "properties": {
+        "i": {"type": "integer"},
+        "text": {"type": "string"},
+        "at": {"type": "integer"},
+        "image": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "TodoItem": {
+      "type": "object",
+      "required": ["id", "subject", "status", "active", "blocked"],
+      "properties": {
+        "id": {"type": "integer"},
+        "subject": {"type": "string"},
+        "status": {"type": "string"},
+        "active": {"type": "string"},
+        "blocked": {"type": "array", "items": {"type": "integer"}}
+      },
+      "additionalProperties": false
+    },
+    "BgTask": {
+      "type": "object",
+      "required": ["id", "name", "status", "startTime", "endTime", "error"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "status": {"type": "string"},
+        "startTime": {"type": "integer"},
+        "endTime": {"type": "integer"},
+        "error": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "WorkflowAgent": {
+      "type": "object",
+      "required": ["label", "state", "model", "tokens", "cost", "ms"],
+      "properties": {
+        "label": {"type": "string"},
+        "state": {"type": "string"},
+        "model": {"type": "string"},
+        "tokens": {"type": "integer"},
+        "cost": {"type": "number"},
+        "ms": {"type": "integer"}
+      },
+      "additionalProperties": false
+    },
+    "WorkflowPhase": {
+      "type": "object",
+      "required": ["phase", "after"],
+      "properties": {
+        "phase": {"type": "string"},
+        "after": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "Workflow": {
+      "type": "object",
+      "required": ["name", "state", "phase", "history", "agents", "tokens", "cost", "ms"],
+      "properties": {
+        "name": {"type": "string"},
+        "state": {"type": "string"},
+        "phase": {"type": "string"},
+        "history": {"type": "array", "items": {"$ref": "#/$defs/WorkflowPhase"}},
+        "agents": {"type": "array", "items": {"$ref": "#/$defs/WorkflowAgent"}},
+        "tokens": {"type": ["number", "string"]},
+        "cost": {"type": ["number", "string"]},
+        "ms": {"type": ["number", "string"]}
+      },
+      "additionalProperties": false
+    },
+    "SubagentRun": {
+      "type": "object",
+      "required": ["active", "state", "agent", "task", "lastTool", "tokens", "cost",
+                   "turns", "tools", "step", "stepCount", "startTime", "endTime", "ms"],
+      "properties": {
+        "active": {"type": "boolean"},
+        "state": {"type": "string"},
+        "agent": {"type": "string"},
+        "task": {"type": "string"},
+        "lastTool": {"type": "string"},
+        "tokens": {"type": "integer"},
+        "cost": {"type": "number"},
+        "turns": {"type": "integer"},
+        "tools": {"type": "integer"},
+        "step": {"type": "integer"},
+        "stepCount": {"type": "integer"},
+        "startTime": {"type": "integer"},
+        "endTime": {"type": "integer"},
+        "ms": {"type": "integer"}
+      },
+      "additionalProperties": false
+    },
+    "Cards": {
+      "type": "object",
+      "required": ["ask", "approval", "queue", "todos", "bg", "workflows", "subagents"],
+      "properties": {
+        "ask": {"type": "array", "items": {"$ref": "#/$defs/AskItem"}},
+        "approval": {
+          "anyOf": [
+            {"$ref": "#/$defs/ApprovalCard"},
+            {"type": "null"}
+          ]
+        },
+        "queue": {"type": "array", "items": {"$ref": "#/$defs/QueueItem"}},
+        "todos": {"type": "array", "items": {"$ref": "#/$defs/TodoItem"}},
+        "bg": {"type": "array", "items": {"$ref": "#/$defs/BgTask"}},
+        "workflows": {"type": "array", "items": {"$ref": "#/$defs/Workflow"}},
+        "subagents": {"type": "array", "items": {"$ref": "#/$defs/SubagentRun"}}
+      },
+      "additionalProperties": false
+    },
+    "Snapshot": {
+      "type": "object",
+      "required": ["session", "messages", "runtime", "cards", "cursor"],
+      "properties": {
+        "session": {"$ref": "#/$defs/SessionState"},
+        "messages": {"type": "array", "items": {"$ref": "#/$defs/Message"}},
+        "runtime": {"$ref": "#/$defs/Runtime"},
+        "cards": {"$ref": "#/$defs/Cards"},
+        "cursor": {"type": "string", "pattern": "^[0-9]+$"}
+      },
+      "additionalProperties": false
+    },
+    "SuggestItem": {
+      "type": "object",
+      "required": ["text", "desc", "current"],
+      "properties": {
+        "text": {"type": "string"},
+        "desc": {"type": "string"},
+        "current": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "SuggestResponse": {
+      "type": "object",
+      "required": ["items"],
+      "properties": {
+        "items": {"type": "array", "items": {"$ref": "#/$defs/SuggestItem"}}
+      },
+      "additionalProperties": false
+    },
+    "HistoryResponse": {
+      "type": "object",
+      "required": ["items"],
+      "properties": {
+        "items": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "QueueResponse": {
+      "description": "Bridge /queue passthrough; items are normalized by the viewer.",
+      "type": "object",
+      "required": ["items"],
+      "properties": {
+        "items": {"type": "array", "items": {"$ref": "#/$defs/QueueItem"}},
+        "pending": {"type": "boolean"},
+        "armed": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "BgLogResponse": {
+      "description": "Bridge /bglog passthrough; key fields typed, extra bridge fields allowed.",
+      "type": "object",
+      "properties": {
+        "ok": {"type": "boolean"},
+        "id": {"type": "string"},
+        "text": {"type": "string"},
+        "msg": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "ActionName": {
+      "type": "string",
+      "enum": ["stop", "continue", "review", "execute", "status", "approve", "deny",
+               "bgkill", "answer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun"]
+    },
+    "ActionResponse": {
+      "description": "Bridge action JSON passthrough; ok/msg are the shared fields.",
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "msg": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "AnswerItem": {
+      "type": "object",
+      "required": ["questionIndex", "optionIndexes", "text"],
+      "properties": {
+        "questionIndex": {"type": "integer", "minimum": 0},
+        "optionIndexes": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "text": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "AnswerActionRequest": {
+      "type": "object",
+      "required": ["answers"],
+      "anyOf": [
+        {"required": ["toolCallId"]},
+        {"required": ["id"]}
+      ],
+      "properties": {
+        "toolCallId": {"type": "string"},
+        "id": {"type": "string"},
+        "cancel": {"type": "boolean"},
+        "answers": {"type": "array", "items": {"$ref": "#/$defs/AnswerItem"}}
+      },
+      "additionalProperties": true
+    },
+    "BgkillActionRequest": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {"id": {"type": "string", "minLength": 1}},
+      "additionalProperties": true
+    },
+    "QAddActionRequest": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {"text": {"type": "string"}},
+      "additionalProperties": true
+    },
+    "QEditActionRequest": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "i": {"type": ["integer", "string"]},
+        "text": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "QMoveActionRequest": {
+      "type": "object",
+      "properties": {
+        "i": {"type": ["integer", "string"]},
+        "d": {"type": ["integer", "string"]}
+      },
+      "additionalProperties": true
+    },
+    "EmptyActionRequest": {
+      "description": "stop/continue/review/execute/status/approve/deny/qclear/qrun accept no body fields.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "ActionRequest": {
+      "description": "Union of action bodies; the concrete schema for each action is listed in docs/NATIVE_API_V1.md.",
+      "anyOf": [
+        {"$ref": "#/$defs/AnswerActionRequest"},
+        {"$ref": "#/$defs/BgkillActionRequest"},
+        {"$ref": "#/$defs/QAddActionRequest"},
+        {"$ref": "#/$defs/QEditActionRequest"},
+        {"$ref": "#/$defs/QMoveActionRequest"},
+        {"$ref": "#/$defs/EmptyActionRequest"}
+      ]
+    },
+    "SseEvent": {
+      "description": "Parsed SSE frame: `event: snapshot|update`, `id: <seq>`, `data: <Snapshot>`.",
+      "type": "object",
+      "required": ["event", "id", "data"],
+      "properties": {
+        "event": {"type": "string", "enum": ["snapshot", "update"]},
+        "id": {"type": "string", "pattern": "^[0-9]+$"},
+        "data": {"$ref": "#/$defs/Snapshot"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

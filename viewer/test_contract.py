@@ -1,0 +1,701 @@
+"""Contract tests: /api/v1 OpenAPI + JSON Schema files validated against real fixture payloads.
+
+The contract lives in `docs/api/native_api_v1.openapi.json` (OpenAPI 3.1 paths/operations)
+and `docs/api/native_api_v1.schemas.json` (JSON Schema 2020-12 `$defs`, referenced by the
+OpenAPI document).  These tests drive a real `server.Handler` + fake bridge (same fixture
+pattern as `test_api.py`) and validate devices / projects / sessions / snapshot / actions
+/ SSE payloads against the schema files, so the contract cannot drift away from behavior.
+"""
+
+import http.client
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import test_server as base  # noqa: E402  (sets up the temp HOME first)
+from contract import (  # noqa: E402
+    OPENAPI_FILE,
+    SCHEMAS_FILE,
+    SchemaValidator,
+    collect_refs,
+    load_json,
+    resolve_ref,
+)
+
+server = base.server
+TOKEN = "a" * 32
+PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+           "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+
+EXPECTED_OPERATIONS = {
+    ("/health", "get"),
+    ("/pair", "post"),
+    ("/me", "get"),
+    ("/devices", "get"),
+    ("/devices/{id}", "delete"),
+    ("/devices/{id}/caps", "post"),
+    ("/projects", "get"),
+    ("/projects/roots", "post"),
+    ("/projects/enter", "post"),
+    ("/sessions", "get"),
+    ("/sessions/{sid}/snapshot", "get"),
+    ("/sessions/{sid}/messages", "get"),
+    ("/sessions/{sid}/messages", "post"),
+    ("/sessions/{sid}/events", "get"),
+    ("/sessions/{sid}/queue", "get"),
+    ("/sessions/{sid}/bglog", "get"),
+    ("/sessions/{sid}/suggest", "get"),
+    ("/sessions/{sid}/history", "get"),
+    ("/sessions/{sid}/images/{entryId}/{blockIndex}", "get"),
+    ("/sessions/{sid}/actions/{action}", "post"),
+    ("/sessions/{sid}/resume", "post"),
+}
+
+EXPECTED_SCHEMAS = {
+    "HealthResponse", "ErrorResponse", "PairRequest", "PairResponse", "MeResponse",
+    "Device", "DevicesResponse", "DeviceCapsRequest", "DeviceCapsResponse",
+    "OkResponse", "Project", "TempSession", "ProjectsResponse", "ProjectRootsRequest",
+    "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
+    "SessionsResponse", "Message", "MessageBlock", "MessagePage", "PostMessageRequest",
+    "Snapshot", "SessionState", "Runtime", "Cards", "AskItem", "ApprovalCard",
+    "QueueItem", "TodoItem", "BgTask", "Workflow", "SubagentRun", "Usage", "Context",
+    "SuggestItem", "SuggestResponse", "HistoryResponse", "QueueResponse",
+    "BgLogResponse", "ActionResponse", "ActionRequest", "ActionName", "AnswerActionRequest",
+    "BgkillActionRequest", "QAddActionRequest", "QEditActionRequest", "QMoveActionRequest",
+    "EmptyActionRequest", "SseEvent",
+}
+
+ACTION_SCHEMAS = {
+    "stop": "EmptyActionRequest",
+    "continue": "EmptyActionRequest",
+    "review": "EmptyActionRequest",
+    "execute": "EmptyActionRequest",
+    "status": "EmptyActionRequest",
+    "approve": "EmptyActionRequest",
+    "deny": "EmptyActionRequest",
+    "answer": "AnswerActionRequest",
+    "bgkill": "BgkillActionRequest",
+    "qadd": "QAddActionRequest",
+    "qedit": "QEditActionRequest",
+    "qdel": "QMoveActionRequest",
+    "qmove": "QMoveActionRequest",
+    "qclear": "EmptyActionRequest",
+    "qrun": "EmptyActionRequest",
+}
+
+ACTION_SAMPLES = {
+    "stop": {},
+    "continue": {},
+    "review": {},
+    "execute": {},
+    "status": {},
+    "approve": {},
+    "deny": {},
+    "answer": {"toolCallId": "ask-1", "cancel": False,
+               "answers": [{"questionIndex": 0, "optionIndexes": [0], "text": ""}]},
+    "bgkill": {"id": "bg-1"},
+    "qadd": {"text": "later"},
+    "qedit": {"i": 1, "text": "edited"},
+    "qdel": {"i": 1},
+    "qmove": {"i": 1, "d": -1},
+    "qclear": {},
+    "qrun": {},
+}
+
+
+class Bridge(BaseHTTPRequestHandler):
+    state: dict = {}
+    queue: dict = {}
+    suggest: dict = {}
+    bglog: dict = {}
+    seen: list = []
+    default = {"ok": True, "msg": "ok"}
+
+    def log_message(self, format, *args):
+        pass
+
+    def _reply(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        route = self.path.split("?", 1)[0]
+        Bridge.seen.append({"method": self.command, "path": self.path,
+                            "body": raw.decode("utf-8", "replace")})
+        if route == "/state":
+            payload = Bridge.state
+        elif route == "/queue":
+            payload = Bridge.queue
+        elif route == "/suggest":
+            payload = Bridge.suggest
+        elif route == "/bglog":
+            payload = Bridge.bglog
+        else:
+            payload = Bridge.default
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_GET = _reply
+    do_POST = _reply
+
+
+class Viewer:
+    def __init__(self):
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def api(port, path, method="GET", token=None, body=None, headers=None, timeout=6):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    hdrs = {"User-Agent": "ContractTest/1.0"}
+    if token is not None:
+        hdrs["Authorization"] = "Bearer " + token
+    payload = None
+    if body is not None:
+        payload = json.dumps(body).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+    if headers:
+        hdrs.update(headers)
+    conn.request(method, path, body=payload, headers=hdrs)
+    res = conn.getresponse()
+    data = res.read()
+    out_headers = {k.lower(): v for k, v in res.getheaders()}
+    status = res.status
+    conn.close()
+    return status, out_headers, data
+
+
+def write_session(sid, cwd, rows):
+    path = server.SESSIONS / "--contract-test--" / (sid + ".jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    server.ROWS_CACHE[:] = [None, [], {}]
+    server.SESSION_META_CACHE.clear()
+    return path
+
+
+def read_sse_event(res):
+    event, ident, data = "", "", []
+    for _ in range(200):
+        raw = res.readline()
+        if not raw:
+            return None
+        line = raw.decode("utf-8", "replace").rstrip("\r\n")
+        if line == "":
+            if data or event:
+                return {"event": event, "id": ident, "data": json.loads("\n".join(data))}
+            continue
+        if line.startswith(":"):
+            continue
+        if line.startswith("event:"):
+            event = line[6:].strip()
+        elif line.startswith("id:"):
+            ident = line[3:].strip()
+        elif line.startswith("data:"):
+            data.append(line[5:].lstrip())
+    return None
+
+
+class ContractFilesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.openapi = load_json(OPENAPI_FILE)
+        cls.schemas = load_json(SCHEMAS_FILE)
+
+    def test_openapi_paths_cover_every_api_v1_route(self):
+        paths = self.openapi.get("paths") or {}
+        found = {(path, method) for path, item in paths.items()
+                 for method in item if method.lower() in {
+                     "get", "post", "put", "patch", "delete"}}
+        missing = EXPECTED_OPERATIONS - found
+        self.assertFalse(missing, "missing operations: %s" % sorted(missing))
+        for path, method in EXPECTED_OPERATIONS:
+            op = paths[path][method]
+            self.assertIn("responses", op, "%s %s has no responses" % (method, path))
+
+    def test_openapi_is_bearer_authenticated_except_health_and_pair(self):
+        self.assertTrue(str(self.openapi.get("openapi", "")).startswith("3.1"))
+        schemes = self.openapi["components"]["securitySchemes"]
+        self.assertEqual(schemes["bearerAuth"]["scheme"], "bearer")
+        self.assertEqual(self.openapi.get("security"), [{"bearerAuth": []}])
+        self.assertEqual(self.openapi["paths"]["/health"]["get"].get("security"), [])
+        self.assertEqual(self.openapi["paths"]["/pair"]["post"].get("security"), [])
+        self.assertEqual(self.openapi.get("servers"), [{"url": "/api/v1"}])
+        self.assertEqual(
+            self.openapi.get("jsonSchemaDialect"),
+            "https://json-schema.org/draft/2020-12/schema")
+
+    def test_every_openapi_ref_resolves_in_schemas_file(self):
+        refs = collect_refs(self.openapi)
+        self.assertTrue(refs, "openapi has no $refs")
+        schema_doc = self.schemas
+        for ref in sorted(set(refs)):
+            target = resolve_ref(self.openapi, ref, OPENAPI_FILE)
+            self.assertIsNotNone(target, "unresolved $ref %s" % ref)
+            if ref.startswith("./native_api_v1.schemas.json#/$defs/"):
+                pointer = ref.split("#", 1)[1].replace("/$defs/", "")
+                self.assertIn(pointer, schema_doc["$defs"],
+                              "schema def missing: %s" % pointer)
+            elif not ref.startswith("#/"):
+                self.fail("unexpected $ref %s" % ref)
+
+    def test_schema_document_has_required_defs_and_2020_12_dialect(self):
+        self.assertEqual(self.schemas.get("$schema"),
+                         "https://json-schema.org/draft/2020-12/schema")
+        defs = self.schemas.get("$defs") or {}
+        missing = EXPECTED_SCHEMAS - set(defs)
+        self.assertFalse(missing, "missing schema defs: %s" % sorted(missing))
+        refs = collect_refs(defs)
+        for ref in sorted(set(refs)):
+            target = resolve_ref(self.schemas, ref, SCHEMAS_FILE)
+            self.assertIsNotNone(target, "unresolved $ref %s in schemas" % ref)
+
+    def test_openapi_documents_sse_and_image_transports(self):
+        events = self.openapi["paths"]["/sessions/{sid}/events"]["get"]
+        content = events["responses"]["200"]["content"]
+        self.assertIn("text/event-stream", content)
+        schema = content["text/event-stream"]["schema"]
+        self.assertEqual(schema.get("type"), "string")
+        image = self.openapi["paths"][
+            "/sessions/{sid}/images/{entryId}/{blockIndex}"]["get"]
+        image_content = image["responses"]["200"]["content"]
+        self.assertIn("image/*", image_content)
+        self.assertEqual(image_content["image/*"]["schema"].get("format"), "binary")
+
+    def test_action_parameter_enumerates_all_actions(self):
+        op = self.openapi["paths"]["/sessions/{sid}/actions/{action}"]["post"]
+        params = []
+        for raw in op["parameters"]:
+            resolved = resolve_ref(self.openapi, raw["$ref"], OPENAPI_FILE) if "$ref" in raw else raw
+            params.append(resolved)
+        action = [p for p in params if p["name"] == "action"][0]
+        enum = resolve_ref(self.schemas, action["schema"]["$ref"], SCHEMAS_FILE)["enum"]
+        self.assertEqual(set(enum), set(ACTION_SCHEMAS))
+
+
+class ValidatorSelfTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.validator = SchemaValidator()
+
+    def test_validator_accepts_minimal_snapshot_and_rejects_mutations(self):
+        valid = {
+            "session": {
+                "id": "s1", "cwd": "/tmp/x", "project": "/tmp/x", "title": "t",
+                "live": False, "port": None, "busy": False, "activity": "",
+                "model": "", "thinking": "",
+                "context": {"tokens": 0, "window": 0, "percent": 0},
+                "queued": 0, "pending": False, "caps": "full",
+                "usage": {"input": 0, "output": 0},
+            },
+            "messages": [{"id": "m1", "role": "user", "timestamp": 1,
+                          "blocks": [{"type": "text", "text": "hi"}]}],
+            "runtime": {"busy": False, "activity": "",
+                        "usage": {"input": 0, "output": 0}, "seq": 1},
+            "cards": {"ask": [], "approval": None, "queue": [], "todos": [],
+                      "bg": [], "workflows": [], "subagents": []},
+            "cursor": "1",
+        }
+        self.assertEqual(self.validator.validate(valid, "Snapshot"), [])
+        broken = json.loads(json.dumps(valid))
+        broken["session"]["caps"] = "admin"
+        broken["messages"][0]["blocks"][0] = {"type": "bogus", "text": "hi"}
+        broken["cursor"] = 1
+        del broken["cards"]["todos"]
+        errors = self.validator.validate(broken, "Snapshot")
+        self.assertTrue(errors, "validator accepted broken snapshot")
+        joined = "\n".join(errors)
+        for needle in ("caps", "blocks", "cursor", "todos"):
+            self.assertIn(needle, joined)
+
+    def test_error_response_accepts_all_documented_error_shapes(self):
+        for payload in ({"error": "unauthorized"},
+                        {"ok": False, "error": "readonly"},
+                        {"ok": False, "msg": "empty message"}):
+            self.assertEqual(self.validator.validate(payload, "ErrorResponse"), [],
+                             payload)
+        self.assertTrue(self.validator.validate({"ok": True}, "ErrorResponse"))
+        self.assertTrue(self.validator.validate({}, "ErrorResponse"))
+
+
+class ContractFixtureTest(unittest.TestCase):
+    SID = "cccc1111-2222-3333-4444-555566660001"
+    SID2 = "cccc1111-2222-3333-4444-555566660002"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.validator = SchemaValidator()
+        cls.bridge_server = ThreadingHTTPServer(("127.0.0.1", 0), Bridge)
+        cls.bridge_port = cls.bridge_server.server_address[1]
+        threading.Thread(target=cls.bridge_server.serve_forever, daemon=True).start()
+        cls.viewer = Viewer()
+        cls.tmp = tempfile.mkdtemp(prefix="pi-eink-contract-proj-",
+                                  dir="/var/tmp" if pathlib.Path("/var/tmp").is_dir() else None)
+        cls.sessions_root = server.SESSIONS / "--contract-test--"
+        cls.eink_dir = server.TOKEN_FILE.parent
+        cls.devices_file = cls.eink_dir / "devices.json"
+        cls.roots_file = cls.eink_dir / "project-roots.json"
+        cls.pending_file = server.PENDING_FILE
+        cls.backup = {
+            path: (path.read_text() if path.exists() else None)
+            for path in (cls.devices_file, cls.roots_file, cls.pending_file)
+        }
+        cls.workflow_run = (server.WORKFLOWS_DIR / "contract-proj" / "sessions"
+                            / cls.SID / "runs" / "run-1")
+        cls.subagents_root = pathlib.Path(tempfile.mkdtemp(prefix="contract-subagents-"))
+        cls.patch_env = mock.patch.dict(
+            os.environ, {"PI_SUBAGENTS_TEMP_ROOT": str(cls.subagents_root)})
+        cls.patch_env.start()
+        rows = [
+            {"type": "session", "id": cls.SID, "cwd": cls.tmp},
+            {"type": "message", "id": "m1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "fixture"}]}},
+            {"type": "message", "id": "m2", "timestamp": 1700000002000,
+             "message": {"role": "assistant", "content": [
+                 {"type": "thinking", "thinking": "why"},
+                 {"type": "toolCall", "name": "bash", "arguments": {"command": "ls"}},
+                 {"type": "text", "text": "fixture answer"},
+                 {"type": "image", "data": PNG_B64, "mimeType": "image/png"},
+             ]}},
+            {"type": "message", "id": "m3", "timestamp": 1700000003000,
+             "message": {"role": "toolResult", "toolName": "bash", "isError": False,
+                         "content": [{"type": "text", "text": "out"}]}},
+            {"type": "custom_message", "id": "n1", "timestamp": 1700000004000,
+             "customType": "subagent-notify", "display": False, "content": "sub done"},
+            {"type": "custom", "customType": "rpiv-todo-state", "timestamp": 1700000005000,
+             "data": {"nextId": 3, "tasks": [
+                 {"id": 1, "subject": "task one", "status": "in_progress",
+                  "activeForm": "doing", "blockedBy": [2]},
+                 {"id": 2, "subject": "task two", "status": "pending"},
+             ]}},
+        ]
+        cls.path = write_session(cls.SID, cls.tmp, rows)
+        cls.path2 = write_session(cls.SID2, cls.tmp, [
+            {"type": "session", "id": cls.SID2, "cwd": cls.tmp},
+            {"type": "message", "id": "d1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "dead"}]}},
+        ])
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        cls.live = {
+            cls.SID: {"pid": os.getpid(), "port": cls.bridge_port, "cwd": cls.tmp,
+                      "sessionFile": str(cls.path), "updatedAt": stamp},
+        }
+        cls.patch_bridges = mock.patch.object(server, "live_bridges", lambda: cls.live)
+        cls.patch_bridges.start()
+        cls.devices_file.write_text(json.dumps({"devices": []}))
+        for stale in (cls.roots_file, cls.pending_file):
+            try:
+                stale.unlink()
+            except FileNotFoundError:
+                pass
+        cls.pending_file.write_text(json.dumps({
+            "id": "appr-1", "pid": os.getpid(), "command": "rm -rf /tmp/contract",
+            "reason": "contract fixture", "at": int(time.time() * 1000),
+            "timeoutMs": 120000,
+        }))
+        cls.workflow_run.mkdir(parents=True, exist_ok=True)
+        (cls.workflow_run / "state.json").write_text(json.dumps({
+            "workflowName": "wf-contract", "state": "running", "phase": "phase 1",
+            "phaseHistory": [{"phase": "phase 1", "afterAgent": 0}],
+            "agents": [{"label": "dev", "state": "running",
+                        "model": {"model": "fixture/model", "thinking": "high"},
+                        "accounting": {"input": 100, "output": 20, "cost": 0.01}}],
+            "usage": {"tokens": 120, "costUsd": 0.01, "durationMs": 1000},
+        }))
+        sub_run = cls.subagents_root / "async-subagent-runs" / "run-1"
+        sub_run.mkdir(parents=True, exist_ok=True)
+        now_ms = int(time.time() * 1000)
+        (sub_run / "status.json").write_text(json.dumps({
+            "runId": "run-1", "sessionId": os.path.realpath(str(cls.path)),
+            "state": "running", "startedAt": now_ms - 5000, "lastUpdate": now_ms - 500,
+            "currentStep": 0, "chainStepCount": 1,
+            "steps": [{"agent": "worker", "sessionName": "task",
+                       "recentTools": [{"tool": "read", "args": "a.ts"}]}],
+            "totalTokens": {"total": 500}, "totalCost": {"costUsd": 0.005},
+            "turnCount": 2, "toolCount": 3,
+        }))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch_bridges.stop()
+        cls.patch_env.stop()
+        for path, content in cls.backup.items():
+            if content is None:
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+            else:
+                path.write_text(content)
+        for path in (cls.path, cls.path2):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+        try:
+            cls.sessions_root.rmdir()
+        except OSError:
+            pass
+        import shutil
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        shutil.rmtree(cls.subagents_root, ignore_errors=True)
+        shutil.rmtree(server.WORKFLOWS_DIR / "contract-proj", ignore_errors=True)
+        cls.viewer.close()
+        cls.bridge_server.shutdown()
+        cls.bridge_server.server_close()
+
+    def setUp(self):
+        Bridge.seen = []
+        Bridge.state = {
+            "idle": False, "pending": False, "queued": 1, "image": True,
+            "model": "fixture/model", "thinking": "medium",
+            "context": {"tokens": 10, "window": 100, "percent": 10},
+            "ask": [{"toolCallId": "ask-1", "at": 1700000000000, "questions": [
+                {"question": "Pick one", "header": "Q", "multiSelect": False,
+                 "options": [{"label": "A", "description": "first"}]}]}],
+            "bg": [{"id": "bg-1", "name": "sleep 30", "status": "running",
+                    "startTime": 1700000000000, "endTime": 0, "error": ""}],
+        }
+        Bridge.queue = {"items": [{"i": 1, "text": "queued item", "at": 1700000000000,
+                                   "image": True}], "pending": False, "armed": True}
+        Bridge.suggest = {"items": [{"text": "/model", "desc": "pick model",
+                                     "current": False}]}
+        Bridge.bglog = {"ok": True, "id": "bg-1", "text": "fixture log"}
+
+    def assert_schema(self, payload, name):
+        errors = self.validator.validate(payload, name)
+        if errors:
+            self.fail("%s invalid: %s" % (name, "; ".join(errors[:8])))
+
+    def json_of(self, path, method="GET", token=TOKEN, body=None):
+        status, headers, raw = api(self.viewer.port, path, method, token=token, body=body)
+        self.assertIn("application/json", headers.get("content-type", ""),
+                      (path, status, headers))
+        payload = json.loads(raw)
+        return status, payload
+
+    def test_devices_contract_matches_fixture_payloads(self):
+        status, payload = self.json_of("/api/v1/health", token=None)
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "HealthResponse")
+
+        status, payload = self.json_of("/api/v1/pair", method="POST", token=None,
+                                       body={"token": TOKEN, "name": "contract",
+                                             "readonly": True})
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "PairResponse")
+        device_token = payload["deviceToken"]
+        device_id = payload["deviceId"]
+
+        status, payload = self.json_of("/api/v1/me", token=device_token)
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "MeResponse")
+
+        status, payload = self.json_of("/api/v1/devices")
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "DevicesResponse")
+        self.assertTrue(payload["devices"])
+
+        status, payload = self.json_of("/api/v1/devices/%s/caps" % device_id,
+                                       method="POST", body={"caps": "readonly"})
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "DeviceCapsResponse")
+
+        status, payload = self.json_of("/api/v1/devices/%s" % device_id, method="DELETE")
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "OkResponse")
+
+        status, payload = self.json_of("/api/v1/devices/%s" % device_id, method="DELETE")
+        self.assertEqual(status, 404)
+        self.assert_schema(payload, "ErrorResponse")
+
+        status, payload = self.json_of("/api/v1/me", token="bad")
+        self.assertEqual(status, 401)
+        self.assert_schema(payload, "ErrorResponse")
+
+        status, payload = self.json_of("/api/v1/pair", method="POST", token=None,
+                                       body={"token": "wrong", "name": "x"})
+        self.assertEqual(status, 403)
+        self.assert_schema(payload, "ErrorResponse")
+
+    def test_projects_sessions_and_roots_contract(self):
+        status, payload = self.json_of("/api/v1/projects")
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "ProjectsResponse")
+        self.assertTrue(payload["projects"])
+
+        status, payload = self.json_of(
+            "/api/v1/sessions?project=" + self.tmp.replace("/", "%2F"))
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "SessionsResponse")
+        self.assertTrue(any(s["id"] == self.SID and s["live"] for s in payload["sessions"]))
+
+        status, payload = self.json_of("/api/v1/projects/roots", method="POST",
+                                       body={"roots": [self.tmp]})
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "ProjectRootsResponse")
+
+        status, payload = self.json_of("/api/v1/projects/enter", method="POST",
+                                       body={"path": self.tmp})
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "SessionIdResponse")
+        self.assertEqual(payload["sessionId"], self.SID)
+
+        status, payload = self.json_of("/api/v1/projects/roots", method="POST",
+                                       body={"roots": ["relative/path"]})
+        self.assertEqual(status, 400)
+        self.assert_schema(payload, "ErrorResponse")
+
+    def test_snapshot_messages_cards_and_media_contract(self):
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/snapshot?limit=50" % self.SID)
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "Snapshot")
+        cards = payload["cards"]
+        self.assertEqual(cards["ask"][0]["toolCallId"], "ask-1")
+        self.assertEqual(cards["approval"]["command"], "rm -rf /tmp/contract")
+        self.assertEqual(cards["queue"][0]["text"], "queued item")
+        self.assertEqual(cards["todos"][0]["subject"], "task one")
+        self.assertEqual(cards["bg"][0]["id"], "bg-1")
+        self.assertEqual(cards["workflows"][0]["name"], "wf-contract")
+        self.assertEqual(cards["subagents"][0]["agent"], "worker")
+        roles = [m["role"] for m in payload["messages"]]
+        self.assertEqual(roles, ["user", "assistant", "tool", "note"])
+        image_url = payload["messages"][1]["blocks"][3]["url"]
+        status, headers, raw = api(self.viewer.port, image_url, token=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("content-type"), "image/png")
+        self.assertTrue(raw.startswith(b"\x89PNG"))
+
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/messages?limit=2" % self.SID)
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "MessagePage")
+
+        status, payload = self.json_of("/api/v1/sessions/%s/suggest?q=%%2Fmo" % self.SID)
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "SuggestResponse")
+
+        status, payload = self.json_of("/api/v1/sessions/%s/history" % self.SID)
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "HistoryResponse")
+
+        status, payload = self.json_of("/api/v1/sessions/%s/queue" % self.SID)
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "QueueResponse")
+
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/bglog?id=bg-1&max=8000" % self.SID)
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "BgLogResponse")
+
+        status, payload = self.json_of("/api/v1/sessions/missing/snapshot")
+        self.assertEqual(status, 404)
+        self.assert_schema(payload, "ErrorResponse")
+
+    def test_action_requests_and_responses_match_contract(self):
+        for action, sample in ACTION_SAMPLES.items():
+            schema_name = ACTION_SCHEMAS[action]
+            self.assert_schema(sample, schema_name)
+            self.assertEqual(self.validator.validate(sample, "ActionRequest"), [],
+                             "ActionRequest must accept %s sample" % action)
+            status, payload = self.json_of(
+                "/api/v1/sessions/%s/actions/%s" % (self.SID, action),
+                method="POST", body=sample)
+            self.assertEqual(status, 200, (action, payload))
+            self.assert_schema(payload, "ActionResponse")
+
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/actions/unknown" % self.SID, method="POST", body={})
+        self.assertEqual(status, 404)
+        self.assert_schema(payload, "ErrorResponse")
+
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/messages" % self.SID, method="POST",
+            body={"text": "from contract"})
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "ActionResponse")
+        self.assert_schema({"text": "from contract"}, "PostMessageRequest")
+
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/messages" % self.SID, method="POST", body={"text": ""})
+        self.assertEqual(status, 400)
+        self.assert_schema(payload, "ErrorResponse")
+
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/actions/stop" % self.SID, method="POST",
+            token="bad", body={})
+        self.assertEqual(status, 401)
+        self.assert_schema(payload, "ErrorResponse")
+
+        status, payload = self.json_of(
+            "/api/v1/sessions/%s/resume" % self.SID, method="POST", body={})
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "SessionIdResponse")
+
+    def test_sse_fixture_events_validate_against_sse_and_snapshot_schemas(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.viewer.port, timeout=6)
+        conn.request("GET", "/api/v1/sessions/%s/events?limit=50" % self.SID, headers={
+            "Authorization": "Bearer " + TOKEN,
+            "Accept": "text/event-stream",
+        })
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        self.assertTrue(res.getheader("Content-Type", "").startswith("text/event-stream"))
+        first = read_sse_event(res)
+        self.assertIsNotNone(first)
+        self.assertEqual(first["event"], "snapshot")
+        self.assert_schema(first, "SseEvent")
+        self.assert_schema(first["data"], "Snapshot")
+        snap_id = int(first["id"])
+
+        with self.path.open("a") as fh:
+            fh.write(json.dumps({
+                "type": "message", "id": "m4", "timestamp": 1700000006000,
+                "message": {"role": "assistant",
+                            "content": [{"type": "text", "text": "contract update"}]},
+            }) + "\n")
+        server.ROWS_CACHE[:] = [None, [], {}]
+        server.SESSION_META_CACHE.clear()
+        update = read_sse_event(res)
+        self.assertIsNotNone(update)
+        self.assertEqual(update["event"], "update")
+        self.assert_schema(update, "SseEvent")
+        self.assertGreater(int(update["id"]), snap_id)
+        conn.close()
+
+        conn2 = http.client.HTTPConnection("127.0.0.1", self.viewer.port, timeout=6)
+        conn2.request("GET", "/api/v1/sessions/%s/events?limit=50" % self.SID, headers={
+            "Authorization": "Bearer " + TOKEN,
+            "Accept": "text/event-stream",
+            "Last-Event-ID": update["id"],
+        })
+        res2 = conn2.getresponse()
+        self.assertEqual(res2.status, 200)
+        reconnect = read_sse_event(res2)
+        self.assertIsNotNone(reconnect)
+        self.assertEqual(reconnect["event"], "snapshot")
+        self.assert_schema(reconnect, "SseEvent")
+        self.assertGreaterEqual(int(reconnect["id"]), int(update["id"]))
+        conn2.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
