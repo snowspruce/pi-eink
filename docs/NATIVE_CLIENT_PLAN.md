@@ -278,3 +278,53 @@ macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subage
 2. **D3–D5**：`/api/v1` 骨架 + 配对 + 会话列表 + 消息分页 + `/events` 最小流 + 契约测试。
 3. **D1–D5**：Swift 工程骨架 + `PiKit` API/SSE 客户端（mock）+ Design System；CI 出第一个可安装包（空壳）。
 4. **W2 末**：真机跑通「配对 → 列出会话 → 打开会话 → SSE 实时消息」最小闭环；之后按 MVP 清单逐项叠加，每项带 fixture/测试 + 真机验收。
+
+## 九、并行 coding agent（workflow + worktree）模式重估
+
+> 第六、七节是“2 人串行 + 20–30% agent 提效”的保守基线，仍适用于没有成熟 web 参照、没有并行 agent 编排的情况。实际已有完整 Web 移动端实现 + 390 条 viewer 测试 + 回归契约，且可用 workflow 长任务 + 多 worktree 并行开发，工期应按下表重估。
+
+### 为什么可以显著缩短
+- **行为参照已存在**：当前 Web 移动端已把所有交互/边界（忙时入队、ask 多问卷、批准/拒绝、5s 档时长、图片压缩与 `/img`、SSE/轮询语义、只读权限等）跑通；原生端不需要重新定义需求，只需按黄金参照对齐，省掉需求澄清与设计返工。
+- **测试可转契约**：现有 `test_render.py` / `test_http.py` / `test_regression.py`（390 条）可直接翻译成 API fixture 与 contract tests；后端 Python 的解析/渲染/判定逻辑可复用重构成结构化 API，而不是从零写。
+- **任务可切成独立 worktree**：新增文件为主（`viewer/api/*.py`、`extensions/api-*`、`PiKit/*`、各 SwiftUI feature 模块），避免多人改同一文件；每个 agent 负责一个清晰边界的模块 + 自带测试。
+- **并行波次**：契约冻结后，后端、桥接、客户端 core、UI 各线并行；集成与真机验证由人把关。
+
+### 并行工作流划分（减少合并冲突）
+| 轨道 | 负责内容 | 目录/文件边界 |
+|---|---|---|
+| T0 人（契约 owner + 集成/审查/真机 QA） | 协议冻结、安全审查、merge/集成、TestFlight、真机体验验收、VPS 变更 | `protocol/*.json`、合并提交、发布 |
+| T1 后端核心 | 配对/token/caps、projects/sessions、结构化消息分页、图片上传/媒体、契约测试 | `viewer/api/auth.py` `sessions.py` `messages.py` `media.py` |
+| T2 后端实时 | SSE/seq/ring buffer/snapshot、动作 API、queue、ask/history/suggest、桥接 runtime 扩展 | `viewer/api/events.py` `actions.py`、`extensions/eink-bridge-api.*` |
+| T3 客户端 Core | `PiKit`：REST/SSE、游标重连、Keychain/配对、SQLite 缓存、模型/reducer、设计系统、Markdown/代码组件 | `Packages/PiKit/**` |
+| T4 客户端 UI-A | 首页/项目/会话、虚拟列表、消息/工具/图片 cell、状态/activity | `Apps/.../Features/Home|Transcript` |
+| T5 客户端 UI-B | 输入区（IME/键盘/旋转）、图片选择压缩、斜杠/历史、动作/审批/ask、队列基础、设置 | `Apps/.../Features/Composer|Actions|Settings` |
+| T6 测试/工程 | fixture 翻译、mock SSE server、CI、UI smoke、契约回归 | `protocol/fixtures`、CI、tests |
+| T7 推送/扩展（后置可并行） | APNs 服务端 + 客户端注册、通知动作、Live Activities/Widgets、macOS 壳、Sparkle | Phase 2/3 独立 worktree |
+
+### 波次排期（1 人编排 + 4–6 个并行 agent，工作日）
+| 时间 | 并行内容 | 出口标准 |
+|---|---|---|
+| D1–D3 | T0+T6：协议 v1/JSON Schema/fixture 冻结；拉出全部 worktree；CI 可编译空壳 | 契约冻结，所有轨道可 mock 开发 |
+| D3–D8（波次 1） | T1 后端认证/会话/消息；T2 SSE/动作/桥接；T3 客户端 core；T4/T5 mock UI；T6 fixture/CI；T0 隧道 nginx 配置 | 真机跑通「配对 → 会话列表 → 打开会话 → SSE 消息」 |
+| D6–D12（波次 2） | T4 transcript 虚拟列表/Markdown/工具/图片；T5 输入区/IME/图片上传/斜杠历史/审批/ask；T1/T2 联调修复 | **D10–D12 首个内测包（TestFlight 内部）** |
+| D12–D18（波次 3） | 端到端联调、忙时入队、基础设置/错误态/冷启动缓存；真机 IME/键盘/滚动修复；隧道弱网/断线重连压测 | 日常主流程跑通 |
+| D15–D22 | 真机连续使用反馈修复、稳定性/性能、崩溃修复、内测分发 | **MVP 可用：D18–D22（约 3–4 周，缓冲到 D25）** |
+| W4–W8 | 波次 4–5：队列完整编辑、todos/bg/subagent/workflow 卡片、只读/unlock/resume、推送、Live Activities/Widgets、Share、macOS 桌面、Sparkle、无障碍 | 功能全量对齐 + macOS 桌面可用 |
+| W9–W10 | 真机矩阵、无障碍/安全审查、商店素材、TestFlight 外测、App Store 提交（+审核等待） | **完整可上架：Day 45–60（约 9–12 周）** |
+
+### 重估结论
+| 里程碑 | 2 人保守基线（§六/§七） | 并行 agent 模式（本方案） |
+|---|---:|---:|
+| 首个内测包 | Day 30–35 | **Day 10–12** |
+| MVP 可用（真机日常用） | Day 38–40（约 8 周） | **Day 18–22（约 3–4 周；缓冲 D25）** |
+| 功能全量 + macOS + 原生集成 | 第 14–17 周 | **约第 5–7 周** |
+| 可上架完整版 | 19–22 周 | **约 9–12 周（含审核与缓冲）** |
+| 极限单人真机可用（砍图片/斜杠/历史，仅文字+流式+审批+ask+重连） | — | **Day 10–15** |
+
+### 不能线性压缩的部分（决定下限）
+1. **协议与安全设计**（D1–D3）：设备配对/token 权限/只读模型/SSE 游标语义必须先人工定稿，agent 不能替代决策。
+2. **集成与契约漂移**：并行波次后需要人审 diff、跑契约测试、处理跨模块不一致；多 agent 产出量越大，review/merge 成为新的瓶颈（预留 20–30% 时间）。
+3. **真机体验验证**：中文 IME/键盘/滚动/触觉/大小屏/弱网/蜂窝切换/反向隧道长连接，只能真机人测；agent 无法验证手感。
+4. **签名/TestFlight/公证/商店审核**：Apple 证书/描述文件、内部/外部 Beta 审核、App Store 审核时间不可压缩。
+5. **已有 Web 端兼容**：新增 API 不得破坏现有 viewer/水墨屏，现有 390 条测试须全绿，这部分回归必须真实跑。
+6. **Agent 成本与上下文**：长任务拆得越细，契约/接口说明成本越高；若接口边界不清晰会出现重复实现与合并冲突，实际可能退回 4–6 周。建议每波次结束做一次全量构建+真机冒烟再进入下一波。
