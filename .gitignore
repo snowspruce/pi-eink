@@ -27,6 +27,7 @@ install-meta
 
 # service units and logs contain absolute paths and a local username
 *.plist
+!client/Apps/*/Info.plist
 *.service
 *.log
 
