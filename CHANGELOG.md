@@ -199,6 +199,16 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **全面审查修复**：
+  - `ruff check` 唯一报错 S310（`bg_logs` 的 noqa 注释放错行）已修；
+  - 长文本表单 body 上限：`answer` / `qadd` / `qedit` 之前沿用 8KB 上限，2000 个中文字符
+    URL-encode 后约 18KB → 会被静默截空/丢弃（ask 4 题各 2000 字约 72KB）。viewer 与 bridge
+    对这三个 action 都放宽到 128KB，超过返回 413 JSON（say 仍 1.6MB，其余 8KB）；新增
+    viewer/bridge 大答案转发测试；
+  - bg 状态查询失败负缓存：命令存在但事件 API 无响应时，`/state` 每次都会等 450ms 超时；
+    现在失败后 15 秒内不再查询，避免拖慢每次轮询。
+  - viewer 383 pass / bridge 92 pass，ruff All checks passed。
+
 - **审查修复（ask 弹窗 / 图片预检）**：
   - ask 取消后隐藏字段 `cancel` 立刻复位为 0：取消失败再点「提交」不会又发一次 cancel；
   - 单选同时勾选项+填自定义文本时清掉 radio 并只提交 text（界面不再显示未提交的选项）；

@@ -534,6 +534,7 @@ const TEXT: Record<string, [string, string]> = {
 	bg_kill_fail: ["停止失败", "Kill failed"],
 	bg_logs_fail: ["读不到任务日志", "Could not read task log"],
 	bg_bad_id: ["缺少任务 id", "Missing task id"],
+	too_big: ["内容太长", "Payload too large"],
 };
 
 /** The slash commands this bridge can actually perform, in the order the page offers
@@ -745,8 +746,16 @@ export default function einkBridge(pi: ExtensionAPI) {
 				resolve(null);
 			}
 		});
+	let bgFailUntil = 0;
 	const bgTasks = async (): Promise<BgTask[]> => {
+		// If the commands exist but nothing answers the event API, stop paying the
+		// 450 ms timeout on every poll; retry after a short cool-down.
+		if (Date.now() < bgFailUntil) return [];
 		const resp = await bgRequest("status", {}, 450);
+		if (resp === null) {
+			bgFailUntil = Date.now() + 15_000;
+			return [];
+		}
 		const result = resp && resp.ok === true && resp.result && typeof resp.result === "object"
 			? (resp.result as Record<string, unknown>) : null;
 		const raw = result && Array.isArray(result.tasks) ? result.tasks : [];
@@ -1646,7 +1655,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 			// Image uploads (phone → viewer → bridge) carry a base64 JPEG in the form;
 			// everything else keeps the old 8 KB cap. Over the cap is a visible 413, not
 			// a silently truncated form.
-			const limit = action === "say" ? SAY_BODY_MAX : 8192;
+			// Form-text actions carry up to 2000 chars per field, which URL-encodes to
+			// ~18 KB for Chinese; 8 KB silently truncated queue/answer submissions.
+			const limit = action === "say" ? SAY_BODY_MAX
+				: (action === "answer" || action === "qadd" || action === "qedit") ? 131_072 : 8192;
 			const chunks: Buffer[] = [];
 			let size = 0;
 			let tooBig = false;
@@ -1656,8 +1668,8 @@ export default function einkBridge(pi: ExtensionAPI) {
 				else tooBig = true;
 			});
 			req.on("end", () => {
-				if (tooBig && action === "say") {
-					reply(res, "say", tt(lang, "photo_big"), req, 413);
+				if (tooBig && (action === "say" || action === "answer" || action === "qadd" || action === "qedit")) {
+					reply(res, action, tt(lang, action === "say" ? "photo_big" : "too_big"), req, 413);
 					return;
 				}
 				void handle(action, res, req, Buffer.concat(chunks).toString("utf8"));

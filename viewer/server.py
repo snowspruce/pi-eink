@@ -73,6 +73,10 @@ PROJECT_ROOTS = [p.strip() for p in
 # A phone uploads a (canvas-resized) JPEG as base64 in the /act/say form; everything
 # else keeps the old 8 KB cap. The VPS edge allows 2 MB per request.
 SAY_BODY_MAX = 1_600_000
+# Form-text actions (ask answers, queued text) carry up to 2000 chars per field; a
+# Chinese string URL-encodes to ~9 bytes per char, so 8 KB silently dropped valid input
+# before it reached the bridge.
+FORM_BODY_MAX = 131_072  # 4 questions x 2000 CJK chars URL-encoded (~72 KB) + JSON overhead
 COOKIE = "pieink"
 LANG_COOKIE = "pielang"
 FONT_COOKIE = "piefs"
@@ -111,6 +115,7 @@ STRINGS = {
     "bg_kill_btn": ("\u505c\u6b62", "Stop"),
     "bg_logs_title": ("\u4efb\u52a1\u65e5\u5fd7", "Task log"),
     "bg_logs_fail": ("\u8bfb\u4e0d\u5230\u4efb\u52a1\u65e5\u5fd7", "Could not read task log"),
+    "body_too_big": ("\u5185\u5bb9\u592a\u957f", "Payload too large"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -3657,7 +3662,7 @@ def bg_logs(port: int, task_id: str, max_bytes: int = 12000):
     try:
         url = "http://127.0.0.1:%d/bglog?%s" % (  # noqa: S310 - loopback bridge url, built here
             port, urlencode({"id": task_id, "max": max_bytes}))
-        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),
+        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),  # noqa: S310 - loopback bridge url, built here
                                                     "User-Agent": "viewer"})
         with _bridge_opener().open(req, timeout=2.5) as resp:
             data = json.loads(resp.read())
@@ -5204,13 +5209,18 @@ class Handler(BaseHTTPRequestHandler):
             # not ints; this used to 500 the request instead of ignoring it
             length = 0
         action = u.path.rsplit("/", 1)[-1]
-        cap = SAY_BODY_MAX if action == "say" else 8192
-        if action == "say" and length > cap:
+        if action == "say":
+            cap = SAY_BODY_MAX
+        elif action in ("answer", "qadd", "qedit"):
+            cap = FORM_BODY_MAX
+        else:
+            cap = 8192
+        if length > cap and action in ("say", "answer", "qadd", "qedit"):
             # Read nothing: we are not going to proxy a body this size. Close the
             # socket so the unread bytes are not parsed as a second request.
             self.close_connection = True
-            self._send(json.dumps({"ok": False, "msg": tr("photo_big", lang_of(self))},
-                                  ensure_ascii=False).encode("utf-8"),
+            msg = tr("photo_big", lang_of(self)) if action == "say" else tr("body_too_big", lang_of(self))
+            self._send(json.dumps({"ok": False, "msg": msg}, ensure_ascii=False).encode("utf-8"),
                        "application/json; charset=utf-8", 413, extra=extra)
             return
         body = self.rfile.read(length) if 0 < length <= cap else b""
