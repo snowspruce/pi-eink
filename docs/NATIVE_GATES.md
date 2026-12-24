@@ -14,7 +14,8 @@
 | G2 | PiKit 跨进程集成（真实 HTTP + SSE，不用 `URLProtocol` mock） | gate 脚本注入 `PIKIT_E2E_*` 后 `cd client/PiKit && swift test` | `APIClientIntegrationTests` 全部真实往返通过（health/me/projects 分页/搜索/tempSessions/roots 配置/sessions/snapshot/messages/imageData/events 增量/重连/sendMessage/action/queue/suggest/history）；普通无 env 的 `swift test` 仍全绿（13 条集成测试 skip） | `g2_pikit_integration.log` |
 | G3 | iOS Simulator XCUITest 端到端（真实 viewer+fake bridge） | `xcodebuild test ... -only-testing:PiAppUITests` | 配对态启动 → Home 项目 `demo` → 会话列表 → Session `HelloNativeE2E` 可见 → 控制面追加消息后 UI 出现 `SSE_UPDATE_MARKER` → 输入发送后 fake bridge 收到 `say` 且 UI 出现消息 → approval 点击后 bridge 收到 `approve` → ask 选 Option A 提交后 bridge 收到 `answer`（`answers` 解析断言） | `g3_ui.log` + xcresult |
 | G4 | 生产反向隧道/TLS 门禁 | `python3 scripts/gates/g4_tunnel.py` | 公网 `/api/v1/health`、`/healthz`、`/api/v1/me`、projects、sessions、snapshot schema、SSE 首帧（Content-Type + snapshot + id）全部断言通过；token 不落日志 | `g4_tunnel.log` |
-| G5 | 人工门禁（不声称机器证明） | 真机清单 | 中文 IME/键盘/旋转/长会话滚动/相册选图/触觉/弱网切换/真机签名与 TestFlight/无障碍/安全审查/商店审核 | 人工记录+录屏 |
+| G5a | **真机自动化门禁**（物理 iPhone + Mac 局域网 fixture） | `scripts/native_device_gate.sh` | XCUITest `NativeE2ETests` 真机通过：Home 临时会话/项目 → 新建会话按钮 → 会话 `HelloNativeE2E` → approval 允许后卡片消失 → ask 选项提交后卡片消失 → bg 日志 sheet（fixture bg log）→ 输入发送后消息出现 → 后台/前台 → 横竖屏旋转；App 通过 mDNS `ke-mac.local` 访问 fixture，测试 runner 不走网络 | `device_ui.log` + xcresult |
+| G5 | 人工门禁（不声称机器证明） | 真机清单 | 中文 IME 组合输入/键盘避让细节/相册选图 HEIC 压缩/触觉/弱网与蜂窝切换/连续使用稳定性/TestFlight 上传/无障碍/安全审查/商店审核 | 人工记录+录屏 |
 
 ## 确定性 fixture（G1–G3 共用）
 
@@ -50,7 +51,7 @@ scripts/native_gate.sh
 
 ## 当前状态（执行记录）
 
-执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-200813`）：
+执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-203110`）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
@@ -71,7 +72,16 @@ scripts/native_gate.sh
 - 后续最终构建已重新签名安装并正常启动（无 env）：真机截图确认 PairView「连接 pi」表单（服务器地址/主令牌/设备名/配对并登录）正常渲染；开发构建用 env 启动的 Home 已验证搜索栏/临时会话分离。
 - **Archive/Export 已验证**：`xcodebuild -archivePath /tmp/PiApp.xcarchive -allowProvisioningUpdates archive` → `ARCHIVE SUCCEEDED`；`-exportArchive` method `app-store-connect` → `EXPORT SUCCEEDED`，`/tmp/PiApp-export-asc/Pi.ipa`（1.6MB）由 `Apple Distribution: Yiwen Yao` 签名，`get-task-allow=false`，profile `iOS Team Store Provisioning Profile: com.wangke.pi.app`、`beta-reports-active=true`，可上传 TestFlight；**尚未上传**（需 App Store Connect API key / Apple ID 凭据）。
 - **真机配对与 Keychain 持久化已验证**：真机 PairView 输入 `https://eink.blueberry.cafe` + master token 配对成功；`~/.pi/eink/devices.json` 生成设备 `iPhone`（id `6bb7928ee41849ca`, caps full，文件 0600）；`devicectl terminate + launch`（无任何 env 注入）后 App 直接进入 Home 并拉取真实项目列表（截图确认），说明 Keychain/设备 token 持久化与免登录重启有效。
-- 尚未人工验证：真机中文 IME/键盘避让/旋转/相册选图/发送/审批/ask/新建会话/恢复/bg 日志点击、连续使用稳定性。
+- 真机自动化 G5a 已覆盖：会话打开/transcript/approval/ask/bg 日志/输入发送/前后台/旋转；仍待人工：中文 IME 组合输入、键盘避让细节、相册选图 HEIC 上传、新建会话/恢复按钮实际点击（新建会在 Mac 开终端）、连续使用稳定性。
+
+### G5a 物理真机自动化执行记录（2026-12-24）
+
+- 设备：iPhone 15 Pro（`00008130-000478A102D3803A`，iOS 27.2.1），USB + 同局域网；
+- 命令：`scripts/native_device_gate.sh`（自动检测物理设备，启动 `--bind 0.0.0.0 --public-host <LocalHostName>.local --device-baseline` fixture，跑 `xcodebuild test -destination platform=iOS,id=... -only-testing:PiAppUITests PI_E2E_LAN_HOST=<host>.local`）；
+- 结果：`Test Case '-[PiAppUITests.NativeE2ETests testNativeE2EFlow]' passed (34.158 seconds)` / `** TEST SUCCEEDED **`，日志 `/tmp/pi-native-device-logs/20261224-203026`；
+- 覆盖真机 UI 流程：Home 临时会话/项目列表 → `project.demo` → `project.newSession` 按钮存在 → `session.SID` → 会话页 `HelloNativeE2E` → approval「允许」后卡片消失 → ask 选 Option A + 提交后卡片消失 → bg 日志 sheet 显示 `fixture bg log` → 输入 `from-ui-test` 发送后 transcript 出现 → 退后台再前台仍可输入 → 横屏/竖屏 composer 均可用；
+- 另已人工真机验证：PairView 输入主令牌配对成功、Keychain 持久化、杀进程重启免登录进入 Home；
+- G5a 仍需人工/后续补充：中文 IME 组合输入、键盘避让细节、相册选图（HEIC 压缩上传）、触觉、弱网/蜂窝切换、连续长时间稳定性、TestFlight 上传、真实 `eink-bridge` 端到端（G6）。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。

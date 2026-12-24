@@ -8,6 +8,12 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **真机自动化门禁 G5a（`scripts/native_device_gate.sh`）**：
+  - fixture 支持 `--bind/--public-host/--device-baseline`；`/act/answer` 会清除 fixture ask 状态；
+  - XCUITest 支持真机局域网模式（`PI_E2E_LAN_HOST` Info.plist 构建注入），设备模式全部 UI 断言（不依赖 test runner 访问控制面）：自动处理 Local Network 权限弹窗、Home 临时会话/项目、`project.newSession`、会话页、approval 允许/ask 提交后卡片消失、bg 日志 sheet、发送消息、退后台/回前台、横竖屏；
+  - 实测 iPhone 15 Pro：`NativeE2ETests passed (34.158s)` / `TEST SUCCEEDED`，`scripts/native_device_gate.sh` exit 0；日志 `/tmp/pi-native-device-logs/20261224-203026`；
+  - 全量 G0–G4 复跑绿（日志 `/tmp/pi-native-gate-logs/20261224-203110`：viewer 410、PiKit 82 tests/14 集成、G1 172/172、G2 82、G3、G4 10/10）。
+
 - **原生客户端收口项（P0/P1）**：
   - `PI_E2E_BASE_URL/PI_E2E_TOKEN` 启动注入改为 `#if DEBUG`（Release 不生效）；
   - 图片压缩移到 `PiKit.ImageCompression`（EXIF 纠偏、长边 1280、quality/尺寸迭代循环直到 base64 ≤ 1_250_000，`viewer/api.py` 上限 1_300_000），App `ImageProcessing` 复用；PiKit 新增 ImageCompressionTests（噪声大图/小图/非法数据）；

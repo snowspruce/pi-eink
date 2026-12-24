@@ -292,6 +292,8 @@
 						ProvisioningStyle = Automatic;
 					};
 					2DE0ACCB539B165D9513C28F = {
+						DevelopmentTeam = MT6W7TB9G7;
+						ProvisioningStyle = Automatic;
 						TestTargetID = 155CC860C1F07D71C3E24CDF;
 					};
 					56A0BE81B310731C1F471069 = {
@@ -427,6 +429,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = MT6W7TB9G7;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/UITests/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -435,6 +439,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
+				PI_E2E_LAN_HOST = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.wangke.pi.app.uitests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -663,6 +668,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = MT6W7TB9G7;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/UITests/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -671,6 +678,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
+				PI_E2E_LAN_HOST = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.wangke.pi.app.uitests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

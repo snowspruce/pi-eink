@@ -5,8 +5,19 @@ import XCTest
 /// `AppModel`.
 final class NativeE2ETests: XCTestCase {
     private enum Fixture {
-        static let baseURL = "http://127.0.0.1:8137"
-        static let controlURL = "http://127.0.0.1:8138"
+        /// Simulator gates use loopback; a physical-device run passes the Mac's
+        /// Bonjour hostname via the `PI_E2E_LAN_HOST` build setting / Info.plist key.
+        static var lanHost: String {
+            let raw = Bundle(for: NativeE2ETests.self)
+                .object(forInfoDictionaryKey: "PI_E2E_LAN_HOST") as? String ?? ""
+            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        static var baseURL: String {
+            lanHost.isEmpty ? "http://127.0.0.1:8137" : "http://\(lanHost):8137"
+        }
+        static var controlURL: String {
+            lanHost.isEmpty ? "http://127.0.0.1:8138" : "http://\(lanHost):8138"
+        }
         static let token = String(repeating: "a", count: 32)
         static let sessionId = "01a20000-0000-7000-8000-000000000001"
         static let tempSessionId = "01a20000-0000-7000-8000-000000000003"
@@ -15,18 +26,24 @@ final class NativeE2ETests: XCTestCase {
         static let sentText = "from-ui-test"
     }
 
+    private var isDeviceFixtureMode: Bool { !Fixture.lanHost.isEmpty }
+
     override func setUpWithError() throws {
         try super.setUpWithError()
         continueAfterFailure = false
-        resetFixture()
+        if !isDeviceFixtureMode { resetFixture() }
     }
 
     override func tearDownWithError() throws {
-        resetFixture()
+        if !isDeviceFixtureMode { resetFixture() }
         try super.tearDownWithError()
     }
 
     func testNativeE2EFlow() throws {
+        if isDeviceFixtureMode {
+            try runDeviceFixtureFlow()
+            return
+        }
         resetFixture()
         let app = XCUIApplication()
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
@@ -124,6 +141,90 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// Physical-device run: the test runner cannot reach the Mac over the local
+    /// network (iOS Local Network permission applies to the app, not the runner), so
+    /// every assertion is UI-driven; the fixture starts with approval/ask/queue/bg
+    /// cards seeded (`--device-baseline`) and clears approval/ask on action.
+    private func runDeviceFixtureFlow() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        allowLocalNetworkIfNeeded(app)
+
+        let tempRow = waitForElement(app, "temp.session.\(Fixture.tempSessionId)", timeout: 30)
+        XCTAssertTrue(tempRow.exists, "temporary session row missing on device")
+        let projectRow = waitForElement(app, "project.demo", timeout: 30)
+        tap(projectRow, in: app)
+        let newSessionButton = waitForElement(app, "project.newSession", timeout: 20)
+        XCTAssertTrue(newSessionButton.exists)
+        let sessionRow = waitForElement(app, "session.\(Fixture.sessionId)", timeout: 20)
+        tap(sessionRow, in: app)
+
+        waitForText(app, containing: "HelloNativeE2E", timeout: 30)
+
+        // Approval card was seeded by the fixture; approving must clear it via SSE.
+        let approveButton = waitForElement(app, "approval.approve", timeout: 20)
+        tap(approveButton, in: app)
+        XCTAssertTrue(
+            waitUntil(timeout: 15) { !app.buttons["approval.approve"].exists },
+            "approval card did not disappear after approve"
+        )
+
+        // Ask card: select option 0.0, submit; fixture clears ask state.
+        let option = waitForElement(app, "ask.option.0.0", timeout: 20)
+        tap(option, in: app)
+        let submit = waitForElement(app, "ask.submit", timeout: 10)
+        tap(submit, in: app)
+        XCTAssertTrue(
+            waitUntil(timeout: 15) { !app.buttons["ask.submit"].exists },
+            "ask card did not disappear after submit"
+        )
+
+        // Background task log sheet.
+        let bgLogButton = waitForElement(app, "bg.log.bg-1", timeout: 20)
+        tap(bgLogButton, in: app)
+        let logText = waitForElement(app, "bglog.text", timeout: 20)
+        XCTAssertTrue((logText.label + " " + (logText.value as? String ?? "")).contains("fixture bg log"))
+        let closeLog = waitForElement(app, "bglog.close", timeout: 10)
+        tap(closeLog, in: app)
+
+        // Send a message: fake bridge appends it and SSE updates the transcript.
+        let editor = waitForElement(app, "composer.editor", timeout: 15)
+        tap(editor, in: app)
+        editor.typeText(Fixture.sentText)
+        let sendButton = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { sendButton.isEnabled }, "send never enabled")
+        tap(sendButton, in: app)
+        waitForText(app, containing: Fixture.sentText, timeout: 20)
+
+        // Background -> foreground -> rotation keeps the session usable.
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1.5)
+        app.activate()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 20).exists)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 15).exists)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 15).exists)
+    }
+
+    private func allowLocalNetworkIfNeeded(_ app: XCUIApplication) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            for label in ["Allow", "允许"] where springboard.buttons[label].exists {
+                springboard.buttons[label].tap()
+                return
+            }
+            if app.buttons["project.demo"].exists || app.staticTexts["project.demo"].exists {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+    }
+
     // MARK: - UI helpers
 
     private func waitForElement(
@@ -162,11 +263,13 @@ final class NativeE2ETests: XCTestCase {
     }
 
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
-        if !element.isHittable {
+        var attempts = 0
+        while !element.isHittable && attempts < 4 {
             let scrollView = app.scrollViews.firstMatch
             if scrollView.exists {
                 scrollView.swipeUp()
             }
+            attempts += 1
         }
         element.tap()
     }

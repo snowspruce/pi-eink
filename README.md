@@ -539,6 +539,10 @@ projects/sessions, streams the selected session over SSE, and sends text/images/
 through `/api/v1`. Device tokens live in `~/.pi/eink/devices.json` and can be revoked by
 deleting the entry/file.
 
+Physical-device gate: `scripts/native_device_gate.sh` runs the same XCUITest flow on a
+connected iPhone over the Mac's LAN (requires Developer Mode + same Wi-Fi; the app
+handles the Local Network prompt; fixture seeds approval/ask/bg cards).
+
 Machine gates: `scripts/native_gate.sh` runs G0 (regression/static/builds),
 G1 (real viewer process + fake bridge API contract, 152 checks), G2 (PiKit
 cross-process HTTP/SSE integration), G3 (iOS Simulator XCUITest end-to-end flow),

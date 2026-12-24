@@ -76,11 +76,15 @@ targets:
       properties:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        PI_E2E_LAN_HOST: "$(PI_E2E_LAN_HOST)"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangke.pi.app.uitests
         TEST_TARGET_NAME: PiApp-iOS
         GENERATE_INFOPLIST_FILE: YES
+        DEVELOPMENT_TEAM: MT6W7TB9G7
+        CODE_SIGN_STYLE: Automatic
+        PI_E2E_LAN_HOST: ""
     dependencies:
       - target: PiApp-iOS
 

@@ -50,9 +50,12 @@ BASE_ROWS = [
 
 
 class Fixture:
-    def __init__(self, viewer_port: int, bridge_port: int, workdir: Path):
+    def __init__(self, viewer_port: int, bridge_port: int, workdir: Path,
+                 bind_host: str = "127.0.0.1", public_host: str = ""):
         self.viewer_port = viewer_port
         self.bridge_port = bridge_port
+        self.bind_host = bind_host
+        self.public_host = public_host or "127.0.0.1"
         self.home = workdir
         self.projects_root = workdir / "projects"
         self.project_dir = self.projects_root / "demo"
@@ -233,6 +236,8 @@ class Fixture:
                 self.append_message("user", text)
                 return handler_reply(handler, 200, {"ok": True, "msg": "发送成功"})
             if action == "answer":
+                with self.lock:
+                    self.state["ask"] = []
                 return handler_reply(handler, 200, {"ok": True, "msg": "已提交选择"})
             if action == "approve":
                 self.set_state({"approval": None})
@@ -320,7 +325,7 @@ class Fixture:
             def log_message(self, fmt, *args):
                 pass
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", self.bridge_port), BridgeHandler)
+        self.httpd = ThreadingHTTPServer((self.bind_host, self.bridge_port), BridgeHandler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
         token_file = self.eink_dir / "token"
@@ -328,7 +333,7 @@ class Fixture:
         env = os.environ.copy()
         env.update({
             "HOME": str(self.home),
-            "EINK_BIND": "127.0.0.1",
+            "EINK_BIND": self.bind_host,
             "EINK_PORT": str(self.viewer_port),
             "EINK_NO_PIN": "1",
             "EINK_PROJECT_ROOTS": str(self.home / "projects"),
@@ -401,13 +406,19 @@ def main():
     parser.add_argument("--bridge-port", type=int, default=8138)
     parser.add_argument("--state-file", default="/tmp/pi-native-gate-state.json")
     parser.add_argument("--workdir", default="")
+    parser.add_argument("--bind", default="127.0.0.1")
+    parser.add_argument("--public-host", default="")
+    parser.add_argument("--device-baseline", action="store_true",
+                        help="seed approval/ask/queue/bg cards for control-free device UI tests")
     args = parser.parse_args()
 
     workdir = Path(args.workdir) if args.workdir else Path(tempfile.mkdtemp(prefix="pi-native-gate-"))
-    fixture = Fixture(args.viewer_port, args.bridge_port, workdir)
+    fixture = Fixture(args.viewer_port, args.bridge_port, workdir,
+                      bind_host=args.bind, public_host=args.public_host)
+    public_host = args.public_host or "127.0.0.1"
     state = {
-        "baseURL": "http://127.0.0.1:%d" % args.viewer_port,
-        "bridgeURL": "http://127.0.0.1:%d" % args.bridge_port,
+        "baseURL": "http://%s:%d" % (public_host, args.viewer_port),
+        "bridgeURL": "http://%s:%d" % (public_host, args.bridge_port),
         "token": TOKEN,
         "sessionId": SID,
         "sessionId2": SID2,
@@ -418,6 +429,17 @@ def main():
         "workdir": str(workdir),
     }
     Path(args.state_file).write_text(json.dumps(state, ensure_ascii=False, indent=2))
+    if args.device_baseline:
+        fixture.set_state({
+            "idle": True,
+            "ask": [{"toolCallId": "ask-e2e", "at": 1700000000000, "questions": [{
+                "question": "Pick one", "header": "Q", "multiSelect": False,
+                "options": [{"label": "Option A", "description": "first"}]}]}],
+            "queue": [{"i": 1, "text": "queued item", "at": 1700000000000}],
+            "bg": [{"id": "bg-1", "name": "sleep 30", "status": "running",
+                    "startTime": 1700000000000, "isAgent": False}],
+            "approval": {"command": "rm -rf /tmp/e2e", "reason": "gate test"},
+        })
     fixture.start()
     stop = False
 
