@@ -69,6 +69,118 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(meRequest.value(forHTTPHeaderField: "Authorization"), "Bearer dev-token-1")
     }
 
+    func testPairReadonlyFlagIncludedOnlyWhenRequested() async throws {
+        MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: Fixtures.pairJSON) }
+        let (client, _) = TestEnv.makeClient(token: nil)
+
+        _ = try await client.pair(token: "master-token", name: "iPhone", readonly: true)
+        let readonlyBody = try bodyObject(0)
+        XCTAssertEqual(readonlyBody["token"] as? String, "master-token")
+        XCTAssertEqual(readonlyBody["name"] as? String, "iPhone")
+        XCTAssertEqual(readonlyBody["readonly"] as? Bool, true)
+
+        _ = try await client.pair(token: "master-token", name: "iPhone")
+        let defaultBody = try bodyObject(1)
+        XCTAssertEqual(defaultBody["token"] as? String, "master-token")
+        XCTAssertEqual(defaultBody["name"] as? String, "iPhone")
+        XCTAssertNil(defaultBody["readonly"])
+        XCTAssertEqual(Set(defaultBody.keys), ["token", "name"])
+    }
+
+    // MARK: - Devices
+
+    func testDevicesRequestAndDecode() async throws {
+        MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: Fixtures.devicesJSON) }
+        let (client, _) = TestEnv.makeClient()
+
+        let devices = try await client.devices()
+        XCTAssertEqual(devices.count, 2)
+        XCTAssertEqual(
+            devices[0],
+            DeviceInfo(id: "dev-1", name: "iPhone", caps: "full", createdAt: 1700000000000, current: true)
+        )
+        XCTAssertEqual(devices[1].id, "dev-2")
+        XCTAssertEqual(devices[1].caps, "readonly")
+        XCTAssertEqual(devices[1].createdAt, 1700000001000)
+        XCTAssertFalse(devices[1].current)
+
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.url?.path, "/api/v1/devices")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer device-token")
+        XCTAssertTrue(try XCTUnwrap(MockURLProtocol.body(at: 0)).isEmpty)
+    }
+
+    func testRevokeDeviceSendsDeleteWithEscapedPath() async throws {
+        MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: #"{"ok":true}"#) }
+        let (client, _) = TestEnv.makeClient()
+
+        let result = try await client.revokeDevice(id: "dev/one two")
+        XCTAssertTrue(result.ok)
+        XCTAssertEqual(result.msg, "")
+
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.url?.absoluteString, "http://pi.test:8000/api/v1/devices/dev%2Fone%20two")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer device-token")
+        XCTAssertTrue(try XCTUnwrap(MockURLProtocol.body(at: 0)).isEmpty)
+    }
+
+    func testRevokeDevicePlainIDAndErrorMapping() async throws {
+        MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: #"{"ok":true}"#) }
+        let (client, _) = TestEnv.makeClient()
+
+        _ = try await client.revokeDevice(id: "fixture-other")
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        XCTAssertEqual(request.url?.path, "/api/v1/devices/fixture-other")
+
+        MockURLProtocol.setHandler { _ in
+            MockURLProtocol.Response(statusCode: 404, json: #"{"ok":false,"error":"not_found"}"#)
+        }
+        do {
+            _ = try await client.revokeDevice(id: "gone")
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error.statusCode, 404)
+            XCTAssertEqual(error.code, "not_found")
+        }
+    }
+
+    func testSetDeviceCapsBodyAndResponse() async throws {
+        MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: Fixtures.deviceCapsJSON) }
+        let (client, _) = TestEnv.makeClient()
+
+        let device = try await client.setDeviceCaps(id: "dev-2", caps: "readonly")
+        XCTAssertEqual(device, DeviceInfo(
+            id: "dev-2",
+            name: "iPad",
+            caps: "readonly",
+            createdAt: 1700000001000,
+            current: false
+        ))
+        XCTAssertFalse(device.canWrite)
+
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/api/v1/devices/dev-2/caps")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer device-token")
+        let body = try bodyObject(0)
+        XCTAssertEqual(body.count, 1)
+        XCTAssertEqual(body["caps"] as? String, "readonly")
+    }
+
+    func testSetDeviceCapsMissingDeviceThrowsDecodingError() async throws {
+        MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: #"{"ok":true}"#) }
+        let (client, _) = TestEnv.makeClient()
+        do {
+            _ = try await client.setDeviceCaps(id: "dev-2", caps: "full")
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error.kind, .decoding)
+        }
+    }
+
     func testMeOmitsAuthorizationWhenNoToken() async throws {
         MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: Fixtures.meJSON) }
         let (client, _) = TestEnv.makeClient(token: nil)

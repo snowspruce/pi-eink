@@ -85,8 +85,10 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: HealthResponse.self)
     }
 
-    public func pair(token: String, name: String) async throws -> PairResponse {
-        let body = try encodeBody(PairRequest(token: token, name: name))
+    public func pair(token: String, name: String, readonly: Bool = false) async throws -> PairResponse {
+        let body = try encodeBody(
+            PairRequest(token: token, name: name, readonly: readonly ? true : nil)
+        )
         let request = try makeRequest(
             method: "POST",
             path: "pair",
@@ -104,6 +106,35 @@ public final class APIClient: @unchecked Sendable {
     public func me() async throws -> MeResponse {
         let request = try makeRequest(method: "GET", path: "me")
         return try await perform(request, as: MeResponse.self)
+    }
+
+    // MARK: - Devices
+
+    public func devices() async throws -> [DeviceInfo] {
+        let request = try makeRequest(method: "GET", path: "devices")
+        let response = try await perform(request, as: DevicesResponse.self)
+        return response.devices
+    }
+
+    public func revokeDevice(id: String) async throws -> ActionResult {
+        let request = try makeDeviceRequest(method: "DELETE", id: id)
+        return try await performActionResult(request)
+    }
+
+    public func setDeviceCaps(id: String, caps: String) async throws -> DeviceInfo {
+        let body = try encodeBody(SetDeviceCapsRequest(caps: caps))
+        let request = try makeDeviceRequest(
+            method: "POST",
+            id: id,
+            suffix: "caps",
+            body: body,
+            contentType: "application/json"
+        )
+        let response = try await perform(request, as: DeviceCapsResponse.self)
+        guard let device = response.device else {
+            throw APIError(kind: .decoding, message: "Device caps response is missing device")
+        }
+        return device
     }
 
     // MARK: - Projects / sessions
@@ -306,6 +337,50 @@ public final class APIClient: @unchecked Sendable {
         accept: String = "application/json"
     ) throws -> URLRequest {
         let url = try makeURL(path: path, query: query)
+        return try buildRequest(
+            method: method,
+            url: url,
+            body: body,
+            contentType: contentType,
+            requiresAuth: requiresAuth,
+            accept: accept
+        )
+    }
+
+    /// Builds `/devices/{escaped id}[/{suffix}]` so arbitrary device ids cannot add path segments.
+    private func makeDeviceRequest(
+        method: String,
+        id: String,
+        suffix: String? = nil,
+        body: Data? = nil,
+        contentType: String? = nil
+    ) throws -> URLRequest {
+        var components = ["devices", id]
+        if let suffix { components.append(suffix) }
+        let base = Self.normalizeBaseURL(baseURL).absoluteString
+        let encoded = components.map(Self.escapePathComponent).joined(separator: "/")
+        let raw = base + "/" + encoded
+        guard let url = URL(string: raw) else {
+            throw APIError(kind: .invalidURL, message: "Invalid URL: \(raw)")
+        }
+        return try buildRequest(
+            method: method,
+            url: url,
+            body: body,
+            contentType: contentType,
+            requiresAuth: true,
+            accept: "application/json"
+        )
+    }
+
+    private func buildRequest(
+        method: String,
+        url: URL,
+        body: Data?,
+        contentType: String?,
+        requiresAuth: Bool,
+        accept: String
+    ) throws -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(accept, forHTTPHeaderField: "Accept")
@@ -319,6 +394,13 @@ public final class APIClient: @unchecked Sendable {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         return request
+    }
+
+    private static func escapePathComponent(_ component: String) -> String {
+        let allowed = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+        )
+        return component.addingPercentEncoding(withAllowedCharacters: allowed) ?? component
     }
 
     private func makeURL(path: String, query: [URLQueryItem]) throws -> URL {
@@ -627,6 +709,23 @@ public final class APIClient: @unchecked Sendable {
 private struct PairRequest: Encodable {
     let token: String
     let name: String
+    let readonly: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case token, name, readonly
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(token, forKey: .token)
+        try container.encode(name, forKey: .name)
+        // Omit the key entirely for full-capability pairs so the body stays unchanged.
+        try container.encodeIfPresent(readonly, forKey: .readonly)
+    }
+}
+
+private struct SetDeviceCapsRequest: Encodable {
+    let caps: String
 }
 
 private struct SendMessageRequest: Encodable {

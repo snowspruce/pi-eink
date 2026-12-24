@@ -4,10 +4,21 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 `Authorization: Bearer <deviceToken>`（也接受现有 `~/.pi/eink/token` 主 token）。
 
 ## 认证
-- `POST /pair` body `{"token":"<viewer master token>","name":"iPhone"}`
-  → 200 `{"deviceToken":"...","deviceId":"...","name":"...","caps":"full"}`；错误 403 `{"error":"invalid_token"}`。设备存 `~/.pi/eink/devices.json`。
-- `GET /me` → `{"id":"...","name":"...","caps":"full","version":"1"}`
+- `POST /pair` body `{"token":"<viewer master token>","name":"iPhone","readonly":true?}`
+  → 200 `{"deviceToken":"...","deviceId":"...","name":"...","caps":"full|readonly"}`（`readonly:true` 时 `caps="readonly"`，默认 `full`）；错误 403 `{"error":"invalid_token"}`。设备存 `~/.pi/eink/devices.json`（原子写，0600）。
+  - 失败限速：按 `client_ip`（无则 `peer_ip`）记录失败时间戳，600s 窗口内失败 5 次后后续请求返回 429 `{"error":"too_many_attempts"}`；配对成功清空该 IP 记录。
+- `GET /me` → `{"id":"...","name":"...","caps":"full|readonly","version":"1"}`
 - `GET /health` → `{"ok":true,"version":"1"}`（无需鉴权）
+
+## 设备管理
+- `GET /devices`（任意有效 Bearer 可读）→
+  `{"devices":[{"id":"...","name":"...","caps":"full|readonly","createdAt":1234567890,"current":false}]}`
+  - 绝不返回 `token` 字段；
+  - `current=true` 当且仅当 `ident.id == device.id` 且 `ident.id != "master"`；
+  - 稳定排序：按 `createdAt` 升序、再按 `id` 升序。
+- `DELETE /devices/{id}`：仅 `caps="full"` 可调用；只读 403 `{"ok":false,"error":"readonly"}`；不存在 404 `{"ok":false,"error":"not_found"}`；成功删除并原子持久化 `devices.json`（0600）→ 200 `{"ok":true}`。
+- `POST /devices/{id}/caps` body `{"caps":"full"|"readonly"}`：仅 `caps="full"` 可调用；只读 403 `{"ok":false,"error":"readonly"}`；非法 caps 400；不存在 404 `{"ok":false,"error":"not_found"}`；成功持久化 → 200 `{"ok":true,"device":{"id","name","caps","createdAt","current"}}`。
+- 只读 caps 强制：除 `/pair` 外所有 POST 路由（`projects/enter`、`projects/roots`、`sessions/{sid}/messages`、`sessions/{sid}/actions/*`、`sessions/{sid}/resume`、设备管理写操作）在 `ident.caps != "full"` 时返回 403 `{"ok":false,"error":"readonly"}`；GET/SSE/queue 读取仍允许。
 
 ## 项目 / 会话
 - `GET /projects?limit=40&offset=0&q=` → 
@@ -61,7 +72,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   - `answer`: `{"toolCallId":"...","cancel":false,"answers":[{"questionIndex":0,"optionIndexes":[0],"text":""}]}`
     → 转发 bridge form `id=<toolCallId>&cancel=0|1&answers=<json array>`（bridge 契约见 `eink-bridge.ts`）
   - `bgkill`: `{"id":"..."}` → form `id=`
-  - 队列：`qadd/qedit` `{text}`；`qdel/qmove/qclear/qrun` `{i,d}`
+  - 队列：`qadd` `{text}`（只转发 `text`）；`qedit` `{i,text}`（同时转发 `i` 与 `text`）；`qdel/qmove/qclear/qrun` `{i,d}`
   - 其余无 body → 转发 bridge `/act/<action>`
   返回 `{ok:bool,msg:string,...}`（bridge 原始 JSON，状态码一致）。
 - 队列/日志：

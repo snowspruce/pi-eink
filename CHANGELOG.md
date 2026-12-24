@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **Phase 2（设备管理/只读权限/队列编辑/分享/macOS 桌面板基础）**：
+  - API：`GET /api/v1/devices`、`DELETE /api/v1/devices/{id}`、`POST /api/v1/devices/{id}/caps`、`/pair` `readonly` 选项、非 pair POST 只读 caps→403、pair 失败限流（5 次/600s 原子预占，第 6 次 429）、`qedit` 修复转发 `i`+`text`；设备文件 0600 临时文件原子替换、拒绝当前设备自我降级、caps 缺失 fail-closed、显式 `Handler.do_DELETE`；viewer 417 tests、G1 201/201。
+  - PiKit：`DeviceInfo/DevicesResponse/DeviceCapsResponse`、`devices()/revokeDevice/setDeviceCaps`、`pair(readonly:)`；93 tests（18 条真实集成）。
+  - App：Settings 设备管理（列表/caps 切换/撤销确认/当前设备保护/并发门控）、QueueSheet 队列编辑（qedit i+text）、SessionView ShareLink 会话链接、429 配对错误本地化、设备/队列/分享中英文案。
+  - macOS 桌面壳基础：Pi 菜单（⌘R 刷新/打开网页版/设置）、MenuBarExtra（状态/打开窗口/刷新/设置/退出）、Settings scene、刷新通知、本地化菜单文案。
+  - 审查修复：原子 0600 写入、pair 限流 race、自我降级、caps fail-open、do_DELETE monkeypatch、Settings 并发、macOS 硬编码、PiKit mock 错误码；G3 增设备行/share/队列编辑断言；真机 G5a 37.838s 通过；全门禁绿（log 20261224-205621）。
+
 - **G6 真实 `pi` + 真实 `eink-bridge.ts` 端到端门禁（`scripts/gates/g6_real_bridge.py`，纳入 `scripts/native_gate.sh`）**：
   - 临时 HOME + 固定 session JSONL + 真实 `pi --mode rpc --extension extensions/eink-bridge.ts --session …`（只读真实 agent-dir；不向模型发 prompt、无 LLM 成本）+ 真实 viewer；
   - 29 项断言：bridge 注册/端口/sessionFile、viewer sessions/snapshot（真实 model/thinking/context/messages/图片字节）、真实 `/suggest` 含 `/model`、`/queue` 空、错误契约（approve 409 / answer 404 / qdel 404 / stop idle 200 / 空 say 400）、真实 SSE 首帧+追加 session 行后 update、无 queue 文件副作用；

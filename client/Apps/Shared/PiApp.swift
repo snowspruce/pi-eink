@@ -13,13 +13,30 @@ struct PiApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             RootView()
                 .environmentObject(app)
                 .environmentObject(settings)
         }
         #if os(macOS)
         .defaultSize(width: 620, height: 780)
+        .commands {
+            MacCommands(app: app, settings: settings)
+        }
+        #endif
+
+        #if os(macOS)
+        Settings {
+            SettingsView()
+                .environmentObject(app)
+                .environmentObject(settings)
+        }
+
+        MenuBarExtra("Pi", systemImage: "terminal") {
+            MacMenuBarContent()
+                .environmentObject(app)
+                .environmentObject(settings)
+        }
         #endif
     }
 }

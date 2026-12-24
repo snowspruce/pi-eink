@@ -752,6 +752,84 @@ public struct MeResponse: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+// MARK: - Devices
+
+public struct DeviceInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var name: String
+    public var caps: String
+    public var createdAt: Int?
+    public var current: Bool
+
+    public init(
+        id: String = "",
+        name: String = "",
+        caps: String = "",
+        createdAt: Int? = nil,
+        current: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.caps = caps
+        self.createdAt = createdAt
+        self.current = current
+    }
+
+    public var canWrite: Bool { caps == "full" }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, caps, createdAt, current
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try? decoder.container(keyedBy: AliasKey.self)
+        let decodedId = container.string(.id)
+        self.id = decodedId.isEmpty ? (alt?.string(.deviceId) ?? "") : decodedId
+        self.name = container.string(.name)
+        self.caps = container.string(.caps)
+        self.createdAt = container.optionalInt(.createdAt)
+        self.current = container.bool(.current, default: false)
+    }
+}
+
+public struct DevicesResponse: Codable, Sendable, Equatable {
+    public var devices: [DeviceInfo]
+
+    public init(devices: [DeviceInfo] = []) {
+        self.devices = devices
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case devices
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.devices = container.lossyArray(DeviceInfo.self, forKey: .devices)
+    }
+}
+
+public struct DeviceCapsResponse: Codable, Sendable, Equatable {
+    public var ok: Bool
+    public var device: DeviceInfo?
+
+    public init(ok: Bool = true, device: DeviceInfo? = nil) {
+        self.ok = ok
+        self.device = device
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, device
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = container.bool(.ok, default: true)
+        self.device = try? container.decodeIfPresent(DeviceInfo.self, forKey: .device)
+    }
+}
+
 public struct HealthResponse: Codable, Sendable, Equatable, Hashable {
     public var ok: Bool
     public var version: String

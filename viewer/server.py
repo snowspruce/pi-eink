@@ -5655,6 +5655,18 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as err:
             self._fail(err)
 
+    def do_DELETE(self):
+        begin_request()
+        try:
+            if urlparse(self.path).path.startswith("/api/"):
+                api.handle_delete(self, _server_module())
+                return
+            self.send_error(501, "Unsupported method (%r)" % self.command)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception as err:
+            self._fail(err)
+
     def _fail(self, err: Exception) -> None:
         try:
             # path only, never the query: the credential travels in ?k=, and a

@@ -539,6 +539,11 @@ projects/sessions, streams the selected session over SSE, and sends text/images/
 through `/api/v1`. Device tokens live in `~/.pi/eink/devices.json` and can be revoked by
 deleting the entry/file.
 
+Phase 2 adds device management/revocation & readonly caps (Settings → Devices),
+queue-item editing, session ShareLink, pair rate limiting, and a macOS menu-bar shell
+(Pi menu / MenuBarExtra / Settings scene; Sparkle auto-update and multi-window remain
+future work).
+
 Physical-device gate: `scripts/native_device_gate.sh` runs the same XCUITest flow on a
 connected iPhone over the Mac's LAN (requires Developer Mode + same Wi-Fi; the app
 handles the Local Network prompt; fixture seeds approval/ask/bg cards).

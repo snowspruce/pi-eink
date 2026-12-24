@@ -449,6 +449,33 @@ final class SessionViewModel: ObservableObject {
         await runAction("qadd", payload: .text(text), busyKey: "qadd")
     }
 
+    @discardableResult
+    func editQueueItem(index: Int, text: String) async -> Bool {
+        guard busyAction == nil else { return false }
+        busyAction = "qedit"
+        defer { busyAction = nil }
+        do {
+            let result = try await api.action(
+                sessionId: sessionId,
+                action: "qedit",
+                payload: ActionPayload(text: text, i: index)
+            )
+            let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+            if result.ok {
+                showToast(msg.isEmpty ? settings.t("queue.edit.updated") : msg, style: .success)
+                await refreshQueue(showErrors: false)
+                await refreshSnapshot(silent: true)
+                return true
+            }
+            showToast(msg.isEmpty ? settings.t("queue.edit.failed") : msg, style: .error)
+            return false
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
+
     func clearQueue() async {
         _ = await runAction("qclear", payload: nil, busyKey: "qclear")
     }

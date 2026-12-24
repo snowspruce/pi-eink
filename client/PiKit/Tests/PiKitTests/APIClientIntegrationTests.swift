@@ -157,14 +157,14 @@ final class APIClientIntegrationTests: XCTestCase {
         try await control.reset()
     }
 
-    private func makeClient() -> APIClient {
+    private func makeClient(token: String? = nil) -> APIClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 60
         let session = URLSession(configuration: configuration)
         return APIClient(
             baseURL: env.baseURL,
-            tokenStore: MemoryTokenStore(token: env.token),
+            tokenStore: MemoryTokenStore(token: token ?? env.token),
             urlSession: session,
             retryPolicy: SSERetryPolicy(baseDelay: 0.2, maxDelay: 1, jitterFraction: 0)
         )
@@ -568,6 +568,76 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertTrue(bgLog.ok)
         XCTAssertEqual(bgLog.text, "fixture bg log")
     }
+    // MARK: - Devices
+
+    func testDevicesListContainsFixtureDevices() async throws {
+        let client = makeClient()
+        let devices = try await client.devices()
+
+        let other = try XCTUnwrap(devices.first { $0.id == "fixture-other" })
+        XCTAssertEqual(other.caps, "full")
+        XCTAssertFalse(other.current)
+        let toggle = try XCTUnwrap(devices.first { $0.id == "fixture-toggle" })
+        XCTAssertEqual(toggle.caps, "full")
+        let readonly = try XCTUnwrap(devices.first { $0.id == "fixture-readonly" })
+        XCTAssertEqual(readonly.caps, "readonly")
+        XCTAssertFalse(readonly.current)
+    }
+
+    func testRevokeDeviceRemovesItFromList() async throws {
+        let client = makeClient()
+        let before = try await client.devices()
+        XCTAssertTrue(before.contains { $0.id == "fixture-other" })
+
+        let result = try await client.revokeDevice(id: "fixture-other")
+        XCTAssertTrue(result.ok)
+
+        let after = try await client.devices()
+        XCTAssertFalse(after.contains { $0.id == "fixture-other" })
+        XCTAssertTrue(after.contains { $0.id == "fixture-toggle" })
+    }
+
+    func testSetDeviceCapsTogglesAndRestores() async throws {
+        let client = makeClient()
+        // Restore the toggle device even if an assertion below fails.
+        defer {
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                _ = try? await client.setDeviceCaps(id: "fixture-toggle", caps: "full")
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 15)
+        }
+
+        let readonly = try await client.setDeviceCaps(id: "fixture-toggle", caps: "readonly")
+        XCTAssertEqual(readonly.id, "fixture-toggle")
+        XCTAssertEqual(readonly.caps, "readonly")
+
+        let listed = try await client.devices()
+        XCTAssertEqual(listed.first { $0.id == "fixture-toggle" }?.caps, "readonly")
+
+        let restored = try await client.setDeviceCaps(id: "fixture-toggle", caps: "full")
+        XCTAssertEqual(restored.id, "fixture-toggle")
+        XCTAssertEqual(restored.caps, "full")
+        let listedAgain = try await client.devices()
+        XCTAssertEqual(listedAgain.first { $0.id == "fixture-toggle" }?.caps, "full")
+    }
+
+    func testReadonlyDeviceCanReadButNotWrite() async throws {
+        let client = makeClient(token: String(repeating: "d", count: 43))
+
+        let snapshot = try await client.snapshot(sessionId: env.sessionId, limit: 50)
+        XCTAssertEqual(snapshot.session.id, env.sessionId)
+        XCTAssertFalse(snapshot.messages.isEmpty)
+
+        do {
+            _ = try await client.action(sessionId: env.sessionId, action: "stop")
+            XCTFail("expected 403 for a readonly device write action")
+        } catch let error as APIError {
+            XCTAssertEqual(error.statusCode, 403)
+        }
+    }
+
     func testEnterProjectResumeSessionAndImageCompressionContract() async throws {
         let client = makeClient()
         let demoPath = env.projectRoot + "/demo"

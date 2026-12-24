@@ -30,6 +30,18 @@ SID = "01a20000-0000-7000-8000-000000000001"
 SID2 = "01a20000-0000-7000-8000-000000000002"
 TEMP_SID = "01a20000-0000-7000-8000-000000000003"
 TEMP_CWD = "/tmp/pi-native-gate-temp"
+# Pre-seeded paired devices for device-management/caps gate tests (no pair needed).
+DEVICE_OTHER_TOKEN = "b" * 43
+DEVICE_TOGGLE_TOKEN = "c" * 43
+DEVICE_READONLY_TOKEN = "d" * 43
+DEVICE_BASELINE = [
+    {"id": "fixture-other", "name": "Other Device", "token": DEVICE_OTHER_TOKEN,
+     "caps": "full", "createdAt": 1700000000000},
+    {"id": "fixture-toggle", "name": "Toggle Device", "token": DEVICE_TOGGLE_TOKEN,
+     "caps": "full", "createdAt": 1700000001000},
+    {"id": "fixture-readonly", "name": "Readonly Device", "token": DEVICE_READONLY_TOKEN,
+     "caps": "readonly", "createdAt": 1700000002000},
+]
 PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
            "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 BASE_ROWS = [
@@ -121,6 +133,12 @@ class Fixture:
                 copy["cwd"] = str(self.project_dir)
             rows.append(copy)
         self.write_session_rows(rows)
+        devices_file = self.eink_dir / "devices.json"
+        devices_file.write_text(json.dumps({"devices": DEVICE_BASELINE}, ensure_ascii=False, indent=2))
+        try:
+            os.chmod(devices_file, 0o600)
+        except OSError:
+            pass
         for extra_sid, title in ((SID2, "Second Demo Session"), (TEMP_SID, "Temp Session")):
             extra_rows = [
                 {"type": "session", "id": extra_sid,
@@ -426,6 +444,12 @@ def main():
         "projectRoot": str(fixture.projects_root),
         "extraRoot": str(workdir / "extra-projects"),
         "projectDir": str(fixture.project_dir),
+        "otherDeviceId": "fixture-other",
+        "toggleDeviceId": "fixture-toggle",
+        "readonlyDeviceId": "fixture-readonly",
+        "otherDeviceToken": DEVICE_OTHER_TOKEN,
+        "toggleDeviceToken": DEVICE_TOGGLE_TOKEN,
+        "readonlyDeviceToken": DEVICE_READONLY_TOKEN,
         "workdir": str(workdir),
     }
     Path(args.state_file).write_text(json.dumps(state, ensure_ascii=False, indent=2))

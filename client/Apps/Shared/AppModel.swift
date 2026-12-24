@@ -200,6 +200,9 @@ final class AppModel: ObservableObject {
             case .storage(let message):
                 return "\(settings.t("pair.error.storage")): \(message)"
             case .server(let apiError):
+                if apiError.statusCode == 429 || apiError.code == "too_many_attempts" {
+                    return settings.t("pair.error.tooMany")
+                }
                 if apiError.statusCode == 403 || apiError.code == "invalid_token" {
                     return settings.t("pair.error.invalidToken")
                 }

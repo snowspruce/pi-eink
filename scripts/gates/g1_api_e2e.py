@@ -141,6 +141,12 @@ def main():
     project_root = state.get("projectRoot", "")
     extra_root = state.get("extraRoot", "")
     workdir = Path(state["workdir"])
+    other_device_id = state.get("otherDeviceId", "fixture-other")
+    toggle_device_id = state.get("toggleDeviceId", "fixture-toggle")
+    readonly_device_id = state.get("readonlyDeviceId", "fixture-readonly")
+    other_device_token = state.get("otherDeviceToken", "")
+    toggle_device_token = state.get("toggleDeviceToken", "")
+    readonly_device_token = state.get("readonlyDeviceToken", "")
 
     control(control_url, "/__control/reset", "POST", {})
 
@@ -169,6 +175,104 @@ def main():
     check("devices.json written", devices_path.exists())
     mode = stat.S_IMODE(devices_path.stat().st_mode)
     check("devices.json mode 0600", mode == 0o600, oct(mode))
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s/caps" % pair.get("deviceId", ""), "POST",
+        token=device, body={"caps": "readonly"})
+    check("current device cannot self-downgrade -> 400", status == 400
+          and data == {"ok": False, "error": "cannot_downgrade_current"}, (status, data))
+
+    # --- devices / caps management
+    status, _h, raw, data = request(base, "/api/v1/devices", token=token)
+    check("devices list 200 with master token", status == 200 and isinstance(data, dict)
+          and isinstance(data.get("devices"), list), (status, data))
+    listed = {d.get("id"): d for d in data.get("devices", [])}
+    check("devices list contains fixture-other current=false",
+          other_device_id in listed and listed[other_device_id].get("current") is False,
+          listed.get(other_device_id))
+    check("devices list readonly fixture has readonly caps",
+          readonly_device_id in listed
+          and listed[readonly_device_id].get("caps") == "readonly",
+          listed.get(readonly_device_id))
+    check("devices list never returns token",
+          all("token" not in d for d in data.get("devices", []))
+          and (not other_device_token or other_device_token.encode() not in raw)
+          and (not readonly_device_token or readonly_device_token.encode() not in raw), data)
+    status2, _h, _raw, again = request(base, "/api/v1/devices", token=token)
+    check("devices list stable order", status2 == 200
+          and [d.get("id") for d in again.get("devices", [])]
+          == [d.get("id") for d in data.get("devices", [])], again)
+    status, _h, _raw, data = request(base, "/api/v1/devices", token=other_device_token)
+    views = {d.get("id"): d for d in data.get("devices", [])} if status == 200 else {}
+    check("devices list marks current for device token",
+          status == 200 and views.get(other_device_id, {}).get("current") is True
+          and views.get(toggle_device_id, {}).get("current") is False,
+          (status, data))
+
+    status, _h, _raw, pair_ro = request(base, "/api/v1/pair", "POST",
+                                        body={"token": token, "name": "gate-readonly",
+                                              "readonly": True})
+    check("pair readonly caps", status == 200 and pair_ro.get("caps") == "readonly"
+          and pair_ro.get("deviceToken"), (status, pair_ro))
+    status, _h, _raw, me_ro = request(base, "/api/v1/me",
+                                      token=pair_ro.get("deviceToken", "") if pair_ro else "")
+    check("pair readonly token reports readonly caps",
+          status == 200 and me_ro.get("caps") == "readonly", (status, me_ro))
+
+    status, _h, _raw, snap_ro = request(
+        base, "/api/v1/sessions/%s/snapshot?limit=50" % sid, token=readonly_device_token)
+    check("readonly device GET snapshot 200", status == 200
+          and snap_ro.get("session", {}).get("caps") == "readonly", (status, snap_ro))
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/stop" % sid,
+                                     "POST", token=readonly_device_token)
+    check("readonly device POST action 403", status == 403
+          and data == {"ok": False, "error": "readonly"}, (status, data))
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid,
+                                     "POST", token=readonly_device_token,
+                                     body={"text": "blocked"})
+    check("readonly device POST message 403", status == 403
+          and data == {"ok": False, "error": "readonly"}, (status, data))
+
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s/caps" % toggle_device_id, "POST", token=token,
+        body={"caps": "readonly"})
+    check("caps set readonly 200", status == 200 and data.get("ok") is True
+          and data.get("device", {}).get("caps") == "readonly", (status, data))
+    status, _h, _raw, me_toggle = request(base, "/api/v1/me", token=toggle_device_token)
+    check("caps update applies to device token",
+          status == 200 and me_toggle.get("caps") == "readonly", (status, me_toggle))
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s/caps" % toggle_device_id, "POST", token=token,
+        body={"caps": "full"})
+    check("caps restore full 200", status == 200 and data.get("ok") is True
+          and data.get("device", {}).get("caps") == "full", (status, data))
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s/caps" % toggle_device_id, "POST", token=token,
+        body={"caps": "admin"})
+    check("caps invalid 400", status == 400, (status, data))
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s/caps" % toggle_device_id, "POST",
+        token=readonly_device_token, body={"caps": "full"})
+    check("readonly token caps 403", status == 403
+          and data == {"ok": False, "error": "readonly"}, (status, data))
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s" % other_device_id, "DELETE",
+        token=readonly_device_token)
+    check("readonly token revoke 403", status == 403
+          and data == {"ok": False, "error": "readonly"}, (status, data))
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s" % other_device_id, "DELETE", token=token)
+    check("delete device 200", status == 200 and data == {"ok": True}, (status, data))
+    status, _h, _raw, data = request(
+        base, "/api/v1/devices/%s" % other_device_id, "DELETE", token=token)
+    check("delete device again 404", status == 404
+          and data == {"ok": False, "error": "not_found"}, (status, data))
+    status, _h, _raw, data = request(base, "/api/v1/devices", token=token)
+    check("devices list excludes deleted device", status == 200
+          and other_device_id not in [d.get("id") for d in data.get("devices", [])], data)
+
+    # The fixture restores devices.json on /__control/reset, so use the seeded full
+    # device token from here on; the paired token is checked above.
+    device = toggle_device_token
 
     # --- projects / sessions
     status, _h, _raw, projects = request(base, "/api/v1/projects", token=device)
@@ -386,6 +490,16 @@ def main():
     st = control(control_url, "/__control/state")
     check("qadd mutated fixture queue", st["queue"] and st["queue"][0]["text"] == "queued text", st)
 
+    item_id = st["queue"][0]["i"]
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/qedit" % sid, "POST",
+                                     token=device, body={"i": item_id, "text": "edited"})
+    check("action qedit", status == 200 and data.get("ok") is True, data)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw qedit i and text", len(actions) == 1
+          and actions[0]["action"] == "qedit"
+          and str(actions[0]["fields"].get("i")) == str(item_id)
+          and actions[0]["fields"].get("text") == "edited", actions)
+
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/unknown" % sid, "POST",
                                      token=device)
     check("unknown action 404", status == 404 and data and data.get("ok") is False, (status, data))
@@ -427,6 +541,18 @@ def main():
                                                          "mime": "image/png"})
     check("oversized image 413", status == 413 and data and data.get("ok") is False,
           (status, data))
+
+    # --- pair failure rate limit (last: no /pair calls after this)
+    for attempt in range(5):
+        status, _h, _raw, data = request(
+            base, "/api/v1/pair", "POST",
+            body={"token": "wrong-%d" % attempt, "name": "gate"})
+        check("pair failure %d is 403" % (attempt + 1),
+              status == 403 and data == {"error": "invalid_token"}, (status, data))
+    status, _h, _raw, data = request(base, "/api/v1/pair", "POST",
+                                     body={"token": "wrong-final", "name": "gate"})
+    check("pair 6th failure is 429", status == 429
+          and data == {"error": "too_many_attempts"}, (status, data))
 
     passed = sum(1 for _n, ok, _d in CHECKS if ok)
     print("G1 OK: %d/%d checks passed" % (passed, len(CHECKS)))

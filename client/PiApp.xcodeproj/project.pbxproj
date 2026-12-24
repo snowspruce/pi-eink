@@ -36,6 +36,7 @@
 		646D13C5982FDA529F32FF17 /* AppFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3992DE073463D3F725C2C11F /* AppFormatting.swift */; };
 		65E4F7CD373D32988E38AB36 /* FullscreenImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF295085C94A361266716586 /* FullscreenImageView.swift */; };
 		6A3FB17B057A90D2E01777A0 /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96591177799C01F93D638776 /* Errors.swift */; };
+		6D2E3BA1426DAF0F96AA9C27 /* MacShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAFCDF2E7F724F51D337192 /* MacShell.swift */; };
 		7C20CD041DED1083ABDBED2A /* PairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49B65E4A8138EE7A8386646D /* PairView.swift */; };
 		89EC5576045D7FEDA4EDD145 /* CardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7199F8C54F158E5BC0D96CA7 /* CardsView.swift */; };
 		8D1C8CD1CC3E3B1370E2EFDA /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066F0A1530F0FFFDA41F6171 /* HomeView.swift */; };
@@ -45,6 +46,7 @@
 		A4E9B0C91DC8950598CD2354 /* TranscriptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 705EFB912831D94C7CEBC325 /* TranscriptView.swift */; };
 		A607664B16FFCBAD8A2B7293 /* HomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170B78EE13A6CA5203F14554 /* HomeViewModel.swift */; };
 		A665D0EB3235CCD3B25CF699 /* SessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */; };
+		AAB1DDAB4FF3B8BB027B5684 /* MacShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAFCDF2E7F724F51D337192 /* MacShell.swift */; };
 		AB2349F8CA402F1A4D9A869A /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70268296FD85178BA197975F /* MarkdownText.swift */; };
 		B5EE4654523A1EEFD2DBD4F2 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
 		B9AA1A87F3E6FCD6015057AD /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96591177799C01F93D638776 /* Errors.swift */; };
@@ -91,6 +93,7 @@
 		7C92A8786B28FA26FF2CA2B6 /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
 		873CD80991B77ACF80FD6BE6 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLoader.swift; sourceTree = "<group>"; };
+		8DAFCDF2E7F724F51D337192 /* MacShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacShell.swift; sourceTree = "<group>"; };
 		96591177799C01F93D638776 /* Errors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Errors.swift; sourceTree = "<group>"; };
 		AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AFAA00705DC68CF01961B66A /* MessageRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRowView.swift; sourceTree = "<group>"; };
@@ -166,6 +169,7 @@
 				88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */,
 				7C92A8786B28FA26FF2CA2B6 /* ImageProcessing.swift */,
 				F897E9D76CCE46C629284041 /* Localization.swift */,
+				8DAFCDF2E7F724F51D337192 /* MacShell.swift */,
 				70268296FD85178BA197975F /* MarkdownText.swift */,
 				AFAA00705DC68CF01961B66A /* MessageRowView.swift */,
 				49B65E4A8138EE7A8386646D /* PairView.swift */,
@@ -362,6 +366,7 @@
 				1DC923936A70D6EEED98FAE3 /* ImageLoader.swift in Sources */,
 				DEADDCC8E7CD9245811942E1 /* ImageProcessing.swift in Sources */,
 				B5EE4654523A1EEFD2DBD4F2 /* Localization.swift in Sources */,
+				AAB1DDAB4FF3B8BB027B5684 /* MacShell.swift in Sources */,
 				AB2349F8CA402F1A4D9A869A /* MarkdownText.swift in Sources */,
 				547622B707C784AD9709245C /* MessageRowView.swift in Sources */,
 				9272CE14118B47E912F274D1 /* PairView.swift in Sources */,
@@ -392,6 +397,7 @@
 				123C14294D5AE9F1A6B59948 /* ImageLoader.swift in Sources */,
 				DF98B70B770509C0A06BCB53 /* ImageProcessing.swift in Sources */,
 				EB89A0698E4D01B9289819F9 /* Localization.swift in Sources */,
+				6D2E3BA1426DAF0F96AA9C27 /* MacShell.swift in Sources */,
 				BCCCE8F97521A9FD8145011B /* MarkdownText.swift in Sources */,
 				B9D091FB77D50D3A9A465A0F /* MessageRowView.swift in Sources */,
 				7C20CD041DED1083ABDBED2A /* PairView.swift in Sources */,

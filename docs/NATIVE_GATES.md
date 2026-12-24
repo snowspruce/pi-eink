@@ -52,13 +52,13 @@ scripts/native_gate.sh
 
 ## 当前状态（执行记录）
 
-执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-203559`）：
+执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-205621`）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
-| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 82 tests, 0 failures`（另 14 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
-| G1 | PASS | `G1 OK: 172/172 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、projects 分页搜索/roots 配置） |
-| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 82 tests, with 0 failures`（14 条真实 HTTP/SSE 集成测试执行，不 skip） |
+| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 93 tests, 0 failures`（另 18 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
+| G1 | PASS | `G1 OK: 201/201 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、projects 分页搜索/roots 配置） |
+| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 93 tests, with 0 failures`（18 条真实 HTTP/SSE 集成测试执行，不 skip） |
 | G3 | PASS | `NativeE2ETests` passed（真实 viewer + fake bridge；Home 含 temp session 与 Settings roots editor → 项目→会话→SSE 追加→输入发送→approval→ask 全流程，约 31s） |
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
 | 突变检查 | PASS | `python3 scripts/gates/mutate_check.py`：G1（api cursor 改类型）exit=1；G2（PiKit snapshot 路径改坏）exit=1；G3（approval.approve identifier 改坏）exit=65；G4（错误 Bearer token）exit=1；全部自动还原，文件字节一致；`MUTATION CHECK OK` |
@@ -79,7 +79,7 @@ scripts/native_gate.sh
 
 - 设备：iPhone 15 Pro（`00008130-000478A102D3803A`，iOS 27.2.1），USB + 同局域网；
 - 命令：`scripts/native_device_gate.sh`（自动检测物理设备，启动 `--bind 0.0.0.0 --public-host <LocalHostName>.local --device-baseline` fixture，跑 `xcodebuild test -destination platform=iOS,id=... -only-testing:PiAppUITests PI_E2E_LAN_HOST=<host>.local`）；
-- 结果：`Test Case '-[PiAppUITests.NativeE2ETests testNativeE2EFlow]' passed (34.158 seconds)` / `** TEST SUCCEEDED **`，日志 `/tmp/pi-native-device-logs/20261224-203026`；
+- 结果：`Test Case '-[PiAppUITests.NativeE2ETests testNativeE2EFlow]' passed (37.838 seconds)` / `** TEST SUCCEEDED **`，日志 `/tmp/pi-native-device-logs/20261224-205758`；
 - 覆盖真机 UI 流程：Home 临时会话/项目列表 → `project.demo` → `project.newSession` 按钮存在 → `session.SID` → 会话页 `HelloNativeE2E` → approval「允许」后卡片消失 → ask 选 Option A + 提交后卡片消失 → bg 日志 sheet 显示 `fixture bg log` → 输入 `from-ui-test` 发送后 transcript 出现 → 退后台再前台仍可输入 → 横屏/竖屏 composer 均可用；
 - 另已人工真机验证：PairView 输入主令牌配对成功、Keychain 持久化、杀进程重启免登录进入 Home；
 - G5a 仍需人工/后续补充：中文 IME 组合输入、键盘避让细节、相册选图（HEIC 压缩上传）、触觉、弱网/蜂窝切换、连续长时间稳定性、TestFlight 上传、真实 `eink-bridge` 端到端（G6）。
@@ -91,6 +91,15 @@ scripts/native_gate.sh
 - 结果：`G6 OK: 29/29 checks passed`（日志 `/tmp/pi-native-gate-logs/.../g6_real_bridge.log`）。
 - 覆盖：真实 pi + real eink-bridge 注册与 port；viewer sessions/snapshot（真实 model/thinking/context tokens/messages/图片/SSE update）；real bridge `/suggest`（含 `/model`）、`/queue` 空；真实错误响应契约（approve 409、answer unknown 404、qdel missing 404、stop idle 200、empty say 400）；无 queue 文件副作用。
 - 未由 G6 覆盖（避免触发真实 LLM/agent 回合）：真实 ask 问卷事件提交、真实 queue 投递（`qrun`）、真实 bg 任务 kill、真实 safety-gate approve/deny 成功路径；这些仍由既有 TS 单测（98 pass）+ fake-bridge G1–G5a 覆盖，后续如需可加受控本地模型/mock provider 会话。
+
+### Phase 2 设备管理/桌面壳执行记录（2026-12-24）
+
+- 后端：`GET /devices`（列表无 token/current 标记）、`DELETE /devices/{id}`、`POST /devices/{id}/caps`、pair `readonly`、非 pair 写路由强制 full caps（readonly→403）、pair 失败限流（5 次/600s，原子检查+预占、成功清除、第 6 次 429）、qedit 表单补 `i` 字段、`devices.json` 先 0600 临时文件再原子替换、拒绝当前设备自我降级、caps 缺失按 readonly（fail-closed）、显式 `Handler.do_DELETE`（移除 monkeypatch）。
+- PiKit：`DeviceInfo/DevicesResponse/DeviceCapsResponse`、`devices()/revokeDevice(id:)/setDeviceCaps(id:caps:)`、`pair(readonly:)`；单测 + 4 条真实集成（设备列表/撤销/caps 切换恢复/只读读可写 403）。
+- App：Settings 设备管理区（列表、caps 切换、撤销确认、当前设备隐藏危险按钮、并发刷新门控）；QueueSheet 队列项编辑（`queue.edit.<i>`/`queue.edit.text`/`queue.edit.save` → qedit 含 i+text）；SessionView `ShareLink`（`serverURL/?s=<sid>`，`session.share`）；429 配对错误本地化；Localization 中英补齐。
+- macOS 桌面壳基础：`MacShell.swift`（Pi 菜单 ⌘R 刷新/打开网页版/SettingsLink，MenuBarExtra 显示配对状态/服务器/设备 + 打开窗口/刷新/设置/退出）；`WindowGroup(id:"main")`；macOS `Settings` scene；Home 响应刷新通知；菜单/菜单栏文案本地化。
+- 审查修复：设备文件权限原子写入、pair 限流 race、当前设备自锁、caps fail-open、do_DELETE monkeypatch、429 本地化、Settings 刷新并发、macOS 硬编码文案、PiKit mock 错误码。
+- 验证：`scripts/native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261224-205621`：viewer 417 tests、ruff、PiKit 93 tests/18 集成、G1 201/201、G2 93、G3、G4 10/10、G6 29/29）；`scripts/native_device_gate.sh` 真机通过（37.838s，日志 `/tmp/pi-native-device-logs/20261224-205758`）。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。

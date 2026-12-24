@@ -15,6 +15,14 @@ struct SettingsView: View {
     @State private var isLoadingRoots = false
     @State private var isSavingRoots = false
     @State private var hasLoadedRoots = false
+    @State private var devices: [DeviceInfo] = []
+    @State private var devicesMessage: String?
+    @State private var devicesMessageIsError = false
+    @State private var isLoadingDevices = false
+    @State private var hasLoadedDevices = false
+    @State private var busyDeviceId: String?
+    @State private var revokeTarget: DeviceInfo?
+    @State private var showRevokeConfirm = false
     @State private var toast: ToastMessage?
 
     var body: some View {
@@ -22,6 +30,7 @@ struct SettingsView: View {
             Form {
                 appearanceSection
                 projectRootsSection
+                devicesSection
                 accountSection
                 aboutSection
                 logoutSection
@@ -34,7 +43,24 @@ struct SettingsView: View {
                 }
             }
             .toastOverlay($toast)
-            .task { await loadRootsIfNeeded() }
+            .task {
+                await loadRootsIfNeeded()
+                await loadDevicesIfNeeded()
+            }
+            .alert(
+                settings.t("settings.devices.revokeConfirm"),
+                isPresented: $showRevokeConfirm,
+                presenting: revokeTarget
+            ) { device in
+                Button(settings.t("settings.devices.revoke"), role: .destructive) {
+                    Task { await revoke(device) }
+                }
+                Button(settings.t("common.cancel"), role: .cancel) {
+                    revokeTarget = nil
+                }
+            } message: { device in
+                Text(device.name.isEmpty ? shortDeviceId(device.id) : device.name)
+            }
             .confirmationDialog(
                 settings.t("settings.logoutConfirm"),
                 isPresented: $showLogoutConfirm,
@@ -148,6 +174,129 @@ struct SettingsView: View {
         }
     }
 
+    private var devicesSection: some View {
+        Section {
+            if devices.isEmpty {
+                if isLoadingDevices {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(settings.t("common.loading"))
+                            .foregroundStyle(.secondary)
+                    }
+                } else if devicesMessage == nil {
+                    Text(settings.t("settings.devices.empty"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings.devices.empty")
+                }
+            } else {
+                ForEach(devices) { device in
+                    deviceRow(device)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("settings.device.\(device.id)")
+                }
+            }
+            if let devicesMessage {
+                Text(devicesMessage)
+                    .font(.caption)
+                    .foregroundStyle(devicesMessageIsError ? Color.red : Color.secondary)
+                    .accessibilityIdentifier("settings.devices.message")
+            }
+            Button {
+                Task { await loadDevices() }
+            } label: {
+                HStack {
+                    Label(settings.t("settings.devices.refresh"), systemImage: "arrow.clockwise")
+                    if isLoadingDevices {
+                        Spacer()
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+                .frame(minHeight: 44)
+            }
+            .disabled(isLoadingDevices || busyDeviceId != nil)
+            .accessibilityIdentifier("settings.devices.refresh")
+        } header: {
+            Text(settings.t("settings.devices.title"))
+        }
+    }
+
+    private func deviceRow(_ device: DeviceInfo) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(device.name.isEmpty ? shortDeviceId(device.id) : device.name)
+                    .font(.body)
+                if device.current {
+                    Text(settings.t("settings.devices.current"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.12))
+                        .clipShape(Capsule())
+                        .accessibilityIdentifier("settings.device.current.\(device.id)")
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                Text(shortDeviceId(device.id))
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                Text(verbatim: "·")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                Text(device.canWrite ? settings.t("settings.devices.capsFull") : settings.t("settings.devices.capsReadonly"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings.device.capsLabel.\(device.id)")
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                if !device.current {
+                    Button {
+                        Task { await toggleCaps(device) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if busyDeviceId == device.id {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            }
+                            Text(settings.t("settings.devices.capsToggle"))
+                        }
+                        .font(.caption)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(busyDeviceId != nil || isLoadingDevices)
+                    .accessibilityLabel(settings.t("settings.devices.capsToggle"))
+                    .accessibilityIdentifier("settings.device.caps.\(device.id)")
+                }
+
+                Spacer(minLength: 0)
+
+                if !device.current {
+                    Button(role: .destructive) {
+                        revokeTarget = device
+                        showRevokeConfirm = true
+                    } label: {
+                        Label(settings.t("settings.devices.revoke"), systemImage: "trash")
+                            .font(.caption)
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(busyDeviceId != nil || isLoadingDevices)
+                    .accessibilityLabel(settings.t("settings.devices.revoke"))
+                    .accessibilityIdentifier("settings.device.revoke.\(device.id)")
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
     private var aboutSection: some View {
         Section {
             Button {
@@ -239,6 +388,96 @@ struct SettingsView: View {
             let message = APIErrorMessage.describe(error, settings: settings)
             rootsMessage = message
             rootsMessageIsError = true
+            toast = ToastMessage(text: message, style: .error)
+        }
+    }
+
+    private func shortDeviceId(_ id: String) -> String {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count <= 8 { return trimmed }
+        return String(trimmed.prefix(8))
+    }
+
+    private func loadDevicesIfNeeded() async {
+        guard !hasLoadedDevices, !isLoadingDevices else { return }
+        await loadDevices()
+    }
+
+    private func loadDevices() async {
+        guard !isLoadingDevices, busyDeviceId == nil else { return }
+        isLoadingDevices = true
+        defer { isLoadingDevices = false }
+        do {
+            devices = try await app.api.devices()
+            hasLoadedDevices = true
+            devicesMessage = nil
+            devicesMessageIsError = false
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            let detail = APIErrorMessage.describe(error, settings: settings)
+            devicesMessage = "\(settings.t("settings.devices.loadFailed")): \(detail)"
+            devicesMessageIsError = true
+        }
+    }
+
+    private func toggleCaps(_ device: DeviceInfo) async {
+        guard busyDeviceId == nil else { return }
+        let next = device.canWrite ? "readonly" : "full"
+        busyDeviceId = device.id
+        defer { busyDeviceId = nil }
+        do {
+            let updated = try await app.api.setDeviceCaps(id: device.id, caps: next)
+            if let index = devices.firstIndex(where: { $0.id == device.id }) {
+                devices[index] = updated
+            } else {
+                devices.append(updated)
+            }
+            let label = updated.canWrite
+                ? settings.t("settings.devices.capsFull")
+                : settings.t("settings.devices.capsReadonly")
+            let message = "\(settings.t("settings.devices.capsUpdated")): \(label)"
+            devicesMessage = message
+            devicesMessageIsError = false
+            toast = ToastMessage(text: message, style: .success)
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            let message = APIErrorMessage.describe(error, settings: settings)
+            devicesMessage = message
+            devicesMessageIsError = true
+            toast = ToastMessage(text: message, style: .error)
+        }
+    }
+
+    private func revoke(_ device: DeviceInfo) async {
+        guard busyDeviceId == nil else { return }
+        revokeTarget = nil
+        busyDeviceId = device.id
+        defer { busyDeviceId = nil }
+        do {
+            let result = try await app.api.revokeDevice(id: device.id)
+            guard result.ok else {
+                let message = result.msg.isEmpty
+                    ? settings.t("settings.devices.revokeFailed")
+                    : result.msg
+                devicesMessage = message
+                devicesMessageIsError = true
+                toast = ToastMessage(text: message, style: .error)
+                return
+            }
+            if let refreshed = try? await app.api.devices() {
+                devices = refreshed
+            } else {
+                devices.removeAll { $0.id == device.id }
+            }
+            let message = settings.t("settings.devices.revoked")
+            devicesMessage = message
+            devicesMessageIsError = false
+            toast = ToastMessage(text: message, style: .success)
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            let message = APIErrorMessage.describe(error, settings: settings)
+            devicesMessage = message
+            devicesMessageIsError = true
             toast = ToastMessage(text: message, style: .error)
         }
     }

@@ -67,6 +67,9 @@ struct HomeView: View {
                         .environmentObject(settings)
                         .sheetSizing()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .piRefreshProjects)) { _ in
+                    Task { await vm.load() }
+                }
                 .task { await vm.loadIfNeeded() }
                 .task(id: searchText) {
                     let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -189,6 +189,20 @@ enum Fixtures {
 
     static let meJSON = #"{"id":"dev-1","name":"iPhone","caps":"full","version":"1"}"#
 
+    static let devicesJSON = #"""
+    {
+      "devices": [
+        {"id": "dev-1", "name": "iPhone", "caps": "full", "createdAt": 1700000000000, "current": true, "extra": 1},
+        {"deviceId": "dev-2", "name": "", "caps": "readonly", "createdAt": "1700000001000", "current": "false"},
+        "not-an-object"
+      ]
+    }
+    """#
+
+    static let deviceCapsJSON = #"""
+    {"ok": true, "device": {"id": "dev-2", "name": "iPad", "caps": "readonly", "createdAt": 1700000001000, "current": false}}
+    """#
+
     static let projectsJSON = #"""
     {
       "projects": [

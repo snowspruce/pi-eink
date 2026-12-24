@@ -33,8 +33,12 @@ _ACTION_BODY_MAX = 131_072
 _PAIR_BODY_MAX = 32_768
 _SSE_POLL = 0.5
 _SSE_HEARTBEAT = 15.0
+_PAIR_WINDOW = 600
+_PAIR_MAX_FAILS = 5
 
 _DEVICES_LOCK = threading.Lock()
+_PAIR_LOCK = threading.Lock()
+_PAIR_FAILS: dict = {}
 _SEQ_LOCK = threading.Lock()
 _SEQ_STATE: dict = {}
 
@@ -195,6 +199,49 @@ def _load_devices(srv) -> list:
     return []
 
 
+def _device_id(srv, device: dict) -> str:
+    return srv.as_text(device.get("id") or device.get("deviceId") or "")
+
+
+def _device_view(srv, device: dict, ident: dict) -> dict:
+    did = _device_id(srv, device)
+    ident_id = srv.as_text(ident.get("id") or "")
+    return {
+        "id": did,
+        "name": srv.as_text(device.get("name") or "device"),
+        "caps": "full" if srv.as_text(device.get("caps")) == "full" else "readonly",
+        "createdAt": _int(device.get("createdAt")),
+        "current": bool(ident_id and ident_id != "master" and ident_id == did),
+    }
+
+
+def _devices_view(srv, devices: list, ident: dict) -> list:
+    out = [_device_view(srv, device, ident) for device in devices]
+    out.sort(key=lambda item: (item["createdAt"], item["id"]))
+    return out
+
+
+def _write_devices(srv, devices: list) -> None:
+    path = _devices_path(srv)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".%s.tmp" % secrets.token_hex(6))
+    payload = json.dumps({"devices": devices}, ensure_ascii=False, indent=2)
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _authenticate(handler, srv):
     raw = (handler.headers.get("Authorization") or "").strip()
     parts = raw.split(None, 1)
@@ -212,7 +259,7 @@ def _authenticate(handler, srv):
             return {
                 "id": srv.as_text(device.get("id") or device.get("deviceId") or ""),
                 "name": srv.as_text(device.get("name") or "device"),
-                "caps": srv.as_text(device.get("caps") or "full"),
+                "caps": "full" if srv.as_text(device.get("caps")) == "full" else "readonly",
             }
     return None
 
@@ -933,7 +980,7 @@ def _stream_events(handler, srv, sid: str, limit: int, caps: str) -> None:
 
 
 def _handle_get(handler, srv, parts, q, ident) -> None:
-    caps = srv.as_text(ident.get("caps") or "full")
+    caps = "full" if ident.get("caps") == "full" else "readonly"
     if parts == ["me"]:
         _send_json(handler, 200, {
             "id": srv.as_text(ident.get("id") or ""),
@@ -941,6 +988,11 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
             "caps": caps,
             "version": VERSION,
         })
+        return
+    if parts == ["devices"]:
+        with _DEVICES_LOCK:
+            devices = _load_devices(srv)
+        _send_json(handler, 200, {"devices": _devices_view(srv, devices, ident)})
         return
     if parts == ["projects"]:
         _send_json(handler, 200, _projects(srv, q))
@@ -1021,10 +1073,52 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
     _error(handler, 404, "not_found")
 
 
+def _pair_ip(handler, srv) -> str:
+    getter = getattr(srv, "client_ip", None) or getattr(srv, "peer_ip", None)
+    if callable(getter):
+        try:
+            ip = getter(handler)
+            if ip:
+                return str(ip)
+        except Exception:
+            pass
+    addr = getattr(handler, "client_address", None)
+    return str(addr[0]) if addr else ""
+
+
+def _pair_begin(ip: str) -> bool:
+    """Atomically check the window and reserve one attempt slot for this IP."""
+    now = time.time()
+    with _PAIR_LOCK:
+        if len(_PAIR_FAILS) > 256:
+            for key in list(_PAIR_FAILS):
+                fresh = [t for t in _PAIR_FAILS[key] if now - t < _PAIR_WINDOW]
+                if fresh:
+                    _PAIR_FAILS[key] = fresh
+                else:
+                    _PAIR_FAILS.pop(key, None)
+        fails = [stamp for stamp in _PAIR_FAILS.get(ip, []) if now - stamp < _PAIR_WINDOW]
+        if len(fails) >= _PAIR_MAX_FAILS:
+            _PAIR_FAILS[ip] = fails
+            return False
+        fails.append(now)
+        _PAIR_FAILS[ip] = fails
+        return True
+
+
+def _pair_clear(ip: str) -> None:
+    with _PAIR_LOCK:
+        _PAIR_FAILS.pop(ip, None)
+
+
 def _post_pair(handler, srv) -> None:
+    ip = _pair_ip(handler, srv)
     body, err = _read_json_body(handler, _PAIR_BODY_MAX)
     if err:
         _send_json(handler, err, {"error": "payload_too_large" if err == 413 else "bad_request"})
+        return
+    if not _pair_begin(ip):
+        _send_json(handler, 429, {"error": "too_many_attempts"})
         return
     want = srv.token()
     given = srv.as_text(body.get("token") or "")
@@ -1034,32 +1128,28 @@ def _post_pair(handler, srv) -> None:
     name = srv.as_text(body.get("name") or "").strip()[:100] or "device"
     device_id = secrets.token_hex(8)
     device_token = secrets.token_urlsafe(32)
+    caps = "readonly" if body.get("readonly") is True else "full"
     device = {
         "id": device_id,
         "name": name,
         "token": device_token,
-        "caps": "full",
+        "caps": caps,
         "createdAt": int(time.time() * 1000),
     }
-    path = _devices_path(srv)
     with _DEVICES_LOCK:
         devices = _load_devices(srv)
         devices.append(device)
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            srv.atomic_write(path, json.dumps({"devices": devices}, ensure_ascii=False, indent=2))
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
+            _write_devices(srv, devices)
         except Exception:
             _send_json(handler, 500, {"error": "store_failed"})
             return
+    _pair_clear(ip)
     _send_json(handler, 200, {
         "deviceToken": device_token,
         "deviceId": device_id,
         "name": name,
-        "caps": "full",
+        "caps": caps,
     })
 
 
@@ -1138,8 +1228,15 @@ def _action_form(srv, action: str, body: dict):
         if not task_id:
             return None, "id required"
         return [("id", task_id)], None
-    if action in ("qadd", "qedit"):
+    if action == "qadd":
         return [("text", srv.as_text(body.get("text") if body.get("text") is not None else ""))], None
+    if action == "qedit":
+        fields = []
+        if body.get("i") is not None:
+            fields.append(("i", srv.as_text(body.get("i"))))
+        text = srv.as_text(body.get("text") if body.get("text") is not None else "")
+        fields.append(("text", text))
+        return fields, None
     if action in ("qdel", "qmove", "qclear", "qrun"):
         fields = []
         if body.get("i") is not None:
@@ -1182,8 +1279,68 @@ def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     _proxy_json(handler, srv, status, raw, lang, "action failed")
 
 
+def _post_device_caps(handler, srv, device_id: str, ident) -> None:
+    if ident.get("caps") != "full":
+        _send_json(handler, 403, {"ok": False, "error": "readonly"})
+        return
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _send_json(handler, 413, {"ok": False, "error": "payload_too_large"})
+        return
+    if err:
+        _send_json(handler, 400, {"ok": False, "error": "invalid json"})
+        return
+    caps = body.get("caps")
+    if caps not in ("full", "readonly"):
+        _send_json(handler, 400, {"ok": False, "error": "invalid_caps"})
+        return
+    ident_id = srv.as_text(ident.get("id") or "")
+    if caps == "readonly" and ident_id and ident_id != "master" and ident_id == device_id:
+        _send_json(handler, 400, {"ok": False, "error": "cannot_downgrade_current"})
+        return
+    found = None
+    with _DEVICES_LOCK:
+        devices = _load_devices(srv)
+        for device in devices:
+            if _device_id(srv, device) == device_id:
+                device["caps"] = caps
+                found = device
+                break
+        if found is not None:
+            try:
+                _write_devices(srv, devices)
+            except Exception:
+                _send_json(handler, 500, {"ok": False, "error": "store_failed"})
+                return
+    if found is None:
+        _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    _send_json(handler, 200, {"ok": True, "device": _device_view(srv, found, ident)})
+
+
+def _delete_device(handler, srv, device_id: str, ident) -> None:
+    if ident.get("caps") != "full":
+        _send_json(handler, 403, {"ok": False, "error": "readonly"})
+        return
+    found = False
+    with _DEVICES_LOCK:
+        devices = _load_devices(srv)
+        kept = [device for device in devices if _device_id(srv, device) != device_id]
+        found = len(kept) != len(devices)
+        if found:
+            try:
+                _write_devices(srv, kept)
+            except Exception:
+                _send_json(handler, 500, {"ok": False, "error": "store_failed"})
+                return
+    if not found:
+        _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    _send_json(handler, 200, {"ok": True})
+
+
 def _post_project_roots(handler, srv, ident) -> None:
-    if srv.as_text(ident.get("caps") or "full") != "full":
+    if ident.get("caps") != "full":
         _send_json(handler, 403, {"ok": False, "error": "readonly"})
         return
     body, err = _read_json_body(handler, _ACTION_BODY_MAX)
@@ -1277,6 +1434,9 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
     if parts == ["projects", "roots"]:
         _post_project_roots(handler, srv, ident)
         return
+    if len(parts) == 3 and parts[0] == "devices" and parts[2] == "caps":
+        _post_device_caps(handler, srv, parts[1], ident)
+        return
     if parts == ["projects", "enter"]:
         _post_enter(handler, srv, lang)
         return
@@ -1322,5 +1482,25 @@ def handle_post(handler, srv) -> None:
     if ident is None:
         _send_json(handler, 401, {"error": "unauthorized"})
         return
+    if ident.get("caps") != "full":
+        _send_json(handler, 403, {"ok": False, "error": "readonly"})
+        return
     q = parse_qs(urlsplit(handler.path).query)
     _handle_post(handler, srv, parts, q, ident)
+
+
+def handle_delete(handler, srv) -> None:
+    parts = _parts(urlsplit(handler.path).path)
+    if parts is None:
+        _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    ident = _authenticate(handler, srv)
+    if ident is None:
+        _send_json(handler, 401, {"error": "unauthorized"})
+        return
+    if len(parts) == 2 and parts[0] == "devices":
+        _delete_device(handler, srv, parts[1], ident)
+        return
+    _send_json(handler, 404, {"ok": False, "error": "not_found"})
+
+

@@ -387,6 +387,36 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(health, HealthResponse(ok: true, version: "1"))
     }
 
+    func testDecodesDevicesLeniently() throws {
+        let response = try decode(DevicesResponse.self, Fixtures.devicesJSON)
+        XCTAssertEqual(response.devices.count, 2)
+        let first = response.devices[0]
+        XCTAssertEqual(first.id, "dev-1")
+        XCTAssertEqual(first.name, "iPhone")
+        XCTAssertEqual(first.caps, "full")
+        XCTAssertEqual(first.createdAt, 1700000000000)
+        XCTAssertTrue(first.current)
+        XCTAssertTrue(first.canWrite)
+        let second = response.devices[1]
+        XCTAssertEqual(second.id, "dev-2")
+        XCTAssertEqual(second.name, "")
+        XCTAssertEqual(second.caps, "readonly")
+        XCTAssertEqual(second.createdAt, 1700000001000)
+        XCTAssertFalse(second.current)
+        XCTAssertFalse(second.canWrite)
+
+        let minimal = try decode(DeviceInfo.self, #"{"id":"d"}"#)
+        XCTAssertEqual(minimal, DeviceInfo(id: "d", name: "", caps: "", createdAt: nil, current: false))
+
+        let caps = try decode(DeviceCapsResponse.self, Fixtures.deviceCapsJSON)
+        XCTAssertTrue(caps.ok)
+        XCTAssertEqual(caps.device?.id, "dev-2")
+        XCTAssertEqual(caps.device?.caps, "readonly")
+        let capsWithoutDevice = try decode(DeviceCapsResponse.self, #"{"ok":true}"#)
+        XCTAssertTrue(capsWithoutDevice.ok)
+        XCTAssertNil(capsWithoutDevice.device)
+    }
+
     func testActionPayloadEncodingAndDecoding() throws {
         let answer = ActionPayload.answer(
             toolCallId: "call-1",

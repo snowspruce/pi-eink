@@ -469,6 +469,27 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(ApiBridge.seen[0]["path"], "/act/stop")
         self.assertEqual(ApiBridge.seen[0]["body"], "")
 
+    def test_qedit_forwards_item_and_text_while_qadd_stays_text_only(self):
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/qedit" % self.SID,
+            "POST", token=TOKEN, body={"i": 3, "text": "edited"})
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(ApiBridge.seen[0]["path"], "/act/qedit")
+        form = urllib.parse.parse_qs(ApiBridge.seen[0]["body"])
+        self.assertEqual(form["i"], ["3"])
+        self.assertEqual(form["text"], ["edited"])
+
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/qadd" % self.SID,
+            "POST", token=TOKEN, body={"i": 9, "text": "queued"})
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(ApiBridge.seen[0]["path"], "/act/qadd")
+        form = urllib.parse.parse_qs(ApiBridge.seen[0]["body"])
+        self.assertEqual(form["text"], ["queued"])
+        self.assertNotIn("i", form)
+
     def test_unknown_action_and_bridge_error_status(self):
         status, data, _h = api_request(
             self.viewer.port, "/api/v1/sessions/%s/actions/nope" % self.SID,
@@ -553,6 +574,231 @@ class LiveActions(unittest.TestCase):
             body={"path": self.tmp})
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(data), {"ok": True, "sessionId": self.SID})
+
+
+class DeviceManagement(unittest.TestCase):
+    OTHER_TOKEN = "b" * 43
+    TOGGLE_TOKEN = "c" * 43
+    READONLY_TOKEN = "d" * 43
+    SID = "dddd1111-2222-3333-4444-555566667777"
+    BASELINE = [
+        {"id": "fixture-other", "name": "Other Device", "token": OTHER_TOKEN,
+         "caps": "full", "createdAt": 1700000000000},
+        {"id": "fixture-toggle", "name": "Toggle Device", "token": TOGGLE_TOKEN,
+         "caps": "full", "createdAt": 1700000001000},
+        {"id": "fixture-readonly", "name": "Readonly Device", "token": READONLY_TOKEN,
+         "caps": "readonly", "createdAt": 1700000002000},
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.viewer = Viewer()
+        cls.devices_file = server.TOKEN_FILE.parent / "devices.json"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.viewer.close()
+
+    def setUp(self):
+        server.api._PAIR_FAILS.clear()
+        self._saved = self.devices_file.read_bytes() if self.devices_file.exists() else None
+        self._write_devices(self.BASELINE)
+
+    def tearDown(self):
+        server.api._PAIR_FAILS.clear()
+        if self._saved is None:
+            try:
+                self.devices_file.unlink()
+            except FileNotFoundError:
+                pass
+        else:
+            self.devices_file.parent.mkdir(parents=True, exist_ok=True)
+            self.devices_file.write_bytes(self._saved)
+
+    def _write_devices(self, devices):
+        self.devices_file.parent.mkdir(parents=True, exist_ok=True)
+        self.devices_file.write_text(
+            json.dumps({"devices": devices}, ensure_ascii=False, indent=2))
+        os.chmod(self.devices_file, 0o600)
+
+    def _read_devices(self):
+        return json.loads(self.devices_file.read_text()).get("devices", [])
+
+    def test_devices_list_hides_tokens_sorts_and_marks_current(self):
+        status, raw, _h = api_request(self.viewer.port, "/api/v1/devices", token=TOKEN)
+        self.assertEqual(status, 200, raw[:200])
+        payload = json.loads(raw)
+        devices = payload["devices"]
+        self.assertEqual([d["id"] for d in devices],
+                         ["fixture-other", "fixture-toggle", "fixture-readonly"])
+        for device in devices:
+            self.assertEqual(set(device), {"id", "name", "caps", "createdAt", "current"})
+            self.assertFalse(device["current"])
+        for secret in (self.OTHER_TOKEN, self.TOGGLE_TOKEN, self.READONLY_TOKEN):
+            self.assertNotIn(secret.encode("utf-8"), raw)
+
+        status, raw, _h = api_request(self.viewer.port, "/api/v1/devices",
+                                      token=self.OTHER_TOKEN)
+        self.assertEqual(status, 200)
+        by_id = {d["id"]: d for d in json.loads(raw)["devices"]}
+        self.assertTrue(by_id["fixture-other"]["current"])
+        self.assertFalse(by_id["fixture-toggle"]["current"])
+        self.assertFalse(by_id["fixture-readonly"]["current"])
+        self.assertEqual(by_id["fixture-readonly"]["caps"], "readonly")
+
+    def test_pair_readonly_flag_sets_caps(self):
+        status, raw, _h = api_request(self.viewer.port, "/api/v1/pair", "POST",
+                                      body={"token": TOKEN, "name": "Reader",
+                                            "readonly": True})
+        self.assertEqual(status, 200, raw[:200])
+        pair = json.loads(raw)
+        self.assertEqual(pair["caps"], "readonly")
+        stored = [d for d in self._read_devices() if d["id"] == pair["deviceId"]]
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["caps"], "readonly")
+        status, raw, _h = api_request(self.viewer.port, "/api/v1/me",
+                                      token=pair["deviceToken"])
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["caps"], "readonly")
+
+        status, raw, _h = api_request(self.viewer.port, "/api/v1/pair", "POST",
+                                      body={"token": TOKEN, "name": "Writer"})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["caps"], "full")
+
+    def test_delete_device_requires_full_and_persists(self):
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other", "DELETE")
+        self.assertEqual(status, 401)
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other", "DELETE",
+            token=self.READONLY_TOKEN)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw), {"ok": False, "error": "readonly"})
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/missing", "DELETE", token=TOKEN)
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(raw), {"ok": False, "error": "not_found"})
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other", "DELETE", token=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw), {"ok": True})
+        self.assertFalse(any(d["id"] == "fixture-other" for d in self._read_devices()))
+        self.assertEqual(self.devices_file.stat().st_mode & 0o777, 0o600)
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other", "DELETE", token=TOKEN)
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(raw), {"ok": False, "error": "not_found"})
+
+    def test_caps_update_validates_persists_and_requires_full(self):
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other/caps", "POST",
+            token=self.READONLY_TOKEN, body={"caps": "full"})
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(raw), {"ok": False, "error": "readonly"})
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other/caps", "POST",
+            token=TOKEN, body={"caps": "admin"})
+        self.assertEqual(status, 400)
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/missing/caps", "POST",
+            token=TOKEN, body={"caps": "readonly"})
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(raw), {"ok": False, "error": "not_found"})
+
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other/caps", "POST",
+            token=TOKEN, body={"caps": "readonly"})
+        self.assertEqual(status, 200, raw[:200])
+        payload = json.loads(raw)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["device"], {
+            "id": "fixture-other", "name": "Other Device", "caps": "readonly",
+            "createdAt": 1700000000000, "current": False,
+        })
+        stored = [d for d in self._read_devices() if d["id"] == "fixture-other"][0]
+        self.assertEqual(stored["caps"], "readonly")
+        status, raw, _h = api_request(self.viewer.port, "/api/v1/me",
+                                      token=self.OTHER_TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["caps"], "readonly")
+
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/devices/fixture-other/caps", "POST",
+            token=TOKEN, body={"caps": "full"})
+        self.assertEqual(status, 200, raw[:200])
+        self.assertEqual(json.loads(raw)["device"]["caps"], "full")
+        self.assertEqual(self.devices_file.stat().st_mode & 0o777, 0o600)
+
+    def test_readonly_caps_blocks_posts_but_allows_reads(self):
+        path = write_session(self.SID, "/tmp/api-demo", [
+            {"type": "session", "id": self.SID, "cwd": "/tmp/api-demo"},
+            {"type": "message", "id": "m1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}},
+        ])
+        self.addCleanup(cleanup_session, path)
+        with mock.patch.object(server, "live_bridges", dict):
+            status, raw, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID,
+                token=self.READONLY_TOKEN)
+            self.assertEqual(status, 200, raw[:200])
+            self.assertEqual(json.loads(raw)["session"]["caps"], "readonly")
+            status, raw, _h = api_request(self.viewer.port, "/api/v1/projects",
+                                          token=self.READONLY_TOKEN)
+            self.assertEqual(status, 200)
+            status, raw, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/queue" % self.SID,
+                token=self.READONLY_TOKEN)
+            self.assertNotEqual(status, 403)
+
+            cases = [
+                ("/api/v1/projects/roots", "POST", {"roots": ["/tmp"]}),
+                ("/api/v1/projects/enter", "POST", {"path": "/tmp"}),
+                ("/api/v1/sessions/%s/messages" % self.SID, "POST", {"text": "hi"}),
+                ("/api/v1/sessions/%s/actions/stop" % self.SID, "POST", None),
+                ("/api/v1/sessions/%s/resume" % self.SID, "POST", None),
+                ("/api/v1/devices/fixture-other/caps", "POST", {"caps": "full"}),
+            ]
+            for route, method, body in cases:
+                status, raw, _h = api_request(
+                    self.viewer.port, route, method, token=self.READONLY_TOKEN, body=body)
+                self.assertEqual(status, 403, (route, status, raw[:200]))
+                self.assertEqual(json.loads(raw), {"ok": False, "error": "readonly"})
+
+    def test_pair_failures_are_rate_limited_and_success_clears(self):
+        for _ in range(5):
+            status, raw, _h = api_request(
+                self.viewer.port, "/api/v1/pair", "POST",
+                body={"token": "wrong", "name": "x"})
+            self.assertEqual(status, 403, raw[:200])
+            self.assertEqual(json.loads(raw), {"error": "invalid_token"})
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/pair", "POST",
+            body={"token": "wrong", "name": "x"})
+        self.assertEqual(status, 429)
+        self.assertEqual(json.loads(raw), {"error": "too_many_attempts"})
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/pair", "POST",
+            body={"token": TOKEN, "name": "blocked"})
+        self.assertEqual(status, 429)
+
+        server.api._PAIR_FAILS.clear()
+        for _ in range(4):
+            status, _raw, _h = api_request(
+                self.viewer.port, "/api/v1/pair", "POST",
+                body={"token": "wrong", "name": "x"})
+            self.assertEqual(status, 403)
+        status, raw, _h = api_request(
+            self.viewer.port, "/api/v1/pair", "POST",
+            body={"token": TOKEN, "name": "clears"})
+        self.assertEqual(status, 200, raw[:200])
+        self.assertEqual(server.api._PAIR_FAILS.get("127.0.0.1"), None)
+
+        for _ in range(4):
+            status, _raw, _h = api_request(
+                self.viewer.port, "/api/v1/pair", "POST",
+                body={"token": "wrong", "name": "x"})
+            self.assertEqual(status, 403)
 
 
 class EventsStream(unittest.TestCase):

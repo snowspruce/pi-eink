@@ -82,6 +82,17 @@ struct SessionView: View {
         max(vm.queue.count, max(vm.sessionInfo.queued, vm.cards.queue.count))
     }
 
+    /// Public viewer link for this session: `<serverURL>/?s=<sessionId>`.
+    private var shareURL: URL? {
+        var base = app.serverURL.absoluteString
+        while base.hasSuffix("/") {
+            base.removeLast()
+        }
+        guard var components = URLComponents(string: base + "/") else { return nil }
+        components.queryItems = [URLQueryItem(name: "s", value: sessionId)]
+        return components.url
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
@@ -104,6 +115,15 @@ struct SessionView: View {
                         }
                 }
                 .accessibilityLabel(settings.t("session.queue"))
+                .accessibilityIdentifier("session.queue")
+
+                if let shareURL {
+                    ShareLink(item: shareURL) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel(settings.t("session.share"))
+                    .accessibilityIdentifier("session.share")
+                }
 
                 Button {
                     showSettings = true

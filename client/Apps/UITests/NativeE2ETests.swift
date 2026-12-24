@@ -63,6 +63,8 @@ final class NativeE2ETests: XCTestCase {
         tap(settingsButton, in: app)
         let rootsEditor = waitForElement(app, "settings.roots.editor", timeout: 10)
         XCTAssertTrue(rootsEditor.exists, "project roots editor is missing")
+        let otherDevice = waitForElement(app, "settings.device.fixture-other", timeout: 15)
+        XCTAssertTrue(otherDevice.exists, "device management row is missing")
         let doneButton = waitForElement(app, "settings.done", timeout: 10)
         tap(doneButton, in: app)
 
@@ -76,6 +78,8 @@ final class NativeE2ETests: XCTestCase {
 
         // Transcript renders the fixture assistant text.
         waitForText(app, containing: "HelloNativeE2E", timeout: 20)
+        XCTAssertTrue(waitForElement(app, "session.share", timeout: 10).exists,
+                      "share link button is missing")
 
         // SSE update from /__control/append reaches the transcript.
         appendMessage(role: "assistant", text: Fixture.updateMarker)
@@ -138,6 +142,27 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(answers[0]["questionIndex"] as? Int, 0)
         XCTAssertEqual(answers[0]["optionIndexes"] as? [Int], [0])
 
+        // Queue edit UI: open queue sheet, edit item 7 without changing text, save -> qedit action.
+        setFixtureState(["queue": [[
+            "i": 7,
+            "text": "orig queued",
+            "at": 1700000000000,
+        ]]])
+        let queueButton = app.buttons.matching(identifier: "session.queue").firstMatch
+        XCTAssertTrue(queueButton.waitForExistence(timeout: 15), "queue toolbar button missing")
+        tap(queueButton, in: app)
+        let editQueueButton = waitForElement(app, "queue.edit.7", timeout: 15)
+        tap(editQueueButton, in: app)
+        XCTAssertTrue(waitForElement(app, "queue.edit.text", timeout: 10).exists)
+        let saveQueueEdit = waitForElement(app, "queue.edit.save", timeout: 10)
+        tap(saveQueueEdit, in: app)
+        let qeditAction = waitForAction(timeout: 10) { $0["action"] as? String == "qedit" }
+        let qeditFields = try XCTUnwrap(qeditAction?["fields"] as? [String: Any], "qedit action missing fields")
+        XCTAssertEqual(qeditFields["i"] as? String, "7")
+        XCTAssertEqual(qeditFields["text"] as? String, "orig queued")
+        let queueDone = waitForElement(app, "queue.done", timeout: 10)
+        tap(queueDone, in: app)
+
         resetFixture()
     }
 
@@ -163,6 +188,8 @@ final class NativeE2ETests: XCTestCase {
         tap(sessionRow, in: app)
 
         waitForText(app, containing: "HelloNativeE2E", timeout: 30)
+        XCTAssertTrue(waitForElement(app, "session.share", timeout: 10).exists,
+                      "share link button is missing")
 
         // Approval card was seeded by the fixture; approving must clear it via SSE.
         let approveButton = waitForElement(app, "approval.approve", timeout: 20)
