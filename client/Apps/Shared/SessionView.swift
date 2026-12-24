@@ -54,6 +54,7 @@ struct SessionView: View {
             .sheet(isPresented: $showQueue) {
                 QueueSheet(vm: vm)
                     .environmentObject(settings)
+                    .environmentObject(app)
                     .sheetSizing(minWidth: 460, minHeight: 520)
             }
             .sheet(isPresented: $showSettings) {
@@ -138,6 +139,15 @@ struct SessionView: View {
     @ViewBuilder
     private var topBanner: some View {
         VStack(spacing: 0) {
+            if app.isReadOnly {
+                bannerRow(
+                    icon: "lock.fill",
+                    text: settings.t("session.readonly"),
+                    color: .orange,
+                    showsProgress: false,
+                    retry: nil
+                )
+            }
             if vm.snapshot != nil, !vm.sessionInfo.live {
                 resumeBanner
             }
@@ -264,6 +274,7 @@ struct SessionView: View {
 struct ControlBar: View {
     @ObservedObject var vm: SessionViewModel
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
 
     var body: some View {
@@ -302,7 +313,7 @@ struct ControlBar: View {
         }
         .buttonStyle(.bordered)
         .tint(tint)
-        .disabled(vm.busyAction != nil || !vm.sessionInfo.live)
+        .disabled(vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly)
         .accessibilityLabel(title)
         .accessibilityHint(vm.sessionInfo.live ? "" : settings.t("action.offlineHint"))
     }

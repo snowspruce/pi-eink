@@ -65,6 +65,27 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(rootsEditor.exists, "project roots editor is missing")
         let otherDevice = waitForElement(app, "settings.device.fixture-other", timeout: 15)
         XCTAssertTrue(otherDevice.exists, "device management row is missing")
+        // Caps toggle for another device: Full access -> Read-only -> Full access.
+        let capsLabel = waitForElement(app, "settings.device.capsLabel.fixture-other", timeout: 15)
+        let initialCaps = capsLabel.label
+        let capsButton = app.buttons.matching(identifier: "settings.device.caps.fixture-other").firstMatch
+        XCTAssertTrue(capsButton.waitForExistence(timeout: 10), "caps toggle missing")
+        tap(capsButton, in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { capsLabel.label != initialCaps },
+                      "caps label did not change after toggle")
+        tap(capsButton, in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { capsLabel.label == initialCaps },
+                      "caps label did not restore after second toggle")
+        // Revoke another device after confirmation alert.
+        let revokeButton = app.buttons.matching(identifier: "settings.device.revoke.fixture-other").firstMatch
+        XCTAssertTrue(revokeButton.waitForExistence(timeout: 10), "revoke button missing")
+        tap(revokeButton, in: app)
+        let alertConfirm = app.alerts.buttons["Revoke"]
+        XCTAssertTrue(alertConfirm.waitForExistence(timeout: 10), "revoke confirmation alert missing")
+        alertConfirm.tap()
+        XCTAssertTrue(waitUntil(timeout: 15) { !app.otherElements["settings.device.fixture-other"].exists
+            && !app.buttons["settings.device.fixture-other"].exists },
+            "revoked device row still present")
         let doneButton = waitForElement(app, "settings.done", timeout: 10)
         tap(doneButton, in: app)
 
@@ -142,10 +163,11 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(answers[0]["questionIndex"] as? Int, 0)
         XCTAssertEqual(answers[0]["optionIndexes"] as? [Int], [0])
 
-        // Queue edit UI: open queue sheet, edit item 7 without changing text, save -> qedit action.
+        // Queue edit UI: an image-only (empty text) queue item gets a caption -> qedit carries i + text.
         setFixtureState(["queue": [[
             "i": 7,
-            "text": "orig queued",
+            "text": "",
+            "image": true,
             "at": 1700000000000,
         ]]])
         let queueButton = app.buttons.matching(identifier: "session.queue").firstMatch
@@ -153,13 +175,16 @@ final class NativeE2ETests: XCTestCase {
         tap(queueButton, in: app)
         let editQueueButton = waitForElement(app, "queue.edit.7", timeout: 15)
         tap(editQueueButton, in: app)
-        XCTAssertTrue(waitForElement(app, "queue.edit.text", timeout: 10).exists)
+        let editText = waitForElement(app, "queue.edit.text", timeout: 10)
+        tap(editText, in: app)
+        editText.typeText("edited caption")
         let saveQueueEdit = waitForElement(app, "queue.edit.save", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { saveQueueEdit.isEnabled }, "queue edit save never enabled")
         tap(saveQueueEdit, in: app)
         let qeditAction = waitForAction(timeout: 10) { $0["action"] as? String == "qedit" }
         let qeditFields = try XCTUnwrap(qeditAction?["fields"] as? [String: Any], "qedit action missing fields")
         XCTAssertEqual(qeditFields["i"] as? String, "7")
-        XCTAssertEqual(qeditFields["text"] as? String, "orig queued")
+        XCTAssertEqual(qeditFields["text"] as? String, "edited caption")
         let queueDone = waitForElement(app, "queue.done", timeout: 10)
         tap(queueDone, in: app)
 

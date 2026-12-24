@@ -7,6 +7,7 @@ struct ComposerView: View {
 
     @ObservedObject var vm: SessionViewModel
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
 
     @State private var text: String = ""
@@ -53,7 +54,18 @@ struct ComposerView: View {
                 .padding(.horizontal, 12)
                 .accessibilityElement(children: .combine)
             }
-            if sessionWillQueue {
+            if app.isReadOnly {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                    Text(settings.t("composer.readonly"))
+                        .font(.caption2)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 12)
+                .accessibilityIdentifier("composer.readonly")
+            }
+            if sessionWillQueue && !app.isReadOnly {
                 busyHint
             }
             inputRow
@@ -136,7 +148,7 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.accentColor)
-        .disabled(isProcessingImage || vm.sending)
+        .disabled(isProcessingImage || vm.sending || app.isReadOnly)
         .accessibilityLabel(settings.t("composer.photo"))
     }
 
@@ -157,6 +169,7 @@ struct ComposerView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .frame(height: editorHeight)
+                .disabled(app.isReadOnly)
                 .accessibilityIdentifier("composer.editor")
         }
         .background(Color.piSurface)
@@ -186,7 +199,7 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.45))
-        .disabled(!canSend || vm.sending)
+        .disabled(!canSend || vm.sending || app.isReadOnly)
         .accessibilityLabel(sessionWillQueue ? settings.t("composer.sendQueued") : settings.t("composer.send"))
         .accessibilityIdentifier("composer.send")
     }
@@ -282,7 +295,7 @@ struct ComposerView: View {
 
     private var canSend: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (!trimmed.isEmpty || imageData != nil) && !isProcessingImage
+        return app.canWrite && (!trimmed.isEmpty || imageData != nil) && !isProcessingImage
     }
 
     private var canRecallHistory: Bool {

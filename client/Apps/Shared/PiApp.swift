@@ -59,6 +59,11 @@ struct RootView: View {
         .dynamicTypeSize(settings.dynamicTypeSize)
         .environment(\.appScale, CGFloat(settings.fontScale))
         .tint(.accentColor)
+        .task(id: app.isPaired) {
+            if app.isPaired {
+                await app.refreshMe()
+            }
+        }
     }
 
     private var minWindowWidth: CGFloat? {

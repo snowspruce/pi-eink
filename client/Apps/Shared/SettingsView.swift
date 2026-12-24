@@ -270,7 +270,7 @@ struct SettingsView: View {
                         .padding(.horizontal, 6)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(busyDeviceId != nil || isLoadingDevices)
+                    .disabled(busyDeviceId != nil || isLoadingDevices || app.isReadOnly)
                     .accessibilityLabel(settings.t("settings.devices.capsToggle"))
                     .accessibilityIdentifier("settings.device.caps.\(device.id)")
                 }
@@ -288,7 +288,7 @@ struct SettingsView: View {
                             .padding(.horizontal, 6)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(busyDeviceId != nil || isLoadingDevices)
+                    .disabled(busyDeviceId != nil || isLoadingDevices || app.isReadOnly)
                     .accessibilityLabel(settings.t("settings.devices.revoke"))
                     .accessibilityIdentifier("settings.device.revoke.\(device.id)")
                 }

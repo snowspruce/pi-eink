@@ -57,6 +57,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var serverURL: URL
     @Published private(set) var deviceName: String
     @Published private(set) var deviceId: String?
+    @Published private(set) var caps: String?
     @Published private(set) var lastServerString: String
     @Published private(set) var sessionGeneration = 0
 
@@ -65,6 +66,9 @@ final class AppModel: ObservableObject {
     let configStore: ServerConfigStore
     let cache: SessionCache
     private(set) var api: APIClient
+
+    var isReadOnly: Bool { caps == "readonly" }
+    var canWrite: Bool { caps != "readonly" }
 
     static var defaultDeviceName: String {
         #if os(iOS)
@@ -98,6 +102,7 @@ final class AppModel: ObservableObject {
             self.lastServerString = e2eURL.absoluteString
             self.deviceName = AppModel.defaultDeviceName
             self.deviceId = "e2e"
+            self.caps = "full"
             self.isPaired = true
             self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore)
             return
@@ -122,6 +127,7 @@ final class AppModel: ObservableObject {
         self.lastServerString = persistedServerString.isEmpty ? resolvedURL.absoluteString : persistedServerString
         self.deviceName = storedConfig?.deviceName ?? AppModel.defaultDeviceName
         self.deviceId = storedConfig?.deviceId
+        self.caps = nil
         self.isPaired = paired
         self.api = APIClient(baseURL: resolvedURL, tokenStore: resolvedTokenStore)
     }
@@ -184,8 +190,23 @@ final class AppModel: ObservableObject {
         serverURL = url
         deviceName = finalName
         deviceId = response.deviceId
+        caps = response.caps.isEmpty ? "full" : response.caps
         isPaired = true
         sessionGeneration += 1
+    }
+
+    /// Fetch `/me` to learn whether this device token is full or read-only.
+    func refreshMe() async {
+        guard isPaired else { return }
+        do {
+            let me = try await api.me()
+            if !me.caps.isEmpty {
+                caps = me.caps
+            }
+        } catch {
+            // Keep optimistic caps on network blips; write attempts still hit the
+            // server-side readonly enforcement.
+        }
     }
 
     func describePairError(_ error: Error) -> String {
@@ -229,6 +250,7 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(previous, forKey: Self.lastServerKey)
         lastServerString = previous
         deviceId = nil
+        caps = nil
         api = APIClient(baseURL: serverURL, tokenStore: tokenStore)
         isPaired = false
         sessionGeneration += 1

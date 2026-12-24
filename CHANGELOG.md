@@ -8,6 +8,11 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **Phase 2 二次审查收口**：
+  - App 只读设备 UX：AppModel 缓存 `/me` caps（`refreshMe()`；pair 响应即设），只读设备显示顶栏/输入区只读提示并禁用 Composer、ControlBar、approval/ask、bg kill、队列编辑操作、设备 caps/撤销、项目根目录保存；403 `readonly` 专用本地化提示；
+  - QueueSheet 带图片队列项允许空文本编辑保存（bridge 允许 `qedit` 空文本 + image）；
+  - 测试：G3 模拟器 XCUITest 增加设备 caps 切换/撤销确认、图片队列项空文本→输入 caption→`qedit` 断言；全量门禁 + 突变检查重跑全绿（log `20261224-210623`，PiKit 93/18 集成，G1 201/201，G6 29/29）；G5a 真机自动门禁 37.569s 通过（log `20261224-210814`）；线上 viewer 重启到最新代码，反向隧道恢复公网 200。
+
 - **Phase 2（设备管理/只读权限/队列编辑/分享/macOS 桌面板基础）**：
   - API：`GET /api/v1/devices`、`DELETE /api/v1/devices/{id}`、`POST /api/v1/devices/{id}/caps`、`/pair` `readonly` 选项、非 pair POST 只读 caps→403、pair 失败限流（5 次/600s 原子预占，第 6 次 429）、`qedit` 修复转发 `i`+`text`；设备文件 0600 临时文件原子替换、拒绝当前设备自我降级、caps 缺失 fail-closed、显式 `Handler.do_DELETE`；viewer 417 tests、G1 201/201。
   - PiKit：`DeviceInfo/DevicesResponse/DeviceCapsResponse`、`devices()/revokeDevice/setDeviceCaps`、`pair(readonly:)`；93 tests（18 条真实集成）。

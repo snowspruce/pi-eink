@@ -4,6 +4,7 @@ import PiKit
 struct QueueSheet: View {
     @ObservedObject var vm: SessionViewModel
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appScale) private var scale
 
@@ -99,7 +100,7 @@ struct QueueSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(listIndex == 0 || vm.busyAction != nil)
+                .disabled(listIndex == 0 || vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.moveUp"))
 
                 Button {
@@ -110,7 +111,7 @@ struct QueueSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(listIndex >= vm.queue.count - 1 || vm.busyAction != nil)
+                .disabled(listIndex >= vm.queue.count - 1 || vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.moveDown"))
 
                 Spacer(minLength: 0)
@@ -124,7 +125,7 @@ struct QueueSheet: View {
                         .padding(.horizontal, 6)
                 }
                 .buttonStyle(.bordered)
-                .disabled(vm.busyAction != nil)
+                .disabled(vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.edit"))
                 .accessibilityIdentifier("queue.edit.\(item.i)")
 
@@ -137,7 +138,7 @@ struct QueueSheet: View {
                         .padding(.horizontal, 6)
                 }
                 .buttonStyle(.bordered)
-                .disabled(vm.busyAction != nil)
+                .disabled(vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.delete"))
             }
         }
@@ -190,8 +191,10 @@ struct QueueSheet: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(
                         isSavingEdit
-                            || vm.busyAction != nil
-                            || editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || vm.busyAction != nil || app.isReadOnly
+                            || app.isReadOnly
+                            || (editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                && !(editTarget?.image ?? false))
                     )
                     .accessibilityLabel(settings.t("queue.edit.save"))
                     .accessibilityIdentifier("queue.edit.save")
@@ -260,7 +263,7 @@ struct QueueSheet: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(
                     newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        || vm.busyAction != nil
+                        || vm.busyAction != nil || app.isReadOnly
                         || !vm.sessionInfo.live
                 )
             }
@@ -272,7 +275,7 @@ struct QueueSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(vm.queue.isEmpty || vm.busyAction != nil || !vm.sessionInfo.live)
+                .disabled(vm.queue.isEmpty || vm.busyAction != nil || app.isReadOnly || !vm.sessionInfo.live)
                 .accessibilityLabel(settings.t("queue.run"))
 
                 Button(role: .destructive) {
@@ -282,7 +285,7 @@ struct QueueSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
-                .disabled(vm.queue.isEmpty || vm.busyAction != nil || !vm.sessionInfo.live)
+                .disabled(vm.queue.isEmpty || vm.busyAction != nil || app.isReadOnly || !vm.sessionInfo.live)
                 .accessibilityLabel(settings.t("queue.clear"))
             }
             if !vm.sessionInfo.live {

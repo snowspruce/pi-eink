@@ -148,6 +148,7 @@ struct ApprovalCardView: View {
     let onDeny: () -> Void
 
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
 
     var body: some View {
@@ -190,7 +191,7 @@ struct ApprovalCardView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
-                .disabled(isBusy)
+                .disabled(isBusy || app.isReadOnly)
                 .accessibilityLabel(settings.t("approval.approve"))
                 .accessibilityIdentifier("approval.approve")
 
@@ -201,7 +202,7 @@ struct ApprovalCardView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.red)
-                .disabled(isBusy)
+                .disabled(isBusy || app.isReadOnly)
                 .accessibilityLabel(settings.t("approval.deny"))
                 .accessibilityIdentifier("approval.deny")
             }
@@ -219,6 +220,7 @@ struct ApprovalCardView: View {
 // MARK: - Ask questionnaires
 
 struct AskCardView: View {
+    @EnvironmentObject private var app: AppModel
     let card: AskCard
     let isBusy: Bool
     let isSubmitting: Bool
@@ -287,7 +289,7 @@ struct AskCardView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isBusy)
+                .disabled(isBusy || app.isReadOnly)
                 .accessibilityLabel(settings.t("ask.submit"))
                 .accessibilityIdentifier("ask.submit")
 
@@ -297,7 +299,7 @@ struct AskCardView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
-                .disabled(isBusy)
+                .disabled(isBusy || app.isReadOnly)
                 .accessibilityLabel(settings.t("ask.cancel"))
                 .accessibilityIdentifier("ask.cancel")
             }
@@ -351,6 +353,7 @@ struct AskCardView: View {
 }
 
 struct AskQuestionView: View {
+    @EnvironmentObject private var app: AppModel
     let questionIndex: Int
     let question: AskQuestion
     @Binding var selectedSingle: Int?
@@ -389,6 +392,7 @@ struct AskQuestionView: View {
                     .frame(minHeight: 44)
                     .background(Color.piElevated)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .disabled(app.isReadOnly)
                     .accessibilityIdentifier("ask.text.\(questionIndex)")
             }
         }
@@ -427,6 +431,7 @@ struct AskQuestionView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(app.isReadOnly)
         .accessibilityLabel(option.label)
         .accessibilityIdentifier("ask.option.\(questionIndex).\(optionIndex)")
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
@@ -841,6 +846,7 @@ struct BackgroundCardView: View {
     let onLog: (String) -> Void
 
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
 
     var body: some View {
@@ -922,7 +928,7 @@ struct BackgroundCardView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(isBusy)
+                    .disabled(isBusy || app.isReadOnly)
                     .accessibilityLabel(settings.t("cards.kill"))
                 }
             }

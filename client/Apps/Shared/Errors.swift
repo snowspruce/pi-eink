@@ -14,6 +14,9 @@ enum APIErrorMessage {
                 return "\(settings.t("error.network")): \(api.message)"
             case .http:
                 guard let status = api.statusCode else { return api.message }
+                if status == 403, api.code == "readonly" || api.message.lowercased().contains("readonly") {
+                    return settings.t("error.readonly")
+                }
                 if status == 401 || status == 403 {
                     return "\(settings.t("error.unauthorized")) (HTTP \(status))"
                 }

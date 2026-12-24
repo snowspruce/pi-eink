@@ -52,7 +52,7 @@ scripts/native_gate.sh
 
 ## 当前状态（执行记录）
 
-执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-205621`）：
+执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-210623`）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
@@ -79,7 +79,7 @@ scripts/native_gate.sh
 
 - 设备：iPhone 15 Pro（`00008130-000478A102D3803A`，iOS 27.2.1），USB + 同局域网；
 - 命令：`scripts/native_device_gate.sh`（自动检测物理设备，启动 `--bind 0.0.0.0 --public-host <LocalHostName>.local --device-baseline` fixture，跑 `xcodebuild test -destination platform=iOS,id=... -only-testing:PiAppUITests PI_E2E_LAN_HOST=<host>.local`）；
-- 结果：`Test Case '-[PiAppUITests.NativeE2ETests testNativeE2EFlow]' passed (37.838 seconds)` / `** TEST SUCCEEDED **`，日志 `/tmp/pi-native-device-logs/20261224-205758`；
+- 结果：`Test Case '-[PiAppUITests.NativeE2ETests testNativeE2EFlow]' passed (37.569 seconds)` / `** TEST SUCCEEDED **`，日志 `/tmp/pi-native-device-logs/20261224-210814`；
 - 覆盖真机 UI 流程：Home 临时会话/项目列表 → `project.demo` → `project.newSession` 按钮存在 → `session.SID` → 会话页 `HelloNativeE2E` → approval「允许」后卡片消失 → ask 选 Option A + 提交后卡片消失 → bg 日志 sheet 显示 `fixture bg log` → 输入 `from-ui-test` 发送后 transcript 出现 → 退后台再前台仍可输入 → 横屏/竖屏 composer 均可用；
 - 另已人工真机验证：PairView 输入主令牌配对成功、Keychain 持久化、杀进程重启免登录进入 Home；
 - G5a 仍需人工/后续补充：中文 IME 组合输入、键盘避让细节、相册选图（HEIC 压缩上传）、触觉、弱网/蜂窝切换、连续长时间稳定性、TestFlight 上传、真实 `eink-bridge` 端到端（G6）。
@@ -99,7 +99,8 @@ scripts/native_gate.sh
 - App：Settings 设备管理区（列表、caps 切换、撤销确认、当前设备隐藏危险按钮、并发刷新门控）；QueueSheet 队列项编辑（`queue.edit.<i>`/`queue.edit.text`/`queue.edit.save` → qedit 含 i+text）；SessionView `ShareLink`（`serverURL/?s=<sid>`，`session.share`）；429 配对错误本地化；Localization 中英补齐。
 - macOS 桌面壳基础：`MacShell.swift`（Pi 菜单 ⌘R 刷新/打开网页版/SettingsLink，MenuBarExtra 显示配对状态/服务器/设备 + 打开窗口/刷新/设置/退出）；`WindowGroup(id:"main")`；macOS `Settings` scene；Home 响应刷新通知；菜单/菜单栏文案本地化。
 - 审查修复：设备文件权限原子写入、pair 限流 race、当前设备自锁、caps fail-open、do_DELETE monkeypatch、429 本地化、Settings 刷新并发、macOS 硬编码文案、PiKit mock 错误码。
-- 验证：`scripts/native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261224-205621`：viewer 417 tests、ruff、PiKit 93 tests/18 集成、G1 201/201、G2 93、G3、G4 10/10、G6 29/29）；`scripts/native_device_gate.sh` 真机通过（37.838s，日志 `/tmp/pi-native-device-logs/20261224-205758`）。
+- 二次审查收口：App 读取 `/me` 缓存 caps（`AppModel.caps/isReadOnly/refreshMe`），只读设备显示只读横幅并禁用 Composer/ControlBar/approval/ask/队列编辑/设备 caps 与撤销/roots 保存；403 `readonly` 映射本地化 `error.readonly`；QueueSheet 带图队列项允许空文本编辑保存；G3 增加 caps 切换/撤销确认/图片队列项编辑断言；mutate_check 重跑 4/4 红→绿；线上 viewer 已重启到 Phase 2 最新代码，反向隧道已恢复公网 200。
+- 验证：`scripts/native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261224-210623`：viewer 417 tests、ruff、PiKit 93 tests/18 集成、G1 201/201、G2 93、G3、G4 10/10、G6 29/29）；`scripts/native_device_gate.sh` 真机通过（37.838s，日志 `/tmp/pi-native-device-logs/20261224-210814`）。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。
