@@ -20,6 +20,7 @@ import re
 import secrets
 import socket
 import struct
+import tempfile
 import threading
 import time
 import urllib.error
@@ -120,6 +121,8 @@ STRINGS = {
     "more_tasks": ("\u2026 \u53e6 %s \u9879", "\u2026 %s more"),
     "more_bg": ("\u2026 \u53e6 %s \u4e2a", "\u2026 %s more"),
     "todo_heading": ("\u4efb\u52a1\u6e05\u5355 (%s/%s)", "Todos (%s/%s)"),
+    "subagents_role": ("subagents", "subagents"),
+    "subagents_head": ("\u5b50\u4ee3\u7406 \u00b7 %s \u8fd0\u884c\u4e2d / %s", "subagents \u00b7 %s running / %s"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -3807,6 +3810,239 @@ def bg_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
             % (esc(tr("bg_role", lang)), esc(head), "".join(rows_html)))
 
 
+_SUB_STATUS_CACHE: dict = {}
+_SUB_ACTIVE_STATES = {"queued", "running", "starting", "pending", "blocked"}
+
+
+def _cached_json(path: Path, cache: dict):
+    try:
+        st = path.stat()
+    except Exception:
+        return None
+    key = (st.st_mtime, st.st_size)
+    hit = cache.get(str(path))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return None
+    if len(cache) > 128:
+        cache.clear()
+    cache[str(path)] = (key, data)
+    return data
+
+
+def _subagent_temp_dirs() -> list:
+    dirs = []
+    env = (os.environ.get("PI_SUBAGENTS_TEMP_ROOT") or "").strip()
+    if env:
+        dirs.append(Path(env) / "async-subagent-runs")
+    try:
+        base = Path(tempfile.gettempdir())
+        dirs.extend(p / "async-subagent-runs" for p in base.glob("pi-subagents-*"))
+    except Exception:
+        pass
+    seen, out = set(), []
+    for d in dirs:
+        try:
+            key = str(d)
+            if key in seen or not d.is_dir():
+                continue
+            seen.add(key)
+            out.append(d)
+        except Exception:
+            pass
+    return out
+
+
+def _subagent_state_style(state: str) -> tuple:
+    st = state.lower()
+    glyph = {"running": None, "complete": "\u2713", "completed": "\u2713",
+             "failed": "\u2717", "stopped": "\u25a0", "paused": "\u2016"}.get(st, "\u00b7")
+    if st in ("complete", "completed"):
+        cls = "done"
+    elif st == "failed":
+        cls = "fail"
+    elif st in ("stopped", "paused", "blocked"):
+        cls = "kill"
+    else:
+        cls = ""
+    return glyph, cls
+
+
+def _subagent_run_item(data: dict, now_ms: int):
+    try:
+        state = str(data.get("state") or "").strip()
+        if not state:
+            return None
+        active = state in _SUB_ACTIVE_STATES
+        started = _num_int(data.get("startedAt"))
+        ended = _num_int(data.get("endedAt"))
+        last_update = _num_int(data.get("lastUpdate")) or started
+        # retention may leave old files around: active only when recent enough, terminal
+        # only for the last 30 minutes, so an old completed run does not linger forever.
+        if active:
+            if last_update and now_ms - last_update > 24 * 3600 * 1000:
+                return None
+        elif last_update and now_ms - last_update > 30 * 60 * 1000:
+            return None
+        steps = data.get("steps") if isinstance(data.get("steps"), list) else []
+        cur = _num_int(data.get("currentStep"))
+        if cur < 0 or cur >= len(steps):
+            cur = 0
+        step = steps[cur] if steps and isinstance(steps[cur], dict) else {}
+        agent = str(step.get("agent") or data.get("agent") or data.get("mode") or "subagent")
+        task = str(step.get("sessionName") or step.get("description") or "").strip()
+        last_tool = ""
+        tools = step.get("recentTools")
+        if isinstance(tools, list) and tools and isinstance(tools[-1], dict):
+            t = tools[-1]
+            last_tool = ("%s %s" % (str(t.get("tool") or ""), str(t.get("args") or ""))).strip()[:80]
+        tot = data.get("totalTokens") if isinstance(data.get("totalTokens"), dict) else {}
+        cost_raw = data.get("totalCost") if isinstance(data.get("totalCost"), dict) else {}
+        step_count = _num_int(data.get("chainStepCount")) or len(steps) or 1
+        if active:
+            dur = max(0, now_ms - started) if started else 0
+            dur = (dur // _WF_TICK_MS) * _WF_TICK_MS
+        else:
+            dur = max(0, ended - started) if (ended and started) else 0
+        return {
+            "active": active, "state": state, "agent": agent, "task": task,
+            "lastTool": last_tool, "tokens": _num_int(tot.get("total")),
+            "cost": _num_float(cost_raw.get("costUsd")),
+            "turns": _num_int(data.get("turnCount")), "tools": _num_int(data.get("toolCount")),
+            "step": cur + 1, "stepCount": step_count,
+            "startTime": started, "endTime": ended, "ms": dur,
+        }
+    except Exception:
+        return None
+
+
+def subagent_runs(path: Path | None) -> list:
+    """Active/recent pi-subagents async runs whose parent session is this file.
+
+    pi-subagents mirrors background/async children into
+    $TMPDIR/pi-subagents-<scope>/async-subagent-runs/<runId>/status.json with
+    `sessionId` = the parent session JSONL path. Read them like workflow state files:
+    display only, unreadable files skipped.
+    """
+    if path is None:
+        return []
+    try:
+        target = os.path.realpath(str(path))
+    except Exception:
+        target = str(path)
+    now_ms = int(time.time() * 1000)
+    out = []
+    for root in _subagent_temp_dirs():
+        try:
+            run_dirs = list(root.iterdir())
+        except Exception:
+            continue
+        for rd in run_dirs:
+            if not rd.is_dir() or rd.name.startswith("."):
+                continue
+            data = _cached_json(rd / "status.json", _SUB_STATUS_CACHE)
+            if not isinstance(data, dict):
+                continue
+            sid = str(data.get("sessionId") or "")
+            if not sid:
+                continue
+            try:
+                if os.path.realpath(sid) != target:
+                    continue
+            except Exception:
+                continue
+            item = _subagent_run_item(data, now_ms)
+            if item:
+                out.append(item)
+    out.sort(key=lambda r: (0 if r["active"] else 1, -(r["endTime"] or r["startTime"] or 0)))
+    return out
+
+
+def subagents_html(runs: list, lang: str = "") -> str:
+    if not runs:
+        return ""
+    shown, hidden = runs[:6], max(0, len(runs) - 6)
+    active_n = sum(1 for r in runs if r["active"])
+    rows = []
+    for r in shown:
+        glyph, cls_stat = _subagent_state_style(r["state"])
+        mark = '<span class="wf-dots"></span>' if r["active"] else glyph
+        cls = "bgtask run" if r["active"] else ("bgtask " + (cls_stat or "run"))
+        bits = []
+        if r["task"]:
+            bits.append(r["task"][:80])
+        if r["stepCount"] > 1:
+            bits.append("step %d/%d" % (r["step"], r["stepCount"]))
+        if r["tokens"]:
+            bits.append(_wf_tokens(r["tokens"]))
+        if r["cost"]:
+            bits.append(_wf_cost(r["cost"]))
+        if r["ms"]:
+            bits.append(_wf_elapsed(r["ms"]))
+        if r["turns"] or r["tools"]:
+            bits.append("turns %d/ tools %d" % (r["turns"], r["tools"]))
+        line2 = ('<div class="bg-row dim">%s</div>' % esc(" \u00b7 ".join(bits))) if bits else ""
+        tool = ('<div class="bg-row dim">\u21b3 %s</div>' % esc(r["lastTool"])) if r["lastTool"] else ""
+        rows.append('<div class="%s"><div class="bgline">%s <b>%s</b> <span class="dim">%s</span></div>%s%s</div>'
+                    % (cls, mark, esc(r["agent"]), esc(r["state"]), line2, tool))
+    if hidden > 0:
+        rows.append('<div class="bgtask"><div class="bgline dim">%s</div></div>'
+                    % esc(tr("more_bg", lang, hidden)))
+    head = tr("subagents_head", lang, active_n, len(runs))
+    return ('<div class="msg workflow bgcard subagents-card">'
+            '<span class="role tool">%s</span><div class="bglist"><div class="bgphead">%s</div>%s</div></div>'
+            % (esc(tr("subagents_role", lang)), esc(head), "".join(rows)))
+
+
+def subagent_notify_html(row: dict, lang: str = "", device: str = "phone") -> str:
+    """`subagent-notify` custom_message from pi-subagents.
+
+    details.runs carries the structured outcome; content is the markdown notification.
+    Phone: structured card (even for display:false successful completions, where TUI
+    stays quiet, since the phone has no FleetView/OSC). E-ink: one summary line only
+    for display:true (failed/paused/detached), display:false stays hidden like TUI.
+    """
+    details = row.get("details") if isinstance(row.get("details"), dict) else {}
+    raw_runs = details.get("runs") if isinstance(details.get("runs"), list) else []
+    runs = []
+    for r in raw_runs:
+        if not isinstance(r, dict):
+            continue
+        runs.append({
+            "agent": str(r.get("agent") or "subagent"),
+            "state": str(r.get("status") or "completed"),
+            "ms": _num_int(r.get("durationMs")),
+        })
+    display = row.get("display") is not False
+    content = as_text(row.get("content") or "").strip()
+    if device != "phone":
+        if not display:
+            return ""
+        first = _one_line(content or "subagents", 180)
+        return ('<div class="msg"><span class="role tool">%s</span>'
+                '<div class="body mono">%s</div></div>'
+                % (esc(tr("subagents_role", lang)), esc(first)))
+    if not runs and not content:
+        return ""
+    bits = []
+    for r in runs:
+        glyph, cls_stat = _subagent_state_style(r["state"])
+        bits.append('<div class="bgline"><span class="bg-stat %s">%s</span> <b>%s</b> '
+                    '<span class="dim">%s%s</span></div>'
+                    % (esc(cls_stat), glyph, esc(r["agent"]), esc(r["state"]),
+                       (" \u00b7 " + _wf_elapsed(r["ms"])) if r["ms"] else ""))
+    if not bits and content:
+        bits.append('<div class="bgline"><b>%s</b></div>' % esc(_one_line(content, 180)))
+    if display and content:
+        bits.append('<div class="bg-row dim">%s</div>' % esc(clip(content, 900)))
+    return ('<div class="msg workflow bgcard subagents-card">'
+            '<span class="role tool">%s</span><div class="bg">%s</div></div>'
+            % (esc(tr("subagents_role", lang)), "".join(bits)))
+
+
 def custom_message_html(row: dict, lang: str = "") -> str:
     """A visible extension message (session entry type custom_message, display:true).
 
@@ -4044,6 +4280,11 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
     if row.get("type") == "custom_message":
         # extension-injected messages (background-task-notification, ...); display:false
         # was model-only context. Phone gets the card, e-ink keeps its old transcript.
+        if str(row.get("customType") or "") == "subagent-notify":
+            html = subagent_notify_html(row, lang, device)
+            if not html:
+                return False
+            return (str(row.get("id") or index), html)
         if device != "phone" or row.get("display") is False:
             return False
         html = custom_message_html(row, lang)
@@ -4738,6 +4979,9 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
         bgp = bg_html(state, sid, caps, lang)
         if bgp:
             out.append(("bg", bgp))
+        subs = subagents_html(subagent_runs(path), lang)
+        if subs:
+            out.append(("subagents", subs))
     if pend:
         # end of the list: the page auto-scrolls to the bottom
         out.append(("pending", pend))

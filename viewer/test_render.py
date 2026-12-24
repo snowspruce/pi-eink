@@ -636,6 +636,94 @@ class RenderPage(unittest.TestCase):
         self.assertEqual(server.todo_html(deleted, "zh", rich=True), "")
         self.assertEqual(server.todo_html([], "zh", rich=True), "")
 
+    def test_subagents_panel_reads_async_run_status_for_this_session(self):
+        import tempfile as _tf
+        root = pathlib.Path(_tf.mkdtemp(prefix="subagents-test-"))
+        runs = root / "async-subagent-runs"
+        now_ms = int(time.time() * 1000)
+        target = os.path.realpath(str(self.path))
+
+        def write_run(rid, payload):
+            d = runs / rid
+            d.mkdir(parents=True)
+            (d / "status.json").write_text(json.dumps(payload))
+
+        try:
+            write_run("run-running", {
+                "runId": "run-running", "sessionId": target, "state": "running",
+                "mode": "single", "startedAt": now_ms - 12000, "lastUpdate": now_ms - 1000,
+                "currentStep": 0, "chainStepCount": 1,
+                "steps": [{"agent": "worker", "sessionName": "实现 <x>",
+                           "recentTools": [{"tool": "read", "args": "src/a<b>.ts"}]}],
+                "totalTokens": {"total": 18000}, "totalCost": {"costUsd": 0.12},
+                "turnCount": 5, "toolCount": 12,
+            })
+            write_run("run-old", {
+                "runId": "run-old", "sessionId": target, "state": "complete",
+                "startedAt": now_ms - 3 * 3600 * 1000, "endedAt": now_ms - 3 * 3600 * 1000 + 60000,
+                "lastUpdate": now_ms - 3 * 3600 * 1000,
+                "steps": [{"agent": "old-run"}],
+            })
+            write_run("run-failed", {
+                "runId": "run-failed", "sessionId": target, "state": "failed",
+                "startedAt": now_ms - 600000, "endedAt": now_ms - 540000,
+                "lastUpdate": now_ms - 540000,
+                "steps": [{"agent": "reviewer", "sessionName": "审查"}],
+            })
+            write_run("run-other", {
+                "runId": "run-other", "sessionId": "/some/other/session.jsonl",
+                "state": "running", "startedAt": now_ms - 5000, "lastUpdate": now_ms - 1000,
+                "steps": [{"agent": "other"}],
+            })
+            with mock.patch.dict(os.environ, {"PI_SUBAGENTS_TEMP_ROOT": str(root)}):
+                _d, phone, *_ = server.render(self.path, 20, False, False, sid=SID, kind="phone")
+                self.assertIn('class="msg workflow bgcard subagents-card"', phone)
+                self.assertIn("1 运行中 / 2", phone)
+                self.assertIn("worker", phone)
+                self.assertIn("实现 &lt;x&gt;", phone)
+                self.assertIn("read src/a&lt;b&gt;.ts", phone)
+                self.assertIn("18kt", phone)
+                self.assertIn("$0.12", phone)
+                self.assertIn("00:10", phone)
+                self.assertIn("turns 5/ tools 12", phone)
+                self.assertIn("reviewer", phone)
+                self.assertIn("failed", phone)
+                self.assertNotIn("old-run", phone)
+                self.assertNotIn("other", phone)
+                _d, kindle, *_ = server.render(self.path, 20, False, False, sid=SID)
+                self.assertNotIn("subagents-card", kindle)
+                self.assertEqual([r["state"] for r in server.subagent_runs(self.path)],
+                                 ["running", "failed"])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_subagent_notify_renders_structured_on_phone_and_one_line_on_e_ink(self):
+        path = write_session("--render-sub-notify--", "s.jsonl", [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "custom_message", "id": "sn1", "customType": "subagent-notify",
+             "display": False, "content": "Background task completed: **reviewer**  huge result",
+             "details": {"runs": [{"agent": "reviewer", "status": "completed",
+                                   "durationMs": 61000, "runId": "r1"}]}},
+            {"type": "custom_message", "id": "sn2", "customType": "subagent-notify",
+             "display": True, "content": "Background task failed: **worker**\nboom <x>",
+             "details": {"runs": [{"agent": "worker", "status": "failed",
+                                   "durationMs": 5000, "runId": "r2"}]}},
+        ])
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn("subagents-card", phone)
+            self.assertIn("reviewer", phone)
+            self.assertIn("01:01", phone)
+            self.assertIn("worker", phone)
+            self.assertIn("boom &lt;x&gt;", phone)
+            # success (display:false) stays quiet on e-ink; failed shows one line
+            _d, kindle, *_ = server.render(path, 20, False, False, sid=SID)
+            self.assertNotIn("01:01", kindle)
+            self.assertIn("boom &lt;x&gt;", kindle)
+            self.assertNotIn("huge result", kindle)
+        finally:
+            clean("--render-sub-notify--")
+
     def test_malformed_workflow_state_does_not_break_render(self):
         wdir = pathlib.Path(os.environ["HOME"]) / ".pi/workflows/projects/proj-1/sessions" / SID / "runs" / "rbad"
         wdir.mkdir(parents=True, exist_ok=True)

@@ -289,6 +289,18 @@ to read-only (API only - the page no longer shows a 只读 button), `/act/new` c
 session inside that session's pi process (and lands on it; refused while that session is
 running).
 
+`pi-subagents` async runs show on the phone as a "subagents" panel: the viewer reads
+`$TMPDIR/pi-subagents-<scope>/async-subagent-runs/<runId>/status.json` (or
+`PI_SUBAGENTS_TEMP_ROOT`) whose `sessionId` matches the current parent session file —
+active/queued/blocked runs first (dot-matrix mark, 5 s-bucketed elapsed), then recent
+failed/paused/stopped runs (last 30 min; old completed runs drop out), with agent, task,
+step, tokens, cost, turns/tools and the last tool. The `subagent-notify` completion
+message is rendered structured on the phone (`✓/✗/‖ reviewer completed · 04:25`; failures
+also include the result excerpt) even when `display:false` — TUI suppresses successful
+background completions, but the phone has no FleetView/OSC. E-ink only gets a one-line
+summary for `display:true` failures/pauses. Status only: steer/stop still need the TUI
+(`/subagents-fleet`) or the agent's own tools.
+
 `pi-background-tasks` completion notices (`custom_message` with customType
 `background-task-notification`, display:true) are shown on a phone as a small card:
 status glyph (✓/✗/■), task name + id, exit code · duration · output path, the command

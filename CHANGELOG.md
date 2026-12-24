@@ -8,6 +8,21 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端 pi-subagents 异步 run 状态**：
+  - viewer 读取 `$TMPDIR/pi-subagents-*/async-subagent-runs/*/status.json`（支持
+    `PI_SUBAGENTS_TEMP_ROOT`），按 `sessionId == 当前父会话文件` 过滤并缓存
+    （(mtime,size)，最多 128 条）；手机渲染 "subagents" 卡片：运行中/queued/blocked 在前
+    （点阵标记 + 5s 档时长），最近 30 分钟 failed/paused/stopped 在后（旧 completed 自动消失），
+    显示 agent/state/task/step/tokens/cost/turns/tools/最近工具；最多 6 条 + 溢出计数。
+  - `subagent-notify` custom_message 结构化渲染：手机显示 `✓/✗/‖ agent state · 时长`
+    （成功 `display:false` 也在手机显示紧凑卡；失败/暂停附结果摘录 900 字）；水墨屏只对
+    `display:true` 显示一行摘要（成功静默，对齐 TUI）；修复旧会话里所有 subagent-notify
+    都被当普通 note 或不显示的问题。
+  - 只读状态展示（steer/stop 仍需 TUI `/subagents-fleet` 或 agent 工具）。
+  - 测试：新增 2 组（panel 过滤/排序/转义/水墨屏隔离；notify phone 结构化 vs e-ink 一行）；
+    viewer 390 pass、npm test 98 pass、ruff 全过；线上旧会话 01a293ab 的 reviewer 完成通知
+    已渲染为 ✓ 卡。
+
 - **手机端后台任务面板（pi-background-tasks）**：
   - bridge 通过插件的事件 API（`pi-background-tasks:request:v1` / `response:v1`）查询
     status/logs/kill；仅在检测到 `bg/jobs/tasks` 命令注册时才发请求（没装插件不付超时）；`/state`
