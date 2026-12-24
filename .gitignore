@@ -44,3 +44,6 @@ node_modules/
 # coverage.py data
 .coverage
 .coverage.*
+
+# background-task runtime output created when pi runs with cwd in this repo
+.pi/
