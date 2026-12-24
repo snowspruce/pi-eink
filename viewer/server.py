@@ -2410,6 +2410,15 @@ hr { border-top: 1px solid #d1d1d6; }
 .upimg { display: block; max-width: 100%; width: auto; height: auto;
   border-radius: 10px; border: 1px solid #d1d1d6; margin: 4px 0 2px 0; }
 .upimgcap { font-size: 0.72em; color: #8e8e93; margin: 0 0 4px 0; }
+/* rpiv-todo 的 Todos 卡片（手机）：对应 TUI 的 overlay 列表 */
+.todo { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.68em; line-height: 1.6; color: #1c1c1e; }
+.todo-head { font-weight: 600; margin-bottom: 2px; }
+.todo-head.done { color: #6c6c70; font-weight: 500; }
+.todo-subj { white-space: normal; word-break: break-word; }
+.todo-row.done .todo-subj { color: #8e8e93; text-decoration: line-through; }
+.todo-row.cur .todo-subj { color: #0066cc; font-weight: 600; }
+.todo-row.todo-more .todo-subj { color: #8e8e93; }
 .sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
 .sess a { color: #1c1c1e; }
 .sess .btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; }
@@ -2541,6 +2550,11 @@ hr { border-top-color: #38383a; }
 .wf-row .wf-stat { color: #98989d; }
 .wf-row.wf-agent .wf-name { color: #98989d; }
 .wf-dots { background-image: radial-gradient(#4da3ff 0, #4da3ff 1px, transparent 1px); }
+.todo { color: #ececf0; }
+.todo-head.done { color: #98989d; }
+.todo-row.done .todo-subj { color: #98989d; }
+.todo-row.cur .todo-subj { color: #4da3ff; }
+.todo-row.todo-more .todo-subj { color: #98989d; }
 .spin::after { background-image: radial-gradient(#e8f0fe 0, #e8f0fe 1.3px, transparent 1.3px); }
 a { color: #4da3ff; }
 #home li { border-bottom-color: #38383a; }
@@ -4133,6 +4147,108 @@ def workflow_html(sid: str, lang: str = "", rich: bool = False) -> str:
             % (esc(tr("workflow_role", lang)), "".join(rows)))
 
 
+def todo_state(rows: list) -> list:
+    """Latest rpiv-todo snapshot on this session, or [] when there is none.
+
+    @juicesharp/rpiv-todo appends a custom entry (`customType: rpiv-todo-state`,
+    data = TaskDetails {tasks, nextId}) on every successful todo tool call and rebuilds
+    its state by last-write-wins from the session, so the viewer can show the list
+    without any bridge event. `deleted` tasks are tombstones and stay hidden.
+    """
+    snap = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("type") != "custom" or row.get("customType") != "rpiv-todo-state":
+            continue
+        data = row.get("data")
+        if isinstance(data, dict) and isinstance(data.get("tasks"), list):
+            snap = data
+    if not snap:
+        return []
+    out = []
+    for t in snap.get("tasks") or []:
+        if not isinstance(t, dict):
+            continue
+        status = str(t.get("status") or "pending")
+        if status == "deleted":
+            continue
+        try:
+            tid = int(t.get("id"))
+        except Exception:
+            tid = 0
+        blocked = []
+        if isinstance(t.get("blockedBy"), list):
+            for x in t["blockedBy"]:
+                try:
+                    blocked.append(int(x))
+                except Exception:
+                    pass
+        subject = str(t.get("subject") or "").strip()
+        if not subject:
+            continue
+        out.append({
+            "id": tid,
+            "subject": subject,
+            "status": status,
+            "active": str(t.get("activeForm") or "").strip(),
+            "blocked": blocked,
+        })
+    return out
+
+
+_TODO_GLYPH = {"pending": "○", "in_progress": "◐", "completed": "✓"}
+
+
+def todo_html(rows: list, lang: str = "", rich: bool = False) -> str:
+    """Phone todo card, mirroring rpiv-todo's TUI overlay (heading done/total, tree
+    glyphs, activeForm, blockedBy ids, <=12 rows with an overflow line)."""
+    if not rich:
+        return ""
+    tasks = todo_state(rows)
+    if not tasks:
+        return ""
+    done = sum(1 for t in tasks if t["status"] == "completed")
+    total = len(tasks)
+    active = any(t["status"] in ("pending", "in_progress") for t in tasks)
+    shown, hidden = tasks, 0
+    if len(tasks) > 12:
+        incom = [t for t in tasks if t["status"] != "completed"]
+        comp = [t for t in tasks if t["status"] == "completed"]
+        if len(incom) >= 12:
+            keep = {id(t) for t in incom[:12]}
+        else:
+            keep = {id(t) for t in incom} | {id(t) for t in comp[:12 - len(incom)]}
+        shown = [t for t in tasks if id(t) in keep]
+        hidden = len(tasks) - len(shown)
+    show_ids = any(t["blocked"] for t in shown)
+    body = []
+    for i, t in enumerate(shown):
+        branch = "└─" if i == len(shown) - 1 else "├─"
+        label = "%s %s" % (_TODO_GLYPH.get(t["status"], "○"), t["subject"])
+        if show_ids and t["id"]:
+            label = "#%d %s" % (t["id"], label)
+        if t["status"] == "in_progress" and t["active"]:
+            label += " (%s)" % t["active"]
+        if t["blocked"]:
+            label += " · ← " + ",".join("#%d" % x for x in t["blocked"])
+        cls = "todo-row"
+        if t["status"] == "completed":
+            cls += " done"
+        elif t["status"] == "in_progress":
+            cls += " cur"
+        body.append('<div class="%s"><span class="todo-subj">%s %s</span></div>'
+                    % (cls, branch, esc(label)))
+    if hidden > 0:
+        body.append('<div class="todo-row todo-more"><span class="todo-subj">… 另 %d 项</span></div>'
+                    % hidden)
+    head = "%s Todos (%d/%d)" % ("●" if active else "○", done, total)
+    head_cls = "todo-head" + ("" if active else " done")
+    return ('<div class="msg workflow todo-msg"><span class="role tool">todos</span>'
+            '<div class="todo"><div class="%s">%s</div>%s</div></div>'
+            % (head_cls, esc(head), "".join(body)))
+
+
 def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool, port: int = 0,
            dark: bool = False,
            sid: str = "", caps: str = "full", note: str = "", lang: str = "", meta: dict | None = None,
@@ -4199,6 +4315,9 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
                             % (esc(tr("note_label", lang)), esc(note))))
     # 只有手机出 phase 树：.wf-row / .wf-dots 的样式只写在 PHONE_CSS / PHONE_DARK_CSS 里，
     # 别的设备看到的是 workflow_html 的一行文字版。
+    todo = todo_html(rows, lang, rich=(kind == "phone")) if caps == "full" else ""
+    if todo:
+        out.append(("todo", todo))
     wf = workflow_html(sid, lang, rich=(kind == "phone")) if caps == "full" else ""
     if wf:
         out.append(("workflow", wf))

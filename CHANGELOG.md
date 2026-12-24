@@ -8,6 +8,15 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端显示 todos（rpiv-todo）**：viewer 从 session JSONL 读最新一条 `custom/rpiv-todo-state`
+  快照（TaskDetails：tasks/nextId，last-write-wins，与 rpiv-todo replay 一致），渲染成手机端
+  "todos" 卡片：标题 `●/○ Todos (done/total)`、`○/◐/✓` 行、进行中任务的 activeForm 括号、
+  有依赖时 `#id` 前缀 + `· ← #n`、删除任务隐藏、>12 项截断并显示「… 另 N 项」；全部完成时标题转灰
+  + 任务删除线（与 TUI overlay 一致）。只对 phone 输出（水墨屏 transcript 不变），进入 fragment+digest
+  随轮询自动刷新，不需要 bridge 变更/重载。
+  测试：viewer 375 pass（+2：最新快照/隐藏 deleted/转义/依赖/被删空/截断；水墨屏不出现）；
+  线上截图（01a293ab 4/4 已完成）确认显示与 TUI 一致。
+
 - **手机端支持 ask_user_question 选项弹窗（rpiv-ask-user-question 事件契约）**：
   - bridge 订阅 `rpiv:ask-user:prompt` / `rpiv:ask-user:blocked` / `rpiv:ask-user:answer-result`，
     维护 `askOpen`（按 toolCallId，支持并行多份问卷）；`/state` 输出 `ask` 列表（question/header/

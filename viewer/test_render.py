@@ -471,6 +471,52 @@ class RenderPage(unittest.TestCase):
         finally:
             shutil.rmtree(wdir.parents[4], ignore_errors=True)
 
+    def test_todo_card_renders_latest_snapshot_on_phone_only(self):
+        path = write_session("--render-todo--", "s.jsonl", [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "custom", "customType": "rpiv-todo-state", "id": "t1", "timestamp": "t1",
+             "data": {"action": "create", "params": {}, "nextId": 2,
+                      "tasks": [{"id": 1, "subject": "旧任务", "status": "pending"}]}},
+            {"type": "message", "id": "m1", "timestamp": "t2",
+             "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}},
+            {"type": "custom", "customType": "rpiv-todo-state", "id": "t2", "timestamp": "t3",
+             "data": {"action": "update", "params": {}, "nextId": 5, "tasks": [
+                 {"id": 1, "subject": "实现 A", "status": "completed"},
+                 {"id": 2, "subject": "补测试 <x>", "status": "in_progress",
+                  "activeForm": "写测试", "blockedBy": [1]},
+                 {"id": 3, "subject": "已删除", "status": "deleted"}]}},
+        ])
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn("Todos (1/2)", phone)
+            self.assertIn("todo-head", phone)
+            self.assertNotIn("旧任务", phone)
+            self.assertNotIn("已删除", phone)
+            self.assertIn("补测试 &lt;x&gt;", phone)
+            self.assertIn("(写测试)", phone)
+            self.assertIn("#1 ✓ 实现 A", phone)
+            self.assertIn("← #1", phone)
+            _d, kindle, *_ = server.render(path, 20, False, False, sid=SID)
+            self.assertNotIn("todo-head", kindle)
+            self.assertNotIn("Todos (", kindle)
+            rows, _tot = server.load_rows(path)
+            self.assertEqual([t["status"] for t in server.todo_state(rows)],
+                             ["completed", "in_progress"])
+            self.assertEqual(server.todo_html(rows, "zh", rich=False), "")
+        finally:
+            clean("--render-todo--")
+
+    def test_todo_card_truncates_and_hides_when_only_deleted(self):
+        rows = [{"type": "custom", "customType": "rpiv-todo-state", "data": {"tasks": [
+            {"id": i, "subject": "t%d" % i, "status": "pending"} for i in range(1, 16)]}}]
+        html = server.todo_html(rows, "zh", rich=True)
+        self.assertIn("Todos (0/15)", html)
+        self.assertIn("另 3 项", html)
+        deleted = [{"type": "custom", "customType": "rpiv-todo-state", "data": {"tasks": [
+            {"id": 1, "subject": "gone", "status": "deleted"}]}}]
+        self.assertEqual(server.todo_html(deleted, "zh", rich=True), "")
+        self.assertEqual(server.todo_html([], "zh", rich=True), "")
+
     def test_ask_html_renders_questionnaires_with_options_and_escapes(self):
         state = {"ask": [{"toolCallId": "tc1", "questions": [
             {"question": "选哪个？\n<第二行>", "header": "类型<1>", "multiSelect": False,

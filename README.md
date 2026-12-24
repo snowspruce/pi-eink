@@ -289,6 +289,12 @@ to read-only (API only - the page no longer shows a 只读 button), `/act/new` c
 session inside that session's pi process (and lands on it; refused while that session is
 running).
 
+`@juicesharp/rpiv-todo`'s list is shown on a phone as a "todos" card: the viewer reads
+the latest `rpiv-todo-state` custom entry from the session file (last-write-wins snapshot:
+heading `●/○ Todos (done/total)`, `○/◐/✓` rows, activeForm in parentheses, `← #id`
+dependencies, deleted hidden, at most 12 rows plus an overflow line). It needs no bridge
+event; e-ink does not get the card (plain transcript only).
+
 `ask_user_question` questionnaires (rpiv-ask-user-question's public event contract) are
 shown on the page as an options card: the bridge listens to `rpiv:ask-user:prompt` /
 `blocked`, exposes open questionnaires in `/state.ask` (keyed by `toolCallId`, so parallel
