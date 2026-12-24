@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **原生客户端收口项（P0/P1）**：
+  - `PI_E2E_BASE_URL/PI_E2E_TOKEN` 启动注入改为 `#if DEBUG`（Release 不生效）；
+  - 图片压缩移到 `PiKit.ImageCompression`（EXIF 纠偏、长边 1280、quality/尺寸迭代循环直到 base64 ≤ 1_250_000，`viewer/api.py` 上限 1_300_000），App `ImageProcessing` 复用；PiKit 新增 ImageCompressionTests（噪声大图/小图/非法数据）；
+  - App 补齐三个已有 API 入口：`ProjectSessionsView`「新建会话」（`project.newSession` → `/projects/enter` 并导航）、离线会话「在本机恢复会话」（`session.resume` → `/sessions/{sid}/resume` + 刷新重连）、`BackgroundCardView`「日志」（`bg.log.<id>` → sheet 展示 `/bglog`，`bglog.sheet`/`bglog.text` 可复制）；
+  - G2 增 `enterProject/resumeSession` 真实集成断言，G3 XCUITest 增 `project.newSession` 断言；
+  - 验证：viewer 410 tests、ruff、PiKit 82 tests（14 集成）、G1 172/172、G2 82、G3、G4 10/10 全绿；真机重装最终 Debug 构建并正常启动截图确认 PairView；Release archive + app-store-connect 导出 `Pi.ipa` 成功（Apple Distribution 签名，beta-reports-active=true，未上传）。
+
 - **项目列表改进（原生客户端 + `/api/v1`）**：
   - `/api/v1/projects` 支持 `limit/offset/q` 分页搜索，返回 `total/hidden/hasMore/nextOffset/roots/tempSessions`；每个项目返回 `sessionIds`（该 cwd 下全部 live session，`sessionId` 保留为首个）；
   - 临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）的 live 会话不再混入 `projects`，归到 `tempSessions`；

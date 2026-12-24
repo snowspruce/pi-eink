@@ -46,7 +46,9 @@ struct HomeView: View {
                 .navigationDestination(for: HomeRoute.self) { route in
                     switch route {
                     case .project(let project):
-                        ProjectSessionsView(project: project, api: app.api)
+                        ProjectSessionsView(project: project, api: app.api) { sessionId, title in
+                            path.append(.session(id: sessionId, title: title))
+                        }
                     case .session(let id, let title):
                         SessionView(
                             sessionId: id,
@@ -260,12 +262,25 @@ struct ProjectRow: View {
 struct ProjectSessionsView: View {
     let project: Project
     let api: APIClient
+    let onOpenSession: (String, String) -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = false
     @State private var error: Error?
     @State private var hasLoaded = false
+    @State private var creating = false
+    @State private var createError: String?
+
+    init(
+        project: Project,
+        api: APIClient,
+        onOpenSession: @escaping (String, String) -> Void = { _, _ in }
+    ) {
+        self.project = project
+        self.api = api
+        self.onOpenSession = onOpenSession
+    }
 
     var body: some View {
         Group {
@@ -279,13 +294,26 @@ struct ProjectSessionsView: View {
                     Task { await load() }
                 }
             } else if sessions.isEmpty {
-                EmptyStateView(
-                    icon: "bubble.left.and.bubble.right",
-                    title: settings.t("project.empty.title"),
-                    message: settings.t("project.empty.message")
-                )
+                ScrollView {
+                    VStack(spacing: 12) {
+                        EmptyStateView(
+                            icon: "bubble.left.and.bubble.right",
+                            title: settings.t("project.empty.title"),
+                            message: settings.t("project.empty.message")
+                        )
+                        newSessionButton
+                            .padding(.horizontal, 24)
+                        createErrorRow
+                            .padding(.horizontal, 24)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
             } else {
                 List {
+                    Section {
+                        newSessionButton
+                        createErrorRow
+                    }
                     if project.live, let liveId = project.sessionId, !liveId.isEmpty {
                         Section {
                             NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
@@ -331,6 +359,68 @@ struct ProjectSessionsView: View {
         }
         .task {
             if !hasLoaded { await load() }
+        }
+    }
+
+    private var newSessionButton: some View {
+        Button {
+            Task { await createSession() }
+        } label: {
+            HStack(spacing: 8) {
+                if creating {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "plus.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                }
+                Text(creating ? settings.t("project.newSession.creating") : settings.t("project.newSession"))
+                    .font(.subheadline.weight(.medium))
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(creating)
+        .accessibilityLabel(settings.t("project.newSession"))
+        .accessibilityIdentifier("project.newSession")
+    }
+
+    @ViewBuilder
+    private var createErrorRow: some View {
+        if let createError {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                Text(createError)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("project.newSession.error")
+        }
+    }
+
+    private func createSession() async {
+        guard !creating else { return }
+        creating = true
+        createError = nil
+        defer { creating = false }
+        do {
+            let result = try await api.enterProject(path: project.path)
+            let sessionId = (result.sessionId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if result.ok, !sessionId.isEmpty {
+                let title = project.name.isEmpty ? project.path : project.name
+                onOpenSession(sessionId, title)
+            } else {
+                let message = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                createError = message.isEmpty ? settings.t("project.newSession.failed") : message
+            }
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            createError = APIErrorMessage.describe(error, settings: settings)
         }
     }
 

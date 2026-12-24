@@ -39,6 +39,7 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var busyAction: String?
     @Published private(set) var sending = false
+    @Published private(set) var isResuming = false
     @Published private(set) var busySinceMs: Int?
     @Published private(set) var queue: [QueueItem] = []
     @Published var toast: ToastMessage?
@@ -386,6 +387,30 @@ final class SessionViewModel: ObservableObject {
     }
 
     // MARK: - Actions
+
+    func resumeSession() async {
+        guard !isResuming else { return }
+        isResuming = true
+        defer { isResuming = false }
+        do {
+            let result = try await api.resumeSession(sessionId: sessionId)
+            let resumedId = (result.sessionId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if result.ok || !resumedId.isEmpty {
+                let message = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                showToast(message.isEmpty ? settings.t("session.resume.success") : message, style: .success)
+                await refreshSnapshot(silent: true)
+                if started, !connection.isLive {
+                    reconnect()
+                }
+            } else {
+                let message = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                showToast(message.isEmpty ? settings.t("session.resume.failed") : message, style: .error)
+            }
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+        }
+    }
 
     func performAction(_ action: String, payload: ActionPayload? = nil) async {
         _ = await runAction(action, payload: payload, busyKey: action)

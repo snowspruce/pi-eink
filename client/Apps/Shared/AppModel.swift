@@ -81,6 +81,7 @@ final class AppModel: ObservableObject {
         cache: SessionCache? = nil
     ) {
         self.settings = settings
+        #if DEBUG
         let env = ProcessInfo.processInfo.environment
         let e2eBase = (env["PI_E2E_BASE_URL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let e2eToken = (env["PI_E2E_TOKEN"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -101,6 +102,7 @@ final class AppModel: ObservableObject {
             self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore)
             return
         }
+        #endif
         let resolvedTokenStore = tokenStore ?? ResilientTokenStore()
         let resolvedConfigStore = configStore ?? ServerConfigStore.defaultStore()
         let resolvedCache = cache ?? SessionCache()

@@ -50,13 +50,13 @@ scripts/native_gate.sh
 
 ## 当前状态（执行记录）
 
-执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-195020`）：
+执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-200813`）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
-| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 78 tests, 0 failures`（另 13 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
+| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 82 tests, 0 failures`（另 14 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
 | G1 | PASS | `G1 OK: 172/172 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、projects 分页搜索/roots 配置） |
-| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 78 tests, with 0 failures`（13 条真实 HTTP/SSE 集成测试执行，不 skip） |
+| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 82 tests, with 0 failures`（14 条真实 HTTP/SSE 集成测试执行，不 skip） |
 | G3 | PASS | `NativeE2ETests` passed（真实 viewer + fake bridge；Home 含 temp session 与 Settings roots editor → 项目→会话→SSE 追加→输入发送→approval→ask 全流程，约 31s） |
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
 | 突变检查 | PASS | `python3 scripts/gates/mutate_check.py`：G1（api cursor 改类型）exit=1；G2（PiKit snapshot 路径改坏）exit=1；G3（approval.approve identifier 改坏）exit=65；G4（错误 Bearer token）exit=1；全部自动还原，文件字节一致；`MUTATION CHECK OK` |
@@ -68,7 +68,9 @@ scripts/native_gate.sh
 - 安装+启动：`xcrun devicectl device install app` / `process launch com.wangke.pi.app` 成功；
 - 真机 + 公网隧道实测：通过 `devicectl` 注入 `PI_E2E_BASE_URL=https://eink.blueberry.cafe` 启动，真机截图确认 Home「项目」列表成功加载真实 projects（ai-shop/design-engine/pi/pi-eink 等 LIVE 标记），说明真机网络/TLS/API 链路可用。
 - 项目列表改进后已重新签名安装到真机并启动：真机截图确认 Home 出现搜索栏、临时会话不再混入项目列表（`pi-wf-eval-*` 等从 projects 移除）。
-- 尚未人工验证：真机中文 IME/键盘避让/旋转/相册选图/发送/审批/ask 点击、TestFlight 分发（需 App Store Connect API key 或 Distribution profile 导出）。
+- 后续最终构建已重新签名安装并正常启动（无 env）：真机截图确认 PairView「连接 pi」表单（服务器地址/主令牌/设备名/配对并登录）正常渲染；开发构建用 env 启动的 Home 已验证搜索栏/临时会话分离。
+- **Archive/Export 已验证**：`xcodebuild -archivePath /tmp/PiApp.xcarchive -allowProvisioningUpdates archive` → `ARCHIVE SUCCEEDED`；`-exportArchive` method `app-store-connect` → `EXPORT SUCCEEDED`，`/tmp/PiApp-export-asc/Pi.ipa`（1.6MB）由 `Apple Distribution: Yiwen Yao` 签名，`get-task-allow=false`，profile `iOS Team Store Provisioning Profile: com.wangke.pi.app`、`beta-reports-active=true`，可上传 TestFlight；**尚未上传**（需 App Store Connect API key / Apple ID 凭据）。
+- 尚未人工验证：真机 PairView 实际输入配对与 Keychain 重启保持、中文 IME/键盘避让/旋转/相册选图/发送/审批/ask/新建会话/恢复/bg 日志点击、连续使用稳定性。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。

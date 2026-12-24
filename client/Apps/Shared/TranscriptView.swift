@@ -42,6 +42,7 @@ private struct ScrollFollowModifier: ViewModifier {
 
 struct TranscriptScrollView: View {
     @ObservedObject var vm: SessionViewModel
+    let onOpenBgLog: (PiKit.BackgroundTask) -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -55,8 +56,9 @@ struct TranscriptScrollView: View {
 
     private let bottomID = "pi.transcript.bottom"
 
-    init(vm: SessionViewModel) {
+    init(vm: SessionViewModel, onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in }) {
         self.vm = vm
+        self.onOpenBgLog = onOpenBgLog
         if #available(iOS 18.0, macOS 15.0, *) {
             _modernScrollAPI = State(initialValue: true)
         }
@@ -84,7 +86,7 @@ struct TranscriptScrollView: View {
                                 .id(message.id)
                             }
                         }
-                        RuntimeCardsSection(vm: vm)
+                        RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
                         askCardsSection
                         approvalCardSection
                         bottomAnchor

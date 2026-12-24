@@ -363,11 +363,11 @@ struct ComposerView: View {
                 return
             }
             guard let output = ImageProcessing.compressForUpload(data: raw) else {
-                imageError = settings.t("composer.image.decodeFailed")
+                imageError = settings.t("composer.image.tooBig")
                 return
             }
             guard output.data.count <= ImageProcessing.maxBytes,
-                  output.base64Count <= ImageProcessing.maxBytes
+                  output.base64Count <= ImageProcessing.maxBase64Count
             else {
                 imageError = settings.t("composer.image.tooBig")
                 return

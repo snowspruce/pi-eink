@@ -52,6 +52,8 @@ final class NativeE2ETests: XCTestCase {
         // Home -> project.demo -> session.<sid>
         let projectRow = waitForElement(app, "project.demo", timeout: 20)
         tap(projectRow, in: app)
+        let newSessionButton = waitForElement(app, "project.newSession", timeout: 20)
+        XCTAssertTrue(newSessionButton.exists)
         let sessionRow = waitForElement(app, "session.\(Fixture.sessionId)", timeout: 20)
         tap(sessionRow, in: app)
 

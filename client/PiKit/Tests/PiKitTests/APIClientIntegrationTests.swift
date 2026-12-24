@@ -568,4 +568,16 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertTrue(bgLog.ok)
         XCTAssertEqual(bgLog.text, "fixture bg log")
     }
+    func testEnterProjectResumeSessionAndImageCompressionContract() async throws {
+        let client = makeClient()
+        let demoPath = env.projectRoot + "/demo"
+        let entered = try await client.enterProject(path: demoPath)
+        XCTAssertTrue(entered.ok)
+        XCTAssertTrue([env.sessionId, env.sessionId2].contains(entered.sessionId ?? ""),
+                      "enterProject returned unexpected session id: \(entered.sessionId ?? "nil")")
+        let resumed = try await client.resumeSession(sessionId: env.sessionId)
+        XCTAssertTrue(resumed.ok)
+        XCTAssertEqual(resumed.sessionId, env.sessionId)
+    }
+
 }

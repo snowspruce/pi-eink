@@ -36,14 +36,19 @@ struct ImageDataPreview: View {
     }
 }
 
-/// Client-side image preparation for upload: EXIF-rotated downscale to a max edge of
-/// 1280 px and JPEG re-encode at quality 0.82. Uses ImageIO/CoreGraphics so the same
-/// code path runs on iOS and macOS without depending on UIKit.
+/// Client-side image preparation for upload: EXIF-rotated downscale (max edge 1280)
+/// and iterative JPEG re-encode until base64 fits the API limit (1_250_000 chars,
+/// safely under `viewer/api.py` `_MAX_IMAGE_B64`). Logic lives in PiKit so the same
+/// code is unit-tested on macOS and shared with iOS.
+import PiKit
+
 enum ImageProcessing {
-    static let maxDimension: CGFloat = 1280
+    static let maxDimension: CGFloat = ImageCompression.defaultMaxDimension
     static let jpegQuality: CGFloat = 0.82
-    /// Pre-flight cap for the picked/compressed image (20 MB).
+    /// Pre-flight cap for the raw picked file (20 MB).
     static let maxBytes = 20 * 1024 * 1024
+    /// Must stay <= viewer/api.py `_MAX_IMAGE_B64` (1_300_000) with JSON/form overhead.
+    static let maxBase64Count: Int = ImageCompression.defaultTargetBase64Count
 
     struct Output {
         let data: Data
@@ -51,71 +56,17 @@ enum ImageProcessing {
         let base64Count: Int
     }
 
-    static func compressForUpload(
-        data: Data,
-        maxDimension: CGFloat = ImageProcessing.maxDimension,
-        quality: CGFloat = ImageProcessing.jpegQuality
-    ) -> Output? {
-        guard !data.isEmpty else { return nil }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxDimension,
-        ]
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return nil
-        }
-        let finalImage: CGImage
-        if CGFloat(max(thumbnail.width, thumbnail.height)) > maxDimension + 1 {
-            guard let scaled = downscale(thumbnail, maxDimension: maxDimension) else { return nil }
-            finalImage = scaled
-        } else {
-            finalImage = thumbnail
-        }
-
-        let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(
-            output,
-            UTType.jpeg.identifier as CFString,
-            1,
-            nil
-        ) else {
-            return nil
-        }
-        let properties: [CFString: Any] = [
-            kCGImageDestinationLossyCompressionQuality: quality,
-        ]
-        CGImageDestinationAddImage(destination, finalImage, properties as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        let jpeg = output as Data
-        let size = CGSize(width: finalImage.width, height: finalImage.height)
-        let base64Count = ((jpeg.count + 2) / 3) * 4
-        return Output(data: jpeg, pixelSize: size, base64Count: base64Count)
-    }
-
-    private static func downscale(_ image: CGImage, maxDimension: CGFloat) -> CGImage? {
-        let width = CGFloat(image.width)
-        let height = CGFloat(image.height)
-        let longest = max(width, height)
-        guard longest > 0 else { return nil }
-        let ratio = min(1, maxDimension / longest)
-        let targetWidth = max(1, Int((width * ratio).rounded()))
-        let targetHeight = max(1, Int((height * ratio).rounded()))
-        guard let context = CGContext(
-            data: nil,
-            width: targetWidth,
-            height: targetHeight,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return nil
-        }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
-        return context.makeImage()
+    static func compressForUpload(data: Data) -> Output? {
+        guard data.count <= maxBytes else { return nil }
+        guard let out = ImageCompression.compress(
+            data: data,
+            maxDimension: maxDimension,
+            targetBase64Count: maxBase64Count
+        ) else { return nil }
+        return Output(
+            data: out.data,
+            pixelSize: CGSize(width: out.pixelWidth, height: out.pixelHeight),
+            base64Count: out.base64Count
+        )
     }
 }

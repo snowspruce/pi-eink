@@ -13,6 +13,7 @@ struct SessionView: View {
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
     @State private var showQueue = false
+    @State private var bgLogTask: PiKit.BackgroundTask?
 
     init(
         sessionId: String,
@@ -34,7 +35,9 @@ struct SessionView: View {
     }
 
     var body: some View {
-        TranscriptScrollView(vm: vm)
+        TranscriptScrollView(vm: vm) { task in
+            bgLogTask = task
+        }
             .environmentObject(vm.imageLoader)
             .background(Color.piBackground.ignoresSafeArea())
             .navigationTitle(titleText)
@@ -58,6 +61,11 @@ struct SessionView: View {
                     .environmentObject(app)
                     .environmentObject(settings)
                     .sheetSizing()
+            }
+            .sheet(item: $bgLogTask) { task in
+                BgLogSheet(sessionId: vm.sessionId, logTask: task, api: vm.api)
+                    .environmentObject(settings)
+                    .sheetSizing(minWidth: 460, minHeight: 520)
             }
             .toastOverlay($vm.toast)
     }
@@ -109,6 +117,16 @@ struct SessionView: View {
 
     @ViewBuilder
     private var topBanner: some View {
+        VStack(spacing: 0) {
+            if vm.snapshot != nil, !vm.sessionInfo.live {
+                resumeBanner
+            }
+            connectionBanner
+        }
+    }
+
+    @ViewBuilder
+    private var connectionBanner: some View {
         switch vm.connection {
         case .idle, .live:
             EmptyView()
@@ -137,6 +155,41 @@ struct SessionView: View {
                 retry: { vm.reconnect() }
             )
         }
+    }
+
+    private var resumeBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "play.circle")
+                .foregroundStyle(Color.accentColor)
+            Text(settings.t("session.resume.hint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            Button {
+                Task { await vm.resumeSession() }
+            } label: {
+                HStack(spacing: 6) {
+                    if vm.isResuming {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text(vm.isResuming ? settings.t("session.resume.resuming") : settings.t("session.resume"))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .frame(minHeight: 44)
+                .padding(.horizontal, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .disabled(vm.isResuming)
+            .accessibilityLabel(settings.t("session.resume"))
+            .accessibilityIdentifier("session.resume")
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+        .background(Color.accentColor.opacity(0.08))
     }
 
     private func bannerRow(

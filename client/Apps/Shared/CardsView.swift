@@ -507,6 +507,12 @@ struct InfoCard<Content: View>: View {
 
 struct RuntimeCardsSection: View {
     @ObservedObject var vm: SessionViewModel
+    let onOpenBgLog: (PiKit.BackgroundTask) -> Void
+
+    init(vm: SessionViewModel, onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in }) {
+        self.vm = vm
+        self.onOpenBgLog = onOpenBgLog
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -526,6 +532,10 @@ struct RuntimeCardsSection: View {
                     isBusy: vm.busyAction != nil,
                     onKill: { id in
                         Task { await vm.killBackground(id: id) }
+                    },
+                    onLog: { id in
+                        let task = vm.cards.bg.first { $0.id == id } ?? PiKit.BackgroundTask(id: id)
+                        onOpenBgLog(task)
                     }
                 )
             }
@@ -828,6 +838,7 @@ struct BackgroundCardView: View {
     let canKill: Bool
     let isBusy: Bool
     let onKill: (String) -> Void
+    let onLog: (String) -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -886,6 +897,21 @@ struct BackgroundCardView: View {
                 )
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
+                if !task.id.isEmpty {
+                    Button {
+                        onLog(task.id)
+                    } label: {
+                        Text(settings.t("cards.bg.log"))
+                            .font(.caption.weight(.medium))
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, 4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityLabel(settings.t("cards.bg.log"))
+                    .accessibilityIdentifier("bg.log.\(task.id)")
+                }
                 if canKill && task.isRunning {
                     Button {
                         onKill(task.id)
@@ -915,6 +941,146 @@ struct BackgroundCardView: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+struct BgLogSheet: View {
+    let sessionId: String
+    let logTask: PiKit.BackgroundTask
+    let api: APIClient
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appScale) private var scale
+
+    @State private var logText: String?
+    @State private var errorMessage: String?
+    @State private var isLoading = false
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                header
+                Divider()
+                logContent
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("bglog.sheet")
+            .background(Color.piBackground.ignoresSafeArea())
+            .navigationTitle(settings.t("bglog.title"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(settings.t("bglog.close")) { dismiss() }
+                        .accessibilityIdentifier("bglog.close")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        copyLog()
+                    } label: {
+                        Label(
+                            copied ? settings.t("common.copied") : settings.t("common.copy"),
+                            systemImage: copied ? "checkmark" : "doc.on.doc"
+                        )
+                    }
+                    .disabled((logText ?? "").isEmpty)
+                    .accessibilityLabel(settings.t("common.copy"))
+                    .accessibilityIdentifier("bglog.copy")
+                }
+            }
+        }
+        .task(id: logTask.id) { await load() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "doc.text")
+                .foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(logTask.name.isEmpty ? logTask.id : logTask.name)
+                    .font(piFont(14, weight: .semibold, scale: scale))
+                    .lineLimit(1)
+                if !logTask.outputPath.isEmpty {
+                    Text(logTask.outputPath)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 0)
+            if isLoading {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var logContent: some View {
+        if isLoading && logText == nil {
+            LoadingStateView(text: settings.t("bglog.loading"))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let errorMessage, logText == nil {
+            ErrorStateView(
+                message: errorMessage,
+                retryTitle: settings.t("common.retry")
+            ) {
+                Task { await load() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let logText, !logText.isEmpty {
+            ScrollView([.vertical, .horizontal]) {
+                Text(logText)
+                    .font(.system(size: 12 * scale, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("bglog.text")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            EmptyStateView(
+                icon: "doc.text",
+                title: settings.t("bglog.empty.title"),
+                message: settings.t("bglog.empty.message")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            let log = try await api.bgLog(sessionId: sessionId, id: logTask.id, max: 32000)
+            let message = log.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+            if log.ok || (!log.text.isEmpty && message.isEmpty) {
+                logText = log.text
+                errorMessage = nil
+            } else {
+                errorMessage = message.isEmpty ? settings.t("bglog.error") : message
+            }
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            errorMessage = APIErrorMessage.describe(error, settings: settings)
+        }
+    }
+
+    private func copyLog() {
+        guard let logText, !logText.isEmpty else { return }
+        PlatformPasteboard.copy(logText)
+        copied = true
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            copied = false
+        }
     }
 }
 
