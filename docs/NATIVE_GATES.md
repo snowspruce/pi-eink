@@ -56,13 +56,13 @@ scripts/native_device_gate.sh
 
 ## 当前状态（执行记录）
 
-执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-210623`）：
+当前门禁状态（最新一轮 2026-12-24，命令 `scripts/native_gate.sh`，日志 `/tmp/pi-native-gate-logs/20261224-231423`；下表单数字以最新一轮为准）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
-| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 93 tests, 0 failures`（另 18 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
+| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 100 tests, 0 failures`（另 18 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
 | G1 | PASS | `G1 OK: 201/201 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、projects 分页搜索/roots 配置） |
-| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 93 tests, with 0 failures`（18 条真实 HTTP/SSE 集成测试执行，不 skip） |
+| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 100 tests, with 0 failures`（18 条真实 HTTP/SSE 集成测试执行，不 skip） |
 | G3 | PASS | `NativeE2ETests` passed（真实 viewer + fake bridge；Home 含 temp session 与 Settings roots editor → 项目→会话→SSE 追加→输入发送→approval→ask 全流程，约 31s） |
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
 | 突变检查 | PASS | `python3 scripts/gates/mutate_check.py`：G1（api cursor 改类型）exit=1；G2（PiKit snapshot 路径改坏）exit=1；G3（approval.approve identifier 改坏）exit=65；G4（错误 Bearer token）exit=1；全部自动还原，文件字节一致；`MUTATION CHECK OK` |
@@ -104,17 +104,17 @@ scripts/native_device_gate.sh
 - macOS 桌面壳基础：`MacShell.swift`（Pi 菜单 ⌘R 刷新/打开网页版/SettingsLink，MenuBarExtra 显示配对状态/服务器/设备 + 打开窗口/刷新/设置/退出）；`WindowGroup(id:"main")`；macOS `Settings` scene；Home 响应刷新通知；菜单/菜单栏文案本地化。
 - 审查修复：设备文件权限原子写入、pair 限流 race、当前设备自锁、caps fail-open、do_DELETE monkeypatch、429 本地化、Settings 刷新并发、macOS 硬编码文案、PiKit mock 错误码。
 - 二次审查收口：App 读取 `/me` 缓存 caps（`AppModel.caps/isReadOnly/refreshMe`），只读设备显示只读横幅并禁用 Composer/ControlBar/approval/ask/队列编辑/设备 caps 与撤销/roots 保存；403 `readonly` 映射本地化 `error.readonly`；QueueSheet 带图队列项允许空文本编辑保存；G3 增加 caps 切换/撤销确认/图片队列项编辑断言；mutate_check 重跑 4/4 红→绿；线上 viewer 已重启到 Phase 2 最新代码，反向隧道已恢复公网 200。
-- 验证：`scripts/native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261224-210623`：viewer 417 tests、ruff、PiKit 93 tests/18 集成、G1 201/201、G2 93、G3、G4 10/10、G6 29/29）；`scripts/native_device_gate.sh` 真机通过（37.569s，日志 `/tmp/pi-native-device-logs/20261224-210814`；上一轮 `20261224-205758` 为 37.838s）。
+- 历史轮次验证（Phase 2 收口时；最新请见下方深链/分享/后台刷新记录）：`scripts/native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261224-210623`：viewer 417 tests、ruff、PiKit 93 tests/18 集成、G1 201/201、G2 93、G3、G4 10/10、G6 29/29）；`scripts/native_device_gate.sh` 真机通过（37.569s，日志 `/tmp/pi-native-device-logs/20261224-210814`；上一轮 `20261224-205758` 为 37.838s）。
 
 ### 深链 / 分享 / 后台刷新执行记录（2026-12-24）
 
 - 变更范围：`piapp://session/<sid>` 深链（iOS + macOS `CFBundleURLTypes`，`PiKit.DeepLink.parse` + `AppModel.handleIncomingURL` + Home 消费一次且替换栈避免同会话重复入栈 + 仅 DEBUG 的 `PI_E2E_DEEPLINK`）；消息行/代码块/全屏图片 ShareLink（`msg.share.<id>` / `code.share` / `image.share`）+ 会话链接；iOS `BGAppRefreshTask`（`com.wangke.pi.app.refresh`）刷新最近会话 snapshot+cursor 入 `SessionCache`，启动/完成前重调度、过期取消在途任务并重排，无最近会话 completion(false)，最近会话仅在有真实 snapshot id 后才写 `lastSessionId`。
 - 审查修复：深链同 id 去重/栈替换（HomeView）；macOS URL scheme 补齐（G0 增加 iOS+macOS plist `piapp` scheme、iOS `UIBackgroundModes=fetch`、`BGTaskSchedulerPermittedIdentifiers` 断言）；`BGAppRefreshTask` 过期重调度/取消 task/合并调度入口/cancel pending 请求；无最近会话不谎报成功；`lastSessionId` 通过 snapshot 后写入。
-- 最终验证（工作区提交前实测）：
-  - `scripts/native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261224-230403`）：viewer 417 tests、ruff、PiKit 99 tests（18 条集成）、G1 201/201、G2 99、G3 模拟器 2 tests 0 failures（`testNativeE2EFlow` + `testNativeE2EDeepLink`，63.115s）、G4 10/10、G6 29/29、G0 包含 iOS/macOS plist 能力断言与双端构建；
-  - `scripts/native_device_gate.sh` 真机 2 tests 通过（日志 `/tmp/pi-native-device-logs/20261224-230606`）：`testNativeE2EDeepLink passed (24.930s)`、`testNativeE2EFlow passed (35.574s)`；
-  - `scripts/gates/mutate_check.py`：G1/G2/G3/G4 4/4 变红还原；
-  - iOS/macOS `xcodegen generate` + 构建 `BUILD SUCCEEDED`。
+- 二次审查收口：`DeepLink.parse` 限制 sessionId 字符集（A-Za-z0-9._-，≤128，拒绝 `.`/`..`/`/`/空白/控制字符）；APIClient session 路径按 path component 转义（snapshot/messages/actions/queue/bglog/suggest/history/images/resume/events）；`BGAppRefreshTask` 调度加锁、失败重排 30 分钟、404 清理 lastSessionId、冷启动等待 3s、DEBUG 日志；`code.share` ID 改为含 messageId+blockIndex 唯一值。
+- 最终验证（最新一轮）：
+  - `scripts/native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261224-231423`）：viewer 417 tests、ruff、PiKit 100 tests（18 条集成）、G1 201/201、G2 100、G3 模拟器 2 tests 0 failures（62.939s）、G4 10/10、G6 29/29、G0 plist 能力断言与双端构建；
+  - `scripts/native_device_gate.sh` 真机 2 tests 通过（日志 `/tmp/pi-native-device-logs/20261224-231624`）：`testNativeE2EDeepLink passed (23.348s)`、`testNativeE2EFlow passed (34.490s)`；
+  - 上一轮突变检查 G1/G2/G3/G4 4/4 变红还原（本轮改动未改门禁断言）；iOS/macOS `xcodegen generate` + 构建 `BUILD SUCCEEDED`。
 - 未验证 / 后续：`BGAppRefreshTask` 真实系统调度（无 APNs 时由 iOS 决定时机，仅编译/存在性验证）；macOS ShareLink/深链运行态未手工点击；Share Extension 未实现（需 App Group capability 与签名）；APNs 未做。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）

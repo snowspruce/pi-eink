@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 enum AppBackground {
     static let refreshIdentifier = "com.wangke.pi.app.refresh"
+    private static let scheduleLock = NSLock()
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshIdentifier, using: nil) { task in
@@ -34,10 +35,12 @@ enum AppBackground {
         }
     }
 
-    static func scheduleNext() {
+    static func scheduleNext(after delay: TimeInterval = 15 * 60) {
+        scheduleLock.lock()
+        defer { scheduleLock.unlock() }
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshIdentifier)
         let request = BGAppRefreshTaskRequest(identifier: refreshIdentifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: delay)
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
@@ -63,7 +66,7 @@ enum AppBackground {
             var attempts = 0
             // AppModel is created by the SwiftUI App; on a cold background launch it
             // may not exist yet at the moment the scheduler delivers the task.
-            while model == nil && attempts < 10 {
+            while model == nil && attempts < 30 {
                 if Task.isCancelled { break }
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 model = AppModel.current
@@ -74,6 +77,9 @@ enum AppBackground {
                 return
             }
             model.performBackgroundRefresh { success in
+                if !success {
+                    AppBackground.scheduleNext(after: 30 * 60)
+                }
                 guardBox.finish(success: success)
             }
         }

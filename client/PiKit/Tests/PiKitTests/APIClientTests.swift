@@ -673,4 +673,14 @@ final class APIClientTests: XCTestCase {
             XCTAssertFalse(error.message.isEmpty)
         }
     }
+    func testSessionRequestsEscapeSessionIdPathComponent() async throws {
+        MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: Fixtures.snapshotJSON) }
+        let (client, _) = TestEnv.makeClient()
+        _ = try await client.snapshot(sessionId: "a/b?c")
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        let urlString = request.url?.absoluteString ?? ""
+        XCTAssertTrue(urlString.contains("/api/v1/sessions/a%2Fb%3Fc/snapshot"), urlString)
+        XCTAssertEqual(request.url?.query, "limit=50")
+    }
+
 }

@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **Phase 2B 二次审查修复**：
+  - `DeepLink.parse` 校验 sessionId 字符集/长度并拒绝路径穿越（`.`, `..`, `/`, 空白, 控制字符）；PiKit 单测更新；
+  - `APIClient` 所有 session 路由改用 path-component 转义（含 snapshot/messages/actions/queue/bglog/suggest/history/images/resume/events），新增路径转义单测；
+  - `BGAppRefreshTask` 调度加锁/取消 pending、失败重排 30min、404 清理 lastSessionId、冷启动等待 3s、DEBUG 错误日志；
+  - `code.share` accessibilityIdentifier 改为含 messageId+blockIndex 唯一值；
+  - 门禁复跑：`native_gate.sh` 全绿（log `20261224-231423`：viewer 417、PiKit 100、G1 201/201、G2 100、G3 2 tests 62.939s、G4 10/10、G6 29/29）；真机 G5a 2 tests 通过（log `20261224-231624`：deepLink 23.348s、flow 34.490s）；文档同步最终数字。
+
 - **深链 / 分享 / 后台刷新（原生客户端本轮）**：
   - 深链：`piapp://session/<sid>`（兼容 `piapp:///session/<sid>`，scheme 大小写不敏感、query/fragment 忽略、百分号解码）→ `PiKit.DeepLink.parse`（未知/畸形返回 nil）→ `AppModel.handleIncomingURL` 写 `pendingSessionId` → `HomeView` 消费一次后清空并直达会话；`Info.plist`/`project.yml` 注册 `piapp` scheme；`PI_E2E_DEEPLINK`（仅 `#if DEBUG`）供 XCUITest；
   - 分享：消息行（user/assistant/tool/note/system 有可分享文本时显示 `msg.share.<messageId>`）、代码块（`code.share`）、全屏图片（`image.share`，`SharedImagePayload` 以 PNG 导出）接系统 ShareLink；会话链接 `session.share` 保留；新增 `common.share`/`message.share`/`image.share` 中英文案；

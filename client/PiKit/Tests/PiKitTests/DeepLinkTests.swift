@@ -21,9 +21,14 @@ final class DeepLinkTests: XCTestCase {
         )
     }
 
-    func testDeepLinkDecodesPercentEncoding() {
-        XCTAssertEqual(parse("piapp://session/a%2Fb"), .session(id: "a/b"))
-        XCTAssertEqual(parse("piapp://session/s%20one"), .session(id: "s one"))
+    func testDeepLinkValidatesSessionIdAndPercentEncoding() {
+        XCTAssertEqual(parse("piapp://session/%61bc"), .session(id: "abc"))
+        XCTAssertNil(parse("piapp://session/a%2Fb"))
+        XCTAssertNil(parse("piapp://session/s%20one"))
+        XCTAssertNil(parse("piapp://session/.."))
+        XCTAssertNil(parse("piapp://session/."))
+        XCTAssertNil(parse("piapp://session/bad%00id"))
+        XCTAssertNil(parse("piapp://session/" + String(repeating: "a", count: 129)))
     }
 
     func testDeepLinkIgnoresQueryAndFragment() {

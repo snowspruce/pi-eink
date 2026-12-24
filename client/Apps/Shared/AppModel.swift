@@ -211,6 +211,13 @@ final class AppModel: ObservableObject {
                 success = true
             } catch {
                 success = false
+                #if DEBUG
+                print("Background refresh failed for \(sessionId): \(error)")
+                #endif
+                if let apiError = error as? APIError, apiError.statusCode == 404 {
+                    lastSessionId = nil
+                    UserDefaults.standard.removeObject(forKey: Self.lastSessionKey)
+                }
             }
             completion(success)
         }

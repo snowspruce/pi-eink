@@ -183,9 +183,10 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func snapshot(sessionId: String, limit: Int = 50) async throws -> SessionSnapshot {
-        let request = try makeRequest(
+        let request = try makeSessionRequest(
             method: "GET",
-            path: "sessions/\(sessionId)/snapshot",
+            sessionId: sessionId,
+            suffix: ["snapshot"],
             query: [URLQueryItem(name: "limit", value: String(limit))]
         )
         return try await perform(request, as: SessionSnapshot.self)
@@ -196,9 +197,10 @@ public final class APIClient: @unchecked Sendable {
         if let before, !before.isEmpty {
             query.append(URLQueryItem(name: "before", value: before))
         }
-        let request = try makeRequest(
+        let request = try makeSessionRequest(
             method: "GET",
-            path: "sessions/\(sessionId)/messages",
+            sessionId: sessionId,
+            suffix: ["messages"],
             query: query
         )
         return try await perform(request, as: MessagePage.self)
@@ -211,9 +213,10 @@ public final class APIClient: @unchecked Sendable {
         mime: String? = nil
     ) async throws -> ActionResult {
         let body = try encodeBody(SendMessageRequest(text: text, image: imageBase64, mime: mime))
-        let request = try makeRequest(
+        let request = try makeSessionRequest(
             method: "POST",
-            path: "sessions/\(sessionId)/messages",
+            sessionId: sessionId,
+            suffix: ["messages"],
             body: body,
             contentType: "application/json"
         )
@@ -225,9 +228,10 @@ public final class APIClient: @unchecked Sendable {
         if let payload {
             body = try encodeBody(payload)
         }
-        let request = try makeRequest(
+        let request = try makeSessionRequest(
             method: "POST",
-            path: "sessions/\(sessionId)/actions/\(action)",
+            sessionId: sessionId,
+            suffix: ["actions", action],
             body: body,
             contentType: body == nil ? nil : "application/json"
         )
@@ -235,14 +239,15 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func queue(sessionId: String) async throws -> Queue {
-        let request = try makeRequest(method: "GET", path: "sessions/\(sessionId)/queue")
+        let request = try makeSessionRequest(method: "GET", sessionId: sessionId, suffix: ["queue"])
         return try await perform(request, as: Queue.self)
     }
 
     public func bgLog(sessionId: String, id: String, max: Int = 8000) async throws -> BgLog {
-        let request = try makeRequest(
+        let request = try makeSessionRequest(
             method: "GET",
-            path: "sessions/\(sessionId)/bglog",
+            sessionId: sessionId,
+            suffix: ["bglog"],
             query: [
                 URLQueryItem(name: "id", value: id),
                 URLQueryItem(name: "max", value: String(max)),
@@ -252,9 +257,10 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func suggest(sessionId: String, q: String) async throws -> [Suggestion] {
-        let request = try makeRequest(
+        let request = try makeSessionRequest(
             method: "GET",
-            path: "sessions/\(sessionId)/suggest",
+            sessionId: sessionId,
+            suffix: ["suggest"],
             query: [URLQueryItem(name: "q", value: q)]
         )
         let response = try await perform(request, as: SuggestionsResponse.self)
@@ -262,14 +268,15 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func history(sessionId: String) async throws -> History {
-        let request = try makeRequest(method: "GET", path: "sessions/\(sessionId)/history")
+        let request = try makeSessionRequest(method: "GET", sessionId: sessionId, suffix: ["history"])
         return try await perform(request, as: History.self)
     }
 
     public func imageData(sessionId: String, entryId: String, blockIndex: Int) async throws -> ImageData {
-        let request = try makeRequest(
+        let request = try makeSessionRequest(
             method: "GET",
-            path: "sessions/\(sessionId)/images/\(entryId)/\(blockIndex)",
+            sessionId: sessionId,
+            suffix: ["images", entryId, String(blockIndex)],
             accept: "image/*, */*"
         )
         let (data, response) = try await execute(request)
@@ -296,7 +303,7 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func resumeSession(sessionId: String) async throws -> ActionResult {
-        let request = try makeRequest(method: "POST", path: "sessions/\(sessionId)/resume")
+        let request = try makeSessionRequest(method: "POST", sessionId: sessionId, suffix: ["resume"])
         return try await performActionResult(request)
     }
 
@@ -370,6 +377,39 @@ public final class APIClient: @unchecked Sendable {
             contentType: contentType,
             requiresAuth: true,
             accept: "application/json"
+        )
+    }
+
+    /// Builds `/sessions/{escaped id}/...` so arbitrary session ids cannot inject
+    /// extra path segments or query characters.
+    private func makeSessionRequest(
+        method: String,
+        sessionId: String,
+        suffix: [String] = [],
+        query: [URLQueryItem] = [],
+        body: Data? = nil,
+        contentType: String? = nil,
+        accept: String = "application/json"
+    ) throws -> URLRequest {
+        let base = Self.normalizeBaseURL(baseURL).absoluteString
+        let parts = ["sessions", sessionId] + suffix
+        let encoded = parts.map(Self.escapePathComponent).joined(separator: "/")
+        guard var components = URLComponents(string: base + "/" + encoded) else {
+            throw APIError(kind: .invalidURL, message: "Invalid URL for session")
+        }
+        if !query.isEmpty {
+            components.queryItems = query
+        }
+        guard let url = components.url else {
+            throw APIError(kind: .invalidURL, message: "Invalid URL for session")
+        }
+        return try buildRequest(
+            method: method,
+            url: url,
+            body: body,
+            contentType: contentType,
+            requiresAuth: true,
+            accept: accept
         )
     }
 
@@ -654,8 +694,8 @@ public final class APIClient: @unchecked Sendable {
         lastEventId: String?
     ) throws -> URLRequest {
         var url = apiBase
-        for component in "sessions/\(sessionId)/events".split(separator: "/", omittingEmptySubsequences: true) {
-            url.appendPathComponent(String(component))
+        for component in ["sessions", Self.escapePathComponent(sessionId), "events"] {
+            url.appendPathComponent(component)
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"

@@ -1269,12 +1269,10 @@ bg kill、safety-gate approve/deny 成功路径不在 G6 里 —— 由 fake-bri
   （`pi.lastSessionId`），`performBackgroundRefresh` 拉 `/snapshot` + cursor 写入 `SessionCache` 后
   **无论成败都重新调度**并保证 `setTaskCompleted` 恰好一次（过期回调与完成回调竞争有 `RefreshTaskGuard`）。
   冷启动先渲染缓存再由 SSE 追平。没有 APNs，所以 App 被系统挂起期间不会收到推送，后台调度时机由 iOS 决定。
-- **本轮实测（2026-12-24，工作区未提交状态）**：`npm test` 98 通过；`npm run test:viewer` 417 通过；
-  `ruff check viewer/` All checks passed；`cd client/PiKit && swift test` 99 条 / 18 skip（无 `PIKIT_E2E_*`
-  env）/ 0 失败，含新增 `DeepLinkTests` 6 条；G3 模拟器 XCUITest（fixture 手起 + `xcodebuild test
-  -only-testing:PiAppUITests`）`Executed 2 tests, with 0 failures in 63.820 seconds` / `TEST SUCCEEDED`
-  （`testNativeE2EFlow` 58.594s 含 `msg.share.m2` 断言，`testNativeE2EDeepLink` 同套件通过，xcresult
-  `/tmp/pi-native-gate-dd-ui/Logs/Test/Test-PiApp-iOS-2026.12.24_22-59-07-+0800.xcresult`）。
-  **未重跑**：`scripts/native_gate.sh` 全链路（G0/G1/G2/G4/G6，它还会跑 `xcodegen generate` 并需要公网 G4）
-  与 `scripts/native_device_gate.sh` 真机 G5a；后台刷新 `BGAppRefreshTask` 实际调度与 macOS 深链/分享
-  未验证。具体记录见 `docs/NATIVE_GATES.md`。
+- **最终实测（2026-12-24）**：`npm test` 98 通过；`npm run test:viewer` 417 通过；`ruff check viewer/`
+  All checks passed；`cd client/PiKit && swift test` 100 条 / 18 skip / 0 失败（含 `DeepLinkTests` 与
+  session path 转义测试）；G3 模拟器 XCUITest 2 tests 0 failures（62.939s，`testNativeE2EFlow` +
+  `testNativeE2EDeepLink`）；`scripts/native_gate.sh` 全绿（log `20261224-231423`）；真机
+  `scripts/native_device_gate.sh` 2 tests 通过（log `20261224-231624`：deepLink 23.348s、flow 34.490s）。
+  后台刷新 `BGAppRefreshTask` 真实系统调度与 macOS 深链/分享运行态点击未验证（仅编译/plist 断言）；
+  Share Extension/APNs 未实现。具体记录见 `docs/NATIVE_GATES.md`。

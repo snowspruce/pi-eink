@@ -363,7 +363,7 @@ struct BlocksView: View {
     private var fallbackText: some View {
         let text = message.plainText.isEmpty ? (message.text ?? "") : message.plainText
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            MarkdownTextView(text: text, scale: scale)
+            MarkdownTextView(text: text, scale: scale, idPrefix: message.id)
         }
     }
 
@@ -372,7 +372,7 @@ struct BlocksView: View {
         switch block {
         case .text(let text):
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                MarkdownTextView(text: text, scale: scale)
+                MarkdownTextView(text: text, scale: scale, idPrefix: message.id)
             }
         case .thinking(let text):
             if allowThinking && showThinking && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

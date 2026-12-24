@@ -106,8 +106,8 @@ def main():
 
         # --- G2: break PiKit snapshot path -> real-HTTP integration must fail
         mutated = originals["client"].decode().replace(
-            'path: "sessions/\\(sessionId)/snapshot"',
-            'path: "broken/\\(sessionId)/snapshot"', 1)
+            'suffix: ["snapshot"]',
+            'suffix: ["broken"]', 1)
         assert mutated != originals["client"].decode()
         files["client"].write_text(mutated)
         rc, out = run(["swift", "test", "--filter", "APIClientIntegrationTests"],

@@ -63,6 +63,7 @@ enum MarkdownParser {
 struct MarkdownTextView: View {
     let text: String
     let scale: CGFloat
+    var idPrefix: String = ""
 
     private var segments: [MarkdownSegment] {
         MarkdownParser.parse(text)
@@ -71,13 +72,13 @@ struct MarkdownTextView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(segments.enumerated()), id: \.offset) { item in
-                segmentView(item.element)
+                segmentView(item.element, index: item.offset)
             }
         }
     }
 
     @ViewBuilder
-    private func segmentView(_ segment: MarkdownSegment) -> some View {
+    private func segmentView(_ segment: MarkdownSegment, index: Int) -> some View {
         switch segment {
         case .markdown(let markdown):
             Text(Self.attributed(markdown))
@@ -87,7 +88,8 @@ struct MarkdownTextView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .code(let language, let code):
-            CodeBlockView(language: language, code: code, scale: scale)
+            CodeBlockView(language: language, code: code, scale: scale,
+                          shareId: idPrefix.isEmpty ? "code.share.\(index)" : "code.share.\(idPrefix).\(index)")
         }
     }
 
@@ -104,6 +106,7 @@ struct CodeBlockView: View {
     let language: String
     let code: String
     let scale: CGFloat
+    var shareId: String = "code.share"
 
     @EnvironmentObject private var settings: AppSettings
     @State private var copied = false
@@ -144,7 +147,7 @@ struct CodeBlockView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(settings.t("common.share"))
-                .accessibilityIdentifier("code.share")
+                .accessibilityIdentifier(shareId)
             }
             .padding(.leading, 10)
             .padding(.trailing, 4)
