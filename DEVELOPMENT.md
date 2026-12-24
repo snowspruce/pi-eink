@@ -6,10 +6,13 @@
 这份文件记两件事：这个项目分几层长出来、每一层为什么这么选；以及**真正花掉时间的坑**
 在哪儿 —— 大多数不是"写错了代码"，而是"以为改好了但没生效"和"从症状猜错层"。
 
-规模参考：`viewer/server.py` 约 3300 行、`extensions/eink-bridge.ts` 约 1060 行、
-`install.sh` 约 390 行；测试 68 条（Node）+ 331 条（Python，含 HTTP 级用例与回归契约集）。
-覆盖率：`npm run test:cov` / `npm run test:cov:viewer`，两边都在 90% 行覆盖以上（2026-11 时为
-90.8%、91.4%）；数字以命令输出为准，这里不留快照。
+规模参考（2026-12-24 用 `wc -l` / 测试命令实测，**数字会随改动变化**，以命令输出为准）：
+- 服务端/桥：`viewer/server.py` 6618 行、`viewer/api.py` 1506 行、`extensions/eink-bridge.ts` 1911 行、`install.sh` 389 行；
+- 原生客户端：`client/PiKit/Sources/PiKit` 3537 行、`client/Apps/Shared` 7211 行、`client/Apps/UITests` 438 行；
+- 门禁脚本：`scripts/native_fixture.py` 491 行、`scripts/native_gate.sh` 98 行、`scripts/native_device_gate.sh` 62 行、`scripts/gates/g1_api_e2e.py` 567 行、`g4_tunnel.py` 129 行、`g6_real_bridge.py` 323 行、`mutate_check.py` 172 行；
+- 测试：Node 98 条（`npm test`）+ Python viewer 417 条（`npm run test:viewer`，含 HTTP 级用例与回归契约集）+ PiKit 99 条（`swift test`，无 `PIKIT_E2E_*` env 时 18 条集成测试 skip）；`ruff check viewer/` 通过。
+覆盖率：`npm run test:cov` / `npm run test:cov:viewer`；本次改动未复测覆盖率（历史记录 2026-11 时
+两边都在 90% 行覆盖以上），数字以命令输出为准，这里不留快照。
 
 ---
 
@@ -678,17 +681,20 @@ p90 那 1.18s 不能全算卡顿：这组间隔混入了「没内容变化就不
 
 ## 六、测试
 
-Node 22+ 跑扩展测试，Python 3 跑 viewer（只是打开页面不需要这两样）。
+Node 22+ 跑扩展测试，Python 3 跑 viewer（只是打开页面不需要这两样）；原生客户端需要 Xcode/Swift。
 
 ```sh
-npm test                 # 扩展：桩化 pi API、临时 HOME、真实 HTTP handler
-npm run test:viewer      # viewer：单元 + HTTP 级强制点（约 20s）
+npm test                 # 扩展：桩化 pi API、临时 HOME、真实 HTTP handler（当前 98 条）
+npm run test:viewer      # viewer：单元 + HTTP 级强制点（约 25s，当前 417 条）
 npm run test:regression  # 回归门禁：= npm test + npm run test:viewer，改完/推送前必跑
 npm run test:cov         # 扩展覆盖率（node 自带 reporter）
 npm run test:cov:viewer  # viewer 覆盖率（需 `pip install coverage`）
+cd client/PiKit && swift test        # PiKit：当前 99 条（无 PIKIT_E2E_* env 时 18 条集成 skip）
+ruff check viewer/                   # 静态检查
+scripts/native_gate.sh               # 原生客户端机器门禁 G0–G6（见下节与 docs/NATIVE_GATES.md）
 ```
 
-两套都在 90% 行覆盖以上，数字以命令输出为准。
+两套主测试历史上都在 90% 行覆盖以上，数字以命令输出为准。
 
 ### 回归契约集（`viewer/test_regression.py`）
 
@@ -1116,3 +1122,159 @@ sshd-session 占着（`fuser -k 9443/tcp` 之后隧道立刻能起）。
 - **sshd 的 `PermitListen` 只放行了 9080 与 9443**，所以 9450 直接 `remote port forwarding
   failed`。最终用回 9443 —— 它现在只是隧道端点，不再是公网入口，语义上更干净。
 - 边缘 vhost 里 `access_log off`：那条 URL 带着 `?k=<token>`，不能让主令牌落进 VPS 的磁盘。
+
+## 二十一、原生客户端 / 机器门禁 / 真实 bridge
+
+这一层是 2026-12 加进来的：仓库从"Web 手机页 + Kindle 墨水屏"长成**三端共用一条链路**。
+原来的东西一个没删、`viewer/server.py` 的 `/data`、`/act/*`、`/img` 路径不动；原生客户端是
+在同一个 viewer 上**多开一组 `/api/v1/*`（JSON + SSE）**，反向隧道也还是那条。
+
+### 1. 结构长什么样
+
+```
+iOS / macOS App (client/Apps/Shared, SwiftUI)
+        │  Bearer 设备 token
+        │  /api/v1/*  (REST + SSE)
+        ▼
+viewer/api.py  ── 复用 viewer/server.py 现成函数（会话解析、鉴权、bridge 注册表）
+        │         └─ 不复制解析细节；server.py 在 cookie/OTP 闸门之前把 /api/ 交给 api.py
+        ▼
+eink-bridge.ts（pi 进程内扩展）── /state /queue /suggest /bglog /act/*
+
+Web 手机页 / Kindle 墨水屏 ── 原路径（cookie/OTP/PIN、UA 分流、/data 轮询）完全不变
+```
+
+- `client/PiKit` 是纯 Swift Package（无第三方依赖）：模型/容错解码、REST + SSE 客户端与
+  指数退避重连、Keychain/文件 token store、`SessionCache`（磁盘 JSON，不是 SQLite）、
+  图片压缩（`ImageCompression`）、深链解析（`DeepLink`）。
+- `client/Apps/Shared` 是 iOS/macOS 共享 SwiftUI 层；`client/project.yml` 用 XcodeGen 生成
+  `PiApp.xcodeproj`（iOS 17+ / macOS 14+）。
+- 只读模型换了一套：**设备 caps**（`/pair` 时决定，`/me` 返回，缺字段按 readonly fail-closed），
+  与 Web/e-ink 的"网络信任 + PIN unlock"互相独立；App 端也不打算把 PIN unlock 搬过来。
+
+### 2. 门禁思想：先红后绿、突变验证、真实进程
+
+规则只有一条：**"已完成/已通过"只能来自可执行命令与机器断言**，模型读截图、口头总结、
+一次性 curl 都只是线索。具体拆成五层（详见 `docs/NATIVE_GATES.md`）：
+
+- **G0 回归 + 静态检查 + 编译**：viewer `unittest discover`、`ruff`、PiKit `swift test`、
+  iOS/macOS 两个 `xcodebuild build`。先保证旧盘不烂。
+- **G1 真实 viewer 子进程 + fake bridge（确定性 fixture）**：`scripts/native_fixture.py` 起
+  真实 `viewer/server.py`（临时 HOME/端口/固定 token/session），fake bridge 模拟
+  `/state /queue /suggest /bglog /act/*`，再用黑盒断言钉死 auth、devices/`devices.json` 0600、
+  projects/sessions、snapshot schema、图片字节、SSE snapshot→update→`Last-Event-ID` 重连、
+  动作表单精确到达 bridge、400/413/403（当前 201 项）。
+- **G2 PiKit 跨进程集成**：不走 `URLProtocol` mock，真实 HTTP + SSE 往返；无 env 时这些
+  用例 skip，其余单测照常跑。
+- **G3 iOS 模拟器 XCUITest**：真实 viewer + fake bridge，从配对态启动到 Home→项目→会话→
+  SSE 追加→发送→approval/ask→设备管理/队列编辑。
+- **G6 真实 pi + 真实 `eink-bridge.ts`**：临时 HOME + 固定 session JSONL + 真 `pi --mode rpc
+  --extension extensions/eink-bridge.ts` + 真 viewer，全程**不向模型发 prompt（无 LLM 成本）**；
+  断言 bridge 注册、真实 snapshot（model/thinking/context/messages/图片）、真实 `/suggest`、
+  错误契约（approve 409 / answer 404 / qdel 404 / stop idle 200 / 空 say 400）、SSE update
+  保留真实 bridge model、无 queue 文件副作用（当前 29 项）。
+- **G4 公网隧道 + G5a 真机自动化**：G4 打生产域名验 TLS/nginx/SSE 首帧；G5a 用物理 iPhone +
+  Mac 局域网 fixture 跑同一套 UI 流程（`scripts/native_device_gate.sh`）。**G5 人工**（IME、键盘、
+  相册 HEIC、触觉、弱网、连续稳定性、TestFlight、无障碍、商店审核）单独列出，不声称机器证明。
+
+**突变验证**（`scripts/gates/mutate_check.py`）：依次注入 4 个故障（改坏 G1 断言的 `cursor`
+字段、PiKit snapshot 路径、approval 按钮 identifier、G4 用错 token），断言对应门禁**退出码非 0**，
+然后原样还原并校验文件字节一致。门禁不过、突变不变红 = 测试没落在强制点上（和第二节 #4 同一个坑，
+只是这次一开始就按"先红后绿"写）。
+
+### 3. 原生客户端这一轮踩到的坑
+
+#### (1) `PI_E2E_*` 测试注入不能进 Release
+
+XCUITest 要能指定服务器/token：`PI_E2E_BASE_URL` / `PI_E2E_TOKEN`（本轮又加了 `PI_E2E_DEEPLINK`）。
+第一版是裸 `ProcessInfo.processInfo.environment` 读取 —— Release 构建也会生效，等于
+"谁设了环境变量谁就能把 App 指到自己的服务器并换掉 token"。改成整段包在 `#if DEBUG` 里，
+Release 只走 Keychain/配对。
+
+#### (2) 图片 base64 有上限，客户端和服务端要成一个闭环
+
+服务端 `viewer/api.py` 的 `_MAX_IMAGE_B64 = 1_300_000`，超出直接 413（`photo_big`）；
+手机原图（尤其 12MP+ JPEG/HEIC 转码）很容易超。坑在于：**只修一边会出现"发出去才知道失败"**。
+最终链路是：`PiKit.ImageCompression` 做 EXIF 纠偏 + 长边 ≤ 1280 + 质量 0.82 起步，**迭代重编码**
+直到 base64 ≤ 1_250_000（留 50k 余量），App 的 `ImageProcessing` 复用它；服务端上限不放宽。
+PiKit 里有 3 条单测（噪声大图/小图/非法数据）守着压缩循环。
+
+#### (3) `qedit` 少了 `i` 字段：队列编辑静默无效
+
+bridge 的 `qedit` 表单要 `i`（下标）+ `text`；API 最初只转发了 `text`，bridge 那边解析不到下标
+→ 编辑无效果且不报错（HTTP 200）。修法：动作转发同时带上 `i` 与 `text`，G1/G3 各加断言
+（G3 还专门有一条"带图片队列项允许空文本编辑保存"—— bridge 允许只改文字为空的图片项）。
+教训同前：**跨语言对字段时，两端都要数一遍**；"200 但没生效"是最难发现的一类。
+
+#### (4) `devices.json` 的 0600 与原子写
+
+设备表里有长期 token。审查指出的问题：先建/写文件再设权限会留下权限窗口，并发读也可能读到半截 JSON。
+改成：`os.open(tmp, O_WRONLY|O_CREAT|O_TRUNC, 0o600)` 写临时文件 → `fsync` → `chmod 0600`
+→ `os.replace` 原子替换；读失败按空表处理。G1 直接断言 `devices.json` 落盘与权限 0600（和第二节 #7
+"tmp 名带 pid" 是同一类问题的两个面）。
+
+#### (5) pair 限流是"检查-写入" race
+
+配对失败限流（600s 窗口 5 次，第 6 次 429）审查发现的问题：检查窗口与记录失败不是原子的
+（多线程下并发请求可同时通过检查）→ 放行第 6 次。改成在 `_PAIR_LOCK` 内**原子检查窗口 + 预占一次
+时间戳**（`_pair_begin`），配对成功 `_pair_clear` 清空该 IP；`client_ip` 取不到就退 `peer_ip`/对端地址。
+顺带修了两个安全边界：当前设备不能把自己降级成 readonly（否则把自己锁死）；caps 缺失一律按
+readonly（**fail-closed**，原来是 fail-open）。
+
+#### (6) delete 路由不要靠 monkeypatch
+
+`server.py` 原本没有 `do_DELETE`，`DELETE /api/v1/devices/{id}` 靠给 handler 打 monkeypatch 分发 ——
+路由一变就悄悄 404。改成 `Handler.do_DELETE` 显式定义，在 `api.py` 里统一鉴权后分派。
+
+#### (7) 反向隧道断了要"自带清理"的重启
+
+新功能上线后重启 viewer，公网 `/api/v1/health` 不通 —— 不是 viewer 挂了，是 ssh `-R` 隧道
+本身断了，VPS 侧的 sshd-session 还占着 9443（`remote port forwarding failed`）。旧文档里记过同样的
+坑（第十八节）：现在 launchd 跑的是 `~/bin/eink-tunnel-start`，先用短 ssh `fuser -k 9443/tcp`
+踢掉僵尸再 `exec ssh -R …`；**重启服务后要顺手验一次公网 200**，不要只看本机（该轮回升后公网 200 已验证）。
+
+#### (8) 真机测试的 runner 走不了局域网
+
+iOS 的 Local Network 权限只授予 App，不授予 XCUITest runner。所以真机模式（G5a）里**所有断言
+都必须是 UI 驱动的**（不依赖 runner curl fixture 的控制面）；fixture 用 `--bind 0.0.0.0
+--public-host <host>.local --device-baseline` 起，App 用 `PI_E2E_LAN_HOST` 注入的 mDNS 名字访问，
+弹权限框时测试自己点"允许"。
+
+#### (9) G6 不碰模型，所以有些路径它不覆盖
+
+真实 `pi` 进程 + 真实 bridge 只做只读/错误契约/SSE 首帧+真实行追加：**不发 prompt、不触发
+LLM/agent 回合**（成本和不确定性都不可控）。因此真实 ask 问卷提交、真实 `qrun` 投递、真实
+bg kill、safety-gate approve/deny 成功路径不在 G6 里 —— 由 fake-bridge 的 G1–G5a 和
+`eink-bridge.test.mjs` 单测覆盖；以后若要补，得用受控本地模型/mock provider 会话。
+
+#### (10) 文档里的门禁数字也会漂
+
+"152 项断言"、"PiKit 62 tests"、"G5a 37.838s" 都曾经和日志对不上 —— 有的是门禁扩展后没同步，有的是
+把两轮真机日志的时间串了（37.838s 来自 `20261224-205758`，`20261224-210814` 实际是 37.569s）。
+所以本文件和 `docs/NATIVE_GATES.md` 都写**日志路径**，并且只写能对上的数字。
+
+### 4. 深链 / 分享 / 后台刷新这一轮
+
+- **深链** `piapp://session/<sid>`（兼容 `piapp:///session/<sid>`，scheme 大小写不敏感，query/fragment
+  忽略，百分号解码）：`PiKit.DeepLink.parse` 只认这一种，其余返回 nil；App `onOpenURL` →
+  `AppModel.pendingSessionId` → Home 消费一次后清空并直达会话（冷启动未配对时先落 pending，
+  配对进入 Home 再消费）。Info.plist / `project.yml` 注册 `piapp` scheme。**REST/通知/Widget 还没接它。**
+- **分享**：消息行（user/assistant/tool/note/system 有可分享文本时，`msg.share.<messageId>`）、
+  代码块（`code.share`）、全屏图片（`image.share`，`SharedImagePayload` 以 PNG 导出，跨 iOS/macOS 一致）、
+  会话链接（`session.share`，`serverURL/?s=<sid>`）—— 都走系统 `ShareLink`（Share Sheet），
+  **不是 Share Extension**（从别的 App 分享进 pi 会话还没做）。
+- **后台刷新 / 离线冷启动**：`AppBackground.swift` 注册 `BGAppRefreshTask`（`com.wangke.pi.app.refresh`，
+  `UIBackgroundModes fetch` + `BGTaskSchedulerPermittedIdentifiers`），启动时注册、scenePhase 变化与
+  配对后调度（最早 15 分钟）；`AppModel.noteSessionOpened` 把最近会话存进 UserDefaults
+  （`pi.lastSessionId`），`performBackgroundRefresh` 拉 `/snapshot` + cursor 写入 `SessionCache` 后
+  **无论成败都重新调度**并保证 `setTaskCompleted` 恰好一次（过期回调与完成回调竞争有 `RefreshTaskGuard`）。
+  冷启动先渲染缓存再由 SSE 追平。没有 APNs，所以 App 被系统挂起期间不会收到推送，后台调度时机由 iOS 决定。
+- **本轮实测（2026-12-24，工作区未提交状态）**：`npm test` 98 通过；`npm run test:viewer` 417 通过；
+  `ruff check viewer/` All checks passed；`cd client/PiKit && swift test` 99 条 / 18 skip（无 `PIKIT_E2E_*`
+  env）/ 0 失败，含新增 `DeepLinkTests` 6 条；G3 模拟器 XCUITest（fixture 手起 + `xcodebuild test
+  -only-testing:PiAppUITests`）`Executed 2 tests, with 0 failures in 63.820 seconds` / `TEST SUCCEEDED`
+  （`testNativeE2EFlow` 58.594s 含 `msg.share.m2` 断言，`testNativeE2EDeepLink` 同套件通过，xcresult
+  `/tmp/pi-native-gate-dd-ui/Logs/Test/Test-PiApp-iOS-2026.12.24_22-59-07-+0800.xcresult`）。
+  **未重跑**：`scripts/native_gate.sh` 全链路（G0/G1/G2/G4/G6，它还会跑 `xcodegen generate` 并需要公网 G4）
+  与 `scripts/native_device_gate.sh` 真机 G5a；后台刷新 `BGAppRefreshTask` 实际调度与 macOS 深链/分享
+  未验证。具体记录见 `docs/NATIVE_GATES.md`。

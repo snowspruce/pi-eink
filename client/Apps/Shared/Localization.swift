@@ -21,6 +21,7 @@ enum L10n {
         "common.copy": "复制",
         "common.copied": "已复制",
         "common.more": "还有 %d 项",
+        "common.share": "分享",
         "common.settings": "设置",
 
         "pair.title": "连接 pi",
@@ -133,6 +134,8 @@ enum L10n {
         "note.background": "后台任务通知",
         "imageViewer.title": "图片",
         "imageViewer.zoomHint": "双指缩放 · 点击关闭",
+        "image.share": "分享图片",
+        "message.share": "分享消息",
 
         "composer.placeholder": "输入消息…（/ 查看命令）",
         "composer.send": "发送",
@@ -301,6 +304,7 @@ enum L10n {
         "common.copy": "Copy",
         "common.copied": "Copied",
         "common.more": "%d more",
+        "common.share": "Share",
         "common.settings": "Settings",
 
         "pair.title": "Connect to pi",
@@ -413,6 +417,8 @@ enum L10n {
         "note.background": "Background task notification",
         "imageViewer.title": "Image",
         "imageViewer.zoomHint": "Pinch to zoom · tap to close",
+        "image.share": "Share image",
+        "message.share": "Share message",
 
         "composer.placeholder": "Type a message… (/ for commands)",
         "composer.send": "Send",

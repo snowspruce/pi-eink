@@ -35,6 +35,15 @@ step "G0: existing regression + static checks + Swift package + iOS/macOS builds
   echo "FAIL g0_viewer_tests" >&2; tail -40 "$LOGDIR/g0_viewer_tests.log" >&2; exit 1; }
 tail -3 "$LOGDIR/g0_viewer_tests.log" | head -2
 run_logged g0_ruff ruff check viewer/
+for plist in client/Apps/iOS/Info.plist client/Apps/macOS/Info.plist; do
+  scheme="$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$plist" 2>/dev/null || true)"
+  [ "$scheme" = "piapp" ] || { echo "FAIL: $plist missing piapp URL scheme" >&2; exit 1; }
+done
+ios_bg="$(plutil -extract UIBackgroundModes.0 raw client/Apps/iOS/Info.plist 2>/dev/null || true)"
+[ "$ios_bg" = "fetch" ] || { echo "FAIL: iOS Info.plist missing UIBackgroundModes fetch" >&2; exit 1; }
+bg_id="$(plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw client/Apps/iOS/Info.plist 2>/dev/null || true)"
+[ "$bg_id" = "com.wangke.pi.app.refresh" ] || { echo "FAIL: iOS Info.plist missing BGTask identifier" >&2; exit 1; }
+echo "PASS g0_plist_capabilities"
 run_logged g0_pikit_swift_test bash -c 'cd client/PiKit && swift test'
 (cd client && xcodegen generate >"$LOGDIR/g0_xcodegen.log" 2>&1) || {
   echo "FAIL g0_xcodegen" >&2; tail -20 "$LOGDIR/g0_xcodegen.log" >&2; exit 1; }

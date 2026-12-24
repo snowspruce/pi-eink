@@ -8,6 +8,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   → 200 `{"deviceToken":"...","deviceId":"...","name":"...","caps":"full|readonly"}`（`readonly:true` 时 `caps="readonly"`，默认 `full`）；错误 403 `{"error":"invalid_token"}`。设备存 `~/.pi/eink/devices.json`（原子写，0600）。
   - 失败限速：按 `client_ip`（无则 `peer_ip`）记录失败时间戳，600s 窗口内失败 5 次后后续请求返回 429 `{"error":"too_many_attempts"}`；配对成功清空该 IP 记录。
 - `GET /me` → `{"id":"...","name":"...","caps":"full|readonly","version":"1"}`
+- 只读模型：原生 App 的只读态只看设备 `caps`（`/me` 的值；设备记录缺 `caps` 字段时 fail-closed 按 `readonly`）。旧 Web/e-ink 的「只读网络 + PIN unlock」**不在 `/api/v1` 暴露**：动作白名单不含 `unlock`/`readonly`，仍只属于 Web/e-ink。
 - `GET /health` → `{"ok":true,"version":"1"}`（无需鉴权）
 
 ## 设备管理

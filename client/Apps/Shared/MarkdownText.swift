@@ -134,6 +134,17 @@ struct CodeBlockView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(settings.t("common.copy"))
+
+                ShareLink(item: code) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.caption2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(settings.t("common.share"))
+                .accessibilityIdentifier("code.share")
             }
             .padding(.leading, 10)
             .padding(.trailing, 4)

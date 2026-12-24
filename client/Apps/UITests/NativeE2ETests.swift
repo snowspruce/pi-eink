@@ -101,6 +101,8 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: "HelloNativeE2E", timeout: 20)
         XCTAssertTrue(waitForElement(app, "session.share", timeout: 10).exists,
                       "share link button is missing")
+        XCTAssertTrue(waitForElement(app, "msg.share.m2", timeout: 10).exists,
+                      "message share button is missing")
 
         // SSE update from /__control/append reaches the transcript.
         appendMessage(role: "assistant", text: Fixture.updateMarker)
@@ -191,6 +193,26 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// Deep link launch: `piapp://session/<sid>` routes straight to the session without
+    /// any project/session taps, rendering the transcript and composer.
+    func testNativeE2EDeepLink() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+
+        waitForText(app, containing: "HelloNativeE2E", timeout: 20)
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 15).exists,
+                      "composer is missing after deep link navigation")
+    }
+
     /// Physical-device run: the test runner cannot reach the Mac over the local
     /// network (iOS Local Network permission applies to the app, not the runner), so
     /// every assertion is UI-driven; the fixture starts with approval/ask/queue/bg
@@ -215,6 +237,8 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: "HelloNativeE2E", timeout: 30)
         XCTAssertTrue(waitForElement(app, "session.share", timeout: 10).exists,
                       "share link button is missing")
+        XCTAssertTrue(waitForElement(app, "msg.share.m2", timeout: 10).exists,
+                      "message share button is missing")
 
         // Approval card was seeded by the fixture; approving must clear it via SSE.
         let approveButton = waitForElement(app, "approval.approve", timeout: 20)

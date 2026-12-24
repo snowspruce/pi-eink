@@ -3,6 +3,10 @@ import PiKit
 
 @main
 struct PiApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var settings: AppSettings
     @StateObject private var app: AppModel
 
@@ -17,6 +21,11 @@ struct PiApp: App {
             RootView()
                 .environmentObject(app)
                 .environmentObject(settings)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active || phase == .background {
+                        app.scheduleBackgroundRefresh()
+                    }
+                }
         }
         #if os(macOS)
         .defaultSize(width: 620, height: 780)
@@ -59,8 +68,12 @@ struct RootView: View {
         .dynamicTypeSize(settings.dynamicTypeSize)
         .environment(\.appScale, CGFloat(settings.fontScale))
         .tint(.accentColor)
+        .onOpenURL { url in
+            app.handleIncomingURL(url)
+        }
         .task(id: app.isPaired) {
             if app.isPaired {
+                app.scheduleBackgroundRefresh()
                 await app.refreshMe()
             }
         }

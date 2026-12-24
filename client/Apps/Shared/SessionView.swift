@@ -44,8 +44,15 @@ struct SessionView: View {
             .toolbar { toolbarContent }
             .safeAreaInset(edge: .top, spacing: 0) { topBanner }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
-            .task { await vm.start() }
+            .task {
+                await vm.start()
+            }
             .onDisappear { vm.stop() }
+            .onChange(of: vm.sessionInfo.id) { _, newId in
+                if !newId.isEmpty {
+                    app.noteSessionOpened(newId)
+                }
+            }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     vm.handleForeground()

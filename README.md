@@ -509,8 +509,9 @@ untouched; the reverse tunnel keeps serving both (the VPS nginx now has an `/api
 location with SSE-friendly buffering/timeouts).
 
 - `client/PiKit` — Swift Package: Codable models, REST/SSE client (cursor + reconnect),
-  Keychain/file token store, `ServerConfigStore`, JSON session cache, 5 s-bucketed
-  duration helpers. Tests: `cd client/PiKit && swift test` (62 tests).
+  deep-link parsing, Keychain/file token store, `ServerConfigStore`, JSON session cache,
+  5 s-bucketed duration helpers. Tests: `cd client/PiKit && swift test` (99 tests; the 18
+  cross-process integration tests skip unless `PIKIT_E2E_*` env is provided).
 - `client/Apps/Shared` — shared SwiftUI views: pair/login, projects, sessions,
   virtualized transcript with streaming SSE + Markdown/code/tool/thinking/images,
   runtime bar (5 s ticker), approval/ask/queue/todos/bg/subagent/workflow cards,
@@ -519,7 +520,8 @@ location with SSE-friendly buffering/timeouts).
 - `client/project.yml` — XcodeGen spec for `PiApp-iOS` (iOS 17+) and `PiApp-macOS`
   (macOS 14+); signing team `MT6W7TB9G7`.
 - Backend: `viewer/api.py` (`/api/v1/*`) + `viewer/server.py` dispatch; `viewer/test_api.py`
-  (20 tests). Everything reuses the existing viewer/bridge logic and old endpoints.
+  (27 tests, part of the 417-test viewer suite). Everything reuses the existing
+  viewer/bridge logic and old endpoints.
 
 Run locally:
 
@@ -540,9 +542,25 @@ through `/api/v1`. Device tokens live in `~/.pi/eink/devices.json` and can be re
 deleting the entry/file.
 
 Phase 2 adds device management/revocation & readonly caps (Settings → Devices),
-queue-item editing, session ShareLink, pair rate limiting, and a macOS menu-bar shell
-(Pi menu / MenuBarExtra / Settings scene; Sparkle auto-update and multi-window remain
-future work).
+queue-item editing, pair rate limiting, and a macOS menu-bar shell (Pi menu /
+MenuBarExtra / Settings scene; Sparkle auto-update and multi-window remain future
+work).
+
+Other things the app does:
+
+- **Deep links** — `piapp://session/<sessionId>` (also `piapp:///session/<id>`) opens that
+  session directly, including from a cold start or while unpaired-then-paired; unknown or
+  malformed URLs are ignored. Notifications/Widgets/Shortcuts are not wired to it yet.
+- **Sharing** — the session ShareLink (`serverURL/?s=<sid>`), message rows (plain text),
+  code blocks and the fullscreen image viewer all open the system share sheet.
+- **Background refresh & offline cold start** — the last opened session is remembered;
+  iOS `BGAppRefreshTask` (`com.wangke.pi.app.refresh`, best-effort, ~15 min earliest)
+  refreshes its snapshot + cursor into the on-disk `SessionCache`, and cold start renders
+  the cached snapshot before the network sync. Without APNs there is no push wake-up, so
+  this only runs when iOS schedules it; real-device scheduling has not been verified yet.
+- **Read-only is per device** — the app reads `caps` from `/api/v1/me` and disables writes
+  when `readonly`. The Web/e-ink network trust + PIN unlock model is deliberately not
+  migrated to the app.
 
 Physical-device gate: `scripts/native_device_gate.sh` runs the same XCUITest flow on a
 connected iPhone over the Mac's LAN (requires Developer Mode + same Wi-Fi; the app
@@ -550,13 +568,15 @@ handles the Local Network prompt; fixture seeds approval/ask/bg cards).
 
 Machine gates: `scripts/native_gate.sh` runs G0 (regression/static/builds), G6 (real
 `pi` process + real `eink-bridge.ts` read-only/error/SSE contract, no LLM calls),
-G1 (real viewer process + fake bridge API contract, 152 checks), G2 (PiKit
+G1 (real viewer process + fake bridge API contract, 201 checks), G2 (PiKit
 cross-process HTTP/SSE integration), G3 (iOS Simulator XCUITest end-to-end flow),
 G4 (production tunnel/TLS); see `docs/NATIVE_GATES.md` for assertions and evidence
 (`scripts/gates/mutate_check.py` proves each gate turns red on injected faults).
 
 MVP gaps (tracked in `docs/NATIVE_CLIENT_PLAN.md`): APNs push / Live Activities /
-Widgets / Share extension, bg log viewer, macOS sidebar/multi-window/MenuBarExtra/Sparkle,
-full accessibility audit, camera capture, and interaction-level XCUITests. Running pi
+Widgets / Share Extension (sharing *into* the app), Sparkle auto-update,
+macOS sidebar/multi-window/complete menu shortcuts, full accessibility audit,
+real-device Chinese IME / HEIC picker / background-refresh / stress checks, and
+TestFlight upload (the signed IPA exports, it is just not uploaded). Running pi
 sessions need `/reload` (or restart) to pick up newer bridge features (ask/bg/image/qedit)
 that the API proxies.

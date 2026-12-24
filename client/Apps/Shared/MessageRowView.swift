@@ -34,6 +34,39 @@ struct MessageRow: View, Equatable {
     }
 }
 
+extension Message {
+    /// Plain text shared from a message row: non-empty text blocks (including code
+    /// fences and tool result text), falling back to inline note text.
+    var shareableText: String? {
+        let trimmed = plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return plainText
+    }
+}
+
+/// Compact message-level share control. Hidden by callers when the message has no
+/// shareable text (for example image-only messages).
+struct MessageShareLink: View {
+    let text: String
+    let messageId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        ShareLink(item: text) {
+            Image(systemName: "square.and.arrow.up")
+                .font(piFont(11, weight: .medium, scale: scale))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 32, minHeight: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(settings.t("message.share"))
+        .accessibilityIdentifier("msg.share.\(messageId)")
+    }
+}
+
 // MARK: - Role bodies
 
 struct UserMessageView: View {
@@ -53,6 +86,12 @@ struct UserMessageView: View {
                     showThinking: false,
                     scale: scale
                 )
+                if let shareText = message.shareableText {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        MessageShareLink(text: shareText, messageId: message.id, scale: scale)
+                    }
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
@@ -81,6 +120,10 @@ struct AssistantMessageView: View {
                 Text(settings.t("role.assistant"))
                     .font(piFont(11, weight: .semibold, scale: scale))
                     .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let shareText = message.shareableText {
+                    MessageShareLink(text: shareText, messageId: message.id, scale: scale)
+                }
             }
             BlocksView(
                 message: message,
@@ -140,6 +183,9 @@ struct ToolMessageView: View {
                 StatusBadge(text: settings.t("role.toolError"), color: .red)
             }
             Spacer(minLength: 0)
+            if let shareText = message.shareableText {
+                MessageShareLink(text: shareText, messageId: message.id, scale: scale)
+            }
             if canCollapse {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
@@ -208,6 +254,10 @@ struct NoteMessageView: View {
                 Text(noteTitle)
                     .font(piFont(11, weight: .semibold, scale: scale))
                     .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let shareText = message.shareableText {
+                    MessageShareLink(text: shareText, messageId: message.id, scale: scale)
+                }
             }
             BlocksView(
                 message: message,
@@ -267,13 +317,21 @@ struct SystemMessageView: View {
     let scale: CGFloat
 
     var body: some View {
-        BlocksView(
-            message: message,
-            sessionId: sessionId,
-            allowThinking: false,
-            showThinking: false,
-            scale: scale
-        )
+        VStack(alignment: .leading, spacing: 4) {
+            BlocksView(
+                message: message,
+                sessionId: sessionId,
+                allowThinking: false,
+                showThinking: false,
+                scale: scale
+            )
+            if let shareText = message.shareableText {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    MessageShareLink(text: shareText, messageId: message.id, scale: scale)
+                }
+            }
+        }
         .padding(.horizontal, 4)
         .opacity(0.85)
     }

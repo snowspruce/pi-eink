@@ -51,6 +51,14 @@ targets:
         NSCameraUsageDescription: 需要访问相机以拍摄要发送给 pi 的照片。
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wangke.pi.app
+            CFBundleURLSchemes:
+              - piapp
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.wangke.pi.app.refresh
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangke.pi.app
@@ -109,6 +117,10 @@ targets:
         NSHighResolutionCapable: true
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wangke.pi.app.mac
+            CFBundleURLSchemes:
+              - piapp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangke.pi.app.mac

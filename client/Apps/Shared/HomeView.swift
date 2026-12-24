@@ -70,6 +70,10 @@ struct HomeView: View {
                 .onReceive(NotificationCenter.default.publisher(for: .piRefreshProjects)) { _ in
                     Task { await vm.load() }
                 }
+                .onChange(of: app.pendingSessionId) { _, newValue in
+                    consumePendingSession(newValue)
+                }
+                .task { consumePendingSession(app.pendingSessionId) }
                 .task { await vm.loadIfNeeded() }
                 .task(id: searchText) {
                     let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,6 +87,20 @@ struct HomeView: View {
                     await vm.load(query: trimmed)
                 }
         }
+    }
+
+    /// Deep links set `pendingSessionId` on AppModel. When Home becomes visible (after
+    /// pairing on a cold start) or the value changes, navigate straight to that session
+    /// and clear the pending value so it is consumed only once.
+    private func consumePendingSession(_ sessionId: String?) {
+        guard let raw = sessionId else { return }
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if app.pendingSessionId == raw || app.pendingSessionId == id {
+            app.pendingSessionId = nil
+        }
+        guard !id.isEmpty else { return }
+        if case .session(let lastId, _)? = path.last, lastId == id { return }
+        path = [.session(id: id, title: "")]
     }
 
     @ViewBuilder

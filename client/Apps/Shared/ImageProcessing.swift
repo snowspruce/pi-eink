@@ -2,6 +2,7 @@ import SwiftUI
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import CoreTransferable
 
 #if os(iOS)
 import UIKit
@@ -17,6 +18,32 @@ extension Image {
         self.init(uiImage: platformImage)
         #else
         self.init(nsImage: platformImage)
+        #endif
+    }
+}
+
+/// Shareable image payload exported as PNG so `ShareLink` works identically on iOS
+/// and macOS without relying on platform image `Transferable` conformances.
+struct SharedImagePayload: Transferable {
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { payload in
+            payload.data
+        }
+        .suggestedFileName("pi-image.png")
+    }
+}
+
+extension PlatformImage {
+    var shareablePNGData: Data? {
+        #if os(iOS)
+        return self.pngData()
+        #else
+        guard let tiff = self.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff)
+        else { return nil }
+        return rep.representation(using: .png, properties: [:])
         #endif
     }
 }

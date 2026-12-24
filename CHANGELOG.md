@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **深链 / 分享 / 后台刷新（原生客户端本轮）**：
+  - 深链：`piapp://session/<sid>`（兼容 `piapp:///session/<sid>`，scheme 大小写不敏感、query/fragment 忽略、百分号解码）→ `PiKit.DeepLink.parse`（未知/畸形返回 nil）→ `AppModel.handleIncomingURL` 写 `pendingSessionId` → `HomeView` 消费一次后清空并直达会话；`Info.plist`/`project.yml` 注册 `piapp` scheme；`PI_E2E_DEEPLINK`（仅 `#if DEBUG`）供 XCUITest；
+  - 分享：消息行（user/assistant/tool/note/system 有可分享文本时显示 `msg.share.<messageId>`）、代码块（`code.share`）、全屏图片（`image.share`，`SharedImagePayload` 以 PNG 导出）接系统 ShareLink；会话链接 `session.share` 保留；新增 `common.share`/`message.share`/`image.share` 中英文案；
+  - 后台刷新 / 离线冷启动：`client/Apps/Shared/AppBackground.swift`（`BGAppRefreshTask` id `com.wangke.pi.app.refresh`，启动注册、scenePhase 与配对后调度、最早 15 分钟、`RefreshTaskGuard` 保证 `setTaskCompleted` 恰好一次）；`AppModel.noteSessionOpened` 记住最近会话（UserDefaults `pi.lastSessionId`），`performBackgroundRefresh` 拉 `/snapshot`+cursor 写 `SessionCache`，成功/失败/过期后都重新调度；`Info.plist`/`project.yml` 增 `UIBackgroundModes fetch` 与 `BGTaskSchedulerPermittedIdentifiers`；`SessionView` 打开会话时记录最近会话；
+  - 测试：新增 `PiKit.DeepLinkTests` 6 条；`NativeE2ETests` 增 `msg.share.m2` 断言与 `testNativeE2EDeepLink`；本轮实测（工作区未提交状态）：`npm test` 98 通过、`npm run test:viewer` 417 通过、`ruff check viewer/` 通过、`cd client/PiKit && swift test` 99 tests（无 env 时 18 条集成 skip）0 失败、G3 模拟器 XCUITest `Executed 2 tests, with 0 failures in 63.820 seconds` / `TEST SUCCEEDED`（xcresult `/tmp/pi-native-gate-dd-ui/Logs/Test/Test-PiApp-iOS-2026.12.24_22-59-07-+0800.xcresult`）；`scripts/native_gate.sh` 全链路与真机 G5a 本轮未重跑，`BGAppRefreshTask` 真实调度与 macOS 深链/分享未验证；
+  - 文档：`docs/NATIVE_CLIENT_PLAN.md` 补实施状态（Phase 0–4 逐项 ✅/⚠️/❌ 与未完项）、`docs/NATIVE_GATES.md` 标题 G0–G6/门禁矩阵/本轮记录/Phase 2 G5a 时间修正为 37.569s、`docs/NATIVE_API_V1.md` 补只读模型说明、`README.md` 补深链/分享/后台刷新、`DEVELOPMENT.md` 新增「原生客户端 / 机器门禁 / 真实 bridge」章节并更新规模/测试数字。
+
 - **Phase 2 二次审查收口**：
   - App 只读设备 UX：AppModel 缓存 `/me` caps（`refreshMe()`；pair 响应即设），只读设备显示顶栏/输入区只读提示并禁用 Composer、ControlBar、approval/ask、bg kill、队列编辑操作、设备 caps/撤销、项目根目录保存；403 `readonly` 专用本地化提示；
   - QueueSheet 带图片队列项允许空文本编辑保存（bridge 允许 `qedit` 空文本 + image）；

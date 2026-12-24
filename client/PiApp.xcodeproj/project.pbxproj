@@ -25,6 +25,7 @@
 		3E59F5203FB255637CB47C97 /* NativeE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07BD4DF0DFF97C29413DCF15 /* NativeE2ETests.swift */; };
 		40BE8482B8B3A2CED6760047 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1D5DDE03E3972B942BCC975D /* PiKit */; };
 		41134C2D974230AF2C0A41E0 /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC3EE495771B9F039448D51 /* Toast.swift */; };
+		427ABD830369D873A8F23DAB /* AppBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F5BB542B3BBB1AB4230D74D /* AppBackground.swift */; };
 		4B61E723FD52578F8C209F5F /* FullscreenImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF295085C94A361266716586 /* FullscreenImageView.swift */; };
 		50E67FE6CEB310FACC977462 /* QueueSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43EC510BEA8D54B05826337 /* QueueSheet.swift */; };
 		52EE1166BCE9DEB7AA6C6653 /* CardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7199F8C54F158E5BC0D96CA7 /* CardsView.swift */; };
@@ -33,6 +34,7 @@
 		569FF3A73A93887C8BC1B969 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873CD80991B77ACF80FD6BE6 /* AppModel.swift */; };
 		5850963FB40E4125AA630C36 /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1509F4777C475529CDC0DC3B /* SessionView.swift */; };
 		5AA2C837A0EC66317D22C6FB /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */; };
+		63E495932D8E4370DD459C4E /* AppBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F5BB542B3BBB1AB4230D74D /* AppBackground.swift */; };
 		646D13C5982FDA529F32FF17 /* AppFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3992DE073463D3F725C2C11F /* AppFormatting.swift */; };
 		65E4F7CD373D32988E38AB36 /* FullscreenImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF295085C94A361266716586 /* FullscreenImageView.swift */; };
 		6A3FB17B057A90D2E01777A0 /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96591177799C01F93D638776 /* Errors.swift */; };
@@ -86,6 +88,7 @@
 		4C745DEBE1255952B2321785 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		4DE550A2DA8F9AA90524088B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5A26F02DAA46A9B42DCB3EB8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5F5BB542B3BBB1AB4230D74D /* AppBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBackground.swift; sourceTree = "<group>"; };
 		61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionViewModel.swift; sourceTree = "<group>"; };
 		70268296FD85178BA197975F /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
 		705EFB912831D94C7CEBC325 /* TranscriptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptView.swift; sourceTree = "<group>"; };
@@ -157,6 +160,7 @@
 		5C90B2084E1B84BB49FE1CAB /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				5F5BB542B3BBB1AB4230D74D /* AppBackground.swift */,
 				3992DE073463D3F725C2C11F /* AppFormatting.swift */,
 				873CD80991B77ACF80FD6BE6 /* AppModel.swift */,
 				4C745DEBE1255952B2321785 /* AppSettings.swift */,
@@ -354,6 +358,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				63E495932D8E4370DD459C4E /* AppBackground.swift in Sources */,
 				646D13C5982FDA529F32FF17 /* AppFormatting.swift in Sources */,
 				D888DB1C1A4C213C23828A0C /* AppModel.swift in Sources */,
 				33581B15594FB8404DC2F21A /* AppSettings.swift in Sources */,
@@ -385,6 +390,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				427ABD830369D873A8F23DAB /* AppBackground.swift in Sources */,
 				2A64503F50BDC45D4C5D105E /* AppFormatting.swift in Sources */,
 				569FF3A73A93887C8BC1B969 /* AppModel.swift in Sources */,
 				2534DB0139B2E4EC406847CB /* AppSettings.swift in Sources */,

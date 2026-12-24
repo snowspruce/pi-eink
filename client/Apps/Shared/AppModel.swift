@@ -1,6 +1,9 @@
 import Foundation
 import SwiftUI
 import PiKit
+#if os(iOS)
+import BackgroundTasks
+#endif
 
 /// Keychain-backed token store with a file fallback for environments where Keychain
 /// access is unavailable (for example unsigned local macOS builds).
@@ -52,6 +55,10 @@ final class AppModel: ObservableObject {
     static let defaultServerString = "https://eink.blueberry.cafe"
 
     private static let lastServerKey = "pi.lastServerURL"
+    private static let lastSessionKey = "pi.lastSessionId"
+
+    /// Weak reference used by the iOS background refresh handler.
+    static weak var current: AppModel?
 
     @Published private(set) var isPaired: Bool
     @Published private(set) var serverURL: URL
@@ -60,6 +67,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var caps: String?
     @Published private(set) var lastServerString: String
     @Published private(set) var sessionGeneration = 0
+    @Published var pendingSessionId: String?
+    @Published private(set) var lastSessionId: String?
 
     let settings: AppSettings
     let tokenStore: TokenStore
@@ -89,6 +98,7 @@ final class AppModel: ObservableObject {
         let env = ProcessInfo.processInfo.environment
         let e2eBase = (env["PI_E2E_BASE_URL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let e2eToken = (env["PI_E2E_TOKEN"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let e2eDeepLink = (env["PI_E2E_DEEPLINK"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !e2eBase.isEmpty, !e2eToken.isEmpty, let e2eURL = AppModel.normalizeServerURL(e2eBase) {
             let resolvedTokenStore: TokenStore = tokenStore ?? MemoryTokenStore(token: e2eToken)
             let e2eCache = cache ?? SessionCache(
@@ -104,7 +114,14 @@ final class AppModel: ObservableObject {
             self.deviceId = "e2e"
             self.caps = "full"
             self.isPaired = true
+            self.pendingSessionId = nil
+            if !e2eDeepLink.isEmpty, let deepLinkURL = URL(string: e2eDeepLink),
+               case .session(let id)? = DeepLink.parse(deepLinkURL) {
+                self.pendingSessionId = id
+            }
+            self.lastSessionId = nil
             self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore)
+            AppModel.current = self
             return
         }
         #endif
@@ -129,7 +146,74 @@ final class AppModel: ObservableObject {
         self.deviceId = storedConfig?.deviceId
         self.caps = nil
         self.isPaired = paired
+        self.pendingSessionId = nil
+        let storedLastSession = UserDefaults.standard.string(forKey: Self.lastSessionKey) ?? ""
+        let trimmedLastSession = storedLastSession.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.lastSessionId = trimmedLastSession.isEmpty ? nil : trimmedLastSession
         self.api = APIClient(baseURL: resolvedURL, tokenStore: resolvedTokenStore)
+        AppModel.current = self
+    }
+
+    // MARK: - Deep links
+
+    /// Routes `piapp://session/<id>` (and `piapp:///session/<id>`) into `pendingSessionId`;
+    /// unknown or malformed URLs are ignored.
+    func handleIncomingURL(_ url: URL) {
+        guard case .session(let id)? = DeepLink.parse(url) else { return }
+        pendingSessionId = id
+    }
+
+    // MARK: - Background refresh / last session
+
+    /// Remembers the most recently opened/synced session for background refresh and
+    /// cold-start fallback.
+    func noteSessionOpened(_ sessionId: String) {
+        let trimmed = sessionId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        lastSessionId = trimmed
+        UserDefaults.standard.set(trimmed, forKey: Self.lastSessionKey)
+    }
+
+    func scheduleBackgroundRefresh() {
+        #if os(iOS)
+        guard isPaired else { return }
+        AppBackground.scheduleNext()
+        #endif
+    }
+
+    /// Refreshes the last session snapshot into `SessionCache` for offline cold start.
+    /// Always reschedules the next refresh before invoking `completion`.
+    func performBackgroundRefresh(completion: @escaping (Bool) -> Void) {
+        guard isPaired else {
+            completion(false)
+            return
+        }
+        let resolvedLast = lastSessionId
+            ?? UserDefaults.standard.string(forKey: Self.lastSessionKey)
+            ?? ""
+        let sessionId = resolvedLast.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sessionId.isEmpty else {
+            completion(false)
+            return
+        }
+        let api = self.api
+        let cache = self.cache
+        Task { @MainActor in
+            var success = false
+            do {
+                let snapshot = try await api.snapshot(sessionId: sessionId, limit: SessionViewModel.pageSize)
+                try await cache.saveSnapshot(snapshot, for: sessionId)
+                let cursor = snapshot.cursor.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cursor.isEmpty {
+                    try await cache.saveCursor(cursor, for: sessionId)
+                }
+                noteSessionOpened(sessionId)
+                success = true
+            } catch {
+                success = false
+            }
+            completion(success)
+        }
     }
 
     /// Accepts `host`, `http://host:port`, `https://host/` or a URL already ending in

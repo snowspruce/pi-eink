@@ -1,7 +1,108 @@
 # pi 原生客户端（iOS + macOS）方案与工期
 
-> 状态：规划文档（未开始实现）
+> 状态：**实施中**（Phase 0–2 主体已落地并有机器门禁；Phase 3 仅 macOS 壳基础；Phase 4 未开始）。
+> 本文件保留原始方案、功能清单与工期估算；逐项落地状态见下方「实施状态」，机器证据见
+> `docs/NATIVE_GATES.md`，接口契约见 `docs/NATIVE_API_V1.md`。
 > 目标：SwiftUI Multiplatform 原生 iOS/macOS 客户端，覆盖现有移动端全部功能与体验清单；保留现有 Web 手机页与 Kindle 墨水屏端不变；保留反向隧道架构。
+
+## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）
+
+状态图例：✅ 已实现并有对应机器断言/测试；⚠️ 部分实现（范围有缩减或缺少机器证据）；❌ 未实现。
+
+### 已定决策
+
+- **App 端只读使用 device caps**：`GET /api/v1/me` 返回 `caps`（`full|readonly`，设备记录缺字段时 fail-closed 按 readonly），App 依它显示只读横幅并禁用写操作；`403 readonly` 映射为本地化错误。
+- **旧 Web/e-ink 的「只读网络 + PIN unlock」不迁移到原生 App**，继续只服务 Web 手机页与墨水屏端（原生 App 没有网络信任/PIN unlock 流程，`/api/v1` 动作白名单也不含 `unlock`/`readonly`）。
+
+### Phase 0 — 服务端协议与推送基础
+
+| 任务 | 状态 | 现状 / 缺口 |
+|---|---|---|
+| 协议定义 + JSON Schema/fixture/契约测试 | ⚠️ | 契约写在 `docs/NATIVE_API_V1.md`；fixture `scripts/native_fixture.py` + G1 201 项黑盒断言；无独立 OpenAPI/JSON Schema 文件 |
+| 设备配对/token/TOTP/caps/限流/安全 | ⚠️ | 配对/token/设备 caps/pair 失败限流（5 次/600s，第 6 次 429）已实现并被 G1 断言；TOTP 未做 |
+| 项目/会话/结构化消息分页 API | ✅ | `/projects`（limit/offset/q/roots/tempSessions/sessionIds）、`/sessions`、`/messages?before=`、`/images`；G1/G2 覆盖 |
+| SSE 实时流 + seq/游标/重放/snapshot + bridge 结构化状态扩展 | ⚠️ | snapshot/update + `seq`/`Last-Event-ID` floor + 15s 心跳已实现并被 G1/G6 断言；**无 ring buffer 事件重放**（重连一律重发完整 snapshot 替代）；runtime/cards 结构化状态已实现 |
+| 动作 API + 错误码/幂等 | ⚠️ | stop/continue/review/execute/status/approve/deny/answer/bgkill/q* 与错误码已实现并被 G1/G6 断言；`Idempotency-Key` 未做 |
+| 图片上传/媒体访问/缓存 | ✅ | 消息接口支持 base64 图片（上限 1_300_000 超限 413）+ `/images` 原始字节；客户端侧压缩到 base64 ≤ 1_250_000 |
+| APNs 设备注册/推送发送/去重/触发 | ❌ | 无 `/devices/push`、无 APNs |
+| 反向隧道 nginx SSE/上传配置 + 健康检查 | ⚠️ | `/api/` SSE 配置已上线，G4 10/10 通过，另有免鉴权 `/healthz`；配置快照不在仓库（存 `~/Library/Application Support/pi-eink-tls/`，见 CHANGELOG） |
+| 服务端测试/压测/文档/Web 回归 | ⚠️ | viewer 417 tests + ruff + G1/G2/G6；压测未做 |
+
+### Phase 1 — 客户端 Core + MVP 可用
+
+| 任务 | 状态 | 现状 / 缺口 |
+|---|---|---|
+| 工程结构/CI/签名/TestFlight 通道 | ⚠️ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；**CI 未建**；TestFlight 上传暂缓 |
+| 网络层（REST + SSE + 游标重连 + 幂等 + 场景切换） | ⚠️ | REST+SSE+指数退避重连已实现，G2 真实 HTTP/SSE 集成断言；幂等键未做 |
+| 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
+| 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 99 tests |
+| SQLite 缓存 + 图片缓存 | ⚠️ | 磁盘 JSON `SessionCache`（非 SQLite）+ 图片内存缓存（`NSCache`，上限 120）；图片磁盘缓存未做 |
+| Markdown/代码高亮/基础组件 | ⚠️ | 围栏代码块等宽横向滚动 + AttributedString markdown + 复制/分享；**无语法高亮** |
+| 设计系统/主题/语言/无障碍基础 | ✅ | `Theme.swift` 语义色/深浅色/字号倍率、zh/en 本地化、Dynamic Type、Reduce Motion（卡片动画） |
+| 首页/项目/会话列表/新建/恢复/切换 | ✅ | Home 搜索/分页/临时会话、`ProjectSessionsView`、新建（`/projects/enter`）与恢复（`/sessions/{sid}/resume`）；G1/G2/G3/G5a 覆盖 |
+| Transcript 虚拟列表 + 流式增量 + 分页 | ✅ | `TranscriptView` + SSE 增量 + 向上分页；G3/G5a 断言 |
+| 消息/工具/图片渲染集成 | ✅ | user/assistant/tool/note/system/image；G3/G5a + 真机截图确认 |
+| 输入区/IME/键盘/旋转/发送/图片选择上传 | ⚠️ | 输入/发送/图片选择压缩（PiKit `ImageCompression` 单测）/旋转（G5a）已实现；中文 IME 组合输入、键盘避让细节、相册 HEIC 真机未验证 |
+| 斜杠候选 + 历史 ↑ | ✅ | `/suggest` + `/history`；G1/G2 断言 |
+| 控制动作（stop/continue/review/execute/status/approve/deny） | ✅ | G3/G5a 断言 approval/ask 提交与动作表单到达 bridge |
+| 状态/activity/foot/连接态 + 基础设置 | ✅ | 运行态栏 5s 档、busy 点阵、设置页（主题/语言/字号/thinking/roots/设备） |
+| 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 99 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest |
+
+### Phase 2 — 功能全量对齐
+
+| 任务 | 状态 | 现状 / 缺口 |
+|---|---|---|
+| 队列完整功能（增删改排序清空投递/只读/带图） | ✅ | QueueSheet 增/改（`qedit` 转发 `i`+`text`）/删/移/清空/投递；只读 caps 禁用写操作；带图项允许空文本保存 |
+| ask 问卷（多并行/单选多选/自定义/取消/校验） | ✅ | G3/G5a 断言提交后卡片消失；G1 断言 `answers` 解析 |
+| todos 卡（校验/生命周期/折叠/依赖） | ✅ | `TodosCardView`（复用服务端快照校验） |
+| bg 任务面板 + 日志 + 停止 + 通知卡 | ✅ | `BackgroundCardView` + `bg.log.<id>` 日志 sheet + bgkill（仅 full）+ note 卡 |
+| subagent 面板 + notify 卡 | ✅ | 卡片展示状态/时长；`subagent-notify` 结构化卡 |
+| workflow phase 树卡（点阵原生动画/5s 档） | ⚠️ | `WorkflowsCardView` 显示 name/phase/状态/phasePath/tokens；无独立点阵动画，最多显示 3 条 |
+| 只读网络/unlock PIN/readonly/resume 流程 | ⚠️ | 只读改由设备 caps 实现（决定不迁移 PIN unlock）；resume 已实现并被 G2/G3 断言 |
+| 设置完整（设备管理/主题字号/显示开关/诊断） | ⚠️ | 设备列表/caps 切换/撤销、主题/语言/字号/thinking/项目根目录已做；**诊断页未做** |
+| 错误态/重试/权限/非法数据防御完善 | ✅ | `Errors.swift` 错误分类 + 403 readonly 本地化 + 容错解码（PiKit `JSONSupport`，ModelsTests 覆盖） |
+| 通知注册/权限引导/深链路由/前台通知 | ⚠️ | **深链路由 `piapp://session/<sid>` 已实现**（PiKit `DeepLink` + 6 条单测、App `onOpenURL`→`pendingSessionId`→Home 消费、XCUITest 断言见 `docs/NATIVE_GATES.md`）；APNs 通知注册/权限引导/前台通知未做 |
+| 后台唤醒同步 + 冷启动离线恢复 | ⚠️ | `BGAppRefreshTask`（`com.wangke.pi.app.refresh`）刷新最近会话 snapshot+cursor 入 `SessionCache`，冷启动先读缓存；**仅本机调度，无 APNs 静默推送**；本轮未做真机后台调度验证 |
+| 分享消息/代码/图片 + Share Sheet | ⚠️ | 消息（`msg.share.<id>`）、代码块（`code.share`）、全屏图片（`image.share`，PNG 导出）、会话链接（`session.share`）均已用 `ShareLink` 接系统分享面板；**Share Extension（从别的 App 分享进来）未做** |
+| 测试补充（各卡片/动作/同步一致性） | ⚠️ | PiKit 单测/集成 + G1–G6；卡片级 UI 断言只在 G3/G5a 主链路 |
+| 原型打磨与内部反馈修复 | ⚠️ | 仅真机自测与审查修复，无正式内测反馈轮次 |
+
+### Phase 3 — macOS 桌面原生与系统集成
+
+| 任务 | 状态 | 现状 / 缺口 |
+|---|---|---|
+| macOS 侧栏/多窗口/窗口恢复/工具栏 | ❌ | 仅单窗口 `WindowGroup(id:"main")`；无侧栏/多窗口/窗口恢复/工具栏 |
+| 菜单 Commands + 快捷键 + 设置窗口 + MenuBarExtra | ⚠️ | Pi 菜单（⌘R 刷新/打开网页版/⌘, 设置）、`MenuBarExtra`（配对状态/打开窗口/刷新/设置/退出）、`Settings` scene；完整 File/Edit/View/Session/Window/Help 与 ⌘N/⌘K/⌘↩/⌘./⌘1-9 未做 |
+| 拖放/剪贴板/硬件键盘/焦点/窗口状态 | ❌ | 未实现（仅消息/代码复制按钮） |
+| Sparkle 2 自动更新 + 公证 DMG + 首启 | ❌ | 未实现 |
+| Live Activities / 灵动岛（iOS） | ❌ | 未实现 |
+| Widgets（WidgetKit + App Group） | ❌ | 未实现 |
+| Share Extension / App Intents / 主屏快捷操作 | ❌ | 未实现（现有 ShareLink 只是系统 Share Sheet 的发起方） |
+| macOS/iOS 通知动作（通知栏直接 approve/deny/stop） | ❌ | 未实现（无 APNs / 无通知分类） |
+
+### Phase 4 — QA、无障碍、性能与上架
+
+| 任务 | 状态 | 现状 / 缺口 |
+|---|---|---|
+| 真机矩阵回归（IME、键盘、旋转、iPad、小屏、长会话压测） | ⚠️ | 单台 iPhone 15 Pro 真机自动化 G5a 覆盖旋转/前后台/发送/approval/ask/bg 日志；中文 IME、键盘避让、HEIC 相册选图、触觉、弱网/蜂窝、长会话压测、iPad/小屏均未做 |
+| VoiceOver / Dynamic Type / 对比度 / Reduce Motion 审查 | ❌ | 有基础支持（Dynamic Type/Reduce Motion），未做无障碍全量审查 |
+| 安全审查（token/越权/只读/日志脱敏/推送/ATS） | ⚠️ | 只读 caps 强制/限流/设备文件权限有门禁断言；日志脱敏、ATS/证书审计未做 |
+| 崩溃/日志/诊断/Privacy Manifest/隐私政策/商店素材 | ❌ | 未做 |
+| TestFlight 内测两轮 + 修复缓冲 | ❌ | IPA 可导出（Apple Distribution 签名、`beta-reports-active=true`），**上传暂缓** |
+| App Store 提交/审核问题响应 | ❌ | 未开始 |
+
+### 尚未完成项（汇总）
+
+- **Share Extension**（系统分享面板把外部内容发进 pi 会话）；现状只有向外 ShareLink。
+- **APNs 推送**（服务端 `/devices/push` + 客户端注册/通知分类/静默推送唤醒）。
+- **Sparkle 自动更新**与公证 DMG。
+- **macOS 多窗口 / 侧栏 / 完整菜单快捷键 / 窗口恢复**。
+- **Live Activities / 灵动岛 / Widgets**。
+- **无障碍**全量审查（VoiceOver 标签与动作、Dynamic Type 边界、对比度、键盘导航）。
+- **真机细节验证**：中文 IME 组合输入、键盘避让、相册 HEIC 压缩上传、触觉、弱网/蜂窝切换、长会话压测、iPad/小屏。
+- **TestFlight 上传暂缓**（IPA 已导出，缺 App Store Connect 凭据/App Store Connect API key）。
+- **压测、CI、独立 OpenAPI/JSON Schema、幂等键、诊断页**（见上表 ⚠️ 项）。
+- **后台刷新真机验证**：`BGAppRefreshTask` 已在本轮实现（未跑真机调度验证）。
 
 ## 一、前置结论与边界
 
