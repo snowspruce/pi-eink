@@ -1,0 +1,68 @@
+# Native client machine gates (G0–G4)
+
+> 规则：**先有可执行门禁（红），再写/改功能（绿）**。任何“已完成 / 已通过 / 可用”的结论
+> 必须来自本文件定义的命令与机器断言；coding agent 的口头总结、模型读截图、一次性 curl
+> 只能作为线索，不能作为验收证据。真实手感/IME/签名/无障碍/商店等机器不可证部分单独列为
+> **G5 人工门禁**，不得声称机器证明。
+
+## 门禁矩阵
+
+| Gate | 检查 | 命令 | 阈值/断言 | 产物 |
+|---|---|---|---|---|
+| G0 | 现有 Web/e-ink 回归 + 静态检查 + Swift 包单测 + iOS/macOS 编译 | `scripts/native_gate.sh` 内 G0 段 | viewer `unittest discover` 全过；`ruff check viewer/` 无错；`client/PiKit swift test` 全过；两个 `xcodebuild build` 输出 `BUILD SUCCEEDED` | `$LOGDIR/g0_*.log` |
+| G1 | 真实 `viewer/server.py` 子进程 + 确定性 fake bridge/JSONL 的黑盒 API 契约 | `python3 scripts/gates/g1_api_e2e.py --state-file <state>`（由 gate 脚本启动 `scripts/native_fixture.py`） | 152 项断言全过：401/pair/`devices.json` 0600、projects/sessions、snapshot 类型/schema、图片字节、分页、suggest/history/queue/bglog、SSE snapshot→update→id 递增→`Last-Event-ID` 重连、ask/approval/queue/bg 卡片、动作表单精确到达 fake bridge、文本/图片发送、400/413 错误 | `g1_api_e2e.log` |
+| G2 | PiKit 跨进程集成（真实 HTTP + SSE，不用 `URLProtocol` mock） | gate 脚本注入 `PIKIT_E2E_*` 后 `cd client/PiKit && swift test` | `APIClientIntegrationTests` 全部真实往返通过（health/me/projects/sessions/snapshot/messages/imageData/events 增量/重连/sendMessage/action/queue/suggest/history）；普通无 env 的 `swift test` 仍全绿（集成测试 skip） | `g2_pikit_integration.log` |
+| G3 | iOS Simulator XCUITest 端到端（真实 viewer+fake bridge） | `xcodebuild test ... -only-testing:PiAppUITests` | 配对态启动 → Home 项目 `demo` → 会话列表 → Session `HelloNativeE2E` 可见 → 控制面追加消息后 UI 出现 `SSE_UPDATE_MARKER` → 输入发送后 fake bridge 收到 `say` 且 UI 出现消息 → approval 点击后 bridge 收到 `approve` → ask 选 Option A 提交后 bridge 收到 `answer`（`answers` 解析断言） | `g3_ui.log` + xcresult |
+| G4 | 生产反向隧道/TLS 门禁 | `python3 scripts/gates/g4_tunnel.py` | 公网 `/api/v1/health`、`/healthz`、`/api/v1/me`、projects、sessions、snapshot schema、SSE 首帧（Content-Type + snapshot + id）全部断言通过；token 不落日志 | `g4_tunnel.log` |
+| G5 | 人工门禁（不声称机器证明） | 真机清单 | 中文 IME/键盘/旋转/长会话滚动/相册选图/触觉/弱网切换/真机签名与 TestFlight/无障碍/安全审查/商店审核 | 人工记录+录屏 |
+
+## 确定性 fixture（G1–G3 共用）
+
+`scripts/native_fixture.py` 启动一个**真实 viewer 子进程**（临时 `HOME`、临时
+`EINK_PROJECT_ROOTS`、固定 master token `a*32`、固定 session id
+`01a20000-0000-7000-8000-000000000001`、固定端口 viewer `127.0.0.1:8137` /
+bridge+control `127.0.0.1:8138`），并启动 fake bridge 模拟 `/state`、`/queue`、
+`/suggest`、`/bglog`、`/act/*`。它不触碰真实 `~/.pi/eink`、真实 session 或线上 viewer。
+
+控制面（仅 fixture 端口）：
+- `POST /__control/reset` 清空 actions/状态，重写 baseline session JSONL
+- `GET /__control/actions` 读取并清空 fake bridge 收到的动作（`{action, fields, raw}`）
+- `POST /__control/append {"role","text"}` 往 session JSONL 追加消息（触发 SSE update）
+- `POST /__control/set {"idle","ask","queue","approval","bg",...}` 修改 runtime/cards
+
+## 运行
+
+```bash
+# 全部 G0–G4（默认包含公网 G4；需要本机可访问 eink.blueberry.cafe）
+scripts/native_gate.sh
+# 日志在 /tmp/pi-native-gate-logs/<timestamp>/
+```
+
+## 突变验证（证明门禁真的会红）
+
+`scripts/gates/mutate_check.py` 依次做故障注入并断言对应门禁退出码非 0，随后原样恢复文件：
+- G1：破坏 `viewer/api.py` 的 snapshot `cursor` 字段 → G1 必红
+- G2：破坏 `client/PiKit` 的 snapshot 请求路径 → G2 必红
+- G3：破坏 App 的 approval 按钮 identifier / action 调用 → G3 必红
+- G4：用错误 token 跑 G4 → G4 必红
+
+结果记录在本文件「执行记录」一节（每次门禁变更重新跑）。
+
+## 当前状态（执行记录）
+
+执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-182230`）：
+
+| Gate | 实际结果 | 证据 |
+|---|---|---|
+| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 62 tests, 0 failures`（另 12 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
+| G1 | PASS | `G1 OK: 152/152 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401） |
+| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 74 tests, with 0 failures`（12 条真实 HTTP/SSE 集成测试执行，不 skip） |
+| G3 | PASS | `NativeE2ETests` passed（真实 viewer + fake bridge；Home→项目→会话→SSE 追加→输入发送→approval→ask 全流程，约 25s） |
+| G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
+| 突变检查 | PASS | `python3 scripts/gates/mutate_check.py`：G1（api cursor 改类型）exit=1；G2（PiKit snapshot 路径改坏）exit=1；G3（approval.approve identifier 改坏）exit=65；G4（错误 Bearer token）exit=1；全部自动还原，文件字节一致；`MUTATION CHECK OK` |
+
+### 尚未纳入机器门禁（G5 人工 / 后续）
+- 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。
+- macOS 桌面行为（侧栏/多窗口/MenuBarExtra/Sparkle）、APNs 推送/Live Activities/Widgets/Share（功能尚未实现）。
+- 无障碍 VoiceOver/Dynamic Type 全量审查、弱网/蜂窝切换、安全审查、App Store 审核。
+- 新增功能必须先向 G1–G4 或 G5 清单补失败断言（红），实现后再转绿；任何 PR/提交前跑 `scripts/native_gate.sh`（并记录日志路径）。

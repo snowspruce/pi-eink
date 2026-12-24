@@ -108,6 +108,7 @@ struct HomeView: View {
                                 liveText: settings.t("home.live")
                             )
                         }
+                        .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
                     }
                 }
             }
@@ -201,6 +202,7 @@ struct ProjectSessionsView: View {
                             NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
                                 SessionRow(session: session, settings: settings)
                             }
+                            .accessibilityIdentifier("session.\(session.id)")
                         }
                     } header: {
                         Text("\(settings.t("project.title")) · \(sessions.count)")

@@ -22,6 +22,7 @@
 		380E2B6BDC525E5E20795363 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23141DCDF2CA9D03308A3C98 /* ComposerView.swift */; };
 		3966ADB939727352080DEDED /* HomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170B78EE13A6CA5203F14554 /* HomeViewModel.swift */; };
 		3B976D96A0D7BFCDF2CF2485 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = F7F455EDCBD8DCD393178014 /* PiKit */; };
+		3E59F5203FB255637CB47C97 /* NativeE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07BD4DF0DFF97C29413DCF15 /* NativeE2ETests.swift */; };
 		40BE8482B8B3A2CED6760047 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1D5DDE03E3972B942BCC975D /* PiKit */; };
 		41134C2D974230AF2C0A41E0 /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC3EE495771B9F039448D51 /* Toast.swift */; };
 		4B61E723FD52578F8C209F5F /* FullscreenImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF295085C94A361266716586 /* FullscreenImageView.swift */; };
@@ -59,10 +60,22 @@
 		F2136345ECB0BD36A54E3E23 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		0E9EC48F0A2E0329FB8BB0E1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DFF80F1251013FDE90E026CF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 155CC860C1F07D71C3E24CDF;
+			remoteInfo = "PiApp-iOS";
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		066F0A1530F0FFFDA41F6171 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		07BD4DF0DFF97C29413DCF15 /* NativeE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeE2ETests.swift; sourceTree = "<group>"; };
 		1509F4777C475529CDC0DC3B /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
 		170B78EE13A6CA5203F14554 /* HomeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewModel.swift; sourceTree = "<group>"; };
+		1E3C94EC49193AD9DA1E5D28 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		23141DCDF2CA9D03308A3C98 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		258DF7E280C23190D8CCE3D1 /* PiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiApp.swift; sourceTree = "<group>"; };
 		3992DE073463D3F725C2C11F /* AppFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFormatting.swift; sourceTree = "<group>"; };
@@ -85,6 +98,7 @@
 		B63CE64D11C26553444558F3 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		C136D72BFB09583DA25BBC3D /* PiApp-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "PiApp-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C615A48D3FF396BD5FF82B31 /* PiKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PiKit; path = PiKit; sourceTree = SOURCE_ROOT; };
+		C6B3760808D10594FD2D0CCA /* PiAppUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PiAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DEC3EE495771B9F039448D51 /* Toast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Toast.swift; sourceTree = "<group>"; };
 		DF295085C94A361266716586 /* FullscreenImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullscreenImageView.swift; sourceTree = "<group>"; };
 		F897E9D76CCE46C629284041 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
@@ -124,6 +138,7 @@
 				555CE699229BEC33098C380B /* iOS */,
 				0EFA0E2E782DDC3691D39A89 /* macOS */,
 				5C90B2084E1B84BB49FE1CAB /* Shared */,
+				F00510DB7798CFDC4B485574 /* UITests */,
 			);
 			path = Apps;
 			sourceTree = "<group>";
@@ -188,8 +203,18 @@
 			children = (
 				4AE0632B4D23715A74DFB38D /* PiApp-iOS.app */,
 				C136D72BFB09583DA25BBC3D /* PiApp-macOS.app */,
+				C6B3760808D10594FD2D0CCA /* PiAppUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		F00510DB7798CFDC4B485574 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				1E3C94EC49193AD9DA1E5D28 /* Info.plist */,
+				07BD4DF0DFF97C29413DCF15 /* NativeE2ETests.swift */,
+			);
+			path = UITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -214,6 +239,24 @@
 			productName = "PiApp-iOS";
 			productReference = 4AE0632B4D23715A74DFB38D /* PiApp-iOS.app */;
 			productType = "com.apple.product-type.application";
+		};
+		2DE0ACCB539B165D9513C28F /* PiAppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F44B8BAD9D8B0B899DB16042 /* Build configuration list for PBXNativeTarget "PiAppUITests" */;
+			buildPhases = (
+				CD3C20F83EFFB678C8790455 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				85089D89EF8E635B9ED93E7A /* PBXTargetDependency */,
+			);
+			name = PiAppUITests;
+			packageProductDependencies = (
+			);
+			productName = PiAppUITests;
+			productReference = C6B3760808D10594FD2D0CCA /* PiAppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 		56A0BE81B310731C1F471069 /* PiApp-macOS */ = {
 			isa = PBXNativeTarget;
@@ -248,6 +291,9 @@
 						DevelopmentTeam = MT6W7TB9G7;
 						ProvisioningStyle = Automatic;
 					};
+					2DE0ACCB539B165D9513C28F = {
+						TestTargetID = 155CC860C1F07D71C3E24CDF;
+					};
 					56A0BE81B310731C1F471069 = {
 						DevelopmentTeam = MT6W7TB9G7;
 						ProvisioningStyle = Automatic;
@@ -272,6 +318,7 @@
 			projectRoot = "";
 			targets = (
 				155CC860C1F07D71C3E24CDF /* PiApp-iOS */,
+				2DE0ACCB539B165D9513C28F /* PiAppUITests */,
 				56A0BE81B310731C1F471069 /* PiApp-macOS */,
 			);
 		};
@@ -357,9 +404,44 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CD3C20F83EFFB678C8790455 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3E59F5203FB255637CB47C97 /* NativeE2ETests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		85089D89EF8E635B9ED93E7A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 155CC860C1F07D71C3E24CDF /* PiApp-iOS */;
+			targetProxy = 0E9EC48F0A2E0329FB8BB0E1 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		6ED5092A41C2AA98E0DF727B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/UITests/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wangke.pi.app.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = "PiApp-iOS";
+			};
+			name = Debug;
+		};
 		873C0629F560FC2AE243E363 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -577,6 +659,25 @@
 			};
 			name = Debug;
 		};
+		DC3F2028A1FE29D1CC37FA53 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/UITests/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wangke.pi.app.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = "PiApp-iOS";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -603,6 +704,15 @@
 			buildConfigurations = (
 				B4DDB84FEC032E689E417385 /* Debug */,
 				873C0629F560FC2AE243E363 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F44B8BAD9D8B0B899DB16042 /* Build configuration list for PBXNativeTarget "PiAppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6ED5092A41C2AA98E0DF727B /* Debug */,
+				DC3F2028A1FE29D1CC37FA53 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

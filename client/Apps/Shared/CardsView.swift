@@ -192,6 +192,7 @@ struct ApprovalCardView: View {
                 .tint(.green)
                 .disabled(isBusy)
                 .accessibilityLabel(settings.t("approval.approve"))
+                .accessibilityIdentifier("approval.approve")
 
                 Button(action: onDeny) {
                     Label(settings.t("approval.deny"), systemImage: "xmark.circle.fill")
@@ -202,6 +203,7 @@ struct ApprovalCardView: View {
                 .tint(.red)
                 .disabled(isBusy)
                 .accessibilityLabel(settings.t("approval.deny"))
+                .accessibilityIdentifier("approval.deny")
             }
         }
         .padding(12)
@@ -246,6 +248,7 @@ struct AskCardView: View {
 
             ForEach(Array(card.questions.enumerated()), id: \.offset) { item in
                 AskQuestionView(
+                    questionIndex: item.offset,
                     question: item.element,
                     selectedSingle: Binding(
                         get: { singleSelections[item.offset] },
@@ -286,6 +289,7 @@ struct AskCardView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(isBusy)
                 .accessibilityLabel(settings.t("ask.submit"))
+                .accessibilityIdentifier("ask.submit")
 
                 Button(action: onCancel) {
                     Text(settings.t("ask.cancel"))
@@ -295,6 +299,7 @@ struct AskCardView: View {
                 .buttonStyle(.bordered)
                 .disabled(isBusy)
                 .accessibilityLabel(settings.t("ask.cancel"))
+                .accessibilityIdentifier("ask.cancel")
             }
         }
         .padding(12)
@@ -346,6 +351,7 @@ struct AskCardView: View {
 }
 
 struct AskQuestionView: View {
+    let questionIndex: Int
     let question: AskQuestion
     @Binding var selectedSingle: Int?
     @Binding var selectedMulti: Set<Int>
@@ -383,6 +389,7 @@ struct AskQuestionView: View {
                     .frame(minHeight: 44)
                     .background(Color.piElevated)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityIdentifier("ask.text.\(questionIndex)")
             }
         }
         .padding(10)
@@ -421,6 +428,7 @@ struct AskQuestionView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)
+        .accessibilityIdentifier("ask.option.\(questionIndex).\(optionIndex)")
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 

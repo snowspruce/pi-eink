@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""G1: black-box API contract test against a real viewer process + fake bridge.
+
+Starts nothing itself: `scripts/native_fixture.py` must be running and its state file
+passed via `--state-file`. Every assertion is a machine check; failures exit non-zero.
+"""
+
+import argparse
+import http.client
+import json
+import os
+import stat
+import sys
+import urllib.parse
+from pathlib import Path
+
+PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+           "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+CHECKS = []
+
+
+def check(name, condition, detail=""):
+    CHECKS.append((name, bool(condition), detail))
+    mark = "PASS" if condition else "FAIL"
+    print("[%s] %s%s" % (mark, name, (" — " + str(detail)) if detail and not condition else ""))
+    if not condition:
+        raise AssertionError("%s: %s" % (name, detail))
+
+
+def request(base_url, path, method="GET", token=None, body=None, headers=None, timeout=8):
+    u = urllib.parse.urlsplit(base_url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
+    hdrs = {"User-Agent": "NativeGate/1.0"}
+    if token is not None:
+        hdrs["Authorization"] = "Bearer " + token
+    payload = None
+    if body is not None:
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+    if headers:
+        hdrs.update(headers)
+    conn.request(method, path, body=payload, headers=hdrs)
+    res = conn.getresponse()
+    raw = res.read()
+    out_headers = {k.lower(): v for k, v in res.getheaders()}
+    status = res.status
+    conn.close()
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except Exception:
+        parsed = None
+    return status, out_headers, raw, parsed
+
+
+def control(control_url, path, method="GET", body=None):
+    status, _h, _raw, parsed = request(control_url, path, method=method, body=body)
+    if status != 200:
+        raise AssertionError("control %s -> %s" % (path, status))
+    return parsed
+
+
+def validate_snapshot(snap, sid):
+    check("snapshot is object", isinstance(snap, dict))
+    for key in ("session", "messages", "runtime", "cards", "cursor"):
+        check("snapshot has %s" % key, key in snap)
+    session = snap["session"]
+    for key, typ in (("id", str), ("cwd", str), ("project", str), ("title", str),
+                     ("live", bool), ("busy", bool), ("activity", str), ("model", str),
+                     ("thinking", str), ("queued", int), ("pending", bool), ("caps", str)):
+        check("session.%s type %s" % (key, typ.__name__), isinstance(session.get(key), typ),
+              repr(session.get(key)))
+    check("session.id matches", session["id"] == sid)
+    check("session.context is object", isinstance(session.get("context"), dict))
+    check("session.usage is object", isinstance(session.get("usage"), dict))
+    check("messages is list", isinstance(snap["messages"], list))
+    for msg in snap["messages"]:
+        for key in ("id", "role", "blocks"):
+            check("message has %s" % key, key in msg)
+        check("message.role str", isinstance(msg["role"], str))
+        check("message.blocks list", isinstance(msg["blocks"], list))
+    runtime = snap["runtime"]
+    check("runtime.busy bool", isinstance(runtime.get("busy"), bool))
+    check("runtime.seq int", isinstance(runtime.get("seq"), int))
+    cards = snap["cards"]
+    for key in ("ask", "approval", "queue", "todos", "bg", "workflows", "subagents"):
+        check("cards.%s present" % key, key in cards)
+    check("cursor string", isinstance(snap["cursor"], str) and snap["cursor"].isdigit())
+
+
+def read_sse_event(resp, timeout_lines=400):
+    event = None
+    ident = None
+    data_lines = []
+    for _ in range(timeout_lines):
+        line = resp.readline()
+        if not line:
+            break
+        text = line.decode("utf-8", "replace").rstrip("\r\n")
+        if text == "":
+            if data_lines or event:
+                try:
+                    parsed = json.loads("\n".join(data_lines))
+                except Exception:
+                    parsed = None
+                return {"event": event, "id": ident, "data": parsed}
+            continue
+        if text.startswith(":"):
+            continue
+        if text.startswith("event:"):
+            event = text[6:].strip()
+        elif text.startswith("id:"):
+            ident = text[3:].strip()
+        elif text.startswith("data:"):
+            data_lines.append(text[5:].lstrip())
+    return None
+
+
+def open_sse(base_url, path, token, last_event_id=None, timeout=8):
+    u = urllib.parse.urlsplit(base_url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
+    headers = {"Authorization": "Bearer " + token, "Accept": "text/event-stream"}
+    if last_event_id:
+        headers["Last-Event-ID"] = str(last_event_id)
+    conn.request("GET", path, headers=headers)
+    res = conn.getresponse()
+    return conn, res
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--state-file", default="/tmp/pi-native-gate-state.json")
+    args = parser.parse_args()
+    state = json.loads(Path(args.state_file).read_text())
+    base = state["baseURL"]
+    control_url = state["bridgeURL"]
+    token = state["token"]
+    sid = state["sessionId"]
+    project = state["projectDir"]
+    workdir = Path(state["workdir"])
+
+    control(control_url, "/__control/reset", "POST", {})
+
+    # --- health / auth
+    status, _h, raw, data = request(base, "/api/v1/health")
+    check("health 200", status == 200)
+    check("health json", data == {"ok": True, "version": "1"}, data)
+    status, _h, _raw, data = request(base, "/api/v1/me")
+    check("me without bearer is 401", status == 401 and data == {"error": "unauthorized"},
+          (status, data))
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/snapshot" % sid, token="bad")
+    check("bad bearer is 401", status == 401)
+
+    # --- pair + me
+    status, _h, _raw, data = request(base, "/api/v1/pair", "POST",
+                                     body={"token": "wrong", "name": "gate"})
+    check("pair wrong token 403", status == 403 and data == {"error": "invalid_token"})
+    status, _h, _raw, pair = request(base, "/api/v1/pair", "POST",
+                                     body={"token": token, "name": "gate-phone"})
+    check("pair ok", status == 200 and pair.get("deviceToken") and pair.get("deviceId"), pair)
+    device = pair["deviceToken"]
+    status, _h, _raw, me = request(base, "/api/v1/me", token=device)
+    check("me via device token", status == 200 and me.get("name") == "gate-phone"
+          and me.get("caps") == "full" and me.get("version") == "1", me)
+    devices_path = workdir / ".pi" / "eink" / "devices.json"
+    check("devices.json written", devices_path.exists())
+    mode = stat.S_IMODE(devices_path.stat().st_mode)
+    check("devices.json mode 0600", mode == 0o600, oct(mode))
+
+    # --- projects / sessions
+    status, _h, _raw, projects = request(base, "/api/v1/projects", token=device)
+    check("projects 200", status == 200 and isinstance(projects.get("projects"), list))
+    demo = [p for p in projects["projects"] if p.get("path") == project]
+    check("projects contains demo live", len(demo) == 1 and demo[0].get("live") is True
+          and demo[0].get("sessionId") == sid, projects)
+    status, _h, _raw, sessions = request(
+        base, "/api/v1/sessions?project=" + urllib.parse.quote(project, safe=""), token=device)
+    rows = sessions.get("sessions", [])
+    hit = [s for s in rows if s.get("id") == sid]
+    check("sessions lists fixture", len(hit) == 1 and hit[0].get("live") is True
+          and hit[0].get("title") == "Native E2E Session", rows)
+
+    # --- snapshot contract
+    status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
+                                     token=device)
+    check("snapshot 200", status == 200)
+    validate_snapshot(snap, sid)
+    roles = [m["role"] for m in snap["messages"]]
+    check("snapshot roles", roles == ["user", "assistant", "tool"], roles)
+    assistant = [m for m in snap["messages"] if m["role"] == "assistant"][0]
+    kinds = [b.get("type") for b in assistant["blocks"]]
+    check("assistant blocks include thinking/tool_call/text/image",
+          {"thinking", "tool_call", "text", "image"}.issubset(set(kinds)), kinds)
+    text_blocks = [b.get("text", "") for b in assistant["blocks"] if b.get("type") == "text"]
+    check("assistant text marker", any("HelloNativeE2E" in t for t in text_blocks), text_blocks)
+    image_block = [b for b in assistant["blocks"] if b.get("type") == "image"][0]
+    image_url = image_block.get("url", "")
+    check("image url route", image_url.startswith(
+        "/api/v1/sessions/%s/images/m2/" % sid), image_url)
+
+    # --- image bytes
+    status, headers, raw, _data = request(base, image_url, token=device)
+    check("image 200 png", status == 200 and headers.get("content-type") == "image/png"
+          and raw.startswith(b"\x89PNG"), (status, headers))
+    status, _h, _raw, _data = request(base, image_url)
+    check("image requires auth", status == 401)
+
+    # --- messages pagination
+    status, _h, _raw, page = request(base, "/api/v1/sessions/%s/messages?limit=2" % sid,
+                                     token=device)
+    ids = [m["id"] for m in page.get("messages", [])]
+    check("messages tail page", status == 200 and ids == ["m2", "m3"]
+          and page.get("nextBefore") == "m2" and page.get("total") == 3, page)
+    status, _h, _raw, page2 = request(
+        base, "/api/v1/sessions/%s/messages?limit=2&before=m2" % sid, token=device)
+    check("messages older page", status == 200
+          and [m["id"] for m in page2.get("messages", [])] == ["m1"]
+          and page2.get("nextBefore") is None, page2)
+
+    # --- suggest / history
+    status, _h, _raw, sug = request(base, "/api/v1/sessions/%s/suggest?q=/mo" % sid,
+                                    token=device)
+    check("suggest proxy", status == 200
+          and any(i.get("text") == "/model" for i in sug.get("items", [])), sug)
+    status, _h, _raw, hist = request(base, "/api/v1/sessions/%s/history" % sid, token=device)
+    check("history proxy", status == 200 and isinstance(hist.get("items"), list)
+          and any("Native E2E Session" in str(x) for x in hist["items"]), hist)
+    status, _h, _raw, queue = request(base, "/api/v1/sessions/%s/queue" % sid, token=device)
+    check("queue proxy", status == 200 and isinstance(queue.get("items"), list), queue)
+    status, _h, _raw, bglog = request(base, "/api/v1/sessions/%s/bglog?id=bg-1" % sid,
+                                      token=device)
+    check("bglog proxy", status == 200 and bglog.get("text") == "fixture bg log", bglog)
+
+    # --- SSE snapshot -> append -> update, then reconnect
+    conn, res = open_sse(base, "/api/v1/sessions/%s/events?limit=50" % sid, device)
+    check("SSE 200 content-type", res.status == 200
+          and res.getheader("Content-Type", "").startswith("text/event-stream"),
+          (res.status, res.getheader("Content-Type")))
+    first = read_sse_event(res)
+    check("SSE first snapshot event", first and first["event"] == "snapshot"
+          and isinstance(first["data"], dict) and first["id"], first)
+    validate_snapshot(first["data"], sid)
+    snap_seq = int(first["id"])
+    control(control_url, "/__control/append", "POST",
+            {"role": "assistant", "text": "SSE_UPDATE_MARKER"})
+    update = None
+    for _ in range(12):
+        evt = read_sse_event(res)
+        if evt and evt["event"] == "update":
+            update = evt
+            break
+        if evt and evt["event"] == "snapshot":
+            continue
+    check("SSE update after append", update is not None)
+    check("SSE update id increased", int(update["id"]) > snap_seq,
+          (snap_seq, update.get("id")))
+    texts = [b.get("text", "") for m in update["data"]["messages"]
+             for b in m.get("blocks", []) if b.get("type") == "text"]
+    check("SSE update contains marker", any("SSE_UPDATE_MARKER" in t for t in texts))
+    conn.close()
+    update_id = update["id"]
+    conn2, res2 = open_sse(base, "/api/v1/sessions/%s/events?limit=50" % sid, device,
+                          last_event_id=update_id)
+    reconnect = read_sse_event(res2)
+    check("SSE reconnect snapshot", reconnect and reconnect["event"] == "snapshot"
+          and int(reconnect["id"]) >= int(update_id), reconnect)
+    # marker message should be present in reconnected snapshot
+    rtexts = [b.get("text", "") for m in reconnect["data"]["messages"]
+              for b in m.get("blocks", []) if b.get("type") == "text"]
+    check("SSE reconnect snapshot has marker", any("SSE_UPDATE_MARKER" in t for t in rtexts))
+    conn2.close()
+
+    # --- cards reflect bridge state
+    control(control_url, "/__control/reset", "POST", {})
+    control(control_url, "/__control/set", "POST", {
+        "idle": False,
+        "ask": [{"toolCallId": "ask-1", "at": 1700000000000, "questions": [{
+            "question": "Pick one", "header": "Q", "multiSelect": False,
+            "options": [{"label": "Option A", "description": "first"}]}]}],
+        "queue": [{"i": 1, "text": "queued item", "at": 1700000000000}],
+        "approval": {"command": "rm -rf /tmp/e2e", "reason": "gate test"},
+        "bg": [{"id": "bg-1", "name": "sleep 30", "status": "running",
+                "startTime": 1700000000000, "isAgent": False}],
+    })
+    status, _h, _raw, snap2 = request(base, "/api/v1/sessions/%s/snapshot" % sid, token=device)
+    check("busy snapshot", status == 200 and snap2["session"]["busy"] is True)
+    cards = snap2["cards"]
+    check("ask card", len(cards["ask"]) == 1 and cards["ask"][0]["toolCallId"] == "ask-1",
+          cards["ask"])
+    check("approval card", isinstance(cards["approval"], dict)
+          and cards["approval"].get("command") == "rm -rf /tmp/e2e", cards["approval"])
+    check("queue card", len(cards["queue"]) == 1 and cards["queue"][0]["text"] == "queued item",
+          cards["queue"])
+    check("bg card", len(cards["bg"]) == 1 and cards["bg"][0]["id"] == "bg-1", cards["bg"])
+
+    # --- actions exact payloads
+    control(control_url, "/__control/reset", "POST", {})
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/stop" % sid,
+                                     "POST", token=device)
+    check("action stop", status == 200 and data.get("ok") is True, data)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw stop", len(actions) == 1 and actions[0]["action"] == "stop", actions)
+
+    answer_body = {"toolCallId": "ask-1", "cancel": False, "answers": [
+        {"questionIndex": 0, "optionIndexes": [1], "text": "custom"}]}
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/answer" % sid,
+                                     "POST", token=device, body=answer_body)
+    check("action answer", status == 200 and data.get("ok") is True, data)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw answer", len(actions) == 1 and actions[0]["action"] == "answer", actions)
+    fields = actions[0]["fields"]
+    check("answer fields id/cancel", fields.get("id") == "ask-1" and fields.get("cancel") == "0",
+          fields)
+    check("answer fields answers", json.loads(fields.get("answers", "[]")) == answer_body["answers"],
+          fields.get("answers"))
+
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/bgkill" % sid, "POST",
+                                     token=device, body={"id": "bg-1"})
+    check("action bgkill", status == 200 and data.get("ok") is True)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw bgkill", actions and actions[0]["action"] == "bgkill"
+          and actions[0]["fields"].get("id") == "bg-1", actions)
+
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/qadd" % sid, "POST",
+                                     token=device, body={"text": "queued text"})
+    check("action qadd", status == 200 and data.get("ok") is True)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw qadd", actions and actions[0]["action"] == "qadd"
+          and actions[0]["fields"].get("text") == "queued text", actions)
+    st = control(control_url, "/__control/state")
+    check("qadd mutated fixture queue", st["queue"] and st["queue"][0]["text"] == "queued text", st)
+
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/unknown" % sid, "POST",
+                                     token=device)
+    check("unknown action 404", status == 404 and data and data.get("ok") is False, (status, data))
+
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/qdel" % sid, "POST",
+                                     token=device, body={"i": 1})
+    check("action qdel", status == 200 and data.get("ok") is True)
+    control(control_url, "/__control/actions")
+
+    # --- message sending + validation
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
+                                     token=device, body={"text": "from-gate-api"})
+    check("post message text", status == 200 and data.get("ok") is True, data)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw say text", len(actions) == 1 and actions[0]["action"] == "say"
+          and actions[0]["fields"].get("text") == "from-gate-api", actions)
+    status, _h, _raw, snap3 = request(base, "/api/v1/sessions/%s/snapshot" % sid, token=device)
+    texts = [b.get("text", "") for m in snap3["messages"] for b in m.get("blocks", [])
+             if b.get("type") == "text"]
+    check("sent message appears in snapshot", any("from-gate-api" in t for t in texts), texts)
+
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
+                                     token=device,
+                                     body={"text": "img", "image": PNG_B64, "mime": "image/png"})
+    check("post message image", status == 200 and data.get("ok") is True, data)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw say image/mime", actions and actions[0]["fields"].get("image") == PNG_B64
+          and actions[0]["fields"].get("mime") == "image/png", actions)
+
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
+                                     token=device, body={"text": "bad", "image": PNG_B64,
+                                                         "mime": "application/pdf"})
+    check("bad image mime 400", status == 400 and data and data.get("ok") is False)
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
+                                     token=device, body={"text": ""})
+    check("empty message 400", status == 400)
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
+                                     token=device, body={"text": "big", "image": "A" * 1_400_000,
+                                                         "mime": "image/png"})
+    check("oversized image 413", status == 413 and data and data.get("ok") is False,
+          (status, data))
+
+    passed = sum(1 for _n, ok, _d in CHECKS if ok)
+    print("G1 OK: %d/%d checks passed" % (passed, len(CHECKS)))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except AssertionError as err:
+        print("G1 FAILED: %s" % err, file=sys.stderr)
+        sys.exit(1)

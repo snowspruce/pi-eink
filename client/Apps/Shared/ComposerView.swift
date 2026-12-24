@@ -157,6 +157,7 @@ struct ComposerView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .frame(height: editorHeight)
+                .accessibilityIdentifier("composer.editor")
         }
         .background(Color.piSurface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -187,6 +188,7 @@ struct ComposerView: View {
         .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.45))
         .disabled(!canSend || vm.sending)
         .accessibilityLabel(sessionWillQueue ? settings.t("composer.sendQueued") : settings.t("composer.send"))
+        .accessibilityIdentifier("composer.send")
     }
 
     private var suggestionList: some View {

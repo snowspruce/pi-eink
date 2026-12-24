@@ -81,6 +81,26 @@ final class AppModel: ObservableObject {
         cache: SessionCache? = nil
     ) {
         self.settings = settings
+        let env = ProcessInfo.processInfo.environment
+        let e2eBase = (env["PI_E2E_BASE_URL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let e2eToken = (env["PI_E2E_TOKEN"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !e2eBase.isEmpty, !e2eToken.isEmpty, let e2eURL = AppModel.normalizeServerURL(e2eBase) {
+            let resolvedTokenStore: TokenStore = tokenStore ?? MemoryTokenStore(token: e2eToken)
+            let e2eCache = cache ?? SessionCache(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("pi-e2e-cache-\(UUID().uuidString)", isDirectory: true)
+            )
+            self.tokenStore = resolvedTokenStore
+            self.configStore = configStore ?? ServerConfigStore.defaultStore()
+            self.cache = e2eCache
+            self.serverURL = e2eURL
+            self.lastServerString = e2eURL.absoluteString
+            self.deviceName = AppModel.defaultDeviceName
+            self.deviceId = "e2e"
+            self.isPaired = true
+            self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore)
+            return
+        }
         let resolvedTokenStore = tokenStore ?? ResilientTokenStore()
         let resolvedConfigStore = configStore ?? ServerConfigStore.defaultStore()
         let resolvedCache = cache ?? SessionCache()

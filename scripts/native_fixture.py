@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""Deterministic fixture for the native-client machine gates (G1/G2/G3).
+
+Starts a real viewer subprocess (`viewer/server.py`) with a temp HOME, a golden
+session JSONL and a fake pi bridge that records every action and exposes
+`/__control/*` endpoints for gate scripts. Nothing here talks to the real pi
+session or the production viewer files.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VIEWER = ROOT / "viewer" / "server.py"
+
+TOKEN = "a" * 32
+SID = "01a20000-0000-7000-8000-000000000001"
+PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+           "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+BASE_ROWS = [
+    {"type": "session", "id": SID, "cwd": "PLACEHOLDER"},
+    {"type": "message", "id": "m1", "timestamp": 1700000001000,
+     "message": {"role": "user", "content": [{"type": "text", "text": "Native E2E Session"}]}},
+    {"type": "message", "id": "m2", "timestamp": 1700000002000,
+     "message": {"role": "assistant", "content": [
+         {"type": "thinking", "thinking": "fixture thinking"},
+         {"type": "toolCall", "name": "bash", "arguments": {"command": "ls"}},
+         {"type": "text", "text": "HelloNativeE2E\n\n```python\nprint(1)\n```"},
+         {"type": "image", "data": PNG_B64, "mimeType": "image/png"},
+     ]}},
+    {"type": "message", "id": "m3", "timestamp": 1700000003000,
+     "message": {"role": "toolResult", "toolName": "bash", "isError": False,
+                 "content": [{"type": "text", "text": "tool output"}]}},
+]
+
+
+class Fixture:
+    def __init__(self, viewer_port: int, bridge_port: int, workdir: Path):
+        self.viewer_port = viewer_port
+        self.bridge_port = bridge_port
+        self.home = workdir
+        self.project_dir = workdir / "projects" / "demo"
+        self.project_dir.mkdir(parents=True, exist_ok=True)
+        self.eink_dir = workdir / ".pi" / "eink"
+        self.eink_dir.mkdir(parents=True, exist_ok=True)
+        self.session_path = (workdir / ".pi" / "agent" / "sessions" / "--native-gate--"
+                             / (SID + ".jsonl"))
+        self.session_path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.Lock()
+        self.actions = []
+        self.queue = []
+        self.pending = None
+        self.state = self.baseline_state()
+        self.viewer_proc = None
+        self.httpd = None
+        self.thread = None
+        self._reset_locked(first=True)
+
+    def baseline_state(self):
+        return {
+            "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
+            "spawn": True, "image": True, "armed": 0,
+            "model": "fixture/model", "thinking": "medium",
+            "context": {"tokens": 1200, "window": 100000, "percent": 1.2},
+        }
+
+    def write_bridges(self):
+        data = {SID: {
+            "port": self.bridge_port, "pid": os.getpid(), "cwd": str(self.project_dir),
+            "sessionFile": str(self.session_path),
+            "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }}
+        (self.eink_dir / "bridges.json").write_text(json.dumps(data, ensure_ascii=False))
+
+    def write_session_rows(self, rows):
+        self.session_path.write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+
+    def _reset_locked(self, first=False):
+        self.actions = []
+        self.queue = []
+        self.pending = None
+        self.state = self.baseline_state()
+        pending_file = self.eink_dir / "pending.json"
+        try:
+            pending_file.unlink()
+        except FileNotFoundError:
+            pass
+        rows = []
+        for row in BASE_ROWS:
+            copy = json.loads(json.dumps(row))
+            if copy.get("type") == "session":
+                copy["cwd"] = str(self.project_dir)
+            rows.append(copy)
+        self.write_session_rows(rows)
+        self.write_bridges()
+        if not first:
+            time.sleep(0.02)
+            os.utime(self.session_path, None)
+
+    def reset(self):
+        with self.lock:
+            self._reset_locked()
+
+    def append_message(self, role: str, text: str, message_id: str = ""):
+        with self.lock:
+            seq = len(self.actions) + int(time.time() * 1000) % 100000
+            mid = message_id or ("appended-%s" % seq)
+            row = {
+                "type": "message", "id": mid,
+                "timestamp": int(time.time() * 1000),
+                "message": {"role": role or "assistant",
+                            "content": [{"type": "text", "text": text}]},
+            }
+            with self.session_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            return mid
+
+    def set_state(self, patch: dict):
+        with self.lock:
+            for key in ("idle", "pending", "queued", "model", "thinking", "spawn", "image",
+                        "armed", "context"):
+                if key in patch:
+                    self.state[key] = patch[key]
+            if "ask" in patch:
+                self.state["ask"] = patch["ask"] if isinstance(patch["ask"], list) else []
+            if "bg" in patch:
+                self.state["bg"] = patch["bg"] if isinstance(patch["bg"], list) else []
+            if "queue" in patch:
+                self.queue = patch["queue"] if isinstance(patch["queue"], list) else []
+                self.state["queued"] = len(self.queue)
+            if "approval" in patch:
+                approval = patch["approval"]
+                pending_file = self.eink_dir / "pending.json"
+                if isinstance(approval, dict):
+                    self.pending = approval
+                    pending_file.write_text(json.dumps({
+                        "id": str(approval.get("id") or "appr-1"),
+                        "pid": os.getpid(),
+                        "command": str(approval.get("command") or ""),
+                        "reason": str(approval.get("reason") or ""),
+                        "at": int(time.time() * 1000),
+                        "timeoutMs": int(approval.get("timeoutMs") or 120000),
+                    }, ensure_ascii=False))
+                else:
+                    self.pending = None
+                    try:
+                        pending_file.unlink()
+                    except FileNotFoundError:
+                        pass
+            self.write_bridges()
+
+    def record_action(self, action: str, form: dict, raw_body: str):
+        with self.lock:
+            self.actions.append({
+                "action": action, "fields": form, "raw": raw_body,
+                "at": int(time.time() * 1000),
+            })
+
+    def pop_actions(self):
+        with self.lock:
+            out = list(self.actions)
+            self.actions = []
+            return out
+
+    def handle_bridge(self, handler: BaseHTTPRequestHandler):
+        parsed = urllib.parse.urlsplit(handler.path)
+        path = parsed.path
+        q = urllib.parse.parse_qs(parsed.query)
+        if path == "/state":
+            with self.lock:
+                body = dict(self.state)
+                body["queued"] = len(self.queue) if self.queue else body.get("queued", 0)
+            return handler_reply(handler, 200, body)
+        if path == "/queue":
+            with self.lock:
+                items = list(self.queue)
+            return handler_reply(handler, 200, {"items": items, "pending": False, "armed": False})
+        if path == "/suggest":
+            query = (q.get("q") or [""])[0]
+            items = [{"text": "/model", "desc": "fixture model command", "current": False}]
+            if query.lower().startswith("/mo"):
+                return handler_reply(handler, 200, {"items": items})
+            return handler_reply(handler, 200, {"items": []})
+        if path == "/bglog":
+            return handler_reply(handler, 200, {"ok": True, "id": (q.get("id") or [""])[0],
+                                                "text": "fixture bg log"})
+        if path.startswith("/act/"):
+            action = path[5:]
+            length = int(handler.headers.get("Content-Length") or 0)
+            raw = handler.rfile.read(length).decode("utf-8", "replace") if length else ""
+            pairs = urllib.parse.parse_qs(raw, keep_blank_values=True)
+            form = {k: (v[0] if len(v) == 1 else v) for k, v in pairs.items()}
+            self.record_action(action, form, raw)
+            if action == "say":
+                text = form.get("text", "")
+                if not text.strip():
+                    text = "[image]"
+                self.append_message("user", text)
+                return handler_reply(handler, 200, {"ok": True, "msg": "发送成功"})
+            if action == "answer":
+                return handler_reply(handler, 200, {"ok": True, "msg": "已提交选择"})
+            if action == "approve":
+                self.set_state({"approval": None})
+                return handler_reply(handler, 200, {"ok": True, "msg": "已允许"})
+            if action == "deny":
+                self.set_state({"approval": None})
+                return handler_reply(handler, 200, {"ok": True, "msg": "已拒绝"})
+            if action in ("stop", "continue", "review", "execute", "status"):
+                return handler_reply(handler, 200, {"ok": True, "msg": "已处理"})
+            if action == "qadd":
+                with self.lock:
+                    ident = max([int(i.get("i", 0)) for i in self.queue] + [0]) + 1
+                    self.queue.append({"i": ident, "text": form.get("text", ""),
+                                       "at": int(time.time() * 1000)})
+                    self.state["queued"] = len(self.queue)
+                return handler_reply(handler, 200, {"ok": True, "msg": "已排队"})
+            if action == "qdel":
+                with self.lock:
+                    ident = int(form.get("i", "0") or 0)
+                    self.queue = [i for i in self.queue if int(i.get("i", 0)) != ident]
+                    self.state["queued"] = len(self.queue)
+                return handler_reply(handler, 200, {"ok": True, "msg": "已删除"})
+            if action == "qclear":
+                with self.lock:
+                    self.queue = []
+                    self.state["queued"] = 0
+                return handler_reply(handler, 200, {"ok": True, "msg": "已清空"})
+            if action == "qrun":
+                return handler_reply(handler, 200, {"ok": True, "msg": "开始投递"})
+            if action == "qmove":
+                return handler_reply(handler, 200, {"ok": True, "msg": "已移动"})
+            if action == "qedit":
+                return handler_reply(handler, 200, {"ok": True, "msg": "已修改"})
+            if action == "bgkill":
+                return handler_reply(handler, 200, {"ok": True, "msg": "已停止"})
+            return handler_reply(handler, 404, {"ok": False, "msg": "unknown action"})
+        if path == "/__control/reset":
+            self.reset()
+            return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/actions":
+            if handler.command == "GET":
+                return handler_reply(handler, 200, {"actions": self.pop_actions()})
+            if handler.command == "DELETE":
+                self.pop_actions()
+                return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/state":
+            with self.lock:
+                return handler_reply(handler, 200, {
+                    "ok": True, "state": dict(self.state), "queue": list(self.queue),
+                    "sessionFile": str(self.session_path), "sessionId": SID,
+                })
+        if path == "/__control/append" and handler.command == "POST":
+            body = read_json(handler)
+            mid = self.append_message(str(body.get("role") or "assistant"),
+                                      str(body.get("text") or ""),
+                                      str(body.get("id") or ""))
+            return handler_reply(handler, 200, {"ok": True, "id": mid})
+        if path == "/__control/set" and handler.command == "POST":
+            body = read_json(handler)
+            self.set_state(body)
+            return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/queue/run" and handler.command == "POST":
+            with self.lock:
+                items = list(self.queue)
+                self.queue = []
+                self.state["queued"] = 0
+            for item in items:
+                self.append_message("user", str(item.get("text") or ""))
+            return handler_reply(handler, 200, {"ok": True, "delivered": len(items)})
+        return handler_reply(handler, 404, {"error": "not found"})
+
+    def start(self):
+        fixture = self
+
+        class BridgeHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                fixture.handle_bridge(self)
+
+            def do_POST(self):
+                fixture.handle_bridge(self)
+
+            def do_DELETE(self):
+                fixture.handle_bridge(self)
+
+            def log_message(self, fmt, *args):
+                pass
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", self.bridge_port), BridgeHandler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        token_file = self.eink_dir / "token"
+        token_file.write_text(TOKEN + "\n")
+        env = os.environ.copy()
+        env.update({
+            "HOME": str(self.home),
+            "EINK_BIND": "127.0.0.1",
+            "EINK_PORT": str(self.viewer_port),
+            "EINK_NO_PIN": "1",
+            "EINK_PROJECT_ROOTS": str(self.home / "projects"),
+            "PYTHONUNBUFFERED": "1",
+        })
+        env.pop("EINK_TOTP_FILE", None)
+        log_path = self.home / "viewer.log"
+        self.log_file = open(log_path, "ab")
+        self.viewer_proc = subprocess.Popen(
+            [sys.executable, str(VIEWER)], env=env,
+            stdout=self.log_file, stderr=subprocess.STDOUT)
+        deadline = time.time() + 12
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(
+                        "http://127.0.0.1:%d/api/v1/health" % self.viewer_port,
+                        timeout=1) as resp:
+                    if resp.status == 200:
+                        return
+            except Exception:
+                time.sleep(0.1)
+        try:
+            self.log_file.flush()
+            print(log_path.read_text(), file=sys.stderr)
+        except Exception:
+            pass
+        raise RuntimeError("viewer did not start")
+
+    def stop(self):
+        if self.viewer_proc is not None:
+            try:
+                self.viewer_proc.terminate()
+                self.viewer_proc.wait(timeout=3)
+            except Exception:
+                try:
+                    self.viewer_proc.kill()
+                except Exception:
+                    pass
+        if self.httpd is not None:
+            try:
+                self.httpd.shutdown()
+                self.httpd.server_close()
+            except Exception:
+                pass
+
+
+def handler_reply(handler: BaseHTTPRequestHandler, code: int, payload) -> None:
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    handler.send_response(code)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+def read_json(handler: BaseHTTPRequestHandler) -> dict:
+    length = int(handler.headers.get("Content-Length") or 0)
+    if not length:
+        return {}
+    try:
+        value = json.loads(handler.rfile.read(length).decode("utf-8"))
+        return value if isinstance(value, dict) else {}
+    except Exception:
+        return {}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--viewer-port", type=int, default=8137)
+    parser.add_argument("--bridge-port", type=int, default=8138)
+    parser.add_argument("--state-file", default="/tmp/pi-native-gate-state.json")
+    parser.add_argument("--workdir", default="")
+    args = parser.parse_args()
+
+    workdir = Path(args.workdir) if args.workdir else Path(tempfile.mkdtemp(prefix="pi-native-gate-"))
+    fixture = Fixture(args.viewer_port, args.bridge_port, workdir)
+    state = {
+        "baseURL": "http://127.0.0.1:%d" % args.viewer_port,
+        "bridgeURL": "http://127.0.0.1:%d" % args.bridge_port,
+        "token": TOKEN,
+        "sessionId": SID,
+        "projectDir": str(fixture.project_dir),
+        "workdir": str(workdir),
+    }
+    Path(args.state_file).write_text(json.dumps(state, ensure_ascii=False, indent=2))
+    fixture.start()
+    stop = False
+
+    def shutdown(_signum, _frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    print(json.dumps({"ready": True, "viewerPort": args.viewer_port,
+                      "bridgePort": args.bridge_port, "workdir": str(workdir)}), flush=True)
+    try:
+        while not stop:
+            time.sleep(0.2)
+    finally:
+        fixture.stop()
+        try:
+            fixture.log_file.close()
+        except Exception:
+            pass
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Prove the machine gates fail when the system under test is broken.
+
+Each case injects one controlled fault, runs the corresponding gate, asserts a
+non-zero exit, and restores the original file byte-for-byte.
+"""
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+STATE = Path("/tmp/pi-native-gate-mutate-state.json")
+TOKEN = "a" * 32
+SID = "01a20000-0000-7000-8000-000000000001"
+
+
+def run(cmd, cwd=None, env=None, timeout=300):
+    merged = os.environ.copy()
+    if env:
+        merged.update(env)
+    proc = subprocess.run(cmd, cwd=cwd, env=merged, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    return proc.returncode, proc.stdout
+
+
+def start_fixture():
+    try:
+        STATE.unlink()
+    except FileNotFoundError:
+        pass
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "native_fixture.py"),
+         "--state-file", str(STATE)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if STATE.exists():
+            try:
+                with urllib.request.urlopen(
+                        "http://127.0.0.1:8137/api/v1/health", timeout=1) as r:
+                    if r.status == 200:
+                        return proc, json.loads(STATE.read_text())
+            except Exception:
+                pass
+        if proc.poll() is not None:
+            break
+        time.sleep(0.2)
+    try:
+        proc.terminate()
+    except Exception:
+        pass
+    raise RuntimeError("fixture failed to start")
+
+
+def stop_fixture(proc):
+    if proc is None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=4)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def main():
+    files = {
+        "api": ROOT / "viewer" / "api.py",
+        "client": ROOT / "client" / "PiKit" / "Sources" / "PiKit" / "APIClient.swift",
+        "cards": ROOT / "client" / "Apps" / "Shared" / "CardsView.swift",
+    }
+    originals = {k: p.read_bytes() for k, p in files.items()}
+    results = []
+    fixture = None
+    try:
+        # --- G1: break snapshot cursor type -> schema gate must fail
+        mutated = originals["api"].decode().replace(
+            'content["cursor"] = str(seq)', 'content["cursor"] = 0', 1)
+        assert mutated != originals["api"].decode()
+        files["api"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g1_api_e2e.py"),
+                       "--state-file", str(STATE)], timeout=120)
+        stop_fixture(fixture)
+        fixture = None
+        files["api"].write_bytes(originals["api"])
+        results.append(("G1", "api.py cursor=0", rc != 0, rc, out))
+
+        # fixture with original viewer for G2/G3
+        fixture, state = start_fixture()
+        env = {
+            "PIKIT_E2E_BASE_URL": state["baseURL"],
+            "PIKIT_E2E_TOKEN": state["token"],
+            "PIKIT_E2E_SESSION": state["sessionId"],
+            "PIKIT_E2E_CONTROL_URL": state["bridgeURL"],
+        }
+
+        # --- G2: break PiKit snapshot path -> real-HTTP integration must fail
+        mutated = originals["client"].decode().replace(
+            'path: "sessions/\\(sessionId)/snapshot"',
+            'path: "broken/\\(sessionId)/snapshot"', 1)
+        assert mutated != originals["client"].decode()
+        files["client"].write_text(mutated)
+        rc, out = run(["swift", "test", "--filter", "APIClientIntegrationTests"],
+                      cwd=str(ROOT / "client" / "PiKit"), env=env, timeout=240)
+        files["client"].write_bytes(originals["client"])
+        results.append(("G2", "APIClient snapshot path broken", rc != 0, rc, out))
+
+        # --- G3: break approval button identifier -> XCUITest must fail
+        mutated = originals["cards"].decode().replace(
+            '.accessibilityIdentifier("approval.approve")',
+            '.accessibilityIdentifier("approval.approve.broken")', 1)
+        assert mutated != originals["cards"].decode()
+        files["cards"].write_text(mutated)
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                "http://127.0.0.1:8138/__control/reset", data=b"{}",
+                headers={"Content-Type": "application/json"}, method="POST"), timeout=5)
+        except Exception:
+            pass
+        rc, out = run([
+            "xcodebuild", "test", "-project", "client/PiApp.xcodeproj",
+            "-scheme", "PiApp-iOS",
+            "-destination", "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5",
+            "-derivedDataPath", "/tmp/pi-native-gate-dd-ui",
+            "-only-testing:PiAppUITests", "CODE_SIGNING_ALLOWED=NO",
+        ], cwd=str(ROOT), timeout=420)
+        files["cards"].write_bytes(originals["cards"])
+        stop_fixture(fixture)
+        fixture = None
+        results.append(("G3", "approval.approve identifier broken", rc != 0, rc, out))
+
+        # --- G4: wrong bearer token -> production tunnel gate must fail
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g4_tunnel.py")],
+                      env={"PI_GATE_TUNNEL_TOKEN": "wrong-token-gate-mutation"},
+                      timeout=120)
+        results.append(("G4", "wrong tunnel bearer token", rc != 0, rc, out))
+
+    finally:
+        stop_fixture(fixture)
+        for key, p in files.items():
+            if p.read_bytes() != originals[key]:
+                p.write_bytes(originals[key])
+
+    # verify restored byte-for-byte
+    for key, p in files.items():
+        assert p.read_bytes() == originals[key], "restore failed: " + str(p)
+
+    ok = True
+    print("\n=== mutation check (expected: every mutated gate FAILS / non-zero) ===")
+    for gate, mutation, caught, rc, out in results:
+        print("[%s] %s — %s (exit=%s)" % ("PASS" if caught else "FAIL", gate, mutation, rc))
+        if not caught:
+            ok = False
+            print(out[-1500:])
+    if not ok:
+        return 1
+    print("MUTATION CHECK OK: all four gates turned red on injected faults; files restored")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

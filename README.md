@@ -539,6 +539,12 @@ projects/sessions, streams the selected session over SSE, and sends text/images/
 through `/api/v1`. Device tokens live in `~/.pi/eink/devices.json` and can be revoked by
 deleting the entry/file.
 
+Machine gates: `scripts/native_gate.sh` runs G0 (regression/static/builds),
+G1 (real viewer process + fake bridge API contract, 152 checks), G2 (PiKit
+cross-process HTTP/SSE integration), G3 (iOS Simulator XCUITest end-to-end flow),
+G4 (production tunnel/TLS); see `docs/NATIVE_GATES.md` for assertions and evidence
+(`scripts/gates/mutate_check.py` proves each gate turns red on injected faults).
+
 MVP gaps (tracked in `docs/NATIVE_CLIENT_PLAN.md`): APNs push / Live Activities /
 Widgets / Share extension, bg log viewer, macOS sidebar/multi-window/MenuBarExtra/Sparkle,
 full accessibility audit, camera capture, and interaction-level XCUITests. Running pi

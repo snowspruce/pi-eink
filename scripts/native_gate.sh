@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Machine-provable gates for the native client MVP (G0-G4).
+# G5 (manual device/IME/accessibility/store) is intentionally not claimed here.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+LOGDIR="${PI_GATE_LOGDIR:-/tmp/pi-native-gate-logs/$STAMP}"
+mkdir -p "$LOGDIR"
+STATE="/tmp/pi-native-gate-state.json"
+FIXTURE_PID=""
+cleanup() {
+  if [ -n "$FIXTURE_PID" ]; then
+    kill "$FIXTURE_PID" 2>/dev/null || true
+    wait "$FIXTURE_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
+step() { printf '\n=== %s ===\n' "$1"; }
+run_logged() {
+  local name="$1"; shift
+  if "$@" >"$LOGDIR/$name.log" 2>&1; then
+    echo "PASS $name"
+  else
+    echo "FAIL $name (see $LOGDIR/$name.log)" >&2
+    tail -40 "$LOGDIR/$name.log" >&2
+    exit 1
+  fi
+}
+
+step "G0: existing regression + static checks + Swift package + iOS/macOS builds"
+(cd viewer && python3 -m unittest discover -p "test_*.py" >"$LOGDIR/g0_viewer_tests.log" 2>&1) || {
+  echo "FAIL g0_viewer_tests" >&2; tail -40 "$LOGDIR/g0_viewer_tests.log" >&2; exit 1; }
+tail -3 "$LOGDIR/g0_viewer_tests.log" | head -2
+run_logged g0_ruff ruff check viewer/
+run_logged g0_pikit_swift_test bash -c 'cd client/PiKit && swift test'
+(cd client && xcodegen generate >"$LOGDIR/g0_xcodegen.log" 2>&1) || {
+  echo "FAIL g0_xcodegen" >&2; tail -20 "$LOGDIR/g0_xcodegen.log" >&2; exit 1; }
+run_logged g0_build_ios xcodebuild -project client/PiApp.xcodeproj -scheme PiApp-iOS \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -derivedDataPath /tmp/pi-native-gate-dd-ios CODE_SIGNING_ALLOWED=NO build
+run_logged g0_build_macos xcodebuild -project client/PiApp.xcodeproj -scheme PiApp-macOS \
+  -destination 'platform=macOS' -derivedDataPath /tmp/pi-native-gate-dd-mac \
+  CODE_SIGNING_ALLOWED=NO build
+
+step "start deterministic fixture (real viewer :8137 + fake bridge/control :8138)"
+rm -f "$STATE"
+python3 scripts/native_fixture.py --state-file "$STATE" >"$LOGDIR/fixture.log" 2>&1 &
+FIXTURE_PID=$!
+for _ in $(seq 1 80); do
+  [ -f "$STATE" ] && curl -fsS -m 1 http://127.0.0.1:8137/api/v1/health >/dev/null 2>&1 && break
+  sleep 0.25
+done
+if ! curl -fsS -m 2 http://127.0.0.1:8137/api/v1/health >/dev/null 2>&1; then
+  echo "FAIL fixture start (see $LOGDIR/fixture.log)" >&2
+  tail -40 "$LOGDIR/fixture.log" >&2
+  exit 1
+fi
+echo "fixture ready"
+
+step "G1: API black-box contract against real viewer + fake bridge"
+run_logged g1_api_e2e python3 scripts/gates/g1_api_e2e.py --state-file "$STATE"
+grep -E "G1 OK" "$LOGDIR/g1_api_e2e.log"
+
+step "G2: PiKit cross-process integration (real HTTP/SSE, no URLProtocol)"
+python3 - <<'PY' > "$LOGDIR/g2_env.sh"
+import json
+s=json.load(open("/tmp/pi-native-gate-state.json"))
+for k,v in {"BASE_URL":s["baseURL"],"TOKEN":s["token"],"SESSION":s["sessionId"],"CONTROL_URL":s["bridgeURL"]}.items():
+    print("export PIKIT_E2E_%s='%s'" % (k, v))
+PY
+# shellcheck disable=SC1091
+source "$LOGDIR/g2_env.sh"
+run_logged g2_pikit_integration bash -c 'cd client/PiKit && swift test'
+grep -E "Executed [0-9]+ tests" "$LOGDIR/g2_pikit_integration.log" | tail -1
+
+step "G3: iOS Simulator XCUITest end-to-end"
+xcrun simctl boot 'iPhone 17 Pro' >/dev/null 2>&1 || true
+# reset fixture state before UI run
+curl -fsS -m 3 -X POST http://127.0.0.1:8138/__control/reset >/dev/null
+run_logged g3_ui xcodebuild test -project client/PiApp.xcodeproj -scheme PiApp-iOS \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -derivedDataPath /tmp/pi-native-gate-dd-ui \
+  -only-testing:PiAppUITests CODE_SIGNING_ALLOWED=NO
+grep -E "Test Suite '.*' (passed|failed)|Executed [0-9]+ tests" "$LOGDIR/g3_ui.log" | tail -4
+
+step "G4: production reverse tunnel / TLS edge"
+run_logged g4_tunnel python3 scripts/gates/g4_tunnel.py
+grep -E "G4 OK" "$LOGDIR/g4_tunnel.log"
+
+step "ALL GATES GREEN"
+echo "logs: $LOGDIR"

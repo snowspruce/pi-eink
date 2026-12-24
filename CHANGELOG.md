@@ -8,6 +8,17 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **原生客户端机器门禁 G0–G4（`scripts/native_gate.sh`、`scripts/native_fixture.py`）**：
+  - G0 现有回归/ruff/PiKit 单测/iOS+macOS 编译；G1 真实 viewer 子进程 + 确定性
+    fake bridge 的 API 黑盒契约（152 项断言：auth/schema/SSE update/Last-Event-ID
+    重连/动作表单/图片/400-413）；G2 PiKit 真实 HTTP/SSE 跨进程集成（12 条，无 env
+    时 skip）；G3 iOS Simulator XCUITest 端到端（Home→项目→会话→SSE 追加→输入发送→
+    approval→ask）；G4 公网反向隧道/TLS 门禁（10 项断言）。
+  - `scripts/gates/mutate_check.py` 故障注入验证：G1/G2/G3/G4 均按预期变红后自动还原。
+  - `docs/NATIVE_GATES.md` 记录门禁矩阵、fixture 控制面、执行记录及 G5 人工清单；
+    App 增加测试启动环境（`PI_E2E_BASE_URL`/`PI_E2E_TOKEN`）与关键 accessibility
+    identifier，供 XCUITest 使用，不影响正常流程。
+
 - **原生 iOS/macOS 客户端 MVP（`client/` + `/api/v1`）**：
   - `viewer/api.py`：Bearer 设备配对（`POST /api/v1/pair`，`~/.pi/eink/devices.json`，
     master token 换设备 token）、projects/sessions、结构化消息分页、snapshot +

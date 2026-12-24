@@ -65,6 +65,25 @@ targets:
       - package: PiKit
         product: PiKit
 
+  PiAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Apps/UITests
+    info:
+      path: Apps/UITests/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wangke.pi.app.uitests
+        TEST_TARGET_NAME: PiApp-iOS
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: PiApp-iOS
+
   PiApp-macOS:
     type: application
     platform: macOS
@@ -106,6 +125,10 @@ schemes:
     build:
       targets:
         PiApp-iOS: all
+    test:
+      config: Debug
+      targets:
+        - name: PiAppUITests
     run:
       config: Debug
     archive:
