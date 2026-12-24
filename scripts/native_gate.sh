@@ -90,5 +90,9 @@ step "G4: production reverse tunnel / TLS edge"
 run_logged g4_tunnel python3 scripts/gates/g4_tunnel.py
 grep -E "G4 OK" "$LOGDIR/g4_tunnel.log"
 
+step "G6: real pi process + real eink-bridge extension end-to-end"
+run_logged g6_real_bridge python3 scripts/gates/g6_real_bridge.py
+grep -E "G6 OK" "$LOGDIR/g6_real_bridge.log"
+
 step "ALL GATES GREEN"
 echo "logs: $LOGDIR"

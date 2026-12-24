@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""G6: end-to-end gate against a REAL pi process + real eink-bridge extension.
+
+Unlike G1-G5a (deterministic fake bridge), this starts the installed `pi` CLI in
+RPC mode with `extensions/eink-bridge.ts`, a golden session file and the real
+viewer subprocess, then exercises the read-only API surface and safe error/side-effect
+contracts. It never sends prompt text to the model (no LLM calls / no cost) and
+never touches the real ~/.pi/eink state.
+"""
+
+import base64
+import http.client
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+VIEWER = ROOT / "viewer" / "server.py"
+BRIDGE_EXT = ROOT / "extensions" / "eink-bridge.ts"
+TOKEN = "a" * 32
+SID = "01a2dead-beef-7000-8000-000000000001"
+PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+           "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+VIEWER_PORT = 8139
+BRIDGE_PORT = 8096
+CHECKS = []
+
+
+def check(name, cond, detail=""):
+    CHECKS.append((name, bool(cond), detail))
+    print("[%s] %s%s" % ("PASS" if cond else "FAIL", name,
+                         (" — " + str(detail)) if detail and not cond else ""))
+    if not cond:
+        raise AssertionError("%s: %s" % (name, detail))
+
+
+def request(base, path, method="GET", body=None, headers=None, token=TOKEN, timeout=10):
+    u = urllib.parse.urlsplit(base)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
+    hdrs = {"User-Agent": "NativeGateG6/1.0"}
+    if token:
+        hdrs["Authorization"] = "Bearer " + token
+    payload = None
+    if body is not None:
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+    if headers:
+        hdrs.update(headers)
+    conn.request(method, path, body=payload, headers=hdrs)
+    res = conn.getresponse()
+    raw = res.read()
+    out = {k.lower(): v for k, v in res.getheaders()}
+    status = res.status
+    conn.close()
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except Exception:
+        parsed = None
+    return status, out, raw, parsed
+
+
+def read_sse(resp, timeout_lines=600):
+    event, ident, data = None, None, []
+    for _ in range(timeout_lines):
+        line = resp.readline()
+        if not line:
+            break
+        text = line.decode("utf-8", "replace").rstrip("\r\n")
+        if text == "":
+            if event or data:
+                try:
+                    parsed = json.loads("\n".join(data))
+                except Exception:
+                    parsed = None
+                return {"event": event, "id": ident, "data": parsed}
+            continue
+        if text.startswith(":"):
+            continue
+        if text.startswith("event:"):
+            event = text[6:].strip()
+        elif text.startswith("id:"):
+            ident = text[3:].strip()
+        elif text.startswith("data:"):
+            data.append(text[5:].lstrip())
+    return None
+
+
+def main():
+    pi_bin = shutil.which("pi")
+    check("pi CLI available", bool(pi_bin), pi_bin)
+    agent_dir = Path.home() / ".pi" / "agent"
+    check("real pi agent dir exists for auth/settings", agent_dir.is_dir())
+
+    temp_root = Path(tempfile.mkdtemp(prefix="pi-native-g6-"))
+    home = temp_root / "home"
+    project = home / "projects" / "g6"
+    eink = home / ".pi" / "eink"
+    sessions = home / ".pi" / "agent" / "sessions" / "--g6--"
+    for d in (project, eink, sessions):
+        d.mkdir(parents=True, exist_ok=True)
+    (eink / "token").write_text(TOKEN + "\n")
+    session_file = sessions / (SID + ".jsonl")
+    rows = [
+        {"type": "session", "id": SID, "cwd": str(project)},
+        {"type": "message", "id": "u1", "timestamp": 1700000001000,
+         "message": {"role": "user", "content": [{"type": "text", "text": "G6 hello"}]}},
+        {"type": "message", "id": "a1", "timestamp": 1700000002000,
+         "message": {"role": "assistant", "content": [
+             {"type": "text", "text": "G6 reply from real session file"},
+             {"type": "image", "data": PNG_B64, "mimeType": "image/png"},
+         ]}},
+    ]
+    session_file.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+
+    env = os.environ.copy()
+    env.update({
+        "HOME": str(home),
+        "EINK_BRIDGE_PORT": str(BRIDGE_PORT),
+        "EINK_PROJECT_ROOTS": str(home / "projects"),
+        "EINK_PORT": str(VIEWER_PORT),
+    })
+    pi_log = open(temp_root / "pi.log", "wb")
+    pi_proc = subprocess.Popen([
+        pi_bin, "--mode", "rpc",
+        "--no-extensions", "--extension", str(BRIDGE_EXT),
+        "--agent-dir", str(agent_dir),
+        "--session", str(session_file),
+        "--no-tools", "--no-skills", "--no-context-files",
+        "--no-prompt-templates", "--no-mcp",
+    ], cwd=str(project), env=env, stdin=subprocess.PIPE,
+        stdout=pi_log, stderr=subprocess.STDOUT)
+    viewer_proc = None
+    viewer_log = open(temp_root / "viewer.log", "wb")
+    try:
+        # wait for the real bridge to register
+        bridges = {}
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                bridges = json.loads((eink / "bridges.json").read_text())
+            except Exception:
+                bridges = {}
+            if SID in bridges:
+                break
+            if pi_proc.poll() is not None:
+                break
+            time.sleep(0.2)
+        check("real pi bridge registered session", SID in bridges,
+              {"pi_rc": pi_proc.poll(), "bridges": bridges,
+               "pi_log": (temp_root / "pi.log").read_text(errors="replace")[-800:]})
+        info = bridges[SID]
+        port = int(info.get("port") or 0)
+        check("real bridge port allocated", BRIDGE_PORT <= port < BRIDGE_PORT + 20, port)
+        check("real bridge registered session file", info.get("sessionFile") == str(session_file),
+              info.get("sessionFile"))
+
+        v_env = env.copy()
+        v_env.update({"EINK_BIND": "127.0.0.1", "EINK_NO_PIN": "1"})
+        viewer_proc = subprocess.Popen([sys.executable, str(VIEWER)], env=v_env,
+                                       stdout=viewer_log, stderr=subprocess.STDOUT)
+        base = "http://127.0.0.1:%d" % VIEWER_PORT
+        deadline = time.time() + 12
+        up = False
+        while time.time() < deadline:
+            try:
+                st, _h, _raw, _d = request(base, "/api/v1/health", token=None, timeout=1)
+                if st == 200:
+                    up = True
+                    break
+            except Exception:
+                pass
+            time.sleep(0.15)
+        check("real viewer started", up, (temp_root / "viewer.log").read_text(errors="replace")[-800:])
+
+        # sessions list includes the live real pi session
+        status, _h, _raw, data = request(base, "/api/v1/sessions")
+        rows_api = data.get("sessions", []) if isinstance(data, dict) else []
+        hit = [s for s in rows_api if s.get("id") == SID]
+        check("sessions lists real bridge session live",
+              status == 200 and len(hit) == 1 and hit[0].get("live") is True
+              and hit[0].get("port") == port, hit)
+
+        # snapshot: real bridge state + real session messages + image
+        status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot" % SID)
+        check("real snapshot 200", status == 200 and isinstance(snap, dict), snap)
+        session = snap["session"]
+        check("real snapshot live/model/thinking",
+              session.get("live") is True and bool(session.get("model"))
+              and bool(session.get("thinking")), session)
+        check("real snapshot busy false while idle", session.get("busy") is False)
+        check("real snapshot context tokens > 0",
+              isinstance(session.get("context"), dict)
+              and int(session["context"].get("tokens") or 0) > 0, session.get("context"))
+        texts = [b.get("text", "") for m in snap.get("messages", [])
+                 for b in m.get("blocks", []) if b.get("type") == "text"]
+        check("real snapshot messages from session file",
+              "G6 hello" in texts and any("G6 reply" in t for t in texts), texts)
+        image_blocks = [b for m in snap.get("messages", []) for b in m.get("blocks", [])
+                        if b.get("type") == "image"]
+        check("real snapshot image block url", len(image_blocks) == 1
+              and image_blocks[0].get("url", "").startswith("/api/v1/sessions/%s/images/" % SID),
+              image_blocks)
+        if image_blocks:
+            status, headers, raw, _d = request(base, image_blocks[0]["url"])
+            check("real viewer serves session image", status == 200
+                  and headers.get("content-type") == "image/png" and raw.startswith(b"\x89PNG"))
+        cards = snap.get("cards", {})
+        check("real snapshot cards empty", cards.get("ask") == [] and cards.get("approval") is None
+              and cards.get("queue") == [], cards)
+
+        # real bridge /suggest proxy
+        status, _h, _raw, sug = request(base, "/api/v1/sessions/%s/suggest?q=/" % SID)
+        items = sug.get("items", []) if isinstance(sug, dict) else []
+        check("real bridge suggest returns commands",
+              status == 200 and any(str(i.get("text", "")).startswith("/") for i in items),
+              items)
+        check("real bridge suggest includes /model",
+              any(i.get("text") == "/model" for i in items), items)
+
+        # real bridge /queue read
+        status, _h, _raw, queue = request(base, "/api/v1/sessions/%s/queue" % SID)
+        check("real bridge queue proxy empty", status == 200
+              and isinstance(queue, dict) and queue.get("items") == [], queue)
+
+        # safe error contracts (no LLM calls / no queue mutations)
+        status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/approve" % SID, "POST")
+        check("real bridge approve with no pending -> 409", status == 409
+              and isinstance(data, dict) and data.get("ok") is False and data.get("msg"), (status, data))
+        status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/answer" % SID, "POST",
+                                         body={"toolCallId": "nonexistent-ask", "cancel": False,
+                                               "answers": []})
+        check("real bridge answer unknown questionnaire -> 404", status == 404
+              and isinstance(data, dict) and data.get("ok") is False, (status, data))
+        status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/qdel" % SID, "POST",
+                                         body={"i": 999})
+        check("real bridge qdel missing queue item -> 404", status == 404
+              and isinstance(data, dict) and data.get("ok") is False, (status, data))
+        status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/stop" % SID, "POST")
+        check("real bridge stop while idle -> 200 ok", status == 200
+              and isinstance(data, dict) and data.get("ok") is True, (status, data))
+        status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % SID, "POST",
+                                         body={"text": ""})
+        check("empty say rejected before bridge (400)", status == 400)
+
+        # SSE: real bridge state + append to session file -> update event
+        u = urllib.parse.urlsplit(base)
+        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
+        conn.request("GET", "/api/v1/sessions/%s/events?limit=50" % SID,
+                     headers={"Authorization": "Bearer " + TOKEN,
+                              "Accept": "text/event-stream"})
+        res = conn.getresponse()
+        check("real SSE 200 event-stream", res.status == 200
+              and res.getheader("Content-Type", "").startswith("text/event-stream"))
+        first = read_sse(res)
+        check("real SSE first snapshot", first and first["event"] == "snapshot"
+              and isinstance(first["data"], dict)
+              and first["data"]["session"]["model"] == session["model"], first)
+        appended = {
+            "type": "message", "id": "a2", "timestamp": 1700000003000,
+            "message": {"role": "assistant",
+                        "content": [{"type": "text", "text": "G6 real bridge SSE update"}]},
+        }
+        with session_file.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(appended, ensure_ascii=False) + "\n")
+        update = None
+        for _ in range(15):
+            evt = read_sse(res)
+            if evt and evt["event"] == "update":
+                update = evt
+                break
+        check("real SSE update after session append", update is not None)
+        utexts = [b.get("text", "") for m in update["data"]["messages"]
+                  for b in m.get("blocks", []) if b.get("type") == "text"]
+        check("real SSE update contains appended text",
+              any("G6 real bridge SSE update" in t for t in utexts), utexts)
+        check("real SSE update keeps real bridge model",
+              update["data"]["session"]["model"] == session["model"])
+        conn.close()
+
+        # verify safety: no queue file entries created / no pending touched
+        check("no real queue file mutation", not (eink / "queue.json").exists()
+              or json.loads((eink / "queue.json").read_text() or "{}") == {})
+        print("G6 OK: %d/%d checks passed" % (len(CHECKS), len(CHECKS)))
+        return 0
+    finally:
+        if viewer_proc is not None:
+            viewer_proc.terminate()
+            try:
+                viewer_proc.wait(timeout=4)
+            except Exception:
+                viewer_proc.kill()
+        try:
+            pi_proc.terminate()
+            pi_proc.wait(timeout=4)
+        except Exception:
+            try:
+                pi_proc.kill()
+            except Exception:
+                pass
+        for fh in (pi_log, viewer_log):
+            try:
+                fh.close()
+            except Exception:
+                pass
+        shutil.rmtree(temp_root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except AssertionError as err:
+        print("G6 FAILED: %s" % err, file=sys.stderr)
+        sys.exit(1)
+    except Exception as err:
+        print("G6 ERROR: %r" % (err,), file=sys.stderr)
+        sys.exit(1)

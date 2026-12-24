@@ -15,6 +15,7 @@
 | G3 | iOS Simulator XCUITest 端到端（真实 viewer+fake bridge） | `xcodebuild test ... -only-testing:PiAppUITests` | 配对态启动 → Home 项目 `demo` → 会话列表 → Session `HelloNativeE2E` 可见 → 控制面追加消息后 UI 出现 `SSE_UPDATE_MARKER` → 输入发送后 fake bridge 收到 `say` 且 UI 出现消息 → approval 点击后 bridge 收到 `approve` → ask 选 Option A 提交后 bridge 收到 `answer`（`answers` 解析断言） | `g3_ui.log` + xcresult |
 | G4 | 生产反向隧道/TLS 门禁 | `python3 scripts/gates/g4_tunnel.py` | 公网 `/api/v1/health`、`/healthz`、`/api/v1/me`、projects、sessions、snapshot schema、SSE 首帧（Content-Type + snapshot + id）全部断言通过；token 不落日志 | `g4_tunnel.log` |
 | G5a | **真机自动化门禁**（物理 iPhone + Mac 局域网 fixture） | `scripts/native_device_gate.sh` | XCUITest `NativeE2ETests` 真机通过：Home 临时会话/项目 → 新建会话按钮 → 会话 `HelloNativeE2E` → approval 允许后卡片消失 → ask 选项提交后卡片消失 → bg 日志 sheet（fixture bg log）→ 输入发送后消息出现 → 后台/前台 → 横竖屏旋转；App 通过 mDNS `ke-mac.local` 访问 fixture，测试 runner 不走网络 | `device_ui.log` + xcresult |
+| G6 | **真实 pi 进程 + 真实 `eink-bridge.ts` 端到端**（非 fake bridge，nested HOME 临时隔离，不调用 LLM） | `python3 scripts/gates/g6_real_bridge.py`（已纳入 `native_gate.sh`） | 29 项断言：真实 pi RPC 启动并注册 bridge/session/port；真实 viewer `/api/v1/sessions` live、snapshot 真实 model/thinking/context/messages/图片字节/cards 空；真实 bridge `/suggest` 返回 `/model` 等命令；`/queue` 空；错误契约 approve 无 pending→409、answer 未知问卷→404、qdel 不存在→404、stop idle→200、空 say→400；真实 SSE 首帧 + 追加真实 session 行后 update 且保留真实 bridge model；不创建 queue 文件/不触发模型调用 | `g6_real_bridge.log` |
 | G5 | 人工门禁（不声称机器证明） | 真机清单 | 中文 IME 组合输入/键盘避让细节/相册选图 HEIC 压缩/触觉/弱网与蜂窝切换/连续使用稳定性/TestFlight 上传/无障碍/安全审查/商店审核 | 人工记录+录屏 |
 
 ## 确定性 fixture（G1–G3 共用）
@@ -51,7 +52,7 @@ scripts/native_gate.sh
 
 ## 当前状态（执行记录）
 
-执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-203110`）：
+执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-203559`）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
@@ -82,6 +83,14 @@ scripts/native_gate.sh
 - 覆盖真机 UI 流程：Home 临时会话/项目列表 → `project.demo` → `project.newSession` 按钮存在 → `session.SID` → 会话页 `HelloNativeE2E` → approval「允许」后卡片消失 → ask 选 Option A + 提交后卡片消失 → bg 日志 sheet 显示 `fixture bg log` → 输入 `from-ui-test` 发送后 transcript 出现 → 退后台再前台仍可输入 → 横屏/竖屏 composer 均可用；
 - 另已人工真机验证：PairView 输入主令牌配对成功、Keychain 持久化、杀进程重启免登录进入 Home；
 - G5a 仍需人工/后续补充：中文 IME 组合输入、键盘避让细节、相册选图（HEIC 压缩上传）、触觉、弱网/蜂窝切换、连续长时间稳定性、TestFlight 上传、真实 `eink-bridge` 端到端（G6）。
+
+### G6 真实 bridge 门禁执行记录
+
+- 命令：`python3 scripts/gates/g6_real_bridge.py`（`scripts/native_gate.sh` 已包含）
+- 做法：临时 `HOME` + 固定 session JSONL（含 user/assistant/PNG 图片）+ 真实 `pi --mode rpc --no-extensions --extension extensions/eink-bridge.ts --session … --no-tools --no-skills --no-context-files --no-prompt-templates --no-mcp`（复用真实 `~/.pi/agent` 只读凭据/设置，不触碰真实 `~/.pi/eink`）；再起真实 `viewer/server.py`；全程**不向模型发送 prompt（无 LLM 调用/成本）**。
+- 结果：`G6 OK: 29/29 checks passed`（日志 `/tmp/pi-native-gate-logs/.../g6_real_bridge.log`）。
+- 覆盖：真实 pi + real eink-bridge 注册与 port；viewer sessions/snapshot（真实 model/thinking/context tokens/messages/图片/SSE update）；real bridge `/suggest`（含 `/model`）、`/queue` 空；真实错误响应契约（approve 409、answer unknown 404、qdel missing 404、stop idle 200、empty say 400）；无 queue 文件副作用。
+- 未由 G6 覆盖（避免触发真实 LLM/agent 回合）：真实 ask 问卷事件提交、真实 queue 投递（`qrun`）、真实 bg 任务 kill、真实 safety-gate approve/deny 成功路径；这些仍由既有 TS 单测（98 pass）+ fake-bridge G1–G5a 覆盖，后续如需可加受控本地模型/mock provider 会话。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - 真机安装/签名/TestFlight、中文 IME/键盘避让/旋转/长会话滚动/相册选图/触觉。

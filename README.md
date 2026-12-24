@@ -543,7 +543,8 @@ Physical-device gate: `scripts/native_device_gate.sh` runs the same XCUITest flo
 connected iPhone over the Mac's LAN (requires Developer Mode + same Wi-Fi; the app
 handles the Local Network prompt; fixture seeds approval/ask/bg cards).
 
-Machine gates: `scripts/native_gate.sh` runs G0 (regression/static/builds),
+Machine gates: `scripts/native_gate.sh` runs G0 (regression/static/builds), G6 (real
+`pi` process + real `eink-bridge.ts` read-only/error/SSE contract, no LLM calls),
 G1 (real viewer process + fake bridge API contract, 152 checks), G2 (PiKit
 cross-process HTTP/SSE integration), G3 (iOS Simulator XCUITest end-to-end flow),
 G4 (production tunnel/TLS); see `docs/NATIVE_GATES.md` for assertions and evidence

@@ -8,6 +8,11 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **G6 真实 `pi` + 真实 `eink-bridge.ts` 端到端门禁（`scripts/gates/g6_real_bridge.py`，纳入 `scripts/native_gate.sh`）**：
+  - 临时 HOME + 固定 session JSONL + 真实 `pi --mode rpc --extension extensions/eink-bridge.ts --session …`（只读真实 agent-dir；不向模型发 prompt、无 LLM 成本）+ 真实 viewer；
+  - 29 项断言：bridge 注册/端口/sessionFile、viewer sessions/snapshot（真实 model/thinking/context/messages/图片字节）、真实 `/suggest` 含 `/model`、`/queue` 空、错误契约（approve 409 / answer 404 / qdel 404 / stop idle 200 / 空 say 400）、真实 SSE 首帧+追加 session 行后 update、无 queue 文件副作用；
+  - 实测 `G6 OK: 29/29 checks passed`。
+
 - **真机自动化门禁 G5a（`scripts/native_device_gate.sh`）**：
   - fixture 支持 `--bind/--public-host/--device-baseline`；`/act/answer` 会清除 fixture ask 状态；
   - XCUITest 支持真机局域网模式（`PI_E2E_LAN_HOST` Info.plist 构建注入），设备模式全部 UI 断言（不依赖 test runner 访问控制面）：自动处理 Local Network 权限弹窗、Home 临时会话/项目、`project.newSession`、会话页、approval 允许/ask 提交后卡片消失、bg 日志 sheet、发送消息、退后台/回前台、横竖屏；
