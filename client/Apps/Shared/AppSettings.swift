@@ -104,13 +104,4 @@ final class AppSettings: ObservableObject {
         default: return t("font.xlarge")
         }
     }
-
-    var dynamicTypeSize: DynamicTypeSize {
-        switch fontScale {
-        case ..<0.95: return .small
-        case ..<1.05: return .large
-        case ..<1.22: return .xLarge
-        default: return .xxLarge
-        }
-    }
 }

@@ -12,7 +12,7 @@
 | G0 | 现有 Web/e-ink 回归 + 静态检查 + Swift 包单测 + plist 能力断言 + iOS/macOS 编译 | `scripts/native_gate.sh` 内 G0 段 | viewer `unittest discover` 全过；`ruff check viewer/` 无错；`client/PiKit swift test` 全过；iOS/macOS plist 均有 `piapp` scheme，iOS 有 `UIBackgroundModes=fetch` 与 `BGTaskSchedulerPermittedIdentifiers=com.wangke.pi.app.refresh`；两个 `xcodebuild build` 输出 `BUILD SUCCEEDED` | `$LOGDIR/g0_*.log` |
 | G1 | 真实 `viewer/server.py` 子进程 + 确定性 fake bridge/JSONL 的黑盒 API 契约 | `python3 scripts/gates/g1_api_e2e.py --state-file <state>`（由 gate 脚本启动 `scripts/native_fixture.py`） | 201 项断言全过：401/pair/`devices.json` 0600、devices 列表/撤销/caps 切换、pair 限流 429、只读 caps 403、projects/sessions、snapshot 类型/schema、图片字节、分页、suggest/history/queue/bglog（含 `qedit` 转发 `i`+`text`）、SSE snapshot→update→id 递增→`Last-Event-ID` 重连、ask/approval/queue/bg 卡片、动作表单精确到达 fake bridge、文本/图片发送、400/413 错误、projects 分页/搜索/hidden/tempSessions/sessionIds、project roots 配置校验与持久化 | `g1_api_e2e.log` |
 | G2 | PiKit 跨进程集成（真实 HTTP + SSE，不用 `URLProtocol` mock） | gate 脚本注入 `PIKIT_E2E_*` 后 `cd client/PiKit && swift test` | `APIClientIntegrationTests` 全部真实往返通过（health/me/projects 分页/搜索/tempSessions/roots 配置/sessions/snapshot/messages/imageData/events 增量/重连/sendMessage/action/queue/suggest/history/enterProject/resumeSession/devices）；普通无 env 的 `swift test` 仍全绿（18 条集成测试 skip） | `g2_pikit_integration.log` |
-| G3 | iOS Simulator XCUITest 端到端（真实 viewer+fake bridge） | `xcodebuild test ... -only-testing:PiAppUITests` | 两个用例：（a）`testNativeE2EFlow`：配对态启动 → Home 项目 `demo` → 会话列表 → Session `HelloNativeE2E` 可见 → `session.share` 与 `msg.share.m2` 存在 → 控制面追加消息后 UI 出现 `SSE_UPDATE_MARKER` → 输入发送后 fake bridge 收到 `say` 且 UI 出现消息 → approval 点击后 bridge 收到 `approve` → ask 选 Option A 提交后 bridge 收到 `answer`（`answers` 解析断言）→ 设备 caps 切换/撤销确认 → 图片队列项空文本编辑 `qedit`；（b）`testNativeE2EDeepLink`：`PI_E2E_DEEPLINK=piapp://session/<sid>` 启动后直接渲染 transcript 与 composer | `g3_ui.log` + xcresult |
+| G3 | iOS Simulator XCUITest 端到端（真实 viewer+fake bridge） | `xcodebuild test ... -only-testing:PiAppUITests` | 七个用例：（a）`testNativeE2EFlow`：配对态启动 → Home 项目 `demo` → 会话列表 → Session `HelloNativeE2E` 可见 → `session.share` 与 `msg.share.m2` 存在 → 控制面追加消息后 UI 出现 `SSE_UPDATE_MARKER` → 输入发送后 fake bridge 收到 `say` 且 UI 出现消息 → approval 点击后 bridge 收到 `approve` → ask 选 Option A 提交后 bridge 收到 `answer`（`answers` 解析断言）→ 设备 caps 切换/撤销确认 → 图片队列项空文本编辑 `qedit`；（b）`testNativeE2EDeepLink`：`PI_E2E_DEEPLINK=piapp://session/<sid>` 启动后直接渲染 transcript 与 composer；（c）`testNativeE2EWorkflowCard`：workflow 富卡 phase/agent 树、折叠、点阵与 5s 桶；（d）`testNativeE2ECardsMediaParity`（DEBUG env 注入 cards/notes）：subagent/bg 卡排序/全字段/点阵与字形/5s 桶运行时长与非桶终态时长/>6 折叠；`background-task-notification` 与 `subagent-notify` 派生卡片字段/失败摘录/成功紧凑；python 代码块语法高亮 token probe、`code.share.<id>` 保留；Markdown 链接与裸 URL 自动链接写入 `PI_E2E_URL_PROBE`；composer 附件菜单 Files 项与（相机存在时）相机项；（e）`testNativeE2EAdaptiveA11y`（`PI_E2E_A11Y_PROBE=1`）：布局探针 `debug.layout`（iPhone compact / iPad regular、竖/横屏、content 宽度上限 <=820 regular / <=640 横屏 compact、compact-height `editorMax=72`）、旋转后 send 可点；`debug.haptic` 发送 `send` / 批准 `approval.approve`；`a11y.font.*` 默认 1.00/15.00；`a11y.contrast.<token>.<light|dark>` 全部 >=4.5；44pt 触摸目标（send/attach/approve/msg.share.m2）；VoiceOver 标签（Send/Attach/Queue…、`card.approval` 标签）；（f）`testNativeE2EDynamicTypeAndMotion`：`PI_E2E_DYNAMIC_TYPE=accessibility5` 时 category 钳制为 `accessibility3`、scale<=1.8、body<=34、code<=20；`PI_E2E_REDUCE_MOTION=1` 时 `debug.reduceMotion=1` 且 workflow 运行标记仍可读 `Running`；（g）`testNativeE2EEmptyAndErrorStates`：Home 搜索无匹配显示 `home.search.empty`；死会话深链显示 `state.error` + 44pt `state.retry` | `g3_ui.log` + xcresult |
 | G4 | 生产反向隧道/TLS 门禁 | `python3 scripts/gates/g4_tunnel.py` | 公网 `/api/v1/health`、`/healthz`、`/api/v1/me`、projects、sessions、snapshot schema、SSE 首帧（Content-Type + snapshot + id）全部断言通过；token 不落日志 | `g4_tunnel.log` |
 | G5a | **真机自动化门禁**（物理 iPhone + Mac 局域网 fixture） | `scripts/native_device_gate.sh` | 2 个 XCUITest 真机用例通过：（a）`testNativeE2EDeepLink` 深链直接进入会话；（b）`testNativeE2EFlow`：Home 临时会话/项目 → 新建会话按钮 → 会话 `HelloNativeE2E` → `session.share`/`msg.share.m2` 存在 → approval 允许后卡片消失 → ask 提交后卡片消失 → bg 日志 sheet → 输入发送后消息出现 → 后台/前台 → 横竖屏；App 通过 mDNS `<LocalHostName>.local` 访问 fixture，测试 runner 不走网络 | `device_ui.log` + xcresult |
 | G6 | **真实 pi 进程 + 真实 `eink-bridge.ts` 端到端**（非 fake bridge，nested HOME 临时隔离，不调用 LLM） | `python3 scripts/gates/g6_real_bridge.py`（已纳入 `native_gate.sh`） | 29 项断言：真实 pi RPC 启动并注册 bridge/session/port；真实 viewer `/api/v1/sessions` live、snapshot 真实 model/thinking/context/messages/图片字节/cards 空；真实 bridge `/suggest` 返回 `/model` 等命令；`/queue` 空；错误契约 approve 无 pending→409、answer 未知问卷→404、qdel 不存在→404、stop idle→200、空 say→400；真实 SSE 首帧 + 追加真实 session 行后 update 且保留真实 bridge model；不创建 queue 文件/不触发模型调用 | `g6_real_bridge.log` |
@@ -56,14 +56,14 @@ scripts/native_device_gate.sh
 
 ## 当前状态（执行记录）
 
-当前门禁状态（最新一轮 2026-12-24，命令 `scripts/native_gate.sh`，日志 `/tmp/pi-native-gate-logs/20261224-232431`；下表单数字以最新一轮为准）：
+当前门禁状态（最新一轮 2026-12-25，命令 `scripts/native_gate.sh`，日志 `/tmp/pi-native-gate-logs/20261225-012645`；下表单数字以最新一轮为准）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
-| G0 | PASS | viewer `Ran 417 tests ... OK`；`ruff` All checks passed；PiKit `Executed 100 tests, 0 failures`（其中 18 条真实集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED`；iOS+macOS plist `piapp` scheme / iOS background 能力断言通过 |
-| G1 | PASS | `G1 OK: 201/201 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、devices/caps/readonly/限流、qedit、projects 分页搜索/roots 配置） |
+| G0 | PASS | viewer `Ran 430 tests ... OK`；`ruff` All checks passed；PiKit `Executed 100 tests, 0 failures`（其中 18 条真实集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED`；iOS+macOS plist `piapp` scheme / iOS background 能力断言通过 |
+| G1 | PASS | `G1 OK: 247/247 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、devices/caps/readonly/限流、qedit、projects 分页搜索/roots 配置） |
 | G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 100 tests, with 0 failures`（18 条真实 HTTP/SSE 集成测试执行，不 skip） |
-| G3 | PASS | 模拟器 `NativeE2ETests` 2 tests 0 failures（62.103s）：`testNativeE2EFlow`（Home 临时会话/Settings roots+设备行/caps 切换/撤销确认 → 项目→会话→share 按钮→SSE 追加→发送→approval→ask→图片队列项编辑 `qedit`）+ `testNativeE2EDeepLink`（深链直达会话） |
+| G3 | PASS | 模拟器 `NativeE2ETests` 7 tests 0 failures（171.130s）：`testNativeE2EAdaptiveA11y`、`testNativeE2ECardsMediaParity`、`testNativeE2EDeepLink`、`testNativeE2EDynamicTypeAndMotion`、`testNativeE2EEmptyAndErrorStates`、`testNativeE2EFlow`、`testNativeE2EWorkflowCard` |
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
 | G5a | PASS | 真机 2 tests 通过（日志 `/tmp/pi-native-device-logs/20261224-231624`）：`testNativeE2EDeepLink passed (23.348s)`、`testNativeE2EFlow passed (34.490s)` |
 | G6 | PASS | 真实 pi + real eink-bridge 端到端 `G6 OK: 29/29 checks passed` |
@@ -119,13 +119,36 @@ scripts/native_device_gate.sh
   - 上一轮突变检查 G1/G2/G3/G4 4/4 变红还原（本轮改动未改门禁断言）；iOS/macOS `xcodegen generate` + 构建 `BUILD SUCCEEDED`。
 - 未验证 / 后续：`BGAppRefreshTask` 真实系统调度（无 APNs 时由 iOS 决定时机，仅编译/存在性验证）；macOS ShareLink/深链运行态未手工点击；Share Extension 未实现（需 App Group capability 与签名）；APNs 未做。
 
+### I1 卡片 parity / 语法高亮 / 外链 / 相机·Files·拖放执行记录（2026-12-25）
+
+- 变更范围（仅 `client/Apps/Shared` + `client/Apps/UITests` + 文档）：`CardsView.swift` 对齐 Web 手机端 subagent/bg 卡（active 优先/终态倒序、>6 折叠、3×3 点阵 running 与 ✓✗■‖ 字形、5s 桶运行时长 vs 非桶终态时长、完整 meta/lastTool、`bg.log`/`bg.kill`）；`MessageRowView.swift` 新增 `background-task-notification`（解析消息 XML 字段 status/name/id/exit/output/error/command）与 `subagent-notify`（成功紧凑、失败/暂停/停止附可折叠摘录）派生卡及通用 note 长文本折叠；`MarkdownText.swift` 自包含词法语法高亮 + 裸 URL 自动链接；`Theme.swift` 系统浏览器打开（http/https/mailto/tel，DEBUG `PI_E2E_URL_PROBE` 探针）；`ComposerView.swift` 相机（iOS `UIImagePickerController`）、Files（`.fileImporter`）、拖放（`onDrop` image/fileURL）、统一 `ImageProcessing` 管线与代际防竞态；`Localization.swift` 中英补齐；`SessionViewModel.swift` DEBUG env fixtures（`PI_E2E_SUBAGENTS_JSON`/`PI_E2E_BG_JSON`/`PI_E2E_NOTES_JSON`）；`SessionView.swift` DEBUG 外链探针视图。
+- 测试先行：先新增 `NativeE2ETests.testNativeE2ECardsMediaParity` 跑到红（`Timed out waiting for element code.highlight.probe.python`，exit 65），实现后转绿（32.960s）；随后全量 G3 4 tests 通过（见上表/`/tmp/pi-native-gate-logs/20261225-005730`）。
+- 验证命令与真实结果：
+  - `scripts/native_gate.sh` → **ALL GATES GREEN**，日志 `/tmp/pi-native-gate-logs/20261225-005730`：G0 viewer 430 tests/ruff/PiKit 100/iOS+macOS build、G1 247/247、G2 100、G3 4 tests 0 failures（118.028s）、G4 10/10、G6 29/29；
+  - 单独 `xcodebuild -scheme PiApp-iOS ... build` 与 `PiApp-macOS ... build` → `BUILD SUCCEEDED`。
+- 未验证 / 遗留（G5 人工或需契约变更）：
+  - 真机相机拍摄实际权限/回传、Files 文件选择器实际选图、Files/Photos 拖放导入、长文本卡片视觉、Safari 外链实际跳转未由机器证明（simulator G3 用 DEBUG 探针验证路由与菜单项）；
+  - `/api/v1` 对 `background-task-notification` / `subagent-notify` 只透传 `text` 不包含 `details`，所以通知卡的 duration 与 details.command 字段缺失（卡片解析消息文本可用字段；补全需后端/PiKit 契约变更，超出本轮边界）；
+  - G5a 真机门禁本轮未重跑（新增用例为纯 DEBUG env fixture，可在设备执行；需连接物理 iPhone）。
+
+### I1 自适应布局 / 无障碍 / 视觉打磨执行记录（2026-12-25）
+
+- 变更范围（仅 `client/Apps/Shared` + `client/Apps/UITests` + 文档）：`Theme.swift` 新增 `PiPalette`（light/dark 语义色 secondary/success/warning/danger/info，最小对比度 5.41:1）、`PiContrast`（实际解析系统背景计算 WCAG 对比度）、`PiFontMetrics`（Dynamic Type 系数 + min 11 / body max 34 / code max 20 钳制）、`PiLayout`（regular 阅读列 820 / 横屏 compact 640 / compact-height 编辑器 72）、`PlatformHaptics` + DEBUG `HapticProbe`、`piWithAnimation` Reduce Motion 开关、`state.loading`/`state.error`/`state.retry`/`state.empty` 状态标识与无障碍属性；`PiApp.swift` 根节点把系统 Dynamic Type（钳制到 `.accessibility3`）折入 `appScale`、`ReduceMotionBridge`（系统设置 + DEBUG `PI_E2E_REDUCE_MOTION=1`）、`A11yProbeOverlay`（`debug.layout`/`debug.reduceMotion`/`debug.haptic`/`a11y.font.*`/`a11y.contrast.*` 隐藏探针）与 `A11yDebugOverrides`（`PI_E2E_DYNAMIC_TYPE`）；`TranscriptView.swift` 按 `PiLayout` 居中限宽 + 旋转 `jumpToBottom` 对齐 + 传递有效 scale；`SessionView.swift` 底部面板限宽、banner 使用语义色、队列标签带计数与 hint、动作/重试触觉；`ComposerView.swift` compact-height 编辑器上限、键盘交互收起、占位符/错误对比度、发送/附件/校验触觉与 hint；`CardsView.swift` approval 卡 `card.approval` 容器 + VoiceOver 自定义 approve/deny 动作、ask 选项含描述与选中态/hint、todos 行合并标签、卡片容器标识、状态徽标/错误/退出码对比度与 bg/kill/log 触觉；`MessageRowView.swift` 消息分享触摸目标 32→44pt、tool/thinking 展开 Reduce Motion、复制触觉与展开状态值；`MarkdownText.swift` 代码块字号按 `PiFontMetrics` 钳制（<=20pt）与复制触觉；`Toast.swift` Reduce Motion 禁动画；`HomeView.swift` 列表限宽与行无障碍值；`Localization.swift` 新增中英 a11y hint/状态文案；`AppSettings.swift` 移除已被根节点边界策略取代的 `dynamicTypeSize`。
+- 测试先行（红→绿）：先新增 `testNativeE2EAdaptiveA11y` 跑到红（`Timed out waiting for element debug.layout`，1 test failed）；实现后转绿（22.441s）。随后新增 `testNativeE2EDynamicTypeAndMotion`、`testNativeE2EEmptyAndErrorStates` 并跑到绿。
+- 验证命令与真实结果：
+  - `scripts/native_gate.sh` → **ALL GATES GREEN**，日志 `/tmp/pi-native-gate-logs/20261225-012645`：G0 viewer 430 tests / ruff / PiKit 100 / iOS+macOS `BUILD SUCCEEDED`，G1 247/247，G2 100，G3 7 tests 0 failures（171.130s），G4 10/10，G6 29/29；
+  - iPad 模拟器（`iPad Pro 11-inch (M5)`, iOS 26.5）单跑 `testNativeE2EAdaptiveA11y` → passed (25.885s)，断言 `h=regular`、竖/横屏 content 均 <=820；
+  - 真实系统 Dynamic Type 验证：`xcrun simctl ui <iPhone-UDID> content_size accessibility-extra-extra-extra-large` 后跑探针，`a11y.font.scale` 实得 `1.65`（钳制到 `.accessibility3` 系数），验证后恢复 `large`；
+  - `xcodebuild -scheme PiApp-macOS ... build` → `BUILD SUCCEEDED`。
+- 未验证 / 遗留：真机 VoiceOver 实际朗读顺序/自定义动作体验、中文 IME 键盘避让细节、iPad 分屏/台前调度拖动真实交互、触觉真实马达强度未由机器证明（G5 人工 / Q 全量无障碍审查）；`testNativeE2EAdaptiveA11y`/`testNativeE2EEmptyAndErrorStates` 在物理设备模式 `XCTSkip`（依赖模拟器控制面），`testNativeE2EDynamicTypeAndMotion` 可在真机运行；内部反馈轮次与视觉人工评审未做。
+
 ### 尚未纳入机器门禁（G5 人工 / 后续）
-- Web 移动端对齐剩余（尚未实现/未验证）：Workflow 富卡（完整 phase 树/每 agent 详情/3×3 点阵原生动画/5s 档/折叠）、subagent/bg/通知卡 parity 核对与补齐、代码块语法高亮、外部链接在浏览器打开/相机/Files/拖放。
-- 前端 UI/UX 打磨：iPad/小屏/横屏/分栏自适应、触觉反馈、空态/错误态/视觉细节、内部反馈轮次；Light/Dark/Dynamic Type 已有基础但完整无障碍审查未做。
+- Web 移动端对齐剩余（未验证/结构限制）：相机拍摄/Files/拖放真实交互、Safari 外链真机行为、通知卡长文本视觉；`/api/v1` 未下发 custom_message `details` 导致通知卡 duration/command 结构化字段缺失（后端契约后续）。Workflow 富卡、subagent/bg/通知卡 parity、语法高亮、外链路由已由 G3 机器覆盖。
+- 前端 UI/UX 打磨：自适应限宽/横屏 compact 布局/触觉/空态错误态加载态标识/对比度 token/Dynamic Type 边界/Reduce Motion 已由 G3 探针 + iPad 模拟器 + 系统 content_size 变更覆盖；**真机 VoiceOver 全量人工听测、内部反馈轮次、视觉人工评审**仍未完成。
 - 真机人工项：中文 IME 组合输入、键盘避让细节、相册选图 HEIC 压缩上传、触觉、弱网/蜂窝切换、连续长时间稳定性、长会话压测、iPad/小屏。
 - 系统集成（功能尚未实现）：APNs 推送/通知动作/静默推送唤醒、Live Activities/灵动岛、Widgets、Share Extension（从其他 App 分享进 pi 会话）、Sparkle 自动更新/公证 DMG、macOS 侧栏/多窗口/窗口恢复/完整菜单快捷键。
 - 后台刷新 `BGAppRefreshTask` 实际调度未验证（无 APNs 时由 iOS 决定时机）；macOS `ShareLink`/深链未手工验证。
-- 无障碍 VoiceOver/Dynamic Type 全量审查、安全审查（日志脱敏/ATS 审计）、App Store 素材与审核、TestFlight 上传（IPA 已导出，暂缓）。
+- 无障碍 VoiceOver/Dynamic Type 全量人工审查（Q 工作流；本轮已覆盖标签/动作/边界/对比度/Reduce Motion 探针）、安全审查（日志脱敏/ATS 审计）、App Store 素材与审核、TestFlight 上传（IPA 已导出，暂缓）。
 - 环境依赖：G4 需要本机可访问 `eink.blueberry.cafe`；G5a 需要物理 iPhone + 局域网。
 - 新增功能必须先向 G1–G4/G6 或 G5 清单补失败断言（红），实现后再转绿；任何 PR/提交前跑 `scripts/native_gate.sh`（并记录日志路径）。
 - 剩余工作分工、并行波次与工期见 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划。

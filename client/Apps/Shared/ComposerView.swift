@@ -1,6 +1,10 @@
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 import PiKit
+#if os(iOS)
+import UIKit
+#endif
 
 struct ComposerView: View {
     static let maxTextLength = 20000
@@ -9,6 +13,7 @@ struct ComposerView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
+    @Environment(\.verticalSizeClass) private var vSize
 
     @State private var text: String = ""
     @State private var pickerItem: PhotosPickerItem?
@@ -21,6 +26,10 @@ struct ComposerView: View {
     @State private var suggestTask: Task<Void, Never>?
     @State private var historyItems: [String] = []
     @State private var isLoadingHistory = false
+    @State private var isCameraPresented = false
+    @State private var isFileImporterPresented = false
+    @State private var isDropTargeted = false
+    @State private var ingestGeneration = 0
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -37,7 +46,7 @@ struct ComposerView: View {
                         .controlSize(.mini)
                     Text(settings.t("composer.image.processing"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
@@ -50,7 +59,7 @@ struct ComposerView: View {
                     Spacer(minLength: 0)
                 }
                 .font(.caption)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.piDanger)
                 .padding(.horizontal, 12)
                 .accessibilityElement(children: .combine)
             }
@@ -61,7 +70,7 @@ struct ComposerView: View {
                         .font(.caption2)
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.piWarning)
                 .padding(.horizontal, 12)
                 .accessibilityIdentifier("composer.readonly")
             }
@@ -83,6 +92,20 @@ struct ComposerView: View {
         .onDisappear {
             suggestTask?.cancel()
         }
+        .overlay { dropOverlay }
+        .onDrop(of: [UTType.image.identifier, UTType.fileURL.identifier], isTargeted: $isDropTargeted) { providers in
+            handleDrop(providers)
+        }
+        .fileImporter(
+            isPresented: $isFileImporterPresented,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            handleFileImport(result)
+        }
+        .sheet(isPresented: $isCameraPresented) {
+            cameraSheet
+        }
     }
 
     // MARK: - Subviews
@@ -95,7 +118,7 @@ struct ComposerView: View {
                 .font(.caption2)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.piTextSecondary)
         .padding(.horizontal, 12)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(settings.t("composer.busyHint"))
@@ -105,6 +128,7 @@ struct ComposerView: View {
         HStack(alignment: .bottom, spacing: 4) {
             historyButton
             photoPicker
+            attachMenu
             editor
             sendButton
         }
@@ -127,9 +151,10 @@ struct ComposerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(canRecallHistory ? Color.accentColor : Color.secondary.opacity(0.5))
+        .foregroundStyle(canRecallHistory ? Color.accentColor : Color.piTextSecondary.opacity(0.5))
         .disabled(!canRecallHistory || isLoadingHistory)
         .accessibilityLabel(settings.t("composer.history"))
+        .accessibilityHint(settings.t("a11y.composer.history.hint"))
     }
 
     private var photoPicker: some View {
@@ -150,6 +175,75 @@ struct ComposerView: View {
         .foregroundStyle(Color.accentColor)
         .disabled(isProcessingImage || vm.sending || app.isReadOnly)
         .accessibilityLabel(settings.t("composer.photo"))
+        .accessibilityHint(settings.t("a11y.composer.photo.hint"))
+        .accessibilityIdentifier("composer.photo")
+    }
+
+    private var attachMenu: some View {
+        Menu {
+            Button {
+                isFileImporterPresented = true
+            } label: {
+                Label(settings.t("composer.files"), systemImage: "folder")
+            }
+            .accessibilityIdentifier("composer.files")
+            if cameraAvailable {
+                Button {
+                    isCameraPresented = true
+                } label: {
+                    Label(settings.t("composer.camera"), systemImage: "camera")
+                }
+                .accessibilityIdentifier("composer.camera")
+            }
+        } label: {
+            Image(systemName: "paperclip")
+                .font(.system(size: 15 * scale))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+        .disabled(isProcessingImage || vm.sending || app.isReadOnly)
+        .accessibilityLabel(settings.t("composer.attach"))
+        .accessibilityHint(settings.t("a11y.composer.attach.hint"))
+        .accessibilityIdentifier("composer.attach")
+    }
+
+    private var cameraAvailable: Bool {
+        #if os(iOS)
+        return UIImagePickerController.isSourceTypeAvailable(.camera)
+        #else
+        return false
+        #endif
+    }
+
+    @ViewBuilder
+    private var cameraSheet: some View {
+        #if os(iOS)
+        CameraPicker { data in
+            ingestExternalImage(data)
+        }
+        .ignoresSafeArea()
+        #else
+        EmptyView()
+        #endif
+    }
+
+    @ViewBuilder
+    private var dropOverlay: some View {
+        if isDropTargeted {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(Color.accentColor.opacity(0.08))
+                Label(settings.t("composer.dropHint"), systemImage: "arrow.down.doc")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .padding(4)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("composer.dropHint")
+        }
     }
 
     private var editor: some View {
@@ -157,19 +251,23 @@ struct ComposerView: View {
             if text.isEmpty {
                 Text(settings.t("composer.placeholder"))
                     .font(piFont(15, scale: scale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 11)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             TextEditor(text: $text)
                 .font(piFont(15, scale: scale))
                 .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
                 .focused($editorFocused)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .frame(height: editorHeight)
                 .disabled(app.isReadOnly)
+                .accessibilityLabel(settings.t("composer.placeholder"))
+                .accessibilityHint(settings.t("a11y.composer.editor.hint"))
                 .accessibilityIdentifier("composer.editor")
         }
         .background(Color.piSurface)
@@ -178,7 +276,6 @@ struct ComposerView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Color.piSeparator.opacity(0.7), lineWidth: 1)
         )
-        .accessibilityLabel(settings.t("composer.placeholder"))
     }
 
     private var sendButton: some View {
@@ -198,9 +295,10 @@ struct ComposerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.45))
+        .foregroundStyle(canSend ? Color.accentColor : Color.piTextSecondary.opacity(0.45))
         .disabled(!canSend || vm.sending || app.isReadOnly)
         .accessibilityLabel(sessionWillQueue ? settings.t("composer.sendQueued") : settings.t("composer.send"))
+        .accessibilityHint(settings.t("a11y.composer.send.hint"))
         .accessibilityIdentifier("composer.send")
     }
 
@@ -239,7 +337,7 @@ struct ComposerView: View {
                 if !suggestion.desc.isEmpty {
                     Text(suggestion.desc)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -265,7 +363,7 @@ struct ComposerView: View {
                     .font(.caption.weight(.medium))
                 Text(imageInfo)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
             }
             Spacer(minLength: 0)
             Button {
@@ -273,7 +371,7 @@ struct ComposerView: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -303,11 +401,10 @@ struct ComposerView: View {
     }
 
     private var editorHeight: CGFloat {
-        let scaleValue = CGFloat(settings.fontScale)
         let lines = text.components(separatedBy: "\n").count
         let wrapped = max(lines, Int(ceil(Double(text.count) / 40.0)))
-        let raw = CGFloat(wrapped) * 20 * scaleValue + 18
-        return min(120, max(44, raw))
+        let raw = CGFloat(wrapped) * 20 * scale + 18
+        return min(PiLayout.editorMaxHeight(verticalSizeClass: vSize), max(44, raw))
     }
 
     // MARK: - Actions
@@ -359,43 +456,161 @@ struct ComposerView: View {
         }
     }
 
-    private func loadPickedItem(_ item: PhotosPickerItem) async {
+    private func beginImageIngest() -> Int {
+        ingestGeneration += 1
         isProcessingImage = true
         imageError = nil
-        defer {
+        return ingestGeneration
+    }
+
+    private func finishImageIngest(generation: Int) {
+        if generation == ingestGeneration {
             isProcessingImage = false
+        }
+    }
+
+    private func ingestRawImage(_ raw: Data, generation: Int) {
+        guard generation == ingestGeneration else { return }
+        guard raw.count <= ImageProcessing.maxBytes else {
+            imageError = settings.t("composer.image.tooBig")
+            PlatformHaptics.play(.warning, tag: "attach.error")
+            return
+        }
+        guard let output = ImageProcessing.compressForUpload(data: raw) else {
+            imageError = settings.t("composer.image.tooBig")
+            PlatformHaptics.play(.warning, tag: "attach.error")
+            return
+        }
+        guard output.data.count <= ImageProcessing.maxBytes,
+              output.base64Count <= ImageProcessing.maxBase64Count
+        else {
+            imageError = settings.t("composer.image.tooBig")
+            PlatformHaptics.play(.warning, tag: "attach.error")
+            return
+        }
+        imageData = output.data
+        imagePreview = PlatformImage(data: output.data)
+        let sizeText = "\(Int(output.pixelSize.width))×\(Int(output.pixelSize.height))"
+        let bytesText = ByteCountFormatter.string(fromByteCount: Int64(output.data.count), countStyle: .file)
+        imageInfo = "\(sizeText) · \(bytesText)"
+        imageError = nil
+        PlatformHaptics.play(.light, tag: "attach")
+    }
+
+    private func ingestExternalImage(_ raw: Data) {
+        let generation = beginImageIngest()
+        ingestRawImage(raw, generation: generation)
+        finishImageIngest(generation: generation)
+    }
+
+    private func loadPickedItem(_ item: PhotosPickerItem) async {
+        let generation = beginImageIngest()
+        defer {
             pickerItem = nil
+            finishImageIngest(generation: generation)
         }
         do {
             guard let raw = try await item.loadTransferable(type: Data.self) else {
-                imageError = settings.t("composer.image.loadFailed")
+                if generation == ingestGeneration {
+                    imageError = settings.t("composer.image.loadFailed")
+                }
                 return
             }
-            guard raw.count <= ImageProcessing.maxBytes else {
-                imageError = settings.t("composer.image.tooBig")
-                return
-            }
-            guard let output = ImageProcessing.compressForUpload(data: raw) else {
-                imageError = settings.t("composer.image.tooBig")
-                return
-            }
-            guard output.data.count <= ImageProcessing.maxBytes,
-                  output.base64Count <= ImageProcessing.maxBase64Count
-            else {
-                imageError = settings.t("composer.image.tooBig")
-                return
-            }
-            imageData = output.data
-            imagePreview = PlatformImage(data: output.data)
-            let sizeText = "\(Int(output.pixelSize.width))×\(Int(output.pixelSize.height))"
-            let bytesText = ByteCountFormatter.string(fromByteCount: Int64(output.data.count), countStyle: .file)
-            imageInfo = "\(sizeText) · \(bytesText)"
+            ingestRawImage(raw, generation: generation)
         } catch {
+            if generation == ingestGeneration {
+                imageError = settings.t("composer.image.loadFailed")
+            }
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            Task { await ingestFileURL(url) }
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled { return }
             imageError = settings.t("composer.image.loadFailed")
         }
     }
 
+    private func ingestFileURL(_ url: URL) async {
+        let generation = beginImageIngest()
+        defer { finishImageIngest(generation: generation) }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let raw = try Data(contentsOf: url)
+            ingestRawImage(raw, generation: generation)
+        } catch {
+            if generation == ingestGeneration {
+                imageError = settings.t("composer.image.loadFailed")
+            }
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard app.canWrite, !isProcessingImage, !vm.sending, let provider = providers.first else {
+            return false
+        }
+        let generation = beginImageIngest()
+        Task {
+            defer { finishImageIngest(generation: generation) }
+            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
+               let data = await loadProviderData(provider, typeIdentifier: UTType.image.identifier) {
+                ingestRawImage(data, generation: generation)
+                return
+            }
+            if let url = await loadProviderFileURL(provider) {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed { url.stopAccessingSecurityScopedResource() }
+                }
+                if let raw = try? Data(contentsOf: url) {
+                    ingestRawImage(raw, generation: generation)
+                    return
+                }
+            }
+            if generation == ingestGeneration {
+                imageError = settings.t("composer.image.loadFailed")
+            }
+        }
+        return true
+    }
+
+    private func loadProviderData(_ provider: NSItemProvider, typeIdentifier: String) async -> Data? {
+        await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
+                continuation.resume(returning: data)
+            }
+        }
+    }
+
+    private func loadProviderFileURL(_ provider: NSItemProvider) async -> URL? {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else { return nil }
+        return await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                var resolved: URL?
+                if let url = item as? URL {
+                    resolved = url
+                } else if let url = item as? NSURL {
+                    resolved = url as URL
+                } else if let string = item as? String {
+                    resolved = URL(string: string)
+                } else if let data = item as? Data {
+                    resolved = URL(dataRepresentation: data, relativeTo: nil)
+                }
+                continuation.resume(returning: resolved)
+            }
+        }
+    }
+
     private func clearImage() {
+        ingestGeneration += 1
+        isProcessingImage = false
         imageData = nil
         imagePreview = nil
         imageInfo = ""
@@ -433,6 +648,7 @@ struct ComposerView: View {
         let hasImage = imageData != nil
         guard !trimmed.isEmpty || hasImage else { return }
         guard text.count <= Self.maxTextLength else {
+            PlatformHaptics.play(.warning, tag: "composer.validation")
             vm.showToast(settings.t("composer.maxLengthHint"), style: .error)
             return
         }
@@ -448,10 +664,60 @@ struct ComposerView: View {
         }
         let ok = await vm.send(text: trimmed, imageBase64: base64, mime: mime)
         if ok {
+            PlatformHaptics.play(.success, tag: "send")
             text = ""
             clearImage()
             suggestions = []
             suggestTask?.cancel()
+        } else {
+            PlatformHaptics.play(.error, tag: "send.error")
         }
     }
 }
+
+#if os(iOS)
+/// UIKit camera capture wrapper for the composer. Uses `UIImagePickerController`
+/// so no extra capability/entitlement is required beyond `NSCameraUsageDescription`.
+private struct CameraPicker: UIViewControllerRepresentable {
+    let onImageData: (Data) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.mediaTypes = ["public.image"]
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let parent: CameraPicker
+
+        init(_ parent: CameraPicker) {
+            self.parent = parent
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            if let image = info[.originalImage] as? UIImage,
+               let data = image.jpegData(compressionQuality: 0.95) {
+                parent.onImageData(data)
+            }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
+        }
+    }
+}
+#endif

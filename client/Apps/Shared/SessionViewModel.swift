@@ -54,6 +54,27 @@ final class SessionViewModel: ObservableObject {
     private var authFailed = false
     private var lastRefreshAt: Date?
 
+    #if DEBUG
+    /// Test-only card fixtures (`PI_E2E_WORKFLOWS_JSON` / `PI_E2E_SUBAGENTS_JSON` /
+    /// `PI_E2E_BG_JSON` / `PI_E2E_NOTES_JSON`) so XCUITests can drive cards and note
+    /// messages without seeding files in the host fixture.
+    private static func debugJSON<T: Decodable>(_ key: String, as type: T.Type) -> T? {
+        let raw = (ProcessInfo.processInfo.environment[key] ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    private static let debugWorkflowFixture: [WorkflowCard]? =
+        debugJSON("PI_E2E_WORKFLOWS_JSON", as: [WorkflowCard].self)
+    private static let debugSubagentsFixture: [SubagentRun]? =
+        debugJSON("PI_E2E_SUBAGENTS_JSON", as: [SubagentRun].self)
+    private static let debugBgFixture: [PiKit.BackgroundTask]? =
+        debugJSON("PI_E2E_BG_JSON", as: [PiKit.BackgroundTask].self)
+    private static let debugNotesFixture: [Message]? =
+        debugJSON("PI_E2E_NOTES_JSON", as: [Message].self)
+    #endif
+
     init(sessionId: String, api: APIClient, cache: SessionCache, settings: AppSettings) {
         self.sessionId = sessionId
         self.api = api
@@ -225,7 +246,19 @@ final class SessionViewModel: ObservableObject {
         snapshot = snap
         sessionInfo = snap.session
         runtime = snap.runtime
-        cards = snap.cards
+        var appliedCards = snap.cards
+        #if DEBUG
+        if let fixture = Self.debugWorkflowFixture {
+            appliedCards.workflows = fixture
+        }
+        if let fixture = Self.debugSubagentsFixture {
+            appliedCards.subagents = fixture
+        }
+        if let fixture = Self.debugBgFixture {
+            appliedCards.bg = fixture
+        }
+        #endif
+        cards = appliedCards
         queue = snap.cards.queue
 
         if snap.session.busy {
@@ -237,6 +270,12 @@ final class SessionViewModel: ObservableObject {
         }
 
         tailMessages = snap.messages
+        #if DEBUG
+        if let notes = Self.debugNotesFixture {
+            let existing = Set(tailMessages.map(\.id))
+            tailMessages += notes.filter { !existing.contains($0.id) }
+        }
+        #endif
         rebuildMessages()
         updateHistoryFlag(tailCount: snap.messages.count)
 

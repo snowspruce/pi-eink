@@ -1,7 +1,7 @@
 # pi 原生客户端（iOS + macOS）方案与工期
 
 > 状态：**实施中**（Phase 0–2 核心已完成并标注 ✅；Phase 3 仅 macOS 壳基础；Phase 4 部分启动：G5a 真机自动化与只读 caps/限流门禁已有，其余未开始）。
-> 最近更新：2026-12-24（深链 / 消息代码图片分享 / 后台刷新 / 审查收口）。
+> 最近更新：2026-12-25（I1：subagent/bg/通知卡 parity + 代码块语法高亮 + 外链/相机/Files/拖放；I1-ADAPTIVE-A11Y：平板/小屏/横屏自适应限宽、Dynamic Type 边界、对比度 token、Reduce Motion、触觉、VoiceOver 标签/动作、空/错/加载态标识）。
 > 本文件保留原始方案、功能清单与工期估算；逐项落地状态见下方「实施状态」，机器证据见
 > `docs/NATIVE_GATES.md`，接口契约见 `docs/NATIVE_API_V1.md`。
 > 目标：SwiftUI Multiplatform 原生 iOS/macOS 客户端，覆盖现有移动端全部功能与体验清单；保留现有 Web 手机页与 Kindle 墨水屏端不变；保留反向隧道架构。
@@ -49,16 +49,16 @@
 | 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
 | 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 100 tests |
 | SQLite 缓存 + 图片缓存 | ⚠️ | 磁盘 JSON `SessionCache`（非 SQLite）+ 图片内存缓存（`NSCache`，上限 120）；图片磁盘缓存未做 |
-| Markdown/代码高亮/基础组件 | ⚠️ | 围栏代码块等宽横向滚动 + AttributedString markdown + 复制/分享；**无语法高亮** |
-| 设计系统/主题/语言/无障碍基础 | ✅ | `Theme.swift` 语义色/深浅色/字号倍率；zh/en 本地化；Dynamic Type 在 `PiApp.swift`；Reduce Motion 动画在 `CardsView.swift` |
+| Markdown/代码高亮/基础组件 | ✅ | 围栏代码块等宽横向滚动 + AttributedString markdown + 复制/分享；自包含词法语法高亮（Swift/Python/JS/TS/JSON/Bash/HTML/CSS/Rust/Go/C/C++/Java/Kotlin/SQL/YAML 等，浅/深色自适应，不改变复制/分享原文）；裸 URL 自动链接 + Markdown 链接统一交给系统浏览器打开。G3 `testNativeE2ECardsMediaParity` 用 `code.highlight.probe.python` 断言 token 分类、`code.share.m2.1` 标识保留、裸 URL 可点击；真机外链跳转 Safari 未手工点验（simulator 用 DEBUG probe 断言路由） |
+| 设计系统/主题/语言/无障碍基础 | ✅ | `Theme.swift` 语义色/深浅色/字号倍率 + 对比度审计语义色 `PiPalette`（`PiContrast` 解析系统背景验证 >=4.5:1）；zh/en 本地化；`PiApp.swift` 将系统 Dynamic Type（铛制到 `.accessibility3`）折入 `appScale`，`PiFontMetrics` 限制 11pt 下限 / 34pt 正文与 20pt 代码上限；`ReduceMotionBridge` 覆盖点阵/折叠/Toast 动画；`PlatformHaptics` 发送/批准/校验/复制/后台任务等触觉；G3 `testNativeE2EAdaptiveA11y`/`testNativeE2EDynamicTypeAndMotion` 探针断言。**真机 VoiceOver 人工听测未做** |
 | 首页/项目/会话列表/新建/恢复/切换 | ✅ | Home 搜索/分页/临时会话、`ProjectSessionsView`、新建（`/projects/enter`）与恢复（`/sessions/{sid}/resume`）；G1/G2/G3/G5a 覆盖 |
 | Transcript 虚拟列表 + 流式增量 + 分页 | ✅ | `TranscriptView` + SSE 增量 + 向上分页；G3/G5a 断言 |
 | 消息/工具/图片渲染集成 | ✅ | user/assistant/tool/note/system/image；G3/G5a + 真机截图确认 |
-| 输入区/IME/键盘/旋转/发送/图片选择上传 | ⚠️ | 输入/发送/图片选择压缩（PiKit `ImageCompression` 单测）/旋转（G5a）已实现；中文 IME 组合输入、键盘避让细节、相册 HEIC 真机未验证 |
+| 输入区/IME/键盘/旋转/发送/图片选择上传 | ⚠️ | 输入/发送/PhotosPicker 压缩（PiKit `ImageCompression` 单测）/旋转（G5a）已实现；新增相机拍摄（`UIImagePickerController`）、Files 选择（`.fileImporter`）与拖放导入（`onDrop` image/fileURL，代际防竞态，统一走 `ImageProcessing` 20MB/1280/压缩管线）；composer/reading column 按 `PiLayout` 限宽（regular 820 / 横屏 compact 640），compact-height 编辑器高度上限 72pt，`scrollDismissesKeyboard(.interactively)`，G3 断言旋转后发送仍可点。中文 IME 组合输入、键盘避让细节、相册 HEIC、真机相机拍摄/Files/拖放未由机器证明 |
 | 斜杠候选 + 历史 ↑ | ✅ | `/suggest` + `/history`；G1/G2 断言 |
 | 控制动作（stop/continue/review/execute/status/approve/deny） | ✅ | G3/G5a 断言 approval/ask 提交与动作表单到达 bridge |
 | 状态/activity/foot/连接态 + 基础设置 | ✅ | 运行态栏 5s 档、busy 点阵、设置页（主题/语言/字号/thinking/roots/设备） |
-| 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 100 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest（2 tests） |
+| 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 100 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest（7 tests：主链路/深链/Workflow 富卡/卡片+语法高亮+外链+附件菜单 parity/自适应+无障碍探针/Dynamic Type 边界+Reduce Motion/空态+错误态） |
 
 ### Phase 2 — 功能全量对齐
 
@@ -67,12 +67,12 @@
 | 队列完整功能（增删改排序清空投递/只读/带图） | ✅ | QueueSheet 增/改（`qedit` 转发 `i`+`text`）/删/移/清空/投递；只读 caps 禁用写操作；带图项允许空文本保存 |
 | ask 问卷（多并行/单选多选/自定义/取消/校验） | ✅ | G3/G5a 断言提交后卡片消失；G1 断言 `answers` 解析 |
 | todos 卡（校验/生命周期/折叠/依赖） | ✅ | `TodosCardView`（复用服务端快照校验） |
-| bg 任务面板 + 日志 + 停止 + 通知卡 | ✅ | `BackgroundCardView` + `bg.log.<id>` 日志 sheet + bgkill（仅 full）+ note 卡 |
-| subagent 面板 + notify 卡 | ✅ | 卡片展示状态/时长；`subagent-notify` 结构化卡 |
-| workflow phase 树卡（点阵原生动画/5s 档） | ⚠️ | `WorkflowsCardView` 当前仅显示 name/phase/状态/phasePath/tokens/agents 简化列表（最多 3 条）；**待对齐 Web**：完整 phase 树、每 agent 详情、3×3 点阵原生运行指示、5s 档时长、折叠行为 |
+| bg 任务面板 + 日志 + 停止 + 通知卡 | ✅ | 对齐 Web `bg_html`/`custom_message_html` 手机端：运行中在前、终态按 end/start 倒序、>6 折叠 `… N more`；运行标记原生 3×3 点阵（Reduce Motion 静态）/终态 ✓✗■?；名称 `(id)`、5s 桶运行时长 / 非桶终态时长、退出码/错误/输出路径、`bg.log.<id>` 日志 sheet 与 `bg.kill.<id>`（仅 full 且运行中）；`background-task-notification` 卡片解析消息文本里的 `<background-task-notification>` 字段（status/name/id/exit/output/error/command）并按状态着色。G3 断言排序/字段/折叠/kill；**API 当前不向 App 透传 details 的 duration/command 结构化字段**（以消息文本可解析字段为准），真机长文本视觉未人工确认 |
+| subagent 面板 + notify 卡 | ✅ | 对齐 Web `subagents_html`/`subagent_notify_html` 手机端：active/queued/blocked 在前（点阵 + 5s 桶时长）、终态倒序（✓✗■‖·）、agent/state/task(80 字截断)/step(仅 stepCount>1)/tokens/cost/时长/turns/tools/最近工具 `↳`、>6 折叠；`subagent-notify` 解析 `Background task(s) ...: **agent**` 头部与正文：成功保持紧凑、失败/暂停/停止附摘录（>200 字可展开/收起）。G3 断言完整字段/排序/5s 桶与非桶/折叠/摘录折叠；**API 当前只返回消息文本，不返回 details.runs 的 durationMs**，故 notify 卡不显示时长 |
+| workflow phase 树卡（点阵原生动画/5s 档） | ✅ | `WorkflowsCardView`/`WorkflowTree`（`CardsView.swift`）对齐 Web 移动端 `_wf_rich`：head 行（状态/名称/done-total/tokens·成本/时长）+ 按 `phaseHistory.after` 切片的完整 phase 行（状态 running>failed>completed>pending，phase 聚合 tokens/成本/done-total）+ 当前/运行中 phase 展开最近 4 个 agent（模型/tokens/成本/时长、树形 ├─/╰─/└─ 前缀）+ 其它 phase 折叠为汇总行 + `… 另 N 个 agent` 更多计数；只有 running 状态时长按 5s 桶取整（`_WF_TICK_MS`，已结束/待运行沿用 Web `_wf_elapsed` 只截到秒，如 7300ms→00:07）；运行标记为原生 Canvas 3×3 点阵 1.2s 闭环亮列扫描（整卡共用一个 20fps TimelineView，随 appScale 缩放），Reduce Motion 静态帧；G3 `testNativeE2EWorkflowCard` 断言 head/phase/agent 标识、折叠隐藏、非末位 running phase 展开、更多计数精确文本、running 5s 桶/已结束不桶与点阵/字形标记（模拟器通过；Reduce Motion 静态帧与真机视觉未由机器证明） |
 | 只读网络/unlock PIN/readonly/resume 流程 | ⚠️ | 只读改由设备 caps 实现（决定不迁移 PIN unlock）；resume 已实现并被 G2/G3 断言 |
 | 设置完整（设备管理/主题字号/显示开关/诊断） | ⚠️ | 设备列表/caps 切换/撤销、主题/语言/字号/thinking/项目根目录已做；**诊断页未做** |
-| 错误态/重试/权限/非法数据防御完善 | ✅ | `Errors.swift` 错误分类 + 403 readonly 本地化 + 容错解码（PiKit `JSONSupport`，ModelsTests 覆盖） |
+| 错误态/重试/权限/非法数据防御完善 | ✅ | `Errors.swift` 错误分类 + 403 readonly 本地化 + 容错解码（PiKit `JSONSupport`，ModelsTests 覆盖）；`LoadingStateView`/`ErrorStateView`/`EmptyStateView` 补 `state.loading`/`state.error`/`state.retry`/`state.empty` 标识、VoiceOver 合并标签与 44pt 重试按钮，G3 断言搜索空态与死会话错误态 |
 | 通知注册/权限引导/深链路由/前台通知 | ⚠️ | **深链路由 `piapp://session/<sid>` ✅ 已完成**（iOS+macOS scheme、`DeepLink` 校验/路径转义、`AppModel.handleIncomingURL`→`pendingSessionId`→Home 替换栈消费、G3/G5a 测试）；APNs 通知注册/权限引导/前台通知 ❌ 未做 |
 | 后台唤醒同步 + 冷启动离线恢复 | ⚠️ | `BGAppRefreshTask`（`com.wangke.pi.app.refresh`）✅ 已实现：刷新最近会话 snapshot+cursor 入 `SessionCache`、失败 30min 重排/过期取消/404 清理/冷启动先读缓存；**真实系统调度未验证，无 APNs 静默推送** |
 | 分享消息/代码/图片 + Share Sheet | ⚠️ | ✅ 消息（`msg.share.<id>`）、代码块（`code.share.<messageId>.<index>`）、全屏图片（`image.share`，PNG 导出）、会话链接（`session.share`）均已用 `ShareLink` 接系统分享面板；**Share Extension（从别的 App 分享进来）❌ 未做** |
@@ -106,16 +106,13 @@
 ### 尚未完成项（汇总，含 Web 移动端对齐与 UI 打磨）
 
 - **Web 移动端功能对齐剩余项**：
-  - Workflow 富卡：完整 phase 树/每 agent 详情/3×3 点阵原生动画/5s 档/折叠对齐；
-  - Subagent / bg / 通知卡全字段与交互逐项与 Web 核对（已实现基础卡与字段，还差 parity checklist 与缺口补齐）；
-  - 代码块语法高亮；
-  - Web 小功能：任意 URL 在浏览器打开、外部链接打开、相机拍摄/Files/拖放（现有 PhotosPicker + 图片压缩）；
+  - ✅ 已完成（2026-12-25，I1）：Subagent / bg / 通知卡 parity 核对与补齐（排序/全字段/点阵/5s 档/>6 折叠/note 派生卡片）；代码块语法高亮；任意 URL/外部链接交系统浏览器；相机拍摄 + Files + 拖放导入（PhotosPicker 既有）。
+  - 真机未验证（G5 人工）：相机实际拍摄权限/回传、Files 文件选择器交互、Files/Photos 拖放导入、通知卡与后台卡长文本视觉、Safari 外链跳转真机行为。
+  - 结构性限制（需后端/契约变更才能补齐）：`/api/v1` 对 `background-task-notification` / `subagent-notify` 只下发 `text`，未下发 `details`，因此通知卡的 duration（`startTime/endTime`/`durationMs`）与 background details 的 `command` 不能稳定呈现（当前从消息 XML/文本解析可用字段）。
   - Legacy 只读网络 PIN unlock：已决定不迁移到 App（保留 Web/e-ink，App 用 device caps），在 parity checklist 中标记为“有意不迁”。
 - **前端 UI/UX 打磨**：
-  - iPad/小屏/横屏/分栏自适应布局精修；
-  - 完整无障碍审查：VoiceOver 标签与动作、Dynamic Type 边界、对比度、Reduce Motion、键盘导航（macOS/iPad）；
-  - 触觉反馈、空态/错误态/加载过渡与视觉细节；
-  - 内测反馈轮次与可用性修复（Phase 2 “原型打磨”尚未有正式反馈轮次）。
+  - ✅ 已完成（2026-12-25，I1-ADAPTIVE-A11Y）：iPad/小屏/横屏/分栏自适应限宽（regular 820 / 横屏 compact 640 / 底部面板与转录列限宽居中）；Dynamic Type 边界（系统系数铛制 `.accessibility3`、11/34/20pt 字号上下限）；对比度语义色（`PiPalette` 最小 5.41:1，light/dark 验证）；Reduce Motion（点阵静态帧/折叠无动画/Toast 无动画）；触觉反馈（发送/批准/问卷/动作/复制/附件/后台日志与 kill，HapticProbe 断言）；VoiceOver 标签/hint/自定义动作（approval approve/deny、ask 选项描述+选中态、todos 行、卡片容器、队列计数、44pt 消息分享按钮）；空态/错误态/加载态标识与重试钮；G3 新增 3 个用例、iPad 模拟器验证 regular 布局、`simctl content_size` 验证真实系统 Dynamic Type。
+  - 未验证/后续：真机 VoiceOver 全量人工听测（Q 工作流）、中文 IME/键盘避让细节、iPad 台前调度/真分屏体验、内部反馈轮次与视觉人工评审。
 - **系统集成剩余项**：
   - APNs 推送（服务端 `/devices/push` + 客户端注册/权限/通知分类/静默推送唤醒 + 通知动作 approve/deny/stop）；
   - Share Extension / App Intents / 主屏快捷操作；
@@ -126,7 +123,7 @@
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
   - TestFlight 内测两轮与 App Store 提交（**上传暂缓**，IPA 已导出，缺 App Store Connect 凭据）。
-- **质量债/可选**：压测、CI、独立 OpenAPI/JSON Schema、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、语法高亮、FaceID/TouchID。
+- **质量债/可选**：压测、CI、独立 OpenAPI/JSON Schema、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
 
 ## 剩余工作分工与最优开发计划（2026-12-24）
 

@@ -8,8 +8,8 @@ enum ToastStyle: Equatable {
     var color: Color {
         switch self {
         case .info: return .accentColor
-        case .success: return .green
-        case .error: return .red
+        case .success: return .piSuccess
+        case .error: return .piDanger
         }
     }
 
@@ -30,6 +30,7 @@ struct ToastMessage: Identifiable, Equatable {
 
 private struct ToastOverlayModifier: ViewModifier {
     @Binding var toast: ToastMessage?
+    @Environment(\.piReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -58,7 +59,7 @@ private struct ToastOverlayModifier: ViewModifier {
                     .id(current.id)
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: toast?.id)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: toast?.id)
             .task(id: toast?.id) {
                 guard let current = toast else { return }
                 try? await Task.sleep(nanoseconds: 2_800_000_000)

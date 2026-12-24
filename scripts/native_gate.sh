@@ -59,10 +59,10 @@ rm -f "$STATE"
 python3 scripts/native_fixture.py --state-file "$STATE" >"$LOGDIR/fixture.log" 2>&1 &
 FIXTURE_PID=$!
 for _ in $(seq 1 80); do
-  [ -f "$STATE" ] && curl -fsS -m 1 http://127.0.0.1:8137/api/v1/health >/dev/null 2>&1 && break
+  [ -f "$STATE" ] && curl --noproxy "*" -fsS -m 1 http://127.0.0.1:8137/api/v1/health >/dev/null 2>&1 && break
   sleep 0.25
 done
-if ! curl -fsS -m 2 http://127.0.0.1:8137/api/v1/health >/dev/null 2>&1; then
+if ! curl --noproxy "*" -fsS -m 2 http://127.0.0.1:8137/api/v1/health >/dev/null 2>&1; then
   echo "FAIL fixture start (see $LOGDIR/fixture.log)" >&2
   tail -40 "$LOGDIR/fixture.log" >&2
   exit 1

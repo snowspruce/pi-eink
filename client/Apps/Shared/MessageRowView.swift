@@ -57,12 +57,13 @@ struct MessageShareLink: View {
         ShareLink(item: text) {
             Image(systemName: "square.and.arrow.up")
                 .font(piFont(11, weight: .medium, scale: scale))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 32, minHeight: 32)
+                .foregroundStyle(Color.piTextSecondary)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings.t("message.share"))
+        .accessibilityHint(settings.t("a11y.message.share.hint"))
         .accessibilityIdentifier("msg.share.\(messageId)")
     }
 }
@@ -119,7 +120,7 @@ struct AssistantMessageView: View {
                     .foregroundStyle(Color.accentColor)
                 Text(settings.t("role.assistant"))
                     .font(piFont(11, weight: .semibold, scale: scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                 Spacer(minLength: 0)
                 if let shareText = message.shareableText {
                     MessageShareLink(text: shareText, messageId: message.id, scale: scale)
@@ -143,6 +144,7 @@ struct ToolMessageView: View {
     let scale: CGFloat
 
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.piReduceMotion) private var reduceMotion
     @State private var expanded = false
 
     var body: some View {
@@ -188,16 +190,17 @@ struct ToolMessageView: View {
             }
             if canCollapse {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+                    piWithAnimation(reduceMotion) { expanded.toggle() }
                 } label: {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(expanded ? settings.t("common.close") : settings.t("message.toolArgs"))
+                .accessibilityValue(expanded ? settings.t("common.expanded") : settings.t("common.collapsed"))
             }
         }
     }
@@ -205,7 +208,7 @@ struct ToolMessageView: View {
     private var collapsedText: some View {
         Text(String(fullText.prefix(600)) + (fullText.count > 600 ? "…" : ""))
             .font(.system(size: 12.5 * scale, design: .monospaced))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.piTextSecondary)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -238,27 +241,353 @@ struct ToolMessageView: View {
     }
 }
 
+private func noteClip(_ value: String, _ limit: Int) -> String {
+    value.count > limit ? String(value.prefix(limit)) : value
+}
+
+private func noteXMLTag(_ name: String, in text: String) -> String? {
+    let pattern = "<\(name)>(.*?)</\(name)>"
+    guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else {
+        return nil
+    }
+    let ns = text as NSString
+    guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+          match.numberOfRanges > 1
+    else { return nil }
+    return noteUnescapeXML(ns.substring(with: match.range(at: 1)))
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private func noteUnescapeXML(_ raw: String) -> String {
+    raw
+        .replacingOccurrences(of: "&lt;", with: "<")
+        .replacingOccurrences(of: "&gt;", with: ">")
+        .replacingOccurrences(of: "&quot;", with: "\"")
+        .replacingOccurrences(of: "&apos;", with: "'")
+        .replacingOccurrences(of: "&amp;", with: "&")
+}
+
+/// Structured view of a `background-task-notification` custom message. The API exposes
+/// the extension's `<background-task-notification>` XML as message text, so the card
+/// parses those fields to match the Web mobile card (status/name/id/exit/output/error).
+struct BackgroundTaskNote: Equatable {
+    let status: String
+    let name: String
+    let id: String
+    let exitCode: Int?
+    let outputPath: String
+    let command: String
+    let error: String
+
+    var normalizedStatus: String {
+        status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    var mark: CardRowMark {
+        CardRowMark.background(normalizedStatus)
+    }
+
+    var glyph: String {
+        switch normalizedStatus {
+        case "completed": return "✓"
+        case "failed": return "✗"
+        case "killed": return "■"
+        case "running": return ""
+        default: return "▷"
+        }
+    }
+
+    @MainActor func statusLabel(_ settings: AppSettings) -> String {
+        switch normalizedStatus {
+        case "completed": return settings.t("cards.status.completed")
+        case "failed": return settings.t("cards.status.failed")
+        case "killed": return settings.t("cards.status.killed")
+        case "running": return settings.t("cards.status.running")
+        default: return status
+        }
+    }
+
+    var displayName: String {
+        if name.isEmpty { return id }
+        if id.isEmpty { return name }
+        return "\(name) (\(id))"
+    }
+
+    static func parse(_ text: String) -> BackgroundTaskNote? {
+        let rawStatus = noteXMLTag("status", in: text)
+        let rawId = noteXMLTag("task-id", in: text)
+        let rawName = noteXMLTag("task-name", in: text)
+        let rawOutput = noteXMLTag("output-file", in: text)
+        let rawError = noteXMLTag("error", in: text)
+        let rawExit = noteXMLTag("exit-code", in: text)
+        guard rawStatus != nil || rawId != nil || rawName != nil || rawOutput != nil
+            || rawError != nil || rawExit != nil
+        else { return nil }
+        return BackgroundTaskNote(
+            status: (rawStatus?.isEmpty == false ? rawStatus! : "completed"),
+            name: rawName ?? "",
+            id: rawId ?? "",
+            exitCode: rawExit.flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) },
+            outputPath: rawOutput ?? "",
+            command: noteXMLTag("command", in: text) ?? "",
+            error: rawError ?? ""
+        )
+    }
+}
+
+struct SubagentNotifyRun: Equatable {
+    let agent: String
+    let state: String
+}
+
+/// Structured view of a `subagent-notify` completion message, parsed from the content
+/// header produced by pi-subagents (`Background task failed: **worker**`). Successful
+/// completions stay compact; failed/paused/stopped entries show the result excerpt.
+struct SubagentNotifyNote: Equatable {
+    let runs: [SubagentNotifyRun]
+    let excerpt: String
+
+    static func parse(_ content: String) -> SubagentNotifyNote? {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        let first = (lines.first ?? "").trimmingCharacters(in: .whitespaces)
+        let body = lines.dropFirst().joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let singlePattern = #"^(?:Background task|Detached foreground task) (completed|failed|paused|stopped): \*\*(.+?)\*\*(?:\s+(\([^)]*\)))?$"#
+        if let regex = try? NSRegularExpression(pattern: singlePattern),
+           let match = regex.firstMatch(in: first, range: NSRange(location: 0, length: (first as NSString).length)),
+           match.numberOfRanges > 2 {
+            let ns = first as NSString
+            let state = ns.substring(with: match.range(at: 1))
+            let agent = ns.substring(with: match.range(at: 2))
+            let excerpt = state == "completed" ? "" : body
+            return SubagentNotifyNote(runs: [SubagentNotifyRun(agent: agent, state: state)], excerpt: excerpt)
+        }
+
+        if first.hasPrefix("Background tasks completed") {
+            let pattern = #"\*\*(.+?)\*\*"#
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                let ns = first as NSString
+                let matches = regex.matches(in: first, range: NSRange(location: 0, length: ns.length))
+                let agents = matches.compactMap { match -> String? in
+                    guard match.numberOfRanges > 1 else { return nil }
+                    return ns.substring(with: match.range(at: 1))
+                }
+                if !agents.isEmpty {
+                    return SubagentNotifyNote(
+                        runs: agents.map { SubagentNotifyRun(agent: $0, state: "completed") },
+                        excerpt: ""
+                    )
+                }
+            }
+        }
+        return nil
+    }
+}
+
+private struct BackgroundTaskNoteCard: View {
+    let note: BackgroundTaskNote
+    let messageId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("\(note.glyph) \(note.statusLabel(settings))")
+                    .font(piFont(12, weight: .semibold, scale: scale))
+                    .foregroundStyle(note.mark.color)
+                    .accessibilityIdentifier("note.background.status.\(messageId)")
+                if !note.displayName.isEmpty {
+                    Text(note.displayName)
+                        .font(piFont(12.5, weight: .semibold, scale: scale))
+                        .lineLimit(1)
+                        .accessibilityIdentifier("note.background.name.\(messageId)")
+                }
+                Spacer(minLength: 0)
+            }
+            if !metaLine.isEmpty {
+                Text(metaLine)
+                    .font(.caption2)
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("note.background.meta.\(messageId)")
+            }
+            if !note.command.isEmpty {
+                Text(noteClip(note.command, 240) + (note.command.count > 240 ? "…" : ""))
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("note.background.command.\(messageId)")
+            }
+            if !note.error.isEmpty {
+                Text(noteClip(note.error, 400))
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("note.background.error.\(messageId)")
+            }
+        }
+    }
+
+    private var metaLine: String {
+        var parts: [String] = []
+        if let exit = note.exitCode {
+            parts.append(String(format: settings.t("cards.exit"), exit))
+        }
+        if !note.outputPath.isEmpty { parts.append(note.outputPath) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct SubagentNotifyNoteCard: View {
+    let note: SubagentNotifyNote
+    let messageId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(note.runs.enumerated()), id: \.offset) { item in
+                runRow(item.element, index: item.offset)
+            }
+            if !note.excerpt.isEmpty {
+                let clipped = noteClip(note.excerpt, 900)
+                let collapsible = clipped.count > 200
+                Text(collapsible && !expanded ? String(clipped.prefix(200)) + "…" : clipped)
+                    .font(piFont(12, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(expanded ? nil : 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("note.subagent.excerpt.\(messageId)")
+                if collapsible {
+                    Button {
+                        expanded.toggle()
+                    } label: {
+                        Label(
+                            expanded ? settings.t("note.collapse") : settings.t("note.expand"),
+                            systemImage: expanded ? "chevron.up" : "chevron.down"
+                        )
+                        .font(.caption.weight(.medium))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityIdentifier("note.toggle.\(messageId)")
+                }
+            }
+        }
+    }
+
+    private func runRow(_ run: SubagentNotifyRun, index: Int) -> some View {
+        let style = stateStyle(run.state)
+        return HStack(spacing: 6) {
+            Text(style.glyph)
+                .font(piFont(12, weight: .semibold, scale: scale))
+                .foregroundStyle(style.color)
+                .accessibilityLabel(Text(settings.t(style.labelKey)))
+                .accessibilityIdentifier("note.subagent.glyph.\(messageId).\(index)")
+            Text(run.agent)
+                .font(piFont(12.5, weight: .semibold, scale: scale))
+                .lineLimit(1)
+                .accessibilityIdentifier("note.subagent.agent.\(messageId).\(index)")
+            Text(run.state)
+                .font(.caption)
+                .foregroundStyle(Color.piTextSecondary)
+                .accessibilityIdentifier("note.subagent.state.\(messageId).\(index)")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func stateStyle(_ state: String) -> (glyph: String, color: Color, labelKey: String) {
+        switch state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "completed", "complete", "done":
+            return ("✓", .green, "cards.workflow.completed")
+        case "failed", "error":
+            return ("✗", .red, "cards.workflow.failed")
+        case "stopped":
+            return ("■", .red, "cards.stopped")
+        case "paused":
+            return ("‖", .orange, "cards.paused")
+        case "running":
+            return ("", .accentColor, "cards.running")
+        default:
+            return ("·", .secondary, "cards.state")
+        }
+    }
+}
+
 struct NoteMessageView: View {
     let message: Message
     let sessionId: String
     let scale: CGFloat
 
     @EnvironmentObject private var settings: AppSettings
+    @State private var expanded = false
+
+    private var noteType: String {
+        (message.customType ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(systemName: "bell.badge")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                 Text(noteTitle)
                     .font(piFont(11, weight: .semibold, scale: scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                 Spacer(minLength: 0)
                 if let shareText = message.shareableText {
                     MessageShareLink(text: shareText, messageId: message.id, scale: scale)
                 }
             }
+            noteBody
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.piElevated)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var noteBody: some View {
+        if noteType == "background-task-notification",
+           let note = BackgroundTaskNote.parse(message.plainText) {
+            BackgroundTaskNoteCard(note: note, messageId: message.id, scale: scale)
+        } else if noteType == "subagent-notify",
+                  let note = SubagentNotifyNote.parse(message.plainText) {
+            SubagentNotifyNoteCard(note: note, messageId: message.id, scale: scale)
+        } else if message.plainText.count > 280 && !expanded {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(String(message.plainText.prefix(280)) + "…")
+                    .font(piFont(15, scale: scale))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("note.excerpt.\(message.id)")
+                Button {
+                    expanded = true
+                } label: {
+                    Label(settings.t("note.expand"), systemImage: "chevron.down")
+                        .font(.caption.weight(.medium))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityIdentifier("note.toggle.\(message.id)")
+            }
+        } else {
             BlocksView(
                 message: message,
                 sessionId: sessionId,
@@ -267,14 +596,10 @@ struct NoteMessageView: View {
                 scale: scale
             )
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.piElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var noteTitle: String {
-        let type = (message.customType ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let type = noteType
         switch type {
         case "subagent-notify":
             return settings.t("note.subagent")
@@ -296,7 +621,7 @@ struct CompactionMessageView: View {
             line
             Label(settings.t("message.compaction.body"), systemImage: "arrow.down.right.and.arrow.up.left")
                 .font(piFont(11, weight: .medium, scale: scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.piTextSecondary)
                 .fixedSize()
             line
         }
@@ -400,12 +725,13 @@ struct ThinkingBlockView: View {
     let scale: CGFloat
 
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.piReduceMotion) private var reduceMotion
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+                piWithAnimation(reduceMotion) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "brain")
@@ -416,7 +742,7 @@ struct ThinkingBlockView: View {
                         .font(.caption2)
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.piTextSecondary)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -430,7 +756,7 @@ struct ThinkingBlockView: View {
                         .frame(width: 2)
                     Text(text)
                         .font(piFont(13, scale: scale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -467,13 +793,14 @@ struct ToolCallBlockView: View {
     let scale: CGFloat
 
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.piReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+                piWithAnimation(reduceMotion) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "hammer.fill")
@@ -485,13 +812,13 @@ struct ToolCallBlockView: View {
                     if !summary.isEmpty {
                         Text(summary)
                             .font(piFont(12, design: .monospaced, scale: scale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.piTextSecondary)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
@@ -505,10 +832,11 @@ struct ToolCallBlockView: View {
                     HStack {
                         Text(settings.t("message.toolArgs"))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.piTextSecondary)
                         Spacer(minLength: 0)
                         Button {
                             PlatformPasteboard.copy(pretty)
+                            PlatformHaptics.play(.light, tag: "copy")
                             copied = true
                             Task {
                                 try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -524,7 +852,7 @@ struct ToolCallBlockView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                     }
                     ScrollView(.horizontal, showsIndicators: true) {
                         Text(pretty.isEmpty ? "{}" : pretty)
@@ -619,6 +947,7 @@ struct AttachmentImageView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings.t("message.image.label"))
+        .accessibilityHint(settings.t("a11y.message.image.hint"))
     }
 
     private var loadingPlaceholder: some View {
@@ -626,7 +955,7 @@ struct AttachmentImageView: View {
             ProgressView()
             Text(settings.t("message.image.loading"))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.piTextSecondary)
         }
         .frame(width: 220, height: 150)
         .background(Color.piElevated)
@@ -648,7 +977,7 @@ struct AttachmentImageView: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.piTextSecondary)
             .frame(width: 220, height: 150)
             .contentShape(Rectangle())
         }

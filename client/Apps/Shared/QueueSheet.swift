@@ -80,12 +80,12 @@ struct QueueSheet: View {
                         if item.image {
                             Label(settings.t("queue.image"), systemImage: "photo")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.piTextSecondary)
                         }
                         if item.at > 0 {
                             Text(AppFormatting.sessionTime(String(Int(item.at)), language: settings.effectiveLanguage))
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.piTextSecondary)
                         }
                     }
                 }
@@ -291,7 +291,7 @@ struct QueueSheet: View {
             if !vm.sessionInfo.live {
                 Text(settings.t("action.offlineHint"))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
             }
         }
         .padding(12)

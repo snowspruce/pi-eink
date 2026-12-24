@@ -46,6 +46,8 @@ struct TranscriptScrollView: View {
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
     @State private var isFollowing = true
     @State private var userScrolling = false
@@ -66,6 +68,12 @@ struct TranscriptScrollView: View {
 
     var body: some View {
         GeometryReader { outer in
+            let contentMax = PiLayout.contentMaxWidth(
+                width: outer.size.width,
+                height: outer.size.height,
+                horizontalSizeClass: hSize,
+                verticalSizeClass: vSize
+            )
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -80,7 +88,7 @@ struct TranscriptScrollView: View {
                                     message: message,
                                     sessionId: vm.sessionId,
                                     showThinking: settings.showThinking,
-                                    scale: CGFloat(settings.fontScale)
+                                    scale: scale
                                 )
                                 .equatable()
                                 .id(message.id)
@@ -94,7 +102,8 @@ struct TranscriptScrollView: View {
                     .padding(.horizontal, 12)
                     .padding(.top, 10)
                     .padding(.bottom, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: contentMax, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
                 .coordinateSpace(name: "pi.transcript")
                 .scrollDismissesKeyboard(.interactively)
@@ -149,9 +158,11 @@ struct TranscriptScrollView: View {
                         distanceFromBottom = clamped
                     }
                 }
-                .overlay(alignment: .bottomTrailing) {
+                .overlay(alignment: .bottom) {
                     if !isFollowing && !vm.messages.isEmpty {
                         jumpToBottomButton(proxy: proxy)
+                            .frame(maxWidth: contentMax, alignment: .trailing)
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
             }
@@ -218,7 +229,7 @@ struct TranscriptScrollView: View {
                         .controlSize(.small)
                     Text(settings.t("transcript.loadingOlder"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
                 .frame(minHeight: 44)
             } else {
@@ -287,7 +298,8 @@ struct TranscriptScrollView: View {
             .padding(.bottom, 10)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(settings.t("transcript.jumpBottom"))
+        .accessibilityLabel(unreadWhileAway ? settings.t("transcript.newMessages") : settings.t("transcript.jumpBottom"))
+        .accessibilityHint(settings.t("a11y.transcript.jumpBottom.hint"))
     }
 
     // MARK: - Follow logic

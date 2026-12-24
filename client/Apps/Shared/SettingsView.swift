@@ -103,19 +103,19 @@ struct SettingsView: View {
             LabeledContent(settings.t("settings.server")) {
                 Text(app.serverURL.absoluteString)
                     .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             LabeledContent(settings.t("settings.deviceName")) {
                 Text(app.deviceName)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
             }
             if let deviceId = app.deviceId, !deviceId.isEmpty {
                 LabeledContent(settings.t("settings.deviceId")) {
                     Text(deviceId)
                         .font(.footnote.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
             }
             Button {
@@ -183,12 +183,12 @@ struct SettingsView: View {
                         ProgressView()
                             .controlSize(.small)
                         Text(settings.t("common.loading"))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.piTextSecondary)
                     }
                 } else if devicesMessage == nil {
                     Text(settings.t("settings.devices.empty"))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                         .accessibilityIdentifier("settings.devices.empty")
                 }
             } else {
@@ -244,13 +244,13 @@ struct SettingsView: View {
             HStack(spacing: 6) {
                 Text(shortDeviceId(device.id))
                     .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                 Text(verbatim: "·")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                 Text(device.canWrite ? settings.t("settings.devices.capsFull") : settings.t("settings.devices.capsReadonly"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .accessibilityIdentifier("settings.device.capsLabel.\(device.id)")
                 Spacer(minLength: 0)
             }
@@ -317,11 +317,11 @@ struct SettingsView: View {
             if let cacheMessage {
                 Text(cacheMessage)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
             }
             LabeledContent(settings.t("settings.version")) {
                 Text(verbatim: appVersion)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
             }
         } header: {
             Text(settings.t("settings.about"))

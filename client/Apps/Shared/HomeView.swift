@@ -143,7 +143,7 @@ struct HomeView: View {
                                 .foregroundStyle(.orange)
                             Text(APIErrorMessage.describe(error, settings: settings))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.piTextSecondary)
                         }
                     }
                 }
@@ -166,7 +166,7 @@ struct HomeView: View {
                     Section {
                         Text(settings.t("home.search.empty"))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.piTextSecondary)
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("home.search.empty")
                     }
@@ -177,6 +177,8 @@ struct HomeView: View {
             }
             .listStyle(.plain)
             .refreshable { await vm.load() }
+            .frame(maxWidth: PiLayout.regularMaxContentWidth)
+            .frame(maxWidth: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
         }
     }
@@ -186,7 +188,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(String(format: settings.t("home.moreProjects"), vm.hidden))
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.piTextSecondary)
             Button {
                 Task { await vm.loadMore() }
             } label: {
@@ -235,7 +237,7 @@ struct TempSessionRow: View {
             }
             Text(item.shortPath.isEmpty ? item.cwd : item.shortPath)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.piTextSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -243,6 +245,7 @@ struct TempSessionRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(item.title.isEmpty ? item.shortPath : item.title)
+        .accessibilityValue(item.cwd)
     }
 }
 
@@ -267,7 +270,7 @@ struct ProjectRow: View {
                 }
                 Text(project.shortPath.isEmpty ? project.path : project.shortPath)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -277,6 +280,7 @@ struct ProjectRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(project.name.isEmpty ? project.path : project.name)
+        .accessibilityValue(project.live ? liveText : (project.shortPath.isEmpty ? project.path : project.shortPath))
     }
 }
 
@@ -363,6 +367,8 @@ struct ProjectSessionsView: View {
                 }
                 .listStyle(.plain)
                 .refreshable { await load() }
+                .frame(maxWidth: PiLayout.regularMaxContentWidth)
+                .frame(maxWidth: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -416,7 +422,7 @@ struct ProjectSessionsView: View {
                     .foregroundStyle(.orange)
                 Text(createError)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(minHeight: 44)
@@ -486,12 +492,12 @@ struct SessionRow: View {
                 if !timeText.isEmpty {
                     Text(timeText)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
                 if session.messageCount > 0 {
                     Text(String(format: settings.t("project.messages"), session.messageCount))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
                 if let port = session.port {
                     Text(":\(port)")

@@ -9,11 +9,16 @@ struct SessionView: View {
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appScale) private var scale
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
     @State private var showQueue = false
     @State private var bgLogTask: PiKit.BackgroundTask?
+    #if DEBUG
+    @StateObject private var linkProbe = ExternalLinkProbe.shared
+    #endif
 
     init(
         sessionId: String,
@@ -76,6 +81,22 @@ struct SessionView: View {
                     .sheetSizing(minWidth: 460, minHeight: 520)
             }
             .toastOverlay($vm.toast)
+            .overlay(alignment: .topLeading) { debugLinkProbeOverlay }
+    }
+
+    @ViewBuilder
+    private var debugLinkProbeOverlay: some View {
+        #if DEBUG
+        if ExternalLinkProbe.enabled {
+            Text(linkProbe.lastURL.isEmpty ? " " : linkProbe.lastURL)
+                .font(.system(size: 1))
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .allowsHitTesting(false)
+                .accessibilityLabel(linkProbe.lastURL)
+                .accessibilityIdentifier("debug.openedURL")
+        }
+        #endif
     }
 
     private var titleText: String {
@@ -88,6 +109,12 @@ struct SessionView: View {
 
     private var queueBadgeCount: Int {
         max(vm.queue.count, max(vm.sessionInfo.queued, vm.cards.queue.count))
+    }
+
+    private var queueAccessibilityLabel: String {
+        let base = settings.t("session.queue")
+        guard queueBadgeCount > 0 else { return base }
+        return "\(base), \(queueBadgeCount)"
     }
 
     /// Public viewer link for this session: `<serverURL>/?s=<sessionId>`.
@@ -122,7 +149,8 @@ struct SessionView: View {
                             }
                         }
                 }
-                .accessibilityLabel(settings.t("session.queue"))
+                .accessibilityLabel(queueAccessibilityLabel)
+                .accessibilityHint(settings.t("a11y.session.queue.hint"))
                 .accessibilityIdentifier("session.queue")
 
                 if let shareURL {
@@ -150,7 +178,7 @@ struct SessionView: View {
                 bannerRow(
                     icon: "lock.fill",
                     text: settings.t("session.readonly"),
-                    color: .orange,
+                    color: .piWarning,
                     showsProgress: false,
                     retry: nil
                 )
@@ -179,7 +207,7 @@ struct SessionView: View {
             bannerRow(
                 icon: "arrow.triangle.2.circlepath",
                 text: "\(settings.t("conn.reconnecting")) (\(attempt))",
-                color: .orange,
+                color: .piWarning,
                 showsProgress: true,
                 retry: nil
             )
@@ -187,7 +215,7 @@ struct SessionView: View {
             bannerRow(
                 icon: "exclamationmark.triangle.fill",
                 text: message,
-                color: .red,
+                color: .piDanger,
                 showsProgress: false,
                 retry: { vm.reconnect() }
             )
@@ -200,10 +228,11 @@ struct SessionView: View {
                 .foregroundStyle(Color.accentColor)
             Text(settings.t("session.resume.hint"))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.piTextSecondary)
                 .lineLimit(2)
             Spacer(minLength: 0)
             Button {
+                PlatformHaptics.play(.medium, tag: "session.resume")
                 Task { await vm.resumeSession() }
             } label: {
                 HStack(spacing: 6) {
@@ -222,11 +251,14 @@ struct SessionView: View {
             .buttonStyle(.bordered)
             .disabled(vm.isResuming)
             .accessibilityLabel(settings.t("session.resume"))
+            .accessibilityHint(settings.t("session.resume.hint"))
             .accessibilityIdentifier("session.resume")
         }
         .padding(.horizontal, 12)
+        .frame(minHeight: 44)
         .frame(maxWidth: .infinity)
         .background(Color.accentColor.opacity(0.08))
+        .accessibilityElement(children: .contain)
     }
 
     private func bannerRow(
@@ -250,7 +282,10 @@ struct SessionView: View {
                 .lineLimit(2)
             Spacer(minLength: 0)
             if let retry {
-                Button(action: retry) {
+                Button {
+                    PlatformHaptics.play(.light, tag: "conn.reconnect")
+                    retry()
+                } label: {
                     Text(settings.t("conn.reconnect"))
                         .font(.caption.weight(.semibold))
                         .frame(minHeight: 44)
@@ -259,20 +294,30 @@ struct SessionView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(color)
                 .accessibilityLabel(settings.t("conn.reconnect"))
+                .accessibilityHint(settings.t("a11y.conn.reconnect.hint"))
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, showsProgress ? 6 : 0)
+        .frame(minHeight: 44)
         .frame(maxWidth: .infinity)
-        .background(color.opacity(0.1))
+        .background(color.opacity(0.10))
+        .accessibilityElement(children: .contain)
     }
 
     private var bottomPanel: some View {
         VStack(spacing: 0) {
             Divider()
-            RuntimeStatusBar(vm: vm)
-            ControlBar(vm: vm)
-            ComposerView(vm: vm)
+            VStack(spacing: 0) {
+                RuntimeStatusBar(vm: vm)
+                ControlBar(vm: vm)
+                ComposerView(vm: vm)
+            }
+            .frame(maxWidth: PiLayout.bottomPanelMaxWidth(
+                horizontalSizeClass: hSize,
+                verticalSizeClass: vSize
+            ))
+            .frame(maxWidth: .infinity)
         }
         .background(.bar)
     }
@@ -301,6 +346,7 @@ struct ControlBar: View {
 
     private func actionButton(_ action: String, icon: String, title: String, tint: Color) -> some View {
         Button {
+            PlatformHaptics.play(.light, tag: "action.\(action)")
             Task { await vm.performAction(action) }
         } label: {
             HStack(spacing: 4) {
@@ -322,6 +368,7 @@ struct ControlBar: View {
         .tint(tint)
         .disabled(vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly)
         .accessibilityLabel(title)
-        .accessibilityHint(vm.sessionInfo.live ? "" : settings.t("action.offlineHint"))
+        .accessibilityHint(vm.sessionInfo.live ? settings.t("a11y.action.\(action).hint") : settings.t("action.offlineHint"))
+        .accessibilityIdentifier("action.\(action)")
     }
 }

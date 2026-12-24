@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// G3 machine gate: drives the real iOS app against the deterministic fixture
 /// (`scripts/native_fixture.py`) using the test-only launch environment honored by
@@ -24,6 +25,66 @@ final class NativeE2ETests: XCTestCase {
         static let askToolCallId = "ask-e2e"
         static let updateMarker = "SSE_UPDATE_MARKER"
         static let sentText = "from-ui-test"
+        /// Workflow card fixture injected through `PI_E2E_WORKFLOWS_JSON` (DEBUG only).
+        /// `release` covers phase slicing/collapse, the last-4 agent expansion, the
+        /// hidden-agent count and the 5 s running-duration bucket; `nightly` covers an
+        /// empty `phaseHistory` fallback and a completed workflow.
+        static let workflowCardsJSON = """
+        [
+          {
+            "name": "release",
+            "state": "running",
+            "phase": "review",
+            "history": [
+              {"phase": "build", "after": 0},
+              {"phase": "test", "after": 2},
+              {"phase": "review", "after": 4}
+            ],
+            "agents": [
+              {"label": "planner", "state": "completed", "model": "prov/planner:high", "tokens": 100, "cost": 0.001, "ms": 10000},
+              {"label": "builder-A", "state": "completed", "model": "prov/builder", "tokens": 500, "cost": 0.02, "ms": 30000},
+              {"label": "tester-1", "state": "completed", "model": "prov/tester", "tokens": 200, "cost": 0.004, "ms": 5000},
+              {"label": "tester-2", "state": "failed", "model": "prov/tester", "tokens": 300, "cost": 0.006, "ms": 15000},
+              {"label": "reviewer-1", "state": "queued", "model": "prov/reviewer", "tokens": 0, "cost": 0, "ms": 0},
+              {"label": "reviewer-2", "state": "queued", "model": "prov/reviewer", "tokens": 0, "cost": 0, "ms": 0},
+              {"label": "reviewer-3", "state": "running", "model": "prov/reviewer", "tokens": 400, "cost": 0.02, "ms": 7300},
+              {"label": "reviewer-4", "state": "queued", "model": "prov/reviewer", "tokens": 0, "cost": 0, "ms": 0},
+              {"label": "reviewer-5", "state": "queued", "model": "prov/reviewer", "tokens": 0, "cost": 0, "ms": 0}
+            ],
+            "tokens": 1500,
+            "cost": 0.42,
+            "ms": 7500
+          },
+          {
+            "name": "nightly",
+            "state": "completed",
+            "phase": "ship",
+            "history": [],
+            "agents": [
+              {"label": "deployer", "state": "completed", "model": "prov/deployer", "tokens": 50, "cost": 0.001, "ms": 7300}
+            ],
+            "tokens": 50,
+            "cost": 0.001,
+            "ms": 7500
+          },
+          {
+            "name": "hotfix",
+            "state": "running",
+            "phase": "fix",
+            "history": [
+              {"phase": "diag", "after": 0},
+              {"phase": "fix", "after": 1}
+            ],
+            "agents": [
+              {"label": "debugger", "state": "running", "model": "prov/debugger", "tokens": 100, "cost": 0.002, "ms": 7300},
+              {"label": "patcher", "state": "queued", "model": "prov/patcher", "tokens": 0, "cost": 0, "ms": 0}
+            ],
+            "tokens": 100,
+            "cost": 0.002,
+            "ms": 7300
+          }
+        ]
+        """
     }
 
     private var isDeviceFixtureMode: Bool { !Fixture.lanHost.isEmpty }
@@ -213,6 +274,502 @@ final class NativeE2ETests: XCTestCase {
                       "composer is missing after deep link navigation")
     }
 
+    /// Workflow rich card: full phase tree, collapsed phases with their summary rows,
+    /// last-4 agent expansion with a hidden-agent count, 3x3 dot-matrix running marks
+    /// (vs glyph marks) and 5 s-bucketed durations.
+    func testNativeE2EWorkflowCard() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_WORKFLOWS_JSON"] = Fixture.workflowCardsJSON
+        app.launchArguments += [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+
+        waitForText(app, containing: "HelloNativeE2E", timeout: 30)
+
+        // Head row: running dot-matrix mark, done/total (failed counts as settled)
+        // and the 5 s-bucketed elapsed (7500 ms -> 00:05).
+        let headTitle = reveal(app, "workflow.0.head.title", timeout: 20)
+        XCTAssertTrue(headTitle.label.contains("release"), "head title missing name: \(headTitle.label)")
+        XCTAssertTrue(headTitle.label.contains("4/9"), "head title missing done/total: \(headTitle.label)")
+        let headMark = reveal(app, "workflow.0.head.mark.dots", timeout: 10)
+        XCTAssertEqual(headMark.label, "Running")
+        let headStats = reveal(app, "workflow.0.head.stats", timeout: 10)
+        XCTAssertTrue(headStats.label.contains("1.5kt"), "head stats missing tokens: \(headStats.label)")
+        XCTAssertTrue(headStats.label.contains("$0.42"), "head stats missing cost: \(headStats.label)")
+        XCTAssertTrue(headStats.label.contains("00:05"), "head stats missing bucketed elapsed: \(headStats.label)")
+
+        // All phases render a summary row, with per-phase state marks and totals.
+        let buildTitle = reveal(app, "workflow.0.phase.0.title", timeout: 10)
+        XCTAssertTrue(buildTitle.label.contains("build"), "build phase title: \(buildTitle.label)")
+        XCTAssertTrue(buildTitle.label.contains("2/2"), "build phase counts: \(buildTitle.label)")
+        XCTAssertEqual(reveal(app, "workflow.0.phase.0.mark.glyph", timeout: 10).label, "Completed")
+        XCTAssertTrue(reveal(app, "workflow.0.phase.0.stats", timeout: 10).label.contains("600t"))
+
+        let testTitle = reveal(app, "workflow.0.phase.1.title", timeout: 10)
+        XCTAssertTrue(testTitle.label.contains("test"), "test phase title: \(testTitle.label)")
+        XCTAssertTrue(testTitle.label.contains("2/2"), "test phase counts: \(testTitle.label)")
+        XCTAssertEqual(reveal(app, "workflow.0.phase.1.mark.glyph", timeout: 10).label, "Failed")
+
+        let reviewTitle = reveal(app, "workflow.0.phase.2.title", timeout: 10)
+        XCTAssertTrue(reviewTitle.label.contains("review"), "review phase title: \(reviewTitle.label)")
+        XCTAssertTrue(reviewTitle.label.contains("0/5"), "review phase counts: \(reviewTitle.label)")
+        XCTAssertEqual(reveal(app, "workflow.0.phase.2.mark.dots", timeout: 10).label, "Running")
+        XCTAssertTrue(reveal(app, "workflow.0.phase.2.stats", timeout: 10).label.contains("400t"))
+
+        // Non-current phases collapse to their summary row: no agent rows rendered.
+        XCTAssertFalse(descendant(app, "workflow.0.phase.0.agent.0").exists,
+                       "collapsed build phase must not render agents")
+        XCTAssertFalse(descendant(app, "workflow.0.phase.1.agent.0").exists,
+                       "collapsed test phase must not render agents")
+
+        // Current phase expands only its last 4 agents (reviewer-1 is hidden).
+        let agent0 = reveal(app, "workflow.0.phase.2.agent.0.title", timeout: 10)
+        XCTAssertTrue(agent0.label.contains("reviewer-2"), "first shown agent: \(agent0.label)")
+        XCTAssertEqual(reveal(app, "workflow.0.phase.2.agent.0.mark.glyph", timeout: 10).label, "Pending")
+        let agent1 = reveal(app, "workflow.0.phase.2.agent.1.title", timeout: 10)
+        XCTAssertTrue(agent1.label.contains("reviewer-3"), "running agent label: \(agent1.label)")
+        XCTAssertEqual(reveal(app, "workflow.0.phase.2.agent.1.mark.dots", timeout: 10).label, "Running")
+        let agent1Stats = reveal(app, "workflow.0.phase.2.agent.1.stats", timeout: 10).label
+        XCTAssertTrue(agent1Stats.contains("reviewer"), "agent stats missing model: \(agent1Stats)")
+        XCTAssertTrue(agent1Stats.contains("400t"), "agent stats missing tokens: \(agent1Stats)")
+        XCTAssertTrue(agent1Stats.contains("$0.02"), "agent stats missing cost: \(agent1Stats)")
+        XCTAssertTrue(agent1Stats.contains("00:05"), "running agent elapsed not 5s-bucketed: \(agent1Stats)")
+        XCTAssertTrue(reveal(app, "workflow.0.phase.2.agent.2.title", timeout: 10).label.contains("reviewer-4"))
+        XCTAssertTrue(reveal(app, "workflow.0.phase.2.agent.3.title", timeout: 10).label.contains("reviewer-5"))
+        XCTAssertFalse(descendant(app, "workflow.0.phase.2.agent.4").exists,
+                       "current phase must show at most 4 agents")
+        let more = reveal(app, "workflow.0.phase.2.more", timeout: 10)
+        XCTAssertEqual(more.label, "… 1 more agent(s)",
+                       "hidden agent count row: \(more.label)")
+
+        // Second workflow: empty phaseHistory falls back to the active phase name, and
+        // settled durations are not 5 s-bucketed (Web `_wf_elapsed` only floors seconds:
+        // 7500 ms -> 00:07, 7300 ms -> 00:07).
+        let nightlyTitle = reveal(app, "workflow.1.head.title", timeout: 10)
+        XCTAssertTrue(nightlyTitle.label.contains("nightly"), "second workflow title: \(nightlyTitle.label)")
+        XCTAssertTrue(nightlyTitle.label.contains("1/1"), "second workflow counts: \(nightlyTitle.label)")
+        XCTAssertEqual(reveal(app, "workflow.1.head.mark.glyph", timeout: 10).label, "Completed")
+        XCTAssertTrue(reveal(app, "workflow.1.head.stats", timeout: 10).label.contains("00:07"),
+                      "completed workflow duration must not be 5 s-bucketed: \(reveal(app, "workflow.1.head.stats", timeout: 10).label)")
+        XCTAssertTrue(reveal(app, "workflow.1.phase.0.title", timeout: 10).label.contains("ship"))
+        let deployerTitle = reveal(app, "workflow.1.phase.0.agent.0.title", timeout: 10)
+        XCTAssertTrue(deployerTitle.label.contains("deployer"))
+        XCTAssertTrue(reveal(app, "workflow.1.phase.0.agent.0.stats", timeout: 10).label.contains("00:07"),
+                      "completed agent duration must not be 5 s-bucketed")
+
+        // Third workflow: a running phase that is not the last one still expands its
+        // agents (Web: `last or pstate == "running"`), while the trailing pending phase
+        // expands too because it is last.
+        let hotfixDiag = reveal(app, "workflow.2.phase.0.title", timeout: 10)
+        XCTAssertEqual(hotfixDiag.label, "diag · 0/1", "non-last running phase title: \(hotfixDiag.label)")
+        XCTAssertEqual(reveal(app, "workflow.2.phase.0.mark.dots", timeout: 10).label, "Running")
+        let debuggerTitle = reveal(app, "workflow.2.phase.0.agent.0.title", timeout: 10)
+        XCTAssertTrue(debuggerTitle.label.contains("debugger"),
+                      "non-last running phase must expand its agents: \(debuggerTitle.label)")
+        let hotfixFix = reveal(app, "workflow.2.phase.1.title", timeout: 10)
+        XCTAssertEqual(hotfixFix.label, "fix · 0/1", "last pending phase title: \(hotfixFix.label)")
+        XCTAssertEqual(reveal(app, "workflow.2.phase.1.mark.glyph", timeout: 10).label, "Pending")
+        let patcherTitle = reveal(app, "workflow.2.phase.1.agent.0.title", timeout: 10)
+        XCTAssertTrue(patcherTitle.label.contains("patcher"),
+                      "last phase must expand its agents: \(patcherTitle.label)")
+
+        if !isDeviceFixtureMode { resetFixture() }
+    }
+
+    /// Card parity + code highlighting + external link + attachment controls run from
+    /// DEBUG env fixtures only (no fixture control plane), so the same assertions run on
+    /// simulator and physical device.
+    func testNativeE2ECardsMediaParity() throws {
+        let nowMs = Int(Date().timeIntervalSince1970 * 1000)
+        let bgStart = nowMs - 4000
+        let subagentsJSON = """
+        [
+          {"id": "old-done", "active": false, "state": "completed", "agent": "old-done", "task": "done task", "lastTool": "", "tokens": 100, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 8300, "ms": 7300},
+          {"id": "live-run", "active": true, "state": "running", "agent": "reviewer", "task": "long task", "lastTool": "bash ls -la", "tokens": 1500, "cost": 0.42, "turns": 2, "tools": 3, "step": 1, "stepCount": 2, "ms": 7300},
+          {"id": "failed-one", "active": false, "state": "failed", "agent": "worker", "task": "failed task", "lastTool": "", "tokens": 50, "cost": 0.002, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 6000, "ms": 5000},
+          {"id": "done-two", "active": false, "state": "completed", "agent": "done-two", "task": "", "lastTool": "", "tokens": 50, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 5000, "ms": 4000},
+          {"id": "queued-two", "active": true, "state": "queued", "agent": "queued-two", "task": "queued task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "ms": 0},
+          {"id": "paused-old", "active": false, "state": "paused", "agent": "paused-old", "task": "paused task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 2000, "ms": 1000},
+          {"id": "stopped-old", "active": false, "state": "stopped", "agent": "stopped-old", "task": "stopped task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 1000, "ms": 0}
+        ]
+        """
+        let bgJSON = """
+        [
+          {"id": "bg-old-id", "name": "bg-old", "status": "completed", "startTime": 1000, "endTime": 8300, "error": ""},
+          {"id": "bg-live-id", "name": "bg-live", "status": "running", "startTime": \(bgStart), "endTime": 0, "error": ""},
+          {"id": "bg-fail-id", "name": "bg-fail", "status": "failed", "startTime": 1000, "endTime": 5000, "error": "boom bg", "outputPath": ".pi/tasks/f.output"},
+          {"id": "bg-3", "name": "bg-three", "status": "completed", "startTime": 1000, "endTime": 4000, "error": ""},
+          {"id": "bg-4", "name": "bg-four", "status": "completed", "startTime": 1000, "endTime": 3000, "error": ""},
+          {"id": "bg-5", "name": "bg-five", "status": "completed", "startTime": 1000, "endTime": 2000, "error": ""},
+          {"id": "bg-6", "name": "bg-six", "status": "completed", "startTime": 1000, "endTime": 1500, "error": ""},
+          {"id": "bg-7", "name": "bg-seven", "status": "killed", "startTime": 1000, "endTime": 1000, "error": ""}
+        ]
+        """
+        let notesJSON = """
+        [
+          {"id": "note-link", "role": "note", "customType": "other-note", "text": "See [Example](https://example.com/x) or https://example.org/bare"},
+          {"id": "note-bg-1", "role": "note", "customType": "background-task-notification", "text": "<background-task-notification>\\n  <task-id>b1ce4c57e</task-id>\\n  <task-name>download pkg</task-name>\\n  <status>completed</status>\\n  <exit-code>0</exit-code>\\n  <output-file>.pi/tasks/x.output</output-file>\\n</background-task-notification>"},
+          {"id": "note-bg-2", "role": "note", "customType": "background-task-notification", "text": "<background-task-notification>\\n  <task-id>bfail</task-id>\\n  <task-name>fail pkg</task-name>\\n  <status>failed</status>\\n  <error>boom &lt;x&gt;</error>\\n</background-task-notification>"},
+          {"id": "note-sn-1", "role": "note", "customType": "subagent-notify", "text": "Background task completed: **reviewer**\\n\\nhuge result should stay hidden"},
+          {"id": "note-sn-2", "role": "note", "customType": "subagent-notify", "text": "Background task failed: **worker**\\n\\nboom <x>"}
+        ]
+        """
+
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_SUBAGENTS_JSON"] = subagentsJSON
+        app.launchEnvironment["PI_E2E_BG_JSON"] = bgJSON
+        app.launchEnvironment["PI_E2E_NOTES_JSON"] = notesJSON
+        app.launchEnvironment["PI_E2E_URL_PROBE"] = "1"
+        app.launchEnvironment["PI_E2E_HIGHLIGHT_PROBE"] = "1"
+        app.launchArguments += [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        // The transcript pins to the bottom when content grows; scroll back to the top
+        // so assertions run top-to-bottom with the reveal helper.
+        let transcript = app.scrollViews.firstMatch
+        for _ in 0..<4 where transcript.exists {
+            transcript.swipeDown()
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        waitForText(app, containing: "HelloNativeE2E", timeout: 15)
+
+        // Code block syntax highlight probe: python `print(1)` has a function + number.
+        let highlightProbe = reveal(app, "code.highlight.probe.python", timeout: 20)
+        XCTAssertTrue(highlightProbe.label.contains("number=1"),
+                      "highlight probe missing number token: \(highlightProbe.label)")
+        XCTAssertTrue(descendant(app, "code.share.m2.1").exists, "code share identifier missing")
+
+        // Bare URLs are autolinked as well as markdown links.
+        let bareLink = app.descendants(matching: .any)
+            .matching(identifier: "https://example.org/bare").firstMatch
+        XCTAssertTrue(revealElement(bareLink, in: app, timeout: 10), "bare URL was not linkified")
+
+        // External markdown link opens through the system browser handler (probe sink).
+        var link = app.links["Example"].firstMatch
+        if !link.waitForExistence(timeout: 10) {
+            link = app.staticTexts["Example"].firstMatch
+        }
+        XCTAssertTrue(revealElement(link, in: app, timeout: 15), "note link is missing")
+        tap(link, in: app)
+        let openedURL = app.descendants(matching: .any).matching(identifier: "debug.openedURL").firstMatch
+        XCTAssertTrue(waitUntil(timeout: 10) { openedURL.exists && openedURL.label.contains("https://example.com/x") },
+                      "external link did not reach the browser opener: \(openedURL.label)")
+
+        // background-task-notification structured card: status/name/id/exit/output/error.
+        let bgStatus = reveal(app, "note.background.status.note-bg-1", timeout: 15)
+        XCTAssertTrue(bgStatus.label.contains("completed"), "bg note status: \(bgStatus.label)")
+        let bgName = reveal(app, "note.background.name.note-bg-1", timeout: 10)
+        XCTAssertTrue(bgName.label.contains("download pkg") && bgName.label.contains("(b1ce4c57e)"),
+                      "bg note name/id: \(bgName.label)")
+        let bgMeta = reveal(app, "note.background.meta.note-bg-1", timeout: 10)
+        XCTAssertTrue(bgMeta.label.contains("exit 0") && bgMeta.label.contains(".pi/tasks/x.output"),
+                      "bg note meta: \(bgMeta.label)")
+        let bgFailStatus = reveal(app, "note.background.status.note-bg-2", timeout: 10)
+        XCTAssertTrue(bgFailStatus.label.contains("failed"), "failed bg note status: \(bgFailStatus.label)")
+        let bgFailError = reveal(app, "note.background.error.note-bg-2", timeout: 10)
+        XCTAssertTrue(bgFailError.label.contains("boom <x>"), "failed bg note error: \(bgFailError.label)")
+
+        // subagent-notify: completed is compact (no excerpt), failed shows the excerpt.
+        let snAgent = reveal(app, "note.subagent.agent.note-sn-2.0", timeout: 15)
+        XCTAssertTrue(snAgent.label.contains("worker"), "subagent note agent: \(snAgent.label)")
+        let snGlyph = reveal(app, "note.subagent.glyph.note-sn-2.0", timeout: 10)
+        XCTAssertEqual(snGlyph.label, "Failed")
+        let snExcerpt = reveal(app, "note.subagent.excerpt.note-sn-2", timeout: 10)
+        XCTAssertTrue(snExcerpt.label.contains("boom <x>"), "subagent note excerpt: \(snExcerpt.label)")
+        XCTAssertFalse(descendant(app, "note.subagent.excerpt.note-sn-1").exists,
+                       "completed subagent note must stay compact")
+        let snDoneAgent = reveal(app, "note.subagent.agent.note-sn-1.0", timeout: 10)
+        XCTAssertTrue(snDoneAgent.label.contains("reviewer"), "completed subagent agent: \(snDoneAgent.label)")
+
+        // Subagents card: active first, header counts, 5 s bucket for active duration,
+        // non-bucketed terminal duration, full meta/tool fields and >6 fold.
+        let subHeader = reveal(app, "cards.subagents.header", timeout: 15)
+        XCTAssertTrue(subHeader.label.contains("2 running / 7"), "subagents header: \(subHeader.label)")
+        let firstSub = reveal(app, "subagent.0.name", timeout: 10)
+        XCTAssertTrue(firstSub.label.contains("reviewer"), "active run must sort first: \(firstSub.label)")
+        XCTAssertEqual(reveal(app, "subagent.0.dots", timeout: 10).label, "Running")
+        let firstMeta = reveal(app, "subagent.0.meta", timeout: 10)
+        XCTAssertTrue(firstMeta.label.contains("long task"), "subagent meta task: \(firstMeta.label)")
+        XCTAssertTrue(firstMeta.label.contains("step 1/2"), "subagent meta step: \(firstMeta.label)")
+        XCTAssertTrue(firstMeta.label.contains("1.5kt"), "subagent meta tokens: \(firstMeta.label)")
+        XCTAssertTrue(firstMeta.label.contains("$0.42"), "subagent meta cost: \(firstMeta.label)")
+        XCTAssertTrue(firstMeta.label.contains("00:05"), "active subagent duration not 5s-bucketed: \(firstMeta.label)")
+        XCTAssertTrue(firstMeta.label.contains("turns 2/ tools 3"), "subagent meta turns/tools: \(firstMeta.label)")
+        let firstTool = reveal(app, "subagent.0.tool", timeout: 10)
+        XCTAssertTrue(firstTool.label.contains("↳ bash ls -la"), "subagent last tool: \(firstTool.label)")
+        let oldDoneMeta = reveal(app, "subagent.2.meta", timeout: 10)
+        XCTAssertTrue(oldDoneMeta.label.contains("00:07"), "terminal subagent duration must not be 5s-bucketed: \(oldDoneMeta.label)")
+        XCTAssertEqual(reveal(app, "subagent.2.glyph", timeout: 10).label, "Completed")
+        let failedMark = reveal(app, "subagent.3.glyph", timeout: 10)
+        XCTAssertEqual(failedMark.label, "Failed")
+        let moreSub = reveal(app, "cards.subagents.more", timeout: 10)
+        XCTAssertEqual(moreSub.label, "… 1 more", "subagent more row: \(moreSub.label)")
+
+        // Background card: header counts, active first, terminal glyph + duration,
+        // error/output fields, >6 fold and kill control.
+        let bgHeader = reveal(app, "cards.bg.header", timeout: 15)
+        XCTAssertTrue(bgHeader.label.contains("1 running / 8"), "bg header: \(bgHeader.label)")
+        let bgFirstTitle = reveal(app, "bg.task.0.title", timeout: 10)
+        XCTAssertTrue(bgFirstTitle.label.contains("bg-live") && bgFirstTitle.label.contains("(bg-live-id)"),
+                      "running bg task must sort first with name/id: \(bgFirstTitle.label)")
+        XCTAssertEqual(reveal(app, "bg.task.0.dots", timeout: 10).label, "Running")
+        let runningDuration = reveal(app, "bg.task.0.duration", timeout: 10)
+        XCTAssertTrue(runningDuration.label.contains(":"), "running bg duration missing: \(runningDuration.label)")
+        let bgOldTitle = reveal(app, "bg.task.1.title", timeout: 10)
+        XCTAssertTrue(bgOldTitle.label.contains("bg-old") && bgOldTitle.label.contains("(bg-old-id)"),
+                      "terminal bg title: \(bgOldTitle.label)")
+        XCTAssertEqual(reveal(app, "bg.task.1.glyph", timeout: 10).label, "Completed")
+        let bgOldDuration = reveal(app, "bg.task.1.duration", timeout: 10)
+        XCTAssertTrue(bgOldDuration.label.contains("00:07"),
+                      "terminal bg duration must not be 5s-bucketed: \(bgOldDuration.label)")
+        let bgFailErrorRow = reveal(app, "bg.task.2.error", timeout: 10)
+        XCTAssertTrue(bgFailErrorRow.label.contains("boom bg"), "failed bg task error: \(bgFailErrorRow.label)")
+        let bgFailOutput = reveal(app, "bg.task.2.output", timeout: 10)
+        XCTAssertTrue(bgFailOutput.label.contains(".pi/tasks/f.output"), "bg task output: \(bgFailOutput.label)")
+        XCTAssertTrue(descendant(app, "bg.kill.bg-live-id").exists, "running bg kill button missing")
+        let moreBg = reveal(app, "cards.bg.more", timeout: 10)
+        XCTAssertEqual(moreBg.label, "… 2 more", "bg more row: \(moreBg.label)")
+
+        // Composer attachment menu exposes Files (camera item only when hardware exists).
+        let attach = waitForElement(app, "composer.attach", timeout: 10)
+        tap(attach, in: app)
+        let filesItem = waitForElement(app, "composer.files", timeout: 10)
+        XCTAssertTrue(filesItem.exists, "Files attachment item missing")
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            XCTAssertTrue(descendant(app, "composer.camera").exists, "camera item missing on camera device")
+        }
+    }
+
+    /// Adaptive layout + accessibility polish: size-class/rotation layout probe, 44pt
+    /// touch targets, VoiceOver labels/custom actions, contrast token ratios, haptic
+    /// feedback probe and landscape compact-height composer sizing.
+    func testNativeE2EAdaptiveA11y() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("adaptive probe test drives the simulator fixture control plane")
+        }
+        resetFixture()
+        setFixtureState([
+            "approval": [
+                "command": "ls -la /tmp/e2e",
+                "reason": "a11y check",
+            ],
+        ])
+
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_A11Y_PROBE"] = "1"
+        app.launchArguments += [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let layout = waitForElement(app, "debug.layout", timeout: 20)
+        XCTAssertTrue(layout.label.contains("orientation=portrait"), "layout probe: \(layout.label)")
+        XCTAssertTrue(layout.label.contains(isPad ? "h=regular" : "h=compact"),
+                      "horizontal size class probe: \(layout.label)")
+        XCTAssertTrue(layout.label.contains("editorMax=120"), "portrait editor cap: \(layout.label)")
+        let portraitContent = parseProbeValue(layout.label, key: "content")
+        XCTAssertGreaterThan(portraitContent, 200, "content width probe: \(layout.label)")
+        XCTAssertLessThanOrEqual(portraitContent, 820, "portrait content width must be capped")
+        XCTAssertEqual(descendant(app, "debug.reduceMotion").label, "0")
+
+        // Font scale defaults to 1.0 and every semantic contrast token clears WCAG AA
+        // (4.5:1) against both grouped background and card surface in light and dark.
+        XCTAssertEqual(descendant(app, "a11y.font.scale").label, "1.00")
+        XCTAssertEqual(descendant(app, "a11y.font.body").label, "15.00")
+        for token in ["secondary", "success", "warning", "danger", "info"] {
+            for scheme in ["light", "dark"] {
+                let label = descendant(app, "a11y.contrast.\(token).\(scheme)").label
+                let ratio = Double(label) ?? 0
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "contrast \(token).\(scheme) = \(label)")
+            }
+        }
+
+        // VoiceOver labels and 44pt minimum touch targets on primary controls.
+        let send = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertEqual(send.label, "Send")
+        XCTAssertGreaterThanOrEqual(send.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        let attach = waitForElement(app, "composer.attach", timeout: 10)
+        XCTAssertEqual(attach.label, "Attach")
+        XCTAssertGreaterThanOrEqual(attach.frame.width, 44)
+        let share = waitForElement(app, "msg.share.m2", timeout: 10)
+        XCTAssertGreaterThanOrEqual(share.frame.width, 44, "message share touch target")
+        XCTAssertGreaterThanOrEqual(share.frame.height, 44, "message share touch target")
+        let queueButton = waitForElement(app, "session.queue", timeout: 10)
+        XCTAssertTrue(queueButton.label.hasPrefix("Queue"), "queue label: \(queueButton.label)")
+        let approvalCard = reveal(app, "card.approval", timeout: 20)
+        XCTAssertTrue(approvalCard.label.lowercased().contains("approval"),
+                      "approval card label: \(approvalCard.label)")
+        let approve = reveal(app, "approval.approve", timeout: 10)
+        XCTAssertGreaterThanOrEqual(approve.frame.height, 44)
+
+        // Haptic feedback: send success + approve both reach the haptic probe.
+        let editor = waitForElement(app, "composer.editor", timeout: 10)
+        tap(editor, in: app)
+        editor.typeText("a11y-haptic")
+        XCTAssertTrue(waitUntil(timeout: 5) { send.isEnabled }, "send never enabled")
+        tap(send, in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "debug.haptic").label == "send" },
+                      "send haptic probe: \(descendant(app, "debug.haptic").label)")
+        XCTAssertTrue(waitUntil(timeout: 10) { approve.isHittable }, "approve not hittable")
+        tap(approve, in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            descendant(app, "debug.haptic").label == "approval.approve"
+        }, "approve haptic probe: \(descendant(app, "debug.haptic").label)")
+        XCTAssertNotNil(waitForAction(timeout: 10) { $0["action"] as? String == "approve" },
+                        "approve action missing")
+
+        // Landscape rotation: compact height shrinks the composer editor cap, the
+        // reading column stays capped and the send control remains hittable.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitUntil(timeout: 15) { layout.label.contains("orientation=landscape") },
+                      "landscape probe: \(layout.label)")
+        let landscapeContent = parseProbeValue(layout.label, key: "content")
+        XCTAssertLessThanOrEqual(landscapeContent, isPad ? 820 : 640,
+                                 "landscape content width: \(layout.label)")
+        XCTAssertTrue(layout.label.contains(isPad ? "editorMax=120" : "editorMax=72"),
+                      "landscape editor cap: \(layout.label)")
+        XCTAssertTrue(waitForElement(app, "composer.send", timeout: 10).isHittable,
+                      "send button hidden after rotation")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitUntil(timeout: 15) { layout.label.contains("orientation=portrait") },
+                      "portrait probe: \(layout.label)")
+        resetFixture()
+    }
+
+    /// Dynamic Type boundary + Reduce Motion: system text size is respected but
+    /// clamped (effective scale <= 1.8, body <= 34pt, code <= 20pt), and the forced
+    /// Reduce Motion mode freezes the workflow dot matrix while keeping its label.
+    func testNativeE2EDynamicTypeAndMotion() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let probeEnvironment: [String: String] = [
+            "PI_E2E_BASE_URL": Fixture.baseURL,
+            "PI_E2E_TOKEN": Fixture.token,
+            "PI_E2E_DEEPLINK": "piapp://session/\(Fixture.sessionId)",
+            "PI_E2E_A11Y_PROBE": "1",
+        ]
+        func launch(_ extraEnvironment: [String: String] = [:]) -> XCUIApplication {
+            let app = XCUIApplication()
+            for (key, value) in probeEnvironment { app.launchEnvironment[key] = value }
+            for (key, value) in extraEnvironment { app.launchEnvironment[key] = value }
+            app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launch()
+            if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+            return app
+        }
+
+        // Standard text size: 1.0 app scale, 15pt body, 12.5pt code.
+        var app = launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertEqual(descendant(app, "a11y.font.category").label, "large")
+        XCTAssertEqual(descendant(app, "a11y.font.scale").label, "1.00")
+        XCTAssertEqual(descendant(app, "a11y.font.body").label, "15.00")
+        XCTAssertEqual(descendant(app, "a11y.font.code").label, "12.50")
+        app.terminate()
+
+        // Accessibility text size is bounded (Dynamic Type boundary): the system's
+        // largest category is clamped to `.accessibility3` and the effective scale to
+        // <= 1.8 (body <= 34pt, code <= 20pt).
+        app = launch(["PI_E2E_DYNAMIC_TYPE": "accessibility5"])
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertEqual(descendant(app, "a11y.font.category").label, "accessibility3",
+                       "category must be clamped to the boundary")
+        let scale = Double(descendant(app, "a11y.font.scale").label) ?? 0
+        let body = Double(descendant(app, "a11y.font.body").label) ?? 0
+        let code = Double(descendant(app, "a11y.font.code").label) ?? 0
+        XCTAssertGreaterThan(scale, 1.0, "accessibility text size must scale up: \(scale)")
+        XCTAssertLessThanOrEqual(scale, 1.8, "effective scale must be clamped: \(scale)")
+        XCTAssertLessThanOrEqual(body, 34, "body size must be clamped: \(body)")
+        XCTAssertLessThanOrEqual(code, 20, "code size must be clamped: \(code)")
+        XCTAssertGreaterThanOrEqual(body, 15 * scale - 0.1, "body must follow effective scale")
+        app.terminate()
+
+        // Reduce Motion override: probe reports 1 and the running mark stays static/accessible.
+        if !isDeviceFixtureMode { resetFixture() }
+        app = XCUIApplication()
+        for (key, value) in probeEnvironment { app.launchEnvironment[key] = value }
+        app.launchEnvironment["PI_E2E_REDUCE_MOTION"] = "1"
+        app.launchEnvironment["PI_E2E_WORKFLOWS_JSON"] = Fixture.workflowCardsJSON
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertEqual(descendant(app, "debug.reduceMotion").label, "1")
+        let headMark = reveal(app, "workflow.0.head.mark.dots", timeout: 20)
+        XCTAssertEqual(headMark.label, "Running")
+        app.terminate()
+        if !isDeviceFixtureMode { resetFixture() }
+    }
+
+    /// Empty and error states: Home search no-match renders the accessible empty state;
+    /// a dead session deep link renders the error state with a 44pt retry control.
+    func testNativeE2EEmptyAndErrorStates() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("state probe test drives the simulator fixture control plane")
+        }
+        resetFixture()
+        var app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_A11Y_PROBE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "home.settings", timeout: 30).exists)
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 15), "home search field missing")
+        search.tap()
+        search.typeText("zzzz-no-such-project")
+        let emptyState = waitForElement(app, "home.search.empty", timeout: 15)
+        XCTAssertTrue(emptyState.exists, "search empty state missing")
+        XCTAssertTrue(emptyState.label.contains("No matching"),
+                      "search empty state label: \(emptyState.label)")
+        app.terminate()
+
+        app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/00000000-0000-7000-8000-00000000dead"
+        app.launchEnvironment["PI_E2E_A11Y_PROBE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let errorState = waitForElement(app, "state.error", timeout: 30)
+        XCTAssertTrue(errorState.exists, "error state missing")
+        let retry = waitForElement(app, "state.retry", timeout: 10)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44, "retry touch target")
+        app.terminate()
+        resetFixture()
+    }
+
+    private func parseProbeValue(_ label: String, key: String) -> Int {
+        for part in label.split(separator: ";") {
+            let pieces = part.split(separator: "=", maxSplits: 1)
+            if pieces.count == 2, pieces[0] == Substring(key) {
+                return Int(pieces[1]) ?? 0
+            }
+        }
+        return 0
+    }
+
     /// Physical-device run: the test runner cannot reach the Mac over the local
     /// network (iOS Local Network permission applies to the app, not the runner), so
     /// every assertion is UI-driven; the fixture starts with approval/ask/queue/bg
@@ -303,6 +860,17 @@ final class NativeE2ETests: XCTestCase {
 
     // MARK: - UI helpers
 
+    private func revealElement(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists { return true }
+            let scrollView = app.scrollViews.firstMatch
+            if scrollView.exists { scrollView.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return element.exists
+    }
+
     private func waitForElement(
         _ app: XCUIApplication,
         _ identifier: String,
@@ -314,6 +882,31 @@ final class NativeE2ETests: XCTestCase {
         if element.waitForExistence(timeout: timeout) {
             return element
         }
+        XCTFail("Timed out waiting for element \(identifier)\n\(app.debugDescription)", file: file, line: line)
+        return element
+    }
+
+    private func descendant(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// Waits for an element, scrolling the transcript when it sits below the fold.
+    private func reveal(
+        _ app: XCUIApplication,
+        _ identifier: String,
+        timeout: TimeInterval,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
+        let element = descendant(app, identifier)
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists { return element }
+            let scrollView = app.scrollViews.firstMatch
+            if scrollView.exists { scrollView.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        if element.exists { return element }
         XCTFail("Timed out waiting for element \(identifier)\n\(app.debugDescription)", file: file, line: line)
         return element
     }
