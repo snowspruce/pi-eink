@@ -1,0 +1,280 @@
+# pi 原生客户端（iOS + macOS）方案与工期
+
+> 状态：规划文档（未开始实现）
+> 目标：SwiftUI Multiplatform 原生 iOS/macOS 客户端，覆盖现有移动端全部功能与体验清单；保留现有 Web 手机页与 Kindle 墨水屏端不变；保留反向隧道架构。
+
+## 一、前置结论与边界
+
+- **技术栈**：一个 Xcode 工程，共享 Swift Package + SwiftUI Multiplatform 两个 thin target（iOS 17+ / macOS 14+）；不使用 Mac Catalyst、不使用 WebView。
+- **共享率**：协议/网络/状态/缓存/大部分视图共享约 75–85%；Mac 平台壳（侧栏、菜单、多窗口、MenuBarExtra）与 iOS 平台集成（推送、Live Activities、Widgets、Share）分别写。
+- **保留反向隧道**：现有 `VPS nginx(8446/TLS) → 反向隧道(9443) → 本机 viewer(8000)` 架构不动；新增 API 走同一域名/443，隧道仍只出站连接；nginx 仅为 `/api/` 增加 SSE/长连接配置。Web 版手机页与 Kindle 墨水屏 **完全保留、零回归**。
+- **后端新增**：在 pi-eink 仓库加 `/api/v1/*`（结构化 JSON + SSE），扩展 `eink-bridge.ts` 暴露结构化运行态；现有 `/data`、`/act/*`、`/img`、HTML 模板不删不改。
+- **不在本期**：Android/Windows 客户端、水墨屏改造、Web 版样式重做、e-ink 专用功能（`/glyphs`、`/diag`、`pi-eink://desktop`、两步发送确认）。
+
+## 二、全部开发功能清单
+
+### A. 平台与基础架构
+- SwiftUI Multiplatform 工程：`PiKit` Swift Package + iOS/macOS app target + 扩展 target（Widgets/Live Activity/Share/Notification）。
+- CI（xcodebuild test/build）、签名、TestFlight、macOS Developer ID 公证 DMG。
+- 设计系统：语义色（浅/深色）、字体阶（Dynamic Type + 应用字号倍率）、等宽代码字体、间距、44pt 触摸目标、动效规范。
+- 本地化 zh/en（String Catalog）；主题 跟随系统/浅/深；Reduce Motion/透明度。
+- 日志与诊断：连接状态、重连次数、版本/设备/服务端 healthz、日志脱敏（token/图片/命令内容）、崩溃采集（可选、默认不上传）。
+
+### B. 认证与安全
+- 设备配对：一次性配对码/QR（macOS 或 Web 展示）→ 换取长期设备 token；服务端记录设备名/权限/最后在线；可吊销。
+- Keychain 存储；可选 FaceID/TouchID 解锁；iOS 锁屏后重开校验策略。
+- 保留现有能力模型：full / read-only 网络；`unlock(PIN)`、`readonly`、`stop/status` 只读也允许；越权动作 403。
+- TOTP/OTP 作为配对第二因子或回退登录；限流/失败锁定；HTTPS 强制（ATS）、可选证书/公钥 pinning。
+- 审批（safety-gate）动作：approve/deny 冲突处理（409 已答/别的会话/过期）、幂等键防重复点击。
+- 日志/剪贴板/通知/图片缓存隐私：不把 token/命令/图片写明文日志。
+
+### C. 项目 / 会话导航
+- 首页项目列表：运行中/空闲分组、最近使用、路径显示、搜索；点击运行中项目直接进入其会话，空闲目录拉起新会话（保留 spawn 终端窗口语义；不可 spawn 时明确提示）。
+- 项目内会话列表（按新到旧、当前 live 标记、最近用户消息摘要）、全局会话列表、切换会话。
+- 新建会话（在指定目录）、重新进入、切换。
+- 已结束/无 bridge 会话：只读历史 transcript + 「在本机恢复会话（resume，开终端）」；resume 后自动跳转。
+- 会话状态：live / 离线 / 已结束 / 只读；等待新会话出现（spawn 后 30s 轮询/事件）。
+- 冷启动恢复上次会话、多设备当前选中独立处理。
+- 「在浏览器打开网页版」作为设置里的可选回退（非核心）。
+
+### D. 会话转录与流式渲染
+- 结构化消息模型：user / assistant / system / note / toolCall / toolResult / thinking / custom_message / image。
+- Markdown 渲染：标题、列表、引用、表格、链接、行内代码、代码块语法高亮、复制代码/消息。
+- thinking / tools 显示开关；tool 参数/结果折叠展开；长结果截断 + 展开；耗时。
+- 图片：内联缩略图、点击全屏查看/缩放/保存/分享；加载占位、失败态、非法/超限占位。
+- 流式/增量更新：**虚拟化列表 + 单 cell 更新**，不整页重刷；长会话分页（每页 50 条，向上懒加载）、底部跟随与「有新消息」提示、滚动位置保持。
+- 卡片：
+  - **approval**：待审批命令、approve/deny、已答/过期/其他会话状态。
+  - **ask 问卷**：多份并行、单选/多选/自定义文本、提交/取消、只读隐藏、本地校验与提交中态。
+  - **todos**：done/total、○/◐/✓、activeForm、`#id`/`← #n`、隐藏 deleted、>12 折叠、回合生命周期隐藏规则、损坏快照跳过/旧会话回退。
+  - **background tasks**：运行中/完成/失败、5s 档时长、名称(id)、exit、输出路径、日志查看、仅 full 可停止、>6 折叠、失败负缓存。
+  - **subagents**：运行中/queued/blocked 在前（原生活动指示、5s 档时长）、近 30min failed/paused/stopped、agent/state/task/step/tokens/cost/turns/tools/最近工具、>6 折叠、旧完成过期；`subagent-notify` 结构化卡（成功紧凑、失败/暂停附摘录）。
+  - **workflow**：phase 树、agents/模型、tokens/cost、运行中 3×3 点阵等价原生动画、5s 档时长、queued/pending/settled 状态、完成/失败标记、>N 折叠。
+  - **background-task-notification / 普通 custom_message**：note 卡。
+- 运行态区：busy 动画（Reduce Motion 静态化）、activity 行（当前工具/决策）、status/foot（model、context、tokens、cost、时长、queued/pending 数）、连接/只读/等待提示。
+- 流式时 **5 秒档时间/聚合节流**，避免每秒重绘；仅可见活动行动画。
+
+### E. 输入、上传、队列
+- 原生多行输入框：中文 IME 组合输入保护、发送不抢输入法、多行/粘贴、最大长度、随键盘避让、旋转/分屏适配、安全区。
+- 发送逻辑：空闲直接发送；忙时入队列并提示；steer 失败回退；斜杠命令不被当作队列文本；幂等键防重复发送。
+- 斜杠实时候选：`/` 触发，查询 bridge 的命令/模型/技能/扩展（`/model` 等）；键盘上下选择；中文输入法下不误触发。
+- 历史指令 ↑ 召回：本地历史 + 会话过去 user 消息合并去重。
+- 图片/文件：PhotosPicker、相机、Files、iPad/Mac 拖放；客户端 HEIC→JPEG、长边≤1280、质量 0.82、20MB 预检、进度/取消/重试；单条文本+图；旧 bridge 不支持图片的明确错误；选图竞态代际保护。
+- 队列：列表（文本+图片标记+创建时间）、添加、上移/下移、编辑（带图允许空文本）、删除、清空、开始投递（qrun）、只读网络只读展示、最大条数/超限/外部队列（TUI 队列）提示。
+- 发送结果提示/错误分类：超限 413、网络超时、只读、旧 bridge、并发冲突。
+
+### F. 会话控制动作
+- 停止（stop）、继续（continue）、审查（review）、执行（execute）、状态（status）。
+- 审批 approve / deny；问卷 answer / cancel。
+- 解锁 PIN（unlock）、切换只读（readonly）。
+- 恢复会话 resume、新建/进入会话 new/enter。
+- bgkill（仅 full 权限）。
+- 动作按钮的加载/防连点/失败回滚/结果 toast；系统通知上的快捷动作（approve/deny/stop，按阶段实现）。
+
+### G. 系统集成（原生体验核心）
+- **通知**：APNs 设备注册；事件触发（审批待处理、ask 问卷、后台任务/子代理/workflow 完成或失败、长任务完成）；通知分类/动作、前台展示、角标、静默推送触发同步；去重/限流/免打扰；macOS 本地通知。
+- **Live Activities / 灵动岛**：运行中 agent 的 phase/activity/已用时间/当前工具（ActivityKit，低频刷新预算内，5s 档）。
+- **Widgets**：正在运行的会话/最近会话/快捷新建（WidgetKit，App Group 共享快照）。
+- **Share Extension / Share Sheet**：分享消息/代码/图片；后续可把网页/文件发进当前会话。
+- **Deep Link / Universal Link**：通知、Widget、外部链接直达会话/审批/ask。
+- **后台恢复**：挂起后被推送唤醒增量同步；冷启动先显缓存再同步；断线指数退避重连。
+- **触觉反馈**、**主屏快捷操作**（新建、打开最近会话）、**App Intents/Shortcuts**（可选）。
+- **macOS 桌面**：`NavigationSplitView` 侧栏、多窗口（每会话独立窗口 + 窗口恢复）、完整菜单栏（File/Edit/View/Session/Window/Help）与快捷键（⌘N/⌘K/⌘↩/⌘./⌘1-9/⌘R/⌘,）、工具栏、设置窗口、`MenuBarExtra`（运行状态/停止/继续/最近会话）、Dock 角标、拖放、系统分享/服务。
+- **自动更新**：Sparkle 2（EdDSA 签名 appcast + 公证 DMG）；iOS 走 TestFlight/App Store 分阶段发布。
+
+### H. 设置与无障碍
+- 语言（跟随/中/英）、主题（跟随/浅/深）、字号（Dynamic Type + 应用倍率）、显示 thinking/tools、默认图片压缩质量、通知开关/类型、Live Activities 开关。
+- 设备管理：当前设备/退出/吊销其他设备；服务端地址配置（默认反向隧道 HTTPS 域名）。
+- 无障碍：VoiceOver 标签、卡片/按钮 accessibility actions（approve/deny 等）、Dynamic Type 支持、对比度、Reduce Motion、键盘导航（macOS/iPad 硬件键盘）、图片 alt 文本。
+- 字体缩放/clamp 策略：正文支持 Dynamic Type，代码块横向滚动、最小可读字号。
+
+### I. 后端 / 协议 / 反向隧道（pi-eink 仓库内新增）
+- 协议：`/api/v1` REST + SSE，JSON Schema/OpenAPI + 共享 fixture/contract tests；Bearer 设备 token。
+- 会话 API：projects/sessions/live/dead、结构化消息分页、runtime snapshot、操作动作、队列 CRUD、suggest/history、图片上传与媒体读取、bg 日志、ask/todos/subagents/workflow 状态。
+- 实时通道：SSE（`Last-Event-ID` + 单调 `seq` + ring buffer 重放 + 过期自动 snapshot 重同步）；心跳 15–25s；动作请求走 REST 幂等键。
+- 数据源：解析 session JSONL（增量读取缓存）+ 汇总 bridge 运行态 + 现有 `$TMPDIR/pi-subagents-*`、workflow `state.json`、todos 快照、bg 任务接口。
+- 推送服务：APNs HTTP/2 提供方（p8 key）、设备表、事件触发/去重/合并、静默同步推送。
+- 反向隧道适配：现有 VPS nginx `eink-edge.conf` 增加 `/api/` SSE 配置（`proxy_buffering off`、`proxy_read_timeout`、HTTP/1.1 keepalive、关闭 SSE gzip）、图片上传体积；保留健康检查与旧路由兼容；配置快照进仓库/文档。
+- 安全与测试：鉴权/越权/只读网络/限流/SSE 断线重放/contract tests/对 Web viewer 回归（现有 390 测试保持全绿）。
+
+## 三、体验清单逐项落地方式
+
+| 体验项 | 原生实现 |
+|---|---|
+| 流式渲染不整页刷新、长会话分页懒加载 | SwiftUI 虚拟列表（稳定 ID + 单行 `@Observable`）+ SSE 增量 `message.upsert`；每页 50 条向上游标加载；仅变更消息重渲染 Markdown；图片异步解码缩略图 + 磁盘缓存；底部跟随开关与「新消息」提示 |
+| 输入法/键盘/旋转/安全区/手势 | 原生 `TextEditor/TextField` + markedText 组合输入保护；keyboard safe-area inset、interactive dismiss；iPad 分栏/旋转；边缘返回手势不断流；硬件键盘快捷键 |
+| 后台重连、缓存、增量同步 | SSE `Last-Event-ID` + `seq` 游标；服务端 ring buffer 重放，缺口即 snapshot；SQLite 缓存消息/运行态/游标；冷启动先读缓存；指数退避抖动重连；scenePhase/NWPathMonitor；动作幂等键 |
+| 系统通知/分享/文件选择/图片上传 | APNs + UNNotificationCategory（approve/deny 动作、深链）；静默推送唤醒同步；PhotosPicker/相机/Files/拖放；客户端 ImageIO 压缩转 JPEG；Share Sheet + Share Extension；Live Activities/Widgets |
+| 桌面标准行为 | NavigationSplitView、多窗口、菜单 Commands + 快捷键、Settings scene、MenuBarExtra、窗口恢复、拖放、Sparkle 自动更新 + 公证 |
+| 深浅色 + 无障碍 + 字体缩放 | 语义 Asset Colors 自动切换；Dynamic Type + 应用字号倍率；VoiceOver 标签/动作；Reduce Motion 静态化动画；对比度审计；代码块等宽字体 |
+| 轮询/动画稳定 | SSE 推送替代 250ms 轮询；高频事件 100ms 合并；时间/时长 5s 桶（`TimelineView(.periodic(by: 5))`）；仅可见行动画；`Equatable` 行视图避免无谓 diff |
+
+## 四、后端 API 草案（v1）
+
+- `POST /api/v1/pair`：配对码 + 设备名 → 设备 token（Bearer）
+- `GET /api/v1/me`：设备信息/能力（full/readonly）/服务端版本
+- `GET /api/v1/projects`、`GET /api/v1/sessions?project=...`
+- `POST /api/v1/projects/{dir}/enter`、`POST /api/v1/sessions/{sid}/resume`
+- `GET /api/v1/sessions/{sid}/snapshot`：运行态 + 尾部消息 + `seq`
+- `GET /api/v1/sessions/{sid}/messages?before=<cursor>&limit=50`
+- `GET /api/v1/sessions/{sid}/events`：SSE（`Last-Event-ID`/`seq`；`snapshot`、`message.upsert`、`runtime`、`queue`、`ask`、`todos`、`bg`、`subagents`、`workflow`、`approval`、`note`）
+- `POST /api/v1/sessions/{sid}/messages`：文本/图片（multipart 或 base64，`Idempotency-Key`）→ sent / queued
+- `POST /api/v1/sessions/{sid}/actions/{stop|continue|review|execute|status|approve|deny|answer|bgkill|unlock|readonly}`
+- 队列：`GET/POST /api/v1/sessions/{sid}/queue`、`DELETE/PATCH/POST .../queue/{id|move|clear|run}`
+- `GET /api/v1/sessions/{sid}/suggest?q=`、`GET .../history`
+- `GET /api/v1/media/{...}`（鉴权图片/日志）
+- `POST /api/v1/devices/push`（APNs token 注册）、`DELETE /api/v1/devices/{id}`
+
+## 五、分阶段计划与工期（WBS）
+
+> 估算前提：**1 名 SwiftUI/Swift 开发 + 1 名后端（Python/TS）开发**，重度使用 coding agent（估算已含 20–30% 提效折扣）；1 pd = 6 小时有效工作；不含 Android/Windows、不含视觉重设计、不含 App Store 审核排队等待。
+
+### Phase 0 — 服务端协议与推送基础（后端，34 pd）
+
+| 任务 | pd |
+|---|---:|
+| 协议定义 + JSON Schema/fixture/契约测试 | 3 |
+| 设备配对/token/TOTP/caps/限流/安全 | 3 |
+| 项目/会话/结构化消息分页 API | 6 |
+| SSE 实时流 + seq/游标/重放/snapshot + bridge 结构化状态扩展 | 7 |
+| 动作 API + 错误码/幂等 | 4 |
+| 图片上传/媒体访问/缓存 | 2 |
+| APNs 设备注册/推送发送/去重/触发 | 4 |
+| 反向隧道 nginx SSE/上传配置 + 健康检查 | 2 |
+| 服务端测试/压测/文档/Web 回归 | 3 |
+| **合计** | **34** |
+
+### Phase 1 — 客户端 Core + MVP 可用（46 pd 客户端）
+
+目标：配对登录 → 项目/会话列表 → 打开运行中会话 → 实时增量 transcript → 发送文本+图片 → 忙时入队 → 停止/继续/审批 → 断线重连 + 离线缓存 + 5s 档时长。macOS 同步可跑基础窗口。
+
+| 任务 | pd |
+|---|---:|
+| 工程结构/CI/签名/TestFlight 通道 | 2 |
+| 网络层（REST + SSE + 游标重连 + 幂等 + 场景切换） | 5 |
+| 认证/Keychain/配对/生物解锁 | 3 |
+| 数据模型 + 事件 reducer | 3 |
+| SQLite 缓存 + 图片缓存 | 2 |
+| Markdown/代码高亮/基础组件 | 3 |
+| 设计系统/主题/语言/无障碍基础 | 2 |
+| 首页/项目/会话列表/新建/恢复/切换 | 4 |
+| Transcript 虚拟列表 + 流式增量 + 分页 | 4 |
+| 消息/工具/图片渲染集成 | 3 |
+| 输入区/IME/键盘/旋转/发送/图片选择上传 | 6 |
+| 斜杠候选 + 历史 ↑ | 2 |
+| 控制动作（stop/continue/review/execute/status/approve/deny） | 2 |
+| 状态/activity/foot/连接态 + 基础设置 | 3 |
+| 基础单测/模拟 SSE/UI smoke | 2 |
+| **合计** | **46** |
+
+### Phase 2 — 功能全量对齐（37–42 pd）
+
+| 任务 | pd |
+|---|---:|
+| 队列完整功能（增删改排序清空投递/只读/带图） | 3 |
+| ask 问卷（多并行/单选多选/自定义/取消/校验） | 2 |
+| todos 卡（校验/生命周期/折叠/依赖） | 2 |
+| bg 任务面板 + 日志 + 停止 + 通知卡 | 2 |
+| subagent 面板 + notify 卡 | 2 |
+| workflow phase 树卡（点阵原生动画/5s 档） | 3 |
+| 只读网络/unlock PIN/readonly/resume 流程 | 2 |
+| 设置完整（设备管理/主题字号/显示开关/诊断） | 2 |
+| 错误态/重试/权限/非法数据防御完善 | 3 |
+| 通知注册/权限引导/深链路由/前台通知 | 3 |
+| 后台唤醒同步 + 冷启动离线恢复 | 2 |
+| 分享消息/代码/图片 + Share Sheet | 2 |
+| 测试补充（各卡片/动作/同步一致性） | 4 |
+| 原型打磨与内部反馈修复 | 5 |
+| **合计** | **37–42** |
+
+### Phase 3 — macOS 桌面原生与系统集成（23 pd）
+
+| 任务 | pd |
+|---|---:|
+| macOS 侧栏/多窗口/窗口恢复/工具栏 | 4 |
+| 菜单 Commands + 快捷键 + 设置窗口 + MenuBarExtra | 4 |
+| 拖放/剪贴板/硬件键盘/焦点/窗口状态 | 2 |
+| Sparkle 2 自动更新 + 公证 DMG + 首启 | 3 |
+| Live Activities / 灵动岛（iOS） | 3 |
+| Widgets（WidgetKit + App Group） | 2 |
+| Share Extension / App Intents / 主屏快捷操作 | 3 |
+| macOS/iOS 通知动作（通知栏直接 approve/deny/stop） | 2 |
+| **合计** | **23** |
+
+### Phase 4 — QA、无障碍、性能与上架（18 pd）
+
+| 任务 | pd |
+|---|---:|
+| 真机矩阵回归（IME、键盘、旋转、iPad、小屏、长会话压测） | 4 |
+| VoiceOver / Dynamic Type / 对比度 / Reduce Motion 审查 | 3 |
+| 安全审查（token/越权/只读/日志脱敏/推送/ATS） | 2 |
+| 崩溃/日志/诊断/Privacy Manifest/隐私政策/商店素材 | 2 |
+| TestFlight 内测两轮 + 修复缓冲 | 5 |
+| App Store 提交/审核问题响应 | 2 |
+| **合计** | **18** |
+
+## 六、时间总评
+
+| 范围 | 人日（pd） | 2 人并行（后端+Swift） | 单人全栈 |
+|---|---:|---:|---:|
+| Phase 0 后端协议 | 34 | 与客户端并行，约第 1–7 周完成 | 约 7 周 |
+| Phase 1 MVP | 46 客户端 + 后端 MVP 子集 | **第 7–8 周可内测** | 第 12–14 周 |
+| Phase 2 功能对齐 | 37–42 | 第 9–13 周 | 第 16–22 周 |
+| Phase 3 macOS + 原生集成 | 23 | 第 14–17 周 | 第 23–28 周 |
+| Phase 4 QA/上架 | 18 | 第 18–21 周 | 第 29–34 周 |
+| **总计** | **约 144 pd** | **19–22 周（4.5–5 个月）** | **32–36 周（7.5–8.5 个月）** |
+
+- **MVP 可用**：2 人 **6–8 周**（内测）；单人 **12–14 周**。
+- **功能完整 + macOS 桌面 + 上架版**：2 人 **19–22 周**（对外承诺建议加 15% 缓冲 → 22–24 周）；单人 **32–36 周**。
+- 以上含 coding agent 提效；若后端不能并行，按单人列估。
+
+## 七、从 Day 1 开始的 MVP 执行排期
+
+### MVP 验收定义（做到这些即可日常真机使用；TestFlight 内测，不上架）
+1. 配对登录成功，Keychain 持久化，重启 App 无需重登。
+2. 反向隧道 HTTPS 下能看到项目/会话列表并打开运行中会话。
+3. 实时增量 transcript：Markdown/代码块/工具调用折叠/图片；长会话分页懒加载、断线重连后不丢消息。
+4. 发送文字+图片；忙时入队并有提示；斜杠候选与历史召回可用。
+5. 常用动作：stop/continue/review/execute/status/approve/deny；**ask 问卷可作答**（否则 agent 提问会卡死）。
+6. 冷启动显示缓存，回前台自动同步；运行中时长 5s 档、动画稳定不频繁重绘。
+7. 浅/深/跟随系统 + zh/en + 基本动态字体；中文输入法不丢字、不误发。
+8. 真机（至少 1 台 iPhone）连续使用 1 天无崩溃、无卡死；现有 Web viewer/水墨屏测试仍全绿。
+
+### 明确排除在 MVP 之外（Phase 2+）
+macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subagent/workflow 完整卡片、队列完整编辑（上移/下移/编辑/清空/投递）、分享扩展、只读网络 unlock/readonly 完整流程、resume/spawn 新建全流程、无障碍全量审查、App Store 提交。
+
+> 说明：MVP 阶段保留后台基本 SSE 重连，但没有 APNs 时 App 被系统挂起期间不会收到通知；回到前台自动补同步。
+
+### 排期（2 人：1 后端 + 1 Swift，含 coding agent，单位：工作日）
+
+| 时间 | 后端（B） | 客户端（C） | 里程碑 |
+|---|---|---|---|
+| D1–D5（W1） | 协议 v1 + JSON Schema/fixture + 契约测试骨架；`/api/v1` 路由骨架；配对 token/TOTP 入库 | Xcode 工程/`PiKit` 骨架 + CI；设计系统 token；API/SSE 客户端对 mock 开发 | 协议冻结，双方可并行 |
+| D6–D10（W2） | 设备配对/me/caps；projects/sessions；结构化消息分页（复用现有解析器）；图片上传与媒体接口 | REST 客户端 + Keychain/配对页；SQLite 缓存/模型；SSE 客户端重连/快照 resync | 真机完成配对并列出会话 |
+| D11–D15（W3） | SSE `/events` + seq/ring buffer + bridge runtime/activity/queue 扩展；动作 API（say/stop/continue/review/execute/status/approve/deny/answer） | 事件 reducer；虚拟列表 + 流式增量 + Markdown/代码/工具/图片 cell；5s 档时长 | 打开真实会话看到实时 transcript |
+| D16–D20（W4） | 隧道 nginx `/api/` SSE 配置 + 联调（缓冲/超时/keepalive）；历史/斜杠/ask 接口；幂等/错误码完善 | 项目/会话首页、进入/切换；输入区（IME/键盘/旋转/发送）；图片选择压缩上传；斜杠/历史；ask 表单 | 反向隧道端到端可发文字+图片 |
+| D21–D25（W5） | 回归现有 Web 测试（390 全绿）；契约测试；联调 bug 修复；真机网络弱网测试支持 | 动作按钮/审批卡；忙时入队提示；基础设置（主题/语言）；错误态/重试/只读提示；缓存冷启动 | 常用动作全通，可连续使用 |
+| D26–D30（W6） | 监控/日志脱敏；API 文档；准备内测环境（稳定隧道、healthz） | 真机修 bug（中文 IME、键盘、滚动、长会话）；TestFlight 打包/签名/内测分发 | **Day 30 前后首个内测包** |
+| D31–D40（W7–W8） | 后端缺陷修复支持 | TestFlight 真实使用反馈修复、稳定性/性能、崩溃修复 | **MVP 可用（Day 38–40，约 8 周）** |
+
+### 从 Day 1 起的 MVP 可用时间（结论）
+
+| 场景 | 首个内测包 | MVP 可用（可日常用） | 相对 Day 1 |
+|---|---:|---:|---|
+| **2 人并行（推荐）** | Day 30–35 | **Day 38–40** | **约 7.5–8 周（55 个自然日）** |
+| 2 人 + 砍到最小（去掉图片/斜杠/历史/ask 以外打磨，仅文字+审批） | Day 22–25 | Day 28–30 | 约 6 周 |
+| 单人全栈 | Day 45–50 | **Day 60–70** | 约 12–14 周 |
+
+### 关键路径与风险
+- **关键路径**：协议冻结（D1–D5）→ 消息/SSE API（D6–D15）→ 客户端流式渲染 + 输入区（D11–D20）→ 反向隧道 SSE 配置联调（D16–D20）→ 真机修复（D26–D40）。后端 34 pd 中有约 14 pd（推送/通知动作/完整卡片接口）不属于 MVP 关键路径，可后置到 Phase 2。
+- **TestFlight 内部测试员**无需外部审核，打包分发 1–2 天可用；若走外部测试需预留 1–3 天 Beta App Review。
+- **最大不确定性**：① 反向隧道长时间 SSE 稳定性（nginx/隧道断连、手机网络切换）；② 中文 IME/键盘/滚动真机问题；③ ask/approval 等实时交互联调；各自预留 2–3 天缓冲（已含在 W7–W8）。
+- **可压缩项**（如需 6 周内可用）：MVP 不做图片上传、斜杠/历史、完整会话切换（固定最近 live 会话），仅保留文字发送、审批、ask、实时 transcript；省约 8–10 pd。
+- **明确不做**：Store 上架、推送、macOS 桌面打磨、Android/Windows、现有 Web/e-ink 改版；这些不影响 MVP 可用时间。
+
+## 八、开工顺序（第一周）
+
+1. **D1–D3**：协议 v1（端点/事件/错误码/JSON Schema/fixture）+ SSE 语义（`Last-Event-ID`、`seq`、ring buffer、snapshot）；确认反向隧道 nginx 配置方案。
+2. **D3–D5**：`/api/v1` 骨架 + 配对 + 会话列表 + 消息分页 + `/events` 最小流 + 契约测试。
+3. **D1–D5**：Swift 工程骨架 + `PiKit` API/SSE 客户端（mock）+ Design System；CI 出第一个可安装包（空壳）。
+4. **W2 末**：真机跑通「配对 → 列出会话 → 打开会话 → SSE 实时消息」最小闭环；之后按 MVP 清单逐项叠加，每项带 fixture/测试 + 真机验收。
