@@ -1486,6 +1486,13 @@ class ProxyEdges(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("image=" + img, FakeBridge.seen[0][2])
 
+    def test_image_send_when_state_is_unreachable_falls_through_to_the_bridge(self):
+        with mock.patch.object(server, "agent_state", lambda _p: None):
+            status, _data = request(self.viewer.port, "/act/say", "POST",
+                                    "image=AAAA&mime=image%2Fjpeg", accept="application/json")
+        self.assertEqual(status, 200)
+        self.assertIn("image=AAAA", FakeBridge.seen[0][2])
+
     def test_an_old_bridge_without_image_support_gets_a_clear_error(self):
         with mock.patch.object(server, "agent_state", lambda _p: {"spawn": True}):
             status, data = request(self.viewer.port, "/act/say", "POST",

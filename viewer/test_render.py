@@ -471,6 +471,39 @@ class RenderPage(unittest.TestCase):
         finally:
             shutil.rmtree(wdir.parents[4], ignore_errors=True)
 
+    def test_background_task_notification_card_on_phone(self):
+        path = write_session("--render-bg--", "s.jsonl", [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "custom_message", "id": "cm1", "customType": "background-task-notification",
+             "display": True, "content": "<background-task-notification>...",
+             "details": {"id": "b1ce4c57e", "name": "下载<包>", "status": "completed",
+                         "exitCode": 0, "startTime": 1000, "endTime": 61000,
+                         "outputPath": ".pi/tasks/x.output", "command": "curl x"}},
+            {"type": "custom_message", "id": "cm2", "customType": "background-task-notification",
+             "display": True, "content": "...",
+             "details": {"id": "bfail", "name": "坏任务", "status": "failed",
+                         "error": "boom <x>", "exitCode": 2}},
+            {"type": "custom_message", "id": "cm3", "customType": "background-task-notification",
+             "display": False, "content": "hidden", "details": {"name": "隐藏任务"}},
+        ])
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn("bg-stat done", phone)
+            self.assertIn("\u2713 completed", phone)
+            self.assertIn("下载&lt;包&gt;", phone)
+            self.assertIn("(b1ce4c57e)", phone)
+            self.assertIn("exit 0", phone)
+            self.assertIn("01:00", phone)
+            self.assertIn(".pi/tasks/x.output", phone)
+            self.assertIn("curl x", phone)
+            self.assertIn("bg-stat fail", phone)
+            self.assertIn("boom &lt;x&gt;", phone)
+            self.assertNotIn("隐藏任务", phone)
+            _d, kindle, *_ = server.render(path, 20, False, False, sid=SID)
+            self.assertNotIn("bg-stat", kindle)
+        finally:
+            clean("--render-bg--")
+
     def test_todo_card_renders_latest_snapshot_on_phone_only(self):
         path = write_session("--render-todo--", "s.jsonl", [
             {"type": "session", "id": SID, "cwd": "/tmp/demo"},
@@ -483,7 +516,7 @@ class RenderPage(unittest.TestCase):
              "data": {"action": "update", "params": {}, "nextId": 5, "tasks": [
                  {"id": 1, "subject": "实现 A", "status": "completed"},
                  {"id": 2, "subject": "补测试 <x>", "status": "in_progress",
-                  "activeForm": "写测试", "blockedBy": [1]},
+                  "activeForm": "写测试<i>", "blockedBy": [1]},
                  {"id": 3, "subject": "已删除", "status": "deleted"}]}},
         ])
         try:
@@ -493,7 +526,7 @@ class RenderPage(unittest.TestCase):
             self.assertNotIn("旧任务", phone)
             self.assertNotIn("已删除", phone)
             self.assertIn("补测试 &lt;x&gt;", phone)
-            self.assertIn("(写测试)", phone)
+            self.assertIn("(写测试&lt;i&gt;)", phone)
             self.assertIn("#1 ✓ 实现 A", phone)
             self.assertIn("← #1", phone)
             _d, kindle, *_ = server.render(path, 20, False, False, sid=SID)
@@ -548,15 +581,33 @@ class RenderPage(unittest.TestCase):
         with mock.patch.object(server, "agent_state", lambda _p: state):
             digest, _frag, _s, _f, items, _b = server.render(self.path, 20, False, False,
                                                              sid=SID, kind="phone")
-            self.assertTrue(any(k == "ask" for k, _h in items))
-            html = dict(items)["ask"]
+            self.assertTrue(any(k == "ask:tc9" for k, _h in items))
+            html = dict(items)["ask:tc9"]
             self.assertIn("Q?", html)
             self.assertIn("/act/answer", html)
         with mock.patch.object(server, "agent_state", lambda _p: {"idle": False, "ask": []}):
             digest2, _frag, _s, _f, items2, _b = server.render(self.path, 20, False, False,
                                                                sid=SID, kind="phone")
-            self.assertFalse(any(k == "ask" for k, _h in items2))
+            self.assertFalse(any(k.startswith("ask:") for k, _h in items2))
             self.assertNotEqual(digest, digest2)
+
+    def test_parallel_questionnaires_get_separate_item_keys(self):
+        state = {"idle": False, "ask": [
+            {"toolCallId": "tc-a", "questions": [
+                {"question": "A?", "header": "A", "multiSelect": False,
+                 "options": [{"label": "a1", "description": ""}]}]},
+            {"toolCallId": "tc-b", "questions": [
+                {"question": "B?", "header": "B", "multiSelect": False,
+                 "options": [{"label": "b1", "description": ""}]}]},
+        ]}
+        boxes = server.ask_boxes(state, SID, "full", "zh")
+        self.assertEqual([k for k, _h in boxes], ["ask:tc-a", "ask:tc-b"])
+        with mock.patch.object(server, "agent_state", lambda _p: state):
+            _d, _f, _s, _f2, items, _b = server.render(self.path, 20, False, False,
+                                                       sid=SID, kind="phone")
+            keys = [k for k, _h in items]
+            self.assertIn("ask:tc-a", keys)
+            self.assertIn("ask:tc-b", keys)
 
     def test_image_blocks_render_as_image_on_phone_and_placeholder_on_e_ink(self):
         """ImageContent 不能走 JSON fallback（会把 base64 灌进页面和 digest）。"""

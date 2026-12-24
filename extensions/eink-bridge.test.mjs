@@ -854,6 +854,33 @@ describe("eink bridge", () => {
 		assert.equal(st.ask.some((x) => x.toolCallId === "tc-cancel" || x.toolCallId === "tc-par"), false);
 	});
 
+	it("exposes parallel questionnaires separately and hides unsupported_host ones", async () => {
+		const questions = [{ question: "Q", header: "H", multiSelect: false,
+			options: [{ label: "A", description: "", hasPreview: false }] }];
+		pi.events.emit("rpiv:ask-user:prompt", { toolCallId: "tc-p1", questions });
+		pi.events.emit("rpiv:ask-user:prompt", { toolCallId: "tc-p2", questions });
+		let st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		assert.deepEqual(st.ask.map((x) => x.toolCallId), ["tc-p1", "tc-p2"]);
+		const off = pi.events.on("rpiv:ask-user:answer", (p) => {
+			pi.events.emit("rpiv:ask-user:answer-result", {
+				ok: false, code: "unsupported_host", reason: "host dialogs",
+				requestId: p.requestId, toolCallId: p.toolCallId,
+			});
+		});
+		try {
+			const res = await post("/act/answer", "id=tc-p1&answers=" + encodeURIComponent("[]"));
+			assert.equal(res.status, 400);
+			assert.match(res.json.msg, /宿主|host/);
+		} finally { off(); }
+		st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		assert.deepEqual(st.ask.map((x) => x.toolCallId), ["tc-p2"], "only the unsupported one is hidden");
+		pi.events.emit("rpiv:ask-user:blocked", { active: false, toolCallId: "tc-p2" });
+	});
+
 	it("keeps the questionnaire open when the answer is rejected or unknown", async () => {
 		const questions = [{ question: "Q", header: "H", multiSelect: false,
 			options: [{ label: "A", description: "", hasPreview: false }] }];

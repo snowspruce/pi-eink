@@ -103,6 +103,8 @@ STRINGS = {
     "ask_cancel": ("\u53d6\u6d88", "Cancel"),
     "ask_custom": ("\u5176\u4ed6\u7b54\u6848\uff08\u53ef\u9009\uff09", "Other answer (optional)"),
     "ask_need": ("\u6bcf\u9898\u81f3\u5c11\u9009\u4e00\u4e2a\u6216\u586b\u5199\u7b54\u6848", "Answer every question"),
+    "bg_role": ("bg", "bg"),
+    "note_role": ("note", "note"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -1799,19 +1801,19 @@ def pending_owned_by(port: int, data: dict) -> bool:
     return False
 
 
-def ask_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
-    """Open ask_user_question questionnaires from bridge /state (rpiv:ask-user events).
+def ask_boxes(state, sid: str = "", caps: str = "full", lang: str = ""):
+    """One (item_key, html) per open ask_user_question questionnaire.
 
-    The bridge keeps the questions and emits rpiv:ask-user:answer when /act/answer is
-    posted; this renders one form per open questionnaire (up to 4 questions each,
-    single/multi-select + free text + cancel). Read-only networks do not get the block:
-    answering is a mutation and would 403.
+    A separate item per toolCallId (not one combined "ask" block): the client replaces
+    an item node whenever its html changes, so combining parallel questionnaires would
+    wipe whatever the reader is typing in another one when one of them updates.
+    Read-only networks get nothing: answering is a mutation and would 403.
     """
     if caps != "full" or not isinstance(state, dict):
-        return ""
+        return []
     items = state.get("ask")
     if not isinstance(items, list) or not items:
-        return ""
+        return []
     suffix = ("?s=" + quote(sid, safe="")) if sid else ""
     boxes = []
     for item in items:
@@ -1849,7 +1851,7 @@ def ask_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
                    "".join(rows), qi, esc(tr("ask_custom", lang))))
         if not qhtml:
             continue
-        boxes.append(
+        boxes.append(("ask:" + ident,
             '<div class="ask" data-id="%s"><div class="asktitle">%s</div>'
             '<form method="POST" action="/act/answer%s" class="askform">'
             '<input type="hidden" name="id" value="%s">'
@@ -1857,8 +1859,12 @@ def ask_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
             '<div class="askrow"><button class="btn" type="submit">%s</button>'
             '<button class="btn askcancel" type="button">%s</button></div></form></div>'
             % (esc(ident), esc(tr("ask_title", lang)), suffix, esc(ident), "".join(qhtml),
-               esc(tr("ask_submit", lang)), esc(tr("ask_cancel", lang))))
-    return "".join(boxes)
+               esc(tr("ask_submit", lang)), esc(tr("ask_cancel", lang)))))
+    return boxes
+
+
+def ask_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
+    return "".join(html for _k, html in ask_boxes(state, sid, caps, lang))
 
 
 def pending_html(sid: str = "", port: int = 0, caps: str = "full", lang: str = "") -> str:
@@ -2419,6 +2425,16 @@ hr { border-top: 1px solid #d1d1d6; }
 .todo-row.done .todo-subj { color: #8e8e93; text-decoration: line-through; }
 .todo-row.cur .todo-subj { color: #0066cc; font-weight: 600; }
 .todo-row.todo-more .todo-subj { color: #8e8e93; }
+/* 后台任务完成通知（pi-background-tasks 的 background-task-notification custom_message） */
+.bg { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7em; line-height: 1.5; color: #1c1c1e; }
+.bg-head { font-weight: 600; white-space: normal; word-break: break-word; }
+.bg-stat.done { color: #1a7f37; }
+.bg-stat.fail { color: #c62828; }
+.bg-stat.kill { color: #8a6d1d; }
+.bg-row { white-space: normal; word-break: break-word; }
+.bg-row.dim { color: #6c6c70; }
+.bg-row.err { color: #c62828; }
 .sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
 .sess a { color: #1c1c1e; }
 .sess .btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; }
@@ -2555,6 +2571,12 @@ hr { border-top-color: #38383a; }
 .todo-row.done .todo-subj { color: #98989d; }
 .todo-row.cur .todo-subj { color: #4da3ff; }
 .todo-row.todo-more .todo-subj { color: #98989d; }
+.bg { color: #ececf0; }
+.bg-stat.done { color: #6fdc8c; }
+.bg-stat.fail { color: #ff6b5e; }
+.bg-stat.kill { color: #ffd60a; }
+.bg-row.dim { color: #98989d; }
+.bg-row.err { color: #ff6b5e; }
 .spin::after { background-image: radial-gradient(#e8f0fe 0, #e8f0fe 1.3px, transparent 1.3px); }
 a { color: #4da3ff; }
 #home li { border-bottom-color: #38383a; }
@@ -3037,6 +3059,7 @@ document.addEventListener("submit", function (e) {
     body = "id=" + encodeURIComponent(idEl ? idEl.value : "");
     if (canEl && canEl.value === "1") {
       body += "&cancel=1";
+      canEl.value = "0";   // a failed cancel must not turn the next submit into another cancel
     } else {
       var answers = [], bad = "", qs = form.querySelectorAll(".askq"), qi, k;
       for (qi = 0; qi < qs.length; qi++) {
@@ -3053,6 +3076,9 @@ document.addEventListener("submit", function (e) {
           if (txt) { entry.text = txt; }
         } else if (txt) {
           entry.text = txt;
+          // single-select custom answer replaces the option: clear the radio so the
+          // page does not keep showing a choice that is not being sent
+          for (k = 0; k < ins.length; k++) { ins[k].checked = false; }
         } else if (picked.length === 1) {
           entry.optionIndexes = picked;
         } else { bad = String(T.askNeed); break; }
@@ -3599,6 +3625,57 @@ def block_text(block: dict) -> tuple[str, str]:
     return t or "?", json.dumps(block, ensure_ascii=False)[:200]
 
 
+def custom_message_html(row: dict, lang: str = "") -> str:
+    """A visible extension message (session entry type custom_message, display:true).
+
+    pi-background-tasks reports finished/killed jobs as customType
+    background-task-notification with a task snapshot in `details`; TUI renders it via
+    registerMessageRenderer, the viewer used to drop the entry entirely. Phone gets a
+    small card (status, name, exit/duration, output path, error); e-ink keeps the old
+    transcript.
+    """
+    ct = str(row.get("customType") or "")
+    if ct == "background-task-notification":
+        d = row.get("details") if isinstance(row.get("details"), dict) else {}
+        status = str(d.get("status") or "completed")
+        glyph = {"completed": "\u2713", "failed": "\u2717", "killed": "\u25a0"}.get(status, "\u25b7")
+        cls = {"completed": "done", "failed": "fail", "killed": "kill"}.get(status, "")
+        name = str(d.get("name") or "")
+        ident = str(d.get("id") or "")
+        meta = []
+        if d.get("exitCode") is not None:
+            meta.append("exit %s" % d.get("exitCode"))
+        try:
+            st, en = int(d.get("startTime") or 0), int(d.get("endTime") or 0)
+            if st > 0 and en >= st:
+                meta.append(_wf_elapsed(en - st))
+        except Exception:
+            pass
+        out = str(d.get("outputPath") or "")
+        if out:
+            meta.append(out)
+        bits = ['<div class="bg-head"><span class="bg-stat %s">%s %s</span> %s%s</div>'
+                % (esc(cls), glyph, esc(status), esc(name),
+                   (" " + esc("(%s)" % ident)) if ident else "")]
+        if meta:
+            bits.append('<div class="bg-row dim">%s</div>' % esc(" \u00b7 ".join(meta)))
+        cmd = str(d.get("command") or "")
+        if cmd:
+            bits.append('<div class="bg-row dim">%s</div>'
+                        % esc(cmd[:240] + ("\u2026" if len(cmd) > 240 else "")))
+        err = str(d.get("error") or "")
+        if err:
+            bits.append('<div class="bg-row err">%s</div>' % esc(err[:400]))
+        return ('<div class="msg workflow bgcard"><span class="role tool">%s</span>'
+                '<div class="bg">%s</div></div>' % (esc(tr("bg_role", lang)), "".join(bits)))
+    content = as_text(row.get("content") or "").strip()
+    if not content:
+        return ""
+    return ('<div class="msg workflow"><span class="role tool">%s</span>'
+            '<div class="body">%s</div></div>'
+            % (esc(tr("note_role", lang)), esc(clip(content, 1200))))
+
+
 def clip(text: str, limit: int) -> str:
     if limit and len(text) > limit:
         return text[:limit] + "\n... [%d chars clipped]" % (len(text) - limit)
@@ -3761,6 +3838,15 @@ def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang
             note += tr("compacted_before", lang, human(before))
         return ("cmp-" + str(row.get("id") or index),
                 '<div class="msg mono dim">\u2014 %s \u2014</div>' % note)
+    if row.get("type") == "custom_message":
+        # extension-injected messages (background-task-notification, ...); display:false
+        # was model-only context. Phone gets the card, e-ink keeps its old transcript.
+        if device != "phone" or row.get("display") is False:
+            return False
+        html = custom_message_html(row, lang)
+        if not html:
+            return False
+        return (str(row.get("id") or index), html)
     if row.get("type") != "message":
         return False
     mm = row.get("message")
@@ -4303,9 +4389,8 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
             # agent has not produced anything yet this turn: show a fresh card
             out.append(("working", '<div class="msg"><span class="role assistant">agent %s</span></div>'
                         % spin))
-    ask = ask_html(state, sid, caps, lang)
-    if ask:
-        out.append(("ask", ask))
+    for _ask_key, _ask_html in ask_boxes(state, sid, caps, lang):
+        out.append((_ask_key, _ask_html))
     pend = pending_html(sid, port, caps, lang)
     if note:
         # inside the fragment, before the approval block: the reader must see that
@@ -5140,12 +5225,19 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 new_dir = ""
             before_sids = set(live_bridges())
+        img_field = []
         if action == "say" and b"image=" in body:
+            try:
+                img_field = parse_qs(body.decode("utf-8", "replace")).get("image") or []
+            except Exception:
+                img_field = []
+        if action == "say" and any(v for v in img_field):
             # An old bridge ignores the image/mime fields and answers "没有输入内容" for
             # an image-only send (misleading: something WAS sent). Ask /state whether this
-            # build advertises image support and say what to do instead.
-            st = agent_state(port_target) or {}
-            if not st.get("image"):
+            # build advertises image support and say what to do instead. A None state means
+            # the bridge did not answer at all: fall through so the normal 502 path runs.
+            st = agent_state(port_target)
+            if st is not None and not st.get("image"):
                 self._send(json.dumps({"ok": False, "msg": tr("bridge_no_image", lang)},
                                       ensure_ascii=False).encode("utf-8"),
                            "application/json; charset=utf-8", 400, extra=extra)

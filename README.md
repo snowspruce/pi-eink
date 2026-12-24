@@ -289,6 +289,14 @@ to read-only (API only - the page no longer shows a 只读 button), `/act/new` c
 session inside that session's pi process (and lands on it; refused while that session is
 running).
 
+`pi-background-tasks` completion notices (`custom_message` with customType
+`background-task-notification`, display:true) are shown on a phone as a small card:
+status glyph (✓/✗/■), task name + id, exit code · duration · output path, the command
+(clipped) and any error. The TUI footer dock (`Shift↓`), `/jobs` overlay and task list
+stay TUI-only; on the page the running task shows up only through the tool call/activity
+line until this notice arrives. Other visible `custom_message` entries render as a
+"note" card on the phone; e-ink transcripts are unchanged.
+
 `@juicesharp/rpiv-todo`'s list is shown on a phone as a "todos" card: the viewer reads
 the latest `rpiv-todo-state` custom entry from the session file (last-write-wins snapshot:
 heading `●/○ Todos (done/total)`, `○/◐/✓` rows, activeForm in parentheses, `← #id`

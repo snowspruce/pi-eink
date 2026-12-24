@@ -528,6 +528,8 @@ const TEXT: Record<string, [string, string]> = {
 	ask_bad: ["答案无效：%s", "Invalid answer: %s"],
 	ask_unavailable: ["当前 pi 没有回答事件总线（ask-user-question 未加载或版本过旧）",
 		"pi has no answer event bus (ask-user-question missing or too old)"],
+	ask_unsupported: ["这个提问由宿主的原生对话框接管，手机端无法回答（请在电脑/RPC 宿主界面回答）",
+		"This questionnaire runs in the host's own dialogs; answer it in the host UI"],
 };
 
 /** The slash commands this bridge can actually perform, in the order the page offers
@@ -982,9 +984,19 @@ export default function einkBridge(pi: ExtensionAPI) {
 				}
 				const code = typeof verdict.code === "string" ? verdict.code : "";
 				const why = typeof verdict.reason === "string" ? verdict.reason : code || "rejected";
-				if (code === "not_found") askOpen.delete(id);
-				reply(res, "answer", tt(lang, code === "not_found" ? "ask_gone" : "ask_bad", why),
-					req, code === "not_found" ? 404 : 400);
+				if (code === "not_found") {
+					askOpen.delete(id);
+					reply(res, "answer", tt(lang, "ask_gone"), req, 404);
+					return;
+				}
+				if (code === "unsupported_host") {
+					// the questionnaire belongs to an RPC/ACP host dialog that cannot be
+					// answered from outside: hide the dead card instead of looping 400s
+					askOpen.delete(id);
+					reply(res, "answer", tt(lang, "ask_unsupported"), req, 400);
+					return;
+				}
+				reply(res, "answer", tt(lang, "ask_bad", why), req, 400);
 				return;
 			}
 			if (action === "new") {

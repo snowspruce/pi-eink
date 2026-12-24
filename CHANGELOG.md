@@ -188,6 +188,24 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **审查修复（ask 弹窗 / 图片预检）**：
+  - ask 取消后隐藏字段 `cancel` 立刻复位为 0：取消失败再点「提交」不会又发一次 cancel；
+  - 单选同时勾选项+填自定义文本时清掉 radio 并只提交 text（界面不再显示未提交的选项）；
+  - 并行多份问卷改为**每份一个 item key**（`ask:<toolCallId>`），一份变化不再重写整个 ask 节点、
+    不会清空另一份正在填的内容；
+  - 图片发送预检：`image` 字段改用 `parse_qs` 取非空值；bridge `/state` 取不到（None）时不再误报
+    「bridge 是旧版」，走原有 502 路径；
+  - bridge 处理 `unsupported_host` verdict：隐藏该问卷并提示去宿主界面回答，不再留死卡片；
+  - 测试补齐：并行问卷独立 key、state=None 图片转发、unsupported_host 隐藏、activeForm 转义等；
+    viewer 378 pass、bridge 90 pass；浏览器验证取消失败后提交发 answers、单选 text 清 radio。
+
+### Added
+
+- **手机端显示 pi-background-tasks 完成通知**：viewer 渲染 session 里 `custom_message`
+  （customType `background-task-notification`, display:true）为手机端 bg 卡片：`✓/✗/■ 状态 + 任务名
+  (id)`、`exit · 时长 · output 路径`、命令（截断）、错误；`display:false` 与水墨屏不显示；其它可见
+  custom_message 显示为 note 卡片。线上会话 01a296d6 的旧通知实时渲染验证通过。
+
 - **旧 bridge 发图片会明确提示而不是「没有输入内容」**：手机发图被旧 pi 进程（未 /reload 的 bridge）
   拒成 400 empty_input，看起来像"没输入内容"。现在 bridge `/state` 带 `image: true`；viewer 在转发带
   `image=` 的 `/act/say` 前先查 `/state`，旧 bridge → 400 JSON「该会话的 bridge 是旧版（不支持图片），
