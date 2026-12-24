@@ -578,6 +578,10 @@ cross-process HTTP/SSE integration), G3 (iOS Simulator XCUITest end-to-end flow)
 G4 (production tunnel/TLS); see `docs/NATIVE_GATES.md` for assertions and evidence
 (`scripts/gates/mutate_check.py` proves each gate turns red on injected faults).
 
+Remaining work split into parallel workstreams (backend, iOS UI/parity, iOS platform
+integration, macOS desktop, QA/release) with waves and effort estimates is documented in
+`docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划.
+
 MVP gaps (tracked in `docs/NATIVE_CLIENT_PLAN.md`): APNs push / Live Activities /
 Widgets / Share Extension (sharing *into* the app), Sparkle auto-update,
 macOS sidebar/multi-window/complete menu shortcuts, full accessibility audit,

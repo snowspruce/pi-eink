@@ -69,7 +69,7 @@
 | todos 卡（校验/生命周期/折叠/依赖） | ✅ | `TodosCardView`（复用服务端快照校验） |
 | bg 任务面板 + 日志 + 停止 + 通知卡 | ✅ | `BackgroundCardView` + `bg.log.<id>` 日志 sheet + bgkill（仅 full）+ note 卡 |
 | subagent 面板 + notify 卡 | ✅ | 卡片展示状态/时长；`subagent-notify` 结构化卡 |
-| workflow phase 树卡（点阵原生动画/5s 档） | ⚠️ | `WorkflowsCardView` 显示 name/phase/状态/phasePath/tokens；无独立点阵动画，最多显示 3 条 |
+| workflow phase 树卡（点阵原生动画/5s 档） | ⚠️ | `WorkflowsCardView` 当前仅显示 name/phase/状态/phasePath/tokens/agents 简化列表（最多 3 条）；**待对齐 Web**：完整 phase 树、每 agent 详情、3×3 点阵原生运行指示、5s 档时长、折叠行为 |
 | 只读网络/unlock PIN/readonly/resume 流程 | ⚠️ | 只读改由设备 caps 实现（决定不迁移 PIN unlock）；resume 已实现并被 G2/G3 断言 |
 | 设置完整（设备管理/主题字号/显示开关/诊断） | ⚠️ | 设备列表/caps 切换/撤销、主题/语言/字号/thinking/项目根目录已做；**诊断页未做** |
 | 错误态/重试/权限/非法数据防御完善 | ✅ | `Errors.swift` 错误分类 + 403 readonly 本地化 + 容错解码（PiKit `JSONSupport`，ModelsTests 覆盖） |
@@ -103,18 +103,66 @@
 | TestFlight 内测两轮 + 修复缓冲 | ❌ | IPA 可导出（Apple Distribution 签名、`beta-reports-active=true`），**上传暂缓** |
 | App Store 提交/审核问题响应 | ❌ | 未开始 |
 
-### 尚未完成项（汇总）
+### 尚未完成项（汇总，含 Web 移动端对齐与 UI 打磨）
 
-- **Share Extension**（系统分享面板把外部内容发进 pi 会话）；现状只有向外 ShareLink。
-- **APNs 推送**（服务端 `/devices/push` + 客户端注册/通知分类/静默推送唤醒）。
-- **Sparkle 自动更新**与公证 DMG。
-- **macOS 多窗口 / 侧栏 / 完整菜单快捷键 / 窗口恢复**。
-- **Live Activities / 灵动岛 / Widgets**。
-- **无障碍**全量审查（VoiceOver 标签与动作、Dynamic Type 边界、对比度、键盘导航）。
-- **真机细节验证**：中文 IME 组合输入、键盘避让、相册 HEIC 压缩上传、触觉、弱网/蜂窝切换、长会话压测、iPad/小屏。
-- **TestFlight 上传暂缓**（IPA 已导出，缺 App Store Connect 凭据/App Store Connect API key）。
-- **压测、CI、独立 OpenAPI/JSON Schema、幂等键、诊断页**（见上表 ⚠️ 项）。
-- **后台刷新真机验证**：`BGAppRefreshTask` 已在本轮实现（未跑真机调度验证）。
+- **Web 移动端功能对齐剩余项**：
+  - Workflow 富卡：完整 phase 树/每 agent 详情/3×3 点阵原生动画/5s 档/折叠对齐；
+  - Subagent / bg / 通知卡全字段与交互逐项与 Web 核对（已实现基础卡与字段，还差 parity checklist 与缺口补齐）；
+  - 代码块语法高亮；
+  - Web 小功能：任意 URL 在浏览器打开、外部链接打开、相机拍摄/Files/拖放（现有 PhotosPicker + 图片压缩）；
+  - Legacy 只读网络 PIN unlock：已决定不迁移到 App（保留 Web/e-ink，App 用 device caps），在 parity checklist 中标记为“有意不迁”。
+- **前端 UI/UX 打磨**：
+  - iPad/小屏/横屏/分栏自适应布局精修；
+  - 完整无障碍审查：VoiceOver 标签与动作、Dynamic Type 边界、对比度、Reduce Motion、键盘导航（macOS/iPad）；
+  - 触觉反馈、空态/错误态/加载过渡与视觉细节；
+  - 内测反馈轮次与可用性修复（Phase 2 “原型打磨”尚未有正式反馈轮次）。
+- **系统集成剩余项**：
+  - APNs 推送（服务端 `/devices/push` + 客户端注册/权限/通知分类/静默推送唤醒 + 通知动作 approve/deny/stop）；
+  - Share Extension / App Intents / 主屏快捷操作；
+  - Live Activities / 灵动岛 / Widgets（需 App Group）；
+  - `BGAppRefreshTask` 真机/系统调度验证（当前仅编译/存在性证明）与弱网/蜂窝切换、长会话压测；
+  - macOS：侧栏/多窗口/窗口恢复/工具栏/完整菜单快捷键/拖放/硬件键盘焦点/Sparkle 2 自动更新+公证 DMG / macOS 运行态门禁。
+- **QA/发布剩余项**：
+  - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
+  - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
+  - TestFlight 内测两轮与 App Store 提交（**上传暂缓**，IPA 已导出，缺 App Store Connect 凭据）。
+- **质量债/可选**：压测、CI、独立 OpenAPI/JSON Schema、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、语法高亮、FaceID/TouchID。
+
+## 剩余工作分工与最优开发计划（2026-12-24）
+
+> 口径：只统计尚未完成项；1 pd = 1 名熟练开发 1 天，coding agent 已计入提效；不含 App Store 审核排队时间；上架相关标为“需凭据/暂缓”。并行开发用 worktree/按模块文件边界，避免同时改 `project.yml`/`Info.plist`/共享模型。
+
+### 分工（5 条工作流）
+
+| 工作流 | 负责人/角色 | 任务 | 估算 pd | 依赖/前置 |
+|---|---|---|---:|---|
+| **B 后端/协议** | 后端工程师（可 + workflow agent） | APNs 设备注册/发送/去重/静默推送（4–5）；OpenAPI/JSON Schema（2）；SSE ring buffer + Idempotency-Key（3）；CI 脚本（1）；诊断/日志脱敏配合（1） | **11–12** | APNs 需 `.p8` + Push capability；ring buffer/幂等为质量债可后置 |
+| **I1 iOS UI/功能对齐** | SwiftUI 工程师 + 设计/QA 评审 | Workflow 富卡/phase 树/点阵动画/5s（2）；subagent/bg/通知卡 parity 核对与补齐（1–2）；语法高亮（1–2）；外部链接/Files/相机/拖放（1–2）；iPad/小屏/横屏自适应（3）；视觉/空态/触觉打磨（2）；内部反馈轮次（2） | **12–15** | 无硬阻塞；与 I2 不同文件，`Localization.swift`/`CardsView.swift` 需串行合并 |
+| **I2 iOS 系统集成** | iOS 平台工程师 | APNs 客户端注册/权限/通知分类/静默唤醒（3）；通知动作 approve/deny/stop（2，与 B 配合）；Share Extension + App Group 接线（3）；Live Activities（3）；Widgets（2）；App Intents/主屏快捷（1–2）；BGTask 真机调度验证（1–2） | **15–17** | **需 App Group capability**（Share Extension/Widgets）、APNs Push capability；Widgets/Live Activities 可先用固定 fixture 联调 |
+| **M macOS 桌面** | macOS/SwiftUI 工程师 | NavigationSplitView 侧栏/会话导航/window restore/工具栏（4–5）；多窗口/多会话分窗（2–3）；完整菜单/快捷键/焦点/硬件键盘/拖放（2–3）；Sparkle 2 + 公证 DMG + 首启（3）；macOS 运行态/UI gate（1–2） | **13–16** | Sparkle 需 appcast 托管与 EdDSA 签名；Xcode/签名账号已具备 |
+| **Q QA/发布/无障碍** | QA + 安全/无障碍评审（可共用 agent） | 真机矩阵（中文 IME/键盘/HEIC/触觉/弱网/长会话/iPad，3–4）；VoiceOver/Dynamic Type/对比度/Reduce Motion 全审（3）；安全审查（2）；崩溃/诊断/Privacy Manifest/商店素材（2）；TestFlight 内测两轮（4，**需上传凭据，暂缓**）；App Store 提交（2，暂缓）；G0–G6/G5a 门禁与突变脚本更新（2） | **12–15（暂缓上架则为 6–9）** | 真机/凭据；与 I1/I2/B 联调验收 |
+
+### 最优执行波次
+
+| 波次 | 并行内容 | 出口条件 |
+|---|---|---|
+| **W0（前置决策，0.5–1 周）** | 用户/负责人确认：APNs `.p8` + Push capability；App Group capability（Share Extension/Widgets）；TestFlight/App Store 凭据（或继续暂缓）；Sparkle appcast 托管/EdDSA key | 凭据/能力到位或明确砍掉对应项；API/能力契约冻结 |
+| **W1（2–3 周并行，无外部阻塞）** | I1 UI 对齐+润色（Workflow 富卡/语法高亮/自适应/触觉）；M macOS 侧栏+多窗口+菜单+拖放；B 先做 OpenAPI/CI/非 APNs 后端 + 设计 `/devices/push` 契约；I2 做 Share Extension/App Intents 骨架（App Group 到位后接线）；Q 同步补 G3/G5a parity/无障碍门禁 | Workflow 富卡/自适应/侧栏多窗口可演示；G3 新增断言转绿 |
+| **W2（2–3 周并行，系统集成）** | B+I2：APNs 服务端/客户端/通知动作/静默推送；I2：Live Activities/Widgets；M：Sparkle 公证 DMG + macOS 运行态 gate；Q：真机 IME/HEIC/弱网/长会话测试矩阵；I1：内测反馈修复 | 真机推送/通知动作可验证；Widgets/Live Activities 上机；macOS 自动更新链路通 |
+| **W3（1–2 周 + 暂缓项）** | Q：无障碍全审/安全审查/商店素材；TestFlight 上传与两轮内测（需凭据）；App Store 提交（需凭据）；B 质量债（ring buffer/幂等）视优先级 | 全门禁绿 + 真机验收通过；无 P0/P1；上架材料齐备 |
+
+### 工期汇总
+
+- **不含 TestFlight/App Store 与质量债（纯工程能力+Web 对齐+UI 打磨+macOS）**：约 **40–50 pd**；2 人并行 + agent 约 **5–7 周**，1 人 + agent 约 **8–11 周**。
+- **含完整上架（TestFlight/App Store）**：约 **55–70 pd**；2 人并行约 **7–9 周**，1 人 + agent 约 **11–14 周**（凭据/能力到位是前提）。
+- **只补 Web 对齐 + UI 打磨（不含 APNs/Share Extension/Sparkle/上架）**：约 **12–15 pd**（I1）→ 1 人 + agent **2–3 周**。
+
+### 文件/合并边界（防冲突）
+- `client/PiKit/**`：B（仅协议类型/接口）与 I2（平台调用）需先定接口再并行；`Models.swift`/`APIClient.swift` 单写者。
+- `client/Apps/Shared/CardsView.swift`、`MessageRowView.swift`、`MarkdownText.swift`、`Localization.swift`：I1 主写；I2 新文件优先（MacShell/AppBackground/ShareExtension/Widgets）。
+- `client/project.yml`、`Info.plist`、`PiApp.xcodeproj`：单写者（建议 I2 统一改并 `xcodegen generate`），其他流提交代码后由 I2 合并。
+- `viewer/api.py`、`extensions/**`：B 主写；G1/G6 门禁同步由 Q 提交。
+- `scripts/native_gate.sh`/`scripts/native_device_gate.sh`：Q 主写，各流只加自己模块断言。
 
 ## 一、前置结论与边界
 

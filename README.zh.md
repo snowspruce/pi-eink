@@ -400,6 +400,8 @@ App 配对：填服务器地址（默认 `https://eink.blueberry.cafe`，模拟�
 
 已完成并有机器门禁（2026-12-24）：真机配对与 Keychain 免登录、项目/会话、SSE transcript、输入/图片/斜杠/历史、队列编辑、ask/approval、设备 caps 与只读 UI 门禁、深链 `piapp://session/<sid>`、消息/代码/图片/会话 ShareLink、后台刷新与离线缓存、macOS 菜单/MenuBarExtra/Settings 基础。门禁：viewer 417、PiKit 100（18 集成）、G1 201/201、G3 2 个 XCUITest、真机 G5a 2 tests、G6 29/29；详见 `docs/NATIVE_GATES.md`。
 
+剩余工作分工（后端 / iOS UI 与 Web 对齐 / iOS 平台集成 / macOS / QA 发布）与并行波次/工期估算见 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划。
+
 仍待完成：APNs 推送/Live Activities/Widgets、Share Extension（从其他 App 分享进 pi）、Sparkle 自动更新与公证 DMG、macOS 侧栏/多窗口/完整菜单快捷键/拖放、无障碍全审、真机中文 IME/相册 HEIC/长会话压测/后台调度验证，以及 TestFlight 上传（IPA 可导出，暂缓上传）。运行中的 pi 会话需 `/reload` 或重启才能使用较新的 bridge 能力（ask/bg/图片/qedit）。
 
 物理真机门禁：`scripts/native_device_gate.sh` 在已连接 iPhone 上通过 Mac 局域网跑同一套 XCUITest（需开发者模式 + 同一 Wi‑Fi；App 会处理 Local Network 权限弹窗；fixture 预置 approval/ask/bg 卡片）。

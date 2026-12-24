@@ -120,9 +120,12 @@ scripts/native_device_gate.sh
 - 未验证 / 后续：`BGAppRefreshTask` 真实系统调度（无 APNs 时由 iOS 决定时机，仅编译/存在性验证）；macOS ShareLink/深链运行态未手工点击；Share Extension 未实现（需 App Group capability 与签名）；APNs 未做。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）
+- Web 移动端对齐剩余（尚未实现/未验证）：Workflow 富卡（完整 phase 树/每 agent 详情/3×3 点阵原生动画/5s 档/折叠）、subagent/bg/通知卡 parity 核对与补齐、代码块语法高亮、外部链接在浏览器打开/相机/Files/拖放。
+- 前端 UI/UX 打磨：iPad/小屏/横屏/分栏自适应、触觉反馈、空态/错误态/视觉细节、内部反馈轮次；Light/Dark/Dynamic Type 已有基础但完整无障碍审查未做。
 - 真机人工项：中文 IME 组合输入、键盘避让细节、相册选图 HEIC 压缩上传、触觉、弱网/蜂窝切换、连续长时间稳定性、长会话压测、iPad/小屏。
 - 系统集成（功能尚未实现）：APNs 推送/通知动作/静默推送唤醒、Live Activities/灵动岛、Widgets、Share Extension（从其他 App 分享进 pi 会话）、Sparkle 自动更新/公证 DMG、macOS 侧栏/多窗口/窗口恢复/完整菜单快捷键。
 - 后台刷新 `BGAppRefreshTask` 实际调度未验证（无 APNs 时由 iOS 决定时机）；macOS `ShareLink`/深链未手工验证。
 - 无障碍 VoiceOver/Dynamic Type 全量审查、安全审查（日志脱敏/ATS 审计）、App Store 素材与审核、TestFlight 上传（IPA 已导出，暂缓）。
 - 环境依赖：G4 需要本机可访问 `eink.blueberry.cafe`；G5a 需要物理 iPhone + 局域网。
 - 新增功能必须先向 G1–G4/G6 或 G5 清单补失败断言（红），实现后再转绿；任何 PR/提交前跑 `scripts/native_gate.sh`（并记录日志路径）。
+- 剩余工作分工、并行波次与工期见 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划。

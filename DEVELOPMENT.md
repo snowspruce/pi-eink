@@ -6,7 +6,7 @@
 这份文件记两件事：这个项目分几层长出来、每一层为什么这么选；以及**真正花掉时间的坑**
 在哪儿 —— 大多数不是"写错了代码"，而是"以为改好了但没生效"和"从症状猜错层"。
 
-> **完成状态（2026-12-24）**：Web/e-ink 全量回归绿；原生客户端 Phase 0–2 核心（配对/设备管理/caps/项目会话/流式 transcript/队列/审批/ask/卡片/只读门禁/深链/消息代码图片分享/后台刷新/离线缓存/macOS 壳基础）已落地，`scripts/native_gate.sh` G0–G4/G6、真机 `scripts/native_device_gate.sh` G5a、上一轮突变检查 4/4 全绿（本轮小改动未改门禁断言）；仍未完成项见 `docs/NATIVE_CLIENT_PLAN.md` 的 ✅/⚠️/❌ 表（APNs、Share Extension、Sparkle、多窗口、Live Activities/Widgets、无障碍、真机 IME/HEIC 等；TestFlight 上传暂缓）。
+> **完成状态（2026-12-24）**：Web/e-ink 全量回归绿；原生客户端 Phase 0–2 核心（配对/设备管理/caps/项目会话/流式 transcript/队列/审批/ask/卡片/只读门禁/深链/消息代码图片分享/后台刷新/离线缓存/macOS 壳基础）已落地，`scripts/native_gate.sh` G0–G4/G6、真机 `scripts/native_device_gate.sh` G5a、上一轮突变检查 4/4 全绿（本轮小改动未改门禁断言）。尚未完成项与分工见 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划：Web 对齐剩余（Workflow 富卡/点阵动画、subagent/bg parity、语法高亮、外部链接/相机/Files/拖放）、UI 打磨（iPad/小屏自适应、无障碍全审、触觉/视觉细节、内测反馈）、APNs、Share Extension、Sparkle、多窗口、Live Activities/Widgets、真机 IME/HEIC/弱网/压测；TestFlight 上传暂缓。
 
 规模参考（2026-12-24 用 `wc -l` / 测试命令实测，**数字会随改动变化**，以命令输出为准）：
 - 服务端/桥：`viewer/server.py` 6618 行、`viewer/api.py` 1506 行、`extensions/eink-bridge.ts` 1911 行、`install.sh` 389 行；
