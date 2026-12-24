@@ -4427,6 +4427,44 @@ def todo_state(rows: list) -> list:
 _TODO_GLYPH = {"pending": "○", "in_progress": "◐", "completed": "✓"}
 
 
+def todo_turn_state(rows: list) -> tuple:
+    """(snapshot_index, last_user_index, turn_ended_after) for the todo card.
+
+    Mirrors rpiv-todo's TUI overlay lifecycle: completed rows stay for the rest of the
+    turn they were completed in, then disappear. `turn_ended_after` is an assistant
+    message with a non-toolUse stop after the snapshot; `last_user > snapshot` means a
+    later turn started. todo_html uses both to drop finished rows instead of leaving a
+    completed list on the phone forever.
+    """
+    snap_idx = -1
+    snap_seen = False
+    last_user = -1
+    ended_after = False
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        if row.get("type") == "custom" and row.get("customType") == "rpiv-todo-state":
+            data = row.get("data")
+            if isinstance(data, dict) and isinstance(data.get("tasks"), list):
+                snap_idx = i
+                snap_seen = True
+                ended_after = False
+            continue
+        if row.get("type") != "message":
+            continue
+        msg = row.get("message")
+        if not isinstance(msg, dict):
+            continue
+        role = msg.get("role")
+        if role == "user":
+            last_user = i
+        elif role == "assistant" and snap_seen:
+            stop = str(msg.get("stopReason") or "")
+            if stop and stop not in ("toolUse", "pending"):
+                ended_after = True
+    return snap_idx, last_user, ended_after
+
+
 def todo_html(rows: list, lang: str = "", rich: bool = False) -> str:
     """Phone todo card, mirroring rpiv-todo's TUI overlay (heading done/total, tree
     glyphs, activeForm, blockedBy ids, <=12 rows with an overflow line)."""
@@ -4434,6 +4472,16 @@ def todo_html(rows: list, lang: str = "", rich: bool = False) -> str:
         return ""
     tasks = todo_state(rows)
     if not tasks:
+        return ""
+    snap_idx, last_user, ended_after = todo_turn_state(rows)
+    # completed work from an earlier turn is hidden (like the TUI overlay); an
+    # all-completed list disappears once its turn ended (assistant stop), so no stale
+    # "4/4" card is left on the page forever.
+    if last_user > snap_idx:
+        tasks = [t for t in tasks if t["status"] != "completed"]
+    if not tasks:
+        return ""
+    if not any(t["status"] != "completed" for t in tasks) and ended_after:
         return ""
     done = sum(1 for t in tasks if t["status"] == "completed")
     total = len(tasks)

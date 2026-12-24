@@ -574,6 +574,52 @@ class RenderPage(unittest.TestCase):
         finally:
             clean("--render-todo--")
 
+    def test_completed_todos_disappear_after_the_turn_or_next_user_message(self):
+        def rows_with(todo_tasks, tail):
+            return [
+                {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+                {"type": "message", "id": "u1", "timestamp": "t0",
+                 "message": {"role": "user", "content": [{"type": "text", "text": "go"}]}},
+                {"type": "custom", "customType": "rpiv-todo-state", "id": "s1", "timestamp": "t1",
+                 "data": {"action": "update", "params": {}, "nextId": 9, "tasks": todo_tasks}},
+            ] + tail
+        done_tasks = [{"id": 1, "subject": "做完的事", "status": "completed"},
+                      {"id": 2, "subject": "另一件", "status": "completed"}]
+        # all done + assistant final answer -> card gone
+        path = write_session("--render-todo-done--", "s.jsonl", rows_with(done_tasks, [
+            {"type": "message", "id": "a1", "timestamp": "t2",
+             "message": {"role": "assistant", "stopReason": "stop",
+                         "content": [{"type": "text", "text": "all done"}]}},
+        ]))
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertNotIn("todo-head", phone)
+            self.assertNotIn("做完的事", phone)
+        finally:
+            clean("--render-todo-done--")
+        # all done, turn still open (no assistant stop yet) -> visible for now
+        path = write_session("--render-todo-open--", "s.jsonl", rows_with(done_tasks, []))
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn("Todos (2/2)", phone)
+        finally:
+            clean("--render-todo-open--")
+        # completed rows from an earlier turn are hidden once a new user turn starts,
+        # while pending work from the snapshot stays visible
+        mixed = [{"id": 1, "subject": "旧的已完成", "status": "completed"},
+                 {"id": 2, "subject": "新任务", "status": "pending"}]
+        path = write_session("--render-todo-stale--", "s.jsonl", rows_with(mixed, [
+            {"type": "message", "id": "u2", "timestamp": "t2",
+             "message": {"role": "user", "content": [{"type": "text", "text": "next"}]}},
+        ]))
+        try:
+            _d, phone, *_ = server.render(path, 20, False, False, sid=SID, kind="phone")
+            self.assertIn("Todos (0/1)", phone)
+            self.assertIn("新任务", phone)
+            self.assertNotIn("旧的已完成", phone)
+        finally:
+            clean("--render-todo-stale--")
+
     def test_todo_card_truncates_and_hides_when_only_deleted(self):
         rows = [{"type": "custom", "customType": "rpiv-todo-state", "data": {"tasks": [
             {"id": i, "subject": "t%d" % i, "status": "pending"} for i in range(1, 16)]}}]

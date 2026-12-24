@@ -303,8 +303,10 @@ networks only; read-only sees the list and logs but no kill button). Other visib
 `@juicesharp/rpiv-todo`'s list is shown on a phone as a "todos" card: the viewer reads
 the latest `rpiv-todo-state` custom entry from the session file (last-write-wins snapshot:
 heading `●/○ Todos (done/total)`, `○/◐/✓` rows, activeForm in parentheses, `← #id`
-dependencies, deleted hidden, at most 12 rows plus an overflow line). It needs no bridge
-event; e-ink does not get the card (plain transcript only).
+dependencies, deleted hidden, at most 12 rows plus an overflow line). Completed rows follow the TUI overlay's lifecycle: they stay for the rest of the turn they
+finished in, then drop once the agent's turn ends or a new user turn starts (an
+all-completed list hides instead of lingering on the page). It needs no bridge event;
+e-ink does not get the card (plain transcript only).
 
 `ask_user_question` questionnaires (rpiv-ask-user-question's public event contract) are
 shown on the page as an options card: the bridge listens to `rpiv:ask-user:prompt` /

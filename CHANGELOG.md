@@ -199,6 +199,13 @@ All notable changes to this project. The format follows
 
 ### Fixed
 
+- **完成后 todos 不再一直留在手机页面**：对齐 rpiv-todo TUI overlay 的生命周期：
+  `todo_turn_state(rows)` 记录快照位置、最后一条 user 消息位置、以及快照之后是否有
+  assistant 非 toolUse 的结束消息；`todo_html` 在「新用户回合开始（last_user > 快照）」时
+  过滤掉上一轮已完成的条目（未完成项照常显示、计数按可见项重算），全完成且本轮已结束
+  （assistant stop）时整卡隐藏；本轮刚完成、还在收尾时仍短暂可见。新增测试 3 组；
+  viewer 384 pass；线上旧会话 01a293ab 的 4/4 旧列表已消失。
+
 - **终端 TUI 运行中按 Enter 改为排队（不再插队）**：pi 1.11 运行中 Enter = steer（插进当前
   任务下一轮），Alt+Enter 才是 followUp。新增本地扩展 `extensions/queue-on-enter.ts`：监听
   `input` 事件，把 `source=="interactive" && streamingBehavior=="steer"` 的输入用
