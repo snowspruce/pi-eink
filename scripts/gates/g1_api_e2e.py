@@ -135,7 +135,11 @@ def main():
     control_url = state["bridgeURL"]
     token = state["token"]
     sid = state["sessionId"]
+    sid2 = state.get("sessionId2", "")
+    temp_sid = state.get("tempSessionId", "")
     project = state["projectDir"]
+    project_root = state.get("projectRoot", "")
+    extra_root = state.get("extraRoot", "")
     workdir = Path(state["workdir"])
 
     control(control_url, "/__control/reset", "POST", {})
@@ -169,9 +173,62 @@ def main():
     # --- projects / sessions
     status, _h, _raw, projects = request(base, "/api/v1/projects", token=device)
     check("projects 200", status == 200 and isinstance(projects.get("projects"), list))
+    for key in ("total", "hidden", "hasMore", "roots", "tempSessions"):
+        check("projects has %s" % key, key in projects, projects)
+    check("projects roots match configured root",
+          isinstance(projects.get("roots"), list) and projects["roots"] == [project_root],
+          projects.get("roots"))
     demo = [p for p in projects["projects"] if p.get("path") == project]
     check("projects contains demo live", len(demo) == 1 and demo[0].get("live") is True
           and demo[0].get("sessionId") == sid, projects)
+    check("projects returns all live sessionIds", isinstance(demo[0].get("sessionIds"), list)
+          and sid in demo[0]["sessionIds"]
+          and (not sid2 or sid2 in demo[0]["sessionIds"]), demo[0].get("sessionIds"))
+    paths = [p.get("path") for p in projects["projects"]]
+    check("temp live dir excluded from projects",
+          "/tmp/pi-native-gate-temp" not in paths, paths)
+    check("temp session listed separately", any(
+        t.get("id") == temp_sid and t.get("cwd") == "/tmp/pi-native-gate-temp"
+        for t in projects.get("tempSessions", [])), projects.get("tempSessions"))
+    # pagination + search
+    status, _h, _raw, p1 = request(base, "/api/v1/projects?limit=1", token=device)
+    check("projects limit=1 pagination", status == 200 and len(p1.get("projects", [])) == 1
+          and p1.get("total", 0) >= 3 and p1.get("hidden", 0) >= 2
+          and p1.get("hasMore") is True and p1.get("nextOffset") == 1, p1)
+    status, _h, _raw, p2 = request(base, "/api/v1/projects?limit=1&offset=1", token=device)
+    check("projects offset=1 pagination", status == 200 and len(p2.get("projects", [])) == 1
+          and p2["projects"][0].get("path") != p1["projects"][0].get("path"), p2)
+    status, _h, _raw, ps = request(base, "/api/v1/projects?q=alp", token=device)
+    check("projects search q=alp", status == 200
+          and [p.get("name") for p in ps.get("projects", [])] == ["alpha"]
+          and ps.get("total") == 1 and ps.get("hidden") == 0, ps)
+    status, _h, _raw, pz = request(base, "/api/v1/projects?q=zzz", token=device)
+    check("projects search empty", status == 200 and pz.get("projects") == []
+          and pz.get("total") == 0 and pz.get("hasMore") is False, pz)
+    # roots configuration
+    status, _h, _raw, _d = request(base, "/api/v1/projects/roots", "POST",
+                                   body={"roots": [extra_root]})
+    check("project roots update requires auth", status == 401)
+    status, _h, _raw, _d = request(base, "/api/v1/projects/roots", "POST", token=device,
+                                   body={"roots": ["relative/path"]})
+    check("project roots reject relative path", status == 400)
+    status, _h, _raw, _d = request(base, "/api/v1/projects/roots", "POST", token=device,
+                                   body={"roots": ["/definitely/not/here"]})
+    check("project roots reject missing dir", status == 400)
+    status, _h, _raw, updated = request(base, "/api/v1/projects/roots", "POST", token=device,
+                                        body={"roots": [extra_root]})
+    check("project roots update ok", status == 200 and updated.get("ok") is True
+          and updated.get("roots") == [extra_root], (status, updated))
+    status, _h, _raw, pg = request(base, "/api/v1/projects", token=device)
+    check("projects reflect new root", any(p.get("name") == "gamma"
+          for p in pg.get("projects", [])) and pg.get("roots") == [extra_root], pg)
+    status, _h, _raw, restored = request(base, "/api/v1/projects/roots", "POST", token=device,
+                                         body={"roots": [project_root]})
+    check("project roots restore", status == 200 and restored.get("roots") == [project_root])
+    status, _h, _raw, projects = request(base, "/api/v1/projects", token=device)
+    check("projects back to default root", any(p.get("path") == project
+          for p in projects.get("projects", [])) and projects.get("roots") == [project_root],
+          projects.get("roots"))
     status, _h, _raw, sessions = request(
         base, "/api/v1/sessions?project=" + urllib.parse.quote(project, safe=""), token=device)
     rows = sessions.get("sessions", [])

@@ -8,17 +8,31 @@ public struct Project: Codable, Sendable, Equatable, Hashable {
     public var shortPath: String
     public var live: Bool
     public var sessionId: String?
+    public var sessionIds: [String]
 
-    public init(path: String, name: String = "", shortPath: String = "", live: Bool = false, sessionId: String? = nil) {
+    public init(
+        path: String,
+        name: String = "",
+        shortPath: String = "",
+        live: Bool = false,
+        sessionId: String? = nil,
+        sessionIds: [String] = []
+    ) {
         self.path = path
         self.name = name
         self.shortPath = shortPath
         self.live = live
-        self.sessionId = sessionId
+        var resolvedIds = sessionIds.filter { !$0.isEmpty }
+        if resolvedIds.isEmpty, let sessionId, !sessionId.isEmpty {
+            resolvedIds = [sessionId]
+        }
+        let resolvedSession = sessionId.flatMap { $0.isEmpty ? nil : $0 } ?? resolvedIds.first
+        self.sessionId = resolvedSession
+        self.sessionIds = resolvedIds
     }
 
     private enum CodingKeys: String, CodingKey {
-        case path, name, shortPath, live, sessionId
+        case path, name, shortPath, live, sessionId, sessionIds
     }
 
     public init(from decoder: Decoder) throws {
@@ -26,14 +40,105 @@ public struct Project: Codable, Sendable, Equatable, Hashable {
         let path = container.string(.path)
         let decodedName = container.string(.name)
         let decodedShortPath = container.string(.shortPath)
-        let session = container.optionalString(.sessionId)
+        let session = container.optionalString(.sessionId).flatMap { $0.isEmpty ? nil : $0 }
+        var ids = container.stringArray(.sessionIds).filter { !$0.isEmpty }
+        if ids.isEmpty, let session {
+            ids = [session]
+        }
         self.path = path
         self.name = decodedName.isEmpty
             ? (path as NSString).lastPathComponent
             : decodedName
         self.shortPath = decodedShortPath.isEmpty ? path : decodedShortPath
         self.live = container.bool(.live, default: false)
-        self.sessionId = session?.isEmpty == true ? nil : session
+        self.sessionId = session ?? ids.first
+        self.sessionIds = ids
+    }
+}
+
+public struct TempSession: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var cwd: String
+    public var project: String
+    public var shortPath: String
+    public var title: String
+
+    public init(
+        id: String = "",
+        cwd: String = "",
+        project: String = "",
+        shortPath: String = "",
+        title: String = ""
+    ) {
+        self.id = id
+        self.cwd = cwd
+        self.project = project
+        self.shortPath = shortPath
+        self.title = title
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, cwd, project, shortPath, title
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let cwd = container.string(.cwd)
+        let decodedProject = container.string(.project)
+        let decodedShortPath = container.string(.shortPath)
+        self.id = container.string(.id)
+        self.cwd = cwd
+        self.project = decodedProject.isEmpty ? cwd : decodedProject
+        self.shortPath = decodedShortPath.isEmpty
+            ? (cwd.isEmpty ? self.project : cwd)
+            : decodedShortPath
+        self.title = container.string(.title)
+    }
+}
+
+public struct ProjectsResponse: Codable, Sendable, Equatable {
+    public var projects: [Project]
+    public var total: Int
+    public var hidden: Int
+    public var hasMore: Bool
+    public var nextOffset: Int?
+    public var roots: [String]
+    public var tempSessions: [TempSession]
+
+    public init(
+        projects: [Project] = [],
+        total: Int? = nil,
+        hidden: Int = 0,
+        hasMore: Bool? = nil,
+        nextOffset: Int? = nil,
+        roots: [String] = [],
+        tempSessions: [TempSession] = []
+    ) {
+        self.projects = projects
+        self.total = total ?? projects.count
+        self.hidden = hidden
+        self.hasMore = hasMore ?? (hidden > 0)
+        self.nextOffset = nextOffset
+        self.roots = roots
+        self.tempSessions = tempSessions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case projects, total, hidden, hasMore, nextOffset, roots, tempSessions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let projects = container.lossyArray(Project.self, forKey: .projects)
+        let total = container.int(.total, default: projects.count)
+        let hidden = container.int(.hidden, default: 0)
+        self.projects = projects
+        self.total = total
+        self.hidden = hidden
+        self.hasMore = container.bool(.hasMore, default: hidden > 0)
+        self.nextOffset = container.optionalInt(.nextOffset)
+        self.roots = container.stringArray(.roots)
+        self.tempSessions = container.lossyArray(TempSession.self, forKey: .tempSessions)
     }
 }
 

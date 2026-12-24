@@ -17,6 +17,7 @@ import os
 import secrets
 import select
 import socket
+import tempfile
 import threading
 import time
 import urllib.error
@@ -650,20 +651,102 @@ def _snapshot_payload(srv, sid: str, limit: int, caps: str):
 # ----------------------------------------------------------------- endpoints
 
 
-def _projects(srv) -> dict:
-    choices, _hidden = srv.project_choices()
+def _under_root(path: str, roots: list) -> bool:
+    real = _real(path)
+    for root in roots:
+        rr = _real(str(root)).rstrip("/")
+        if rr and (real == rr or real.startswith(rr + "/")):
+            return True
+    return False
+
+
+def _is_temp_path(path: str, roots: list) -> bool:
+    if _under_root(path, roots):
+        return False
+    real = _real(path)
+    prefixes = {"/tmp", "/private/tmp", "/var/folders", "/private/var/folders"}  # noqa: S108
+    try:
+        prefixes.add(_real(tempfile.gettempdir()))
+    except Exception:
+        pass
+    for prefix in prefixes:
+        pp = prefix.rstrip("/")
+        if pp and (real == pp or real.startswith(pp + "/")):
+            return True
+    return False
+
+
+def _projects(srv, q=None) -> dict:
+    q = q or {}
+    try:
+        limit = srv.qint(q, "limit", 40, 1, 200)
+        offset = srv.qint(q, "offset", 0, 0, 1_000_000)
+    except Exception:
+        limit, offset = 40, 0
+    search = (q.get("q") or [""])[0].strip().lower()
+    roots = srv.project_roots()
+    live = srv.live_bridges()
+    by_cwd = {}
+    for sid_raw, info in live.items():
+        if not isinstance(info, dict):
+            continue
+        sid = srv.as_text(sid_raw)
+        cwd = _real(srv.as_text(info.get("cwd") or ""))
+        if not sid or not cwd:
+            continue
+        by_cwd.setdefault(cwd, []).append(
+            (srv.as_text(info.get("updatedAt") or ""), sid, info))
+
     out = []
-    for directory, has_live in choices:
+    temp_sessions = []
+    for directory, has_live in srv.project_entries():
         path = os.path.abspath(os.path.expanduser(str(directory)))
-        live_sid = srv.live_session_in(path)
-        out.append({
+        key = _real(path)
+        sessions = sorted(by_cwd.get(key, []), key=lambda item: item[0], reverse=True)
+        if _is_temp_path(path, roots):
+            for _updated, sid, _info in sessions:
+                title = ""
+                session_path = _resolve_path(srv, sid)
+                if session_path is not None:
+                    title = srv.session_last_user(session_path) or srv.as_text(
+                        srv.session_meta(session_path).get("first") or "")
+                temp_sessions.append({
+                    "id": sid,
+                    "cwd": path,
+                    "project": path,
+                    "shortPath": srv.short_path(path),
+                    "title": title,
+                })
+            continue
+        live_sids = [sid for _updated, sid, _info in sessions]
+        live_sid = live_sids[0] if live_sids else srv.live_session_in(path)
+        if live_sid and live_sid not in live_sids:
+            live_sids.insert(0, live_sid)
+        item = {
             "path": path,
             "name": Path(path).name or path,
             "shortPath": srv.short_path(path),
-            "live": bool(live_sid or has_live),
+            "live": bool(live_sids or has_live),
             "sessionId": live_sid,
-        })
-    return {"projects": out}
+            "sessionIds": live_sids,
+        }
+        if search:
+            hay = ("%s\n%s\n%s" % (item["name"], item["path"], item["shortPath"])).lower()
+            if search not in hay:
+                continue
+        out.append(item)
+    total = len(out)
+    page = out[offset:offset + limit]
+    hidden = max(0, total - offset - len(page))
+    return {
+        "projects": page,
+        "total": total,
+        "hidden": hidden,
+        "hasMore": hidden > 0,
+        "nextOffset": (offset + len(page)) if hidden > 0 else None,
+        "roots": roots,
+        "tempSessions": temp_sessions,
+    }
 
 
 def _sessions(srv, project: str) -> dict:
@@ -860,7 +943,7 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
         })
         return
     if parts == ["projects"]:
-        _send_json(handler, 200, _projects(srv))
+        _send_json(handler, 200, _projects(srv, q))
         return
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]
@@ -1099,6 +1182,24 @@ def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     _proxy_json(handler, srv, status, raw, lang, "action failed")
 
 
+def _post_project_roots(handler, srv, ident) -> None:
+    if srv.as_text(ident.get("caps") or "full") != "full":
+        _send_json(handler, 403, {"ok": False, "error": "readonly"})
+        return
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _send_json(handler, 413, {"ok": False, "error": "payload_too_large"})
+        return
+    if err:
+        _send_json(handler, 400, {"ok": False, "error": "invalid json"})
+        return
+    cleaned, problem = srv.set_project_roots(body.get("roots"))
+    if problem:
+        _send_json(handler, 400, {"ok": False, "error": problem})
+        return
+    _send_json(handler, 200, {"ok": True, "roots": cleaned})
+
+
 def _post_enter(handler, srv, lang: str) -> None:
     body, err = _read_json_body(handler, _ACTION_BODY_MAX)
     if err == 413:
@@ -1172,6 +1273,9 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
     lang = _lang(handler, srv)
     if parts == ["pair"]:
         _post_pair(handler, srv)
+        return
+    if parts == ["projects", "roots"]:
+        _post_project_roots(handler, srv, ident)
         return
     if parts == ["projects", "enter"]:
         _post_enter(handler, srv, lang)

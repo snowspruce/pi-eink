@@ -10,7 +10,12 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `GET /health` → `{"ok":true,"version":"1"}`（无需鉴权）
 
 ## 项目 / 会话
-- `GET /projects` → `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"sessionId":"..."}]}`
+- `GET /projects?limit=40&offset=0&q=` → 
+  `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"sessionId":"...","sessionIds":["..."]}],"total":N,"hidden":N,"hasMore":bool,"nextOffset":int|null,"roots":["/abs/root"],"tempSessions":[{"id":"...","cwd":"/tmp/…","project":"/tmp/…","shortPath":"/tmp/…","title":"..."}]}`
+  - 项目来源：live bridge 的 cwd + `PROJECT_ROOTS` 下直接子目录；临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）的 live 会话归入 `tempSessions`，不进 `projects`；
+  - `limit` 默认 40、最大 200；`offset` 分页；`q` 对 name/path/shortPath 大小写不敏感子串搜索；`hidden = max(0, total - offset - len(projects))`，`hasMore = hidden > 0`；
+  - 每个项目的 `sessionIds` 列出该 cwd 下全部 live session（按 updatedAt 倒序），`sessionId` 是第一个（兼容旧字段）。
+- `POST /projects/roots` body `{"roots":["/abs/dir", ...]}` → 200 `{"ok":true,"roots":[...]}`；校验绝对路径/存在且为目录/最多 20 个/至少一个，写入 `~/.pi/eink/project-roots.json`（0600），覆盖 `EINK_PROJECT_ROOTS` 默认值；错误 `{"ok":false,"error":"..."}` 400，只读 caps 403。
 - `GET /sessions?project=/abs` → `{"sessions":[{"id","project","cwd","title","live":bool,"port":int|null,"updatedAt":"...","messageCount":int}]}`（live 优先，最近 50）
 - `GET /sessions/{sid}/snapshot?limit=50` →
 ```json

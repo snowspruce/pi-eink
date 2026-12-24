@@ -242,25 +242,19 @@ final class ModelsTests: XCTestCase {
     }
 
     func testDecodesProjectsAndSessionsLeniently() throws {
-        struct ProjectsEnvelope: Decodable {
-            let projects: [Project]
-            init(from decoder: Decoder) throws {
-                let c = try decoder.container(keyedBy: CodingKeys.self)
-                self.projects = c.lossyArray(Project.self, forKey: .projects)
-            }
-            enum CodingKeys: String, CodingKey { case projects }
-        }
-        let projects = try decode(ProjectsEnvelope.self, Fixtures.projectsJSON).projects
+        let projects = try decode(ProjectsResponse.self, Fixtures.projectsJSON).projects
         XCTAssertEqual(projects.count, 2)
         XCTAssertEqual(projects[0].path, "/Users/demo/proj")
         XCTAssertEqual(projects[0].name, "proj")
         XCTAssertEqual(projects[0].shortPath, "~/proj")
         XCTAssertTrue(projects[0].live)
         XCTAssertEqual(projects[0].sessionId, "sess-1")
+        XCTAssertEqual(projects[0].sessionIds, ["sess-1"])
         XCTAssertEqual(projects[1].name, "idle")
         XCTAssertEqual(projects[1].shortPath, "/Users/demo/idle")
         XCTAssertFalse(projects[1].live)
         XCTAssertNil(projects[1].sessionId)
+        XCTAssertEqual(projects[1].sessionIds, [])
 
         struct SessionsEnvelope: Decodable {
             let sessions: [SessionSummary]
@@ -280,6 +274,44 @@ final class ModelsTests: XCTestCase {
         XCTAssertNil(sessions[1].port)
         XCTAssertEqual(sessions[1].updatedAt, "1700000000")
         XCTAssertEqual(sessions[1].messageCount, 3)
+    }
+
+    func testProjectsResponseDecodingAndDefaults() throws {
+        let page = try decode(ProjectsResponse.self, Fixtures.projectsPageJSON)
+        XCTAssertEqual(page.projects.count, 2)
+        XCTAssertEqual(page.projects[0].sessionId, "sess-1")
+        XCTAssertEqual(page.projects[0].sessionIds, ["sess-1", "sess-1b"])
+        XCTAssertEqual(page.projects[1].sessionId, "sess-2")
+        XCTAssertEqual(page.projects[1].sessionIds, ["sess-2"])
+        XCTAssertEqual(page.total, 12)
+        XCTAssertEqual(page.hidden, 10)
+        XCTAssertTrue(page.hasMore)
+        XCTAssertEqual(page.nextOffset, 2)
+        XCTAssertEqual(page.roots, ["/Users/demo", "/Users/demo/extra"])
+        XCTAssertEqual(page.tempSessions.count, 1)
+        XCTAssertEqual(page.tempSessions[0].id, "temp-1")
+        XCTAssertEqual(page.tempSessions[0].cwd, "/tmp/pi-temp")
+        XCTAssertEqual(page.tempSessions[0].project, "/tmp/pi-temp")
+        XCTAssertEqual(page.tempSessions[0].shortPath, "tmp/pi-temp")
+        XCTAssertEqual(page.tempSessions[0].title, "Temp work")
+
+        let defaults = try decode(ProjectsResponse.self, #"{"projects":[{"path":"/Users/demo/only"}]}"#)
+        XCTAssertEqual(defaults.projects.count, 1)
+        XCTAssertEqual(defaults.total, 1)
+        XCTAssertEqual(defaults.hidden, 0)
+        XCTAssertFalse(defaults.hasMore)
+        XCTAssertNil(defaults.nextOffset)
+        XCTAssertTrue(defaults.roots.isEmpty)
+        XCTAssertTrue(defaults.tempSessions.isEmpty)
+
+        let empty = try decode(ProjectsResponse.self, #"{}"#)
+        XCTAssertTrue(empty.projects.isEmpty)
+        XCTAssertEqual(empty.total, 0)
+        XCTAssertEqual(empty.hidden, 0)
+        XCTAssertFalse(empty.hasMore)
+        XCTAssertNil(empty.nextOffset)
+        XCTAssertTrue(empty.roots.isEmpty)
+        XCTAssertTrue(empty.tempSessions.isEmpty)
     }
 
     func testDecodesQueueSuggestionsHistoryBgLog() throws {

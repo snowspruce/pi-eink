@@ -9,6 +9,7 @@ final class NativeE2ETests: XCTestCase {
         static let controlURL = "http://127.0.0.1:8138"
         static let token = String(repeating: "a", count: 32)
         static let sessionId = "01a20000-0000-7000-8000-000000000001"
+        static let tempSessionId = "01a20000-0000-7000-8000-000000000003"
         static let askToolCallId = "ask-e2e"
         static let updateMarker = "SSE_UPDATE_MARKER"
         static let sentText = "from-ui-test"
@@ -35,6 +36,18 @@ final class NativeE2ETests: XCTestCase {
             "-AppleLocale", "en_US",
         ]
         app.launch()
+
+        // Home: temporary sessions render in their own section before any project is opened.
+        let tempRow = waitForElement(app, "temp.session.\(Fixture.tempSessionId)", timeout: 20)
+        XCTAssertTrue(tempRow.exists, "temporary session row is missing")
+
+        // Settings exposes the project roots editor; dismissing it reloads Home.
+        let settingsButton = waitForElement(app, "home.settings", timeout: 10)
+        tap(settingsButton, in: app)
+        let rootsEditor = waitForElement(app, "settings.roots.editor", timeout: 10)
+        XCTAssertTrue(rootsEditor.exists, "project roots editor is missing")
+        let doneButton = waitForElement(app, "settings.done", timeout: 10)
+        tap(doneButton, in: app)
 
         // Home -> project.demo -> session.<sid>
         let projectRow = waitForElement(app, "project.demo", timeout: 20)

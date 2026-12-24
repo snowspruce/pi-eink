@@ -119,6 +119,76 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(sessionsRequest.value(forHTTPHeaderField: "Authorization"), "Bearer device-token")
     }
 
+    func testProjectsPageQueryAndSetProjectRoots() async throws {
+        MockURLProtocol.setHandler { request in
+            switch request.url?.path {
+            case "/api/v1/projects":
+                return MockURLProtocol.Response(json: Fixtures.projectsPageJSON)
+            case "/api/v1/projects/roots":
+                return MockURLProtocol.Response(json: #"{"ok":true,"roots":["/Users/demo","/Users/demo/extra"]}"#)
+            default:
+                return MockURLProtocol.Response(statusCode: 404, json: #"{"error":"not_found"}"#)
+            }
+        }
+        let (client, _) = TestEnv.makeClient()
+
+        let page = try await client.projectsPage(query: "  alp  ", limit: 1, offset: 2)
+        XCTAssertEqual(page.projects.count, 2)
+        XCTAssertEqual(page.total, 12)
+        XCTAssertEqual(page.hidden, 10)
+        XCTAssertTrue(page.hasMore)
+        XCTAssertEqual(page.nextOffset, 2)
+        XCTAssertEqual(page.roots, ["/Users/demo", "/Users/demo/extra"])
+        XCTAssertEqual(page.tempSessions.first?.id, "temp-1")
+
+        let pageRequest = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        XCTAssertEqual(pageRequest.httpMethod, "GET")
+        XCTAssertEqual(pageRequest.url?.path, "/api/v1/projects")
+        let query = queryItems(of: pageRequest)
+        XCTAssertEqual(query["q"], "alp")
+        XCTAssertEqual(query["limit"], "1")
+        XCTAssertEqual(query["offset"], "2")
+        XCTAssertEqual(pageRequest.value(forHTTPHeaderField: "Authorization"), "Bearer device-token")
+
+        let roots = try await client.setProjectRoots(["/Users/demo", "/Users/demo/extra"])
+        XCTAssertEqual(roots, ["/Users/demo", "/Users/demo/extra"])
+
+        let rootsRequest = try XCTUnwrap(MockURLProtocol.request(at: 1))
+        XCTAssertEqual(rootsRequest.httpMethod, "POST")
+        XCTAssertEqual(rootsRequest.url?.path, "/api/v1/projects/roots")
+        XCTAssertEqual(rootsRequest.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(rootsRequest.value(forHTTPHeaderField: "Authorization"), "Bearer device-token")
+        let rootsBody = try bodyObject(1)
+        XCTAssertEqual(rootsBody["roots"] as? [String], ["/Users/demo", "/Users/demo/extra"])
+
+        _ = try await client.projects()
+        let defaultRequest = try XCTUnwrap(MockURLProtocol.request(at: 2))
+        let defaultQuery = queryItems(of: defaultRequest)
+        XCTAssertEqual(defaultQuery["limit"], "40")
+        XCTAssertEqual(defaultQuery["offset"], "0")
+        XCTAssertNil(defaultQuery["q"])
+    }
+
+    func testSetProjectRootsErrorBecomesAPIError() async throws {
+        MockURLProtocol.setHandler { _ in
+            MockURLProtocol.Response(
+                statusCode: 400,
+                json: #"{"ok":false,"error":"not a directory: /missing"}"#
+            )
+        }
+        let (client, _) = TestEnv.makeClient()
+
+        do {
+            _ = try await client.setProjectRoots(["/missing"])
+            XCTFail("expected setProjectRoots to throw")
+        } catch let error as APIError {
+            XCTAssertEqual(error.kind, .http)
+            XCTAssertEqual(error.statusCode, 400)
+            XCTAssertEqual(error.message, "not a directory: /missing")
+            XCTAssertEqual(error.code, "not a directory: /missing")
+        }
+    }
+
     func testSnapshotAndMessagesPaginationQueries() async throws {
         MockURLProtocol.setHandler { request in
             switch request.url?.path {

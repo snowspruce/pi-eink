@@ -199,6 +199,26 @@ enum Fixtures {
     }
     """#
 
+    static let projectsPageJSON = #"""
+    {
+      "projects": [
+        {"path": "/Users/demo/proj", "name": "proj", "shortPath": "~/proj", "live": true, "sessionId": "sess-1", "sessionIds": ["sess-1", "sess-1b"]},
+        {"path": "/Users/demo/idle", "name": "idle", "shortPath": "~/idle", "live": false, "sessionIds": ["sess-2"]},
+        "not-an-object"
+      ],
+      "total": 12,
+      "hidden": 10,
+      "hasMore": true,
+      "nextOffset": 2,
+      "roots": ["/Users/demo", "/Users/demo/extra"],
+      "tempSessions": [
+        {"id": "temp-1", "cwd": "/tmp/pi-temp", "project": "/tmp/pi-temp", "shortPath": "tmp/pi-temp", "title": "Temp work"},
+        "bad-item"
+      ],
+      "unknown": {"ignored": true}
+    }
+    """#
+
     static let sessionsJSON = #"""
     {
       "sessions": [

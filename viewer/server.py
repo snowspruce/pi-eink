@@ -74,6 +74,7 @@ ACCESS_LOG = Path.home() / ".pi/eink/access.log"   # one line per page view, not
 PROJECT_ROOTS = [p.strip() for p in
                  os.environ.get("EINK_PROJECT_ROOTS", str(Path.home() / "Documents" / "Program")).split(":")
                  if p.strip()]
+PROJECT_ROOTS_FILE = Path.home() / ".pi/eink/project-roots.json"
 # A phone uploads a (canvas-resized) JPEG as base64 in the /act/say form; everything
 # else keeps the old 8 KB cap. The VPS edge allows 2 MB per request.
 SAY_BODY_MAX = 1_600_000
@@ -799,18 +800,66 @@ def sessions_html(lang: str = "", sid: str = "", cwd: str = "") -> str:
     return "".join(rows) or '<div class="body">%s</div>' % esc(tr("no_sessions", lang))
 
 
-def project_choices(limit: int = 40) -> tuple:
-    """([(dir, has_live_pi)], hidden_count) for the directories a new session may start in.
+def project_roots() -> list:
+    """Effective project roots: app-saved override else EINK_PROJECT_ROOTS env list."""
+    try:
+        data = json.loads(PROJECT_ROOTS_FILE.read_text())
+    except Exception:
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("roots"), list):
+        out = []
+        for item in data["roots"]:
+            if not isinstance(item, str):
+                continue
+            text = item.strip()
+            if not text:
+                continue
+            try:
+                path = os.path.abspath(os.path.expanduser(text))
+            except Exception:
+                continue
+            if os.path.isdir(path) and path not in out:
+                out.append(path)
+        if out:
+            return out
+    return list(PROJECT_ROOTS)
 
-    Two sources: directories that already run pi (a session there is simply started in
-    that project), then the immediate sub-directories of every EINK_PROJECT_ROOTS entry -
-    `~/Documents/Program/<project>` in the default setup. Nothing deeper: a Kindle has no
-    path keyboard worth using, and the bridge refuses anything outside these anyway.
 
-    Recently-touched first, capped: this machine has 90 project directories, and 90 rows
-    of scrolling on a 511px screen is not a chooser, it is a wall. The cap is reported,
-    never silent.
-    """
+def set_project_roots(roots):
+    """Validate + persist the project root override. Returns (cleaned, error)."""
+    if not isinstance(roots, list):
+        return None, "roots must be an array"
+    cleaned = []
+    for item in roots:
+        if not isinstance(item, str):
+            return None, "roots must be strings"
+        text = item.strip()
+        if not text or len(text) > 1024:
+            return None, "invalid root"
+        if not os.path.isabs(os.path.expanduser(text)):
+            return None, "roots must be absolute: %s" % text
+        path = os.path.abspath(os.path.expanduser(text))
+        if not os.path.isdir(path):
+            return None, "not a directory: %s" % text
+        if path not in cleaned:
+            cleaned.append(path)
+    if not cleaned:
+        return None, "at least one root required"
+    if len(cleaned) > 20:
+        return None, "too many roots (max 20)"
+    try:
+        atomic_write(PROJECT_ROOTS_FILE, json.dumps({"roots": cleaned}, ensure_ascii=False, indent=2))
+        try:
+            os.chmod(PROJECT_ROOTS_FILE, 0o600)
+        except OSError:
+            pass
+    except Exception as err:
+        return None, "could not save roots: %s" % type(err).__name__
+    return cleaned, None
+
+
+def project_entries() -> list:
+    """All [(dir, has_live_pi)] candidates, uncapped, live dirs first."""
     live = live_bridges()
     live_dirs = {str(i.get("cwd") or "") for i in live.values() if i.get("cwd")}
     seen, out = set(), []
@@ -818,7 +867,7 @@ def project_choices(limit: int = 40) -> tuple:
         seen.add(cwd)
         out.append((cwd, True))
     rest = []
-    for root in PROJECT_ROOTS:
+    for root in project_roots():
         try:
             entries = list(Path(root).expanduser().iterdir())
         except Exception:
@@ -837,8 +886,24 @@ def project_choices(limit: int = 40) -> tuple:
     rest.sort(reverse=True)
     for _stamp, path in rest:
         out.append((path, path in live_dirs))
-    hidden = max(0, len(out) - limit)
-    return out[:limit], hidden
+    return out
+
+
+def project_choices(limit: int = 40) -> tuple:
+    """([(dir, has_live_pi)], hidden_count) for the directories a new session may start in.
+
+    Two sources: directories that already run pi (a session there is simply started in
+    that project), then the immediate sub-directories of every effective project root.
+    Nothing deeper: a Kindle has no path keyboard worth using, and the bridge refuses
+    anything outside its roots anyway.
+
+    Recently-touched first, capped: this machine has 90 project directories, and 90 rows
+    of scrolling on a 511px screen is not a chooser, it is a wall. The cap is reported,
+    never silent.
+    """
+    entries = project_entries()
+    hidden = max(0, len(entries) - limit)
+    return entries[:limit], hidden
 
 
 

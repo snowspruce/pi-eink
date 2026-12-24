@@ -68,7 +68,7 @@ step "G2: PiKit cross-process integration (real HTTP/SSE, no URLProtocol)"
 python3 - <<'PY' > "$LOGDIR/g2_env.sh"
 import json
 s=json.load(open("/tmp/pi-native-gate-state.json"))
-for k,v in {"BASE_URL":s["baseURL"],"TOKEN":s["token"],"SESSION":s["sessionId"],"CONTROL_URL":s["bridgeURL"]}.items():
+for k,v in {"BASE_URL":s["baseURL"],"TOKEN":s["token"],"SESSION":s["sessionId"],"CONTROL_URL":s["bridgeURL"],"PROJECT_ROOT":s.get("projectRoot",""),"EXTRA_ROOT":s.get("extraRoot",""),"SESSION2":s.get("sessionId2",""),"TEMP_SESSION":s.get("tempSessionId","")}.items():
     print("export PIKIT_E2E_%s='%s'" % (k, v))
 PY
 # shellcheck disable=SC1091

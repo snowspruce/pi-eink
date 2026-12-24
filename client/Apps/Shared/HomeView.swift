@@ -12,6 +12,7 @@ struct HomeView: View {
     @StateObject private var vm: HomeViewModel
     @State private var path: [HomeRoute] = []
     @State private var showSettings = false
+    @State private var searchText = ""
 
     init(api: APIClient) {
         _vm = StateObject(wrappedValue: HomeViewModel(api: api))
@@ -21,6 +22,7 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             content
                 .navigationTitle(settings.t("home.title"))
+                .searchable(text: $searchText, prompt: Text(settings.t("home.search.prompt")))
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         HStack(spacing: 14) {
@@ -37,6 +39,7 @@ struct HomeView: View {
                                 Image(systemName: "gearshape")
                             }
                             .accessibilityLabel(settings.t("home.settings"))
+                            .accessibilityIdentifier("home.settings")
                         }
                     }
                 }
@@ -54,23 +57,36 @@ struct HomeView: View {
                         )
                     }
                 }
-                .sheet(isPresented: $showSettings) {
+                .sheet(isPresented: $showSettings, onDismiss: {
+                    Task { await vm.load() }
+                }) {
                     SettingsView()
                         .environmentObject(app)
                         .environmentObject(settings)
                         .sheetSizing()
                 }
                 .task { await vm.loadIfNeeded() }
+                .task(id: searchText) {
+                    let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard trimmed != vm.query else { return }
+                    do {
+                        try await Task.sleep(nanoseconds: 250_000_000)
+                    } catch {
+                        return
+                    }
+                    if Task.isCancelled { return }
+                    await vm.load(query: trimmed)
+                }
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if vm.isLoading && vm.projects.isEmpty {
+        if vm.isLoading && vm.projects.isEmpty && vm.tempSessions.isEmpty {
             LoadingStateView(text: settings.t("home.loading"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.piBackground.ignoresSafeArea())
-        } else if let error = vm.error, vm.projects.isEmpty {
+        } else if let error = vm.error, vm.projects.isEmpty && vm.tempSessions.isEmpty {
             ErrorStateView(
                 message: APIErrorMessage.describe(error, settings: settings),
                 retryTitle: settings.t("common.retry")
@@ -79,7 +95,15 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
-        } else if vm.projects.isEmpty {
+        } else if vm.projects.isEmpty && vm.tempSessions.isEmpty && !vm.query.isEmpty {
+            EmptyStateView(
+                icon: "magnifyingglass",
+                title: settings.t("home.search.empty"),
+                message: ""
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.piBackground.ignoresSafeArea())
+        } else if vm.projects.isEmpty && vm.tempSessions.isEmpty {
             EmptyStateView(
                 icon: "folder",
                 title: settings.t("home.empty.title"),
@@ -100,22 +124,102 @@ struct HomeView: View {
                         }
                     }
                 }
-                Section {
-                    ForEach(vm.projects, id: \.path) { project in
-                        NavigationLink(value: HomeRoute.project(project)) {
-                            ProjectRow(
-                                project: project,
-                                liveText: settings.t("home.live")
-                            )
+                if !vm.projects.isEmpty {
+                    Section {
+                        ForEach(vm.projects, id: \.path) { project in
+                            NavigationLink(value: HomeRoute.project(project)) {
+                                ProjectRow(
+                                    project: project,
+                                    liveText: settings.t("home.live")
+                                )
+                            }
+                            .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
                         }
-                        .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
+                        if vm.hidden > 0 {
+                            moreProjectsRow
+                        }
                     }
+                } else if !vm.query.isEmpty {
+                    Section {
+                        Text(settings.t("home.search.empty"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("home.search.empty")
+                    }
+                }
+                if !vm.tempSessions.isEmpty {
+                    tempSessionsSection
                 }
             }
             .listStyle(.plain)
             .refreshable { await vm.load() }
             .background(Color.piBackground.ignoresSafeArea())
         }
+    }
+
+    @ViewBuilder
+    private var moreProjectsRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(String(format: settings.t("home.moreProjects"), vm.hidden))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button {
+                Task { await vm.loadMore() }
+            } label: {
+                HStack(spacing: 6) {
+                    if vm.isLoadingMore {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text(vm.isLoadingMore ? settings.t("home.loadingMore") : settings.t("home.loadMore"))
+                        .font(.subheadline.weight(.medium))
+                }
+                .frame(minHeight: 44)
+            }
+            .disabled(vm.isLoadingMore)
+            .accessibilityIdentifier("home.loadMore")
+        }
+    }
+
+    private var tempSessionsSection: some View {
+        Section {
+            ForEach(vm.tempSessions) { item in
+                NavigationLink(value: HomeRoute.session(id: item.id, title: item.title)) {
+                    TempSessionRow(item: item, settings: settings)
+                }
+                .accessibilityIdentifier("temp.session.\(item.id)")
+            }
+        } header: {
+            Text(String(format: settings.t("home.tempSessions"), vm.tempSessions.count))
+        }
+    }
+}
+
+struct TempSessionRow: View {
+    let item: TempSession
+    let settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock")
+                    .foregroundStyle(.orange)
+                Text(item.title.isEmpty ? settings.t("project.untitled") : item.title)
+                    .font(piFont(15, weight: .semibold, scale: scale))
+                    .lineLimit(1)
+            }
+            Text(item.shortPath.isEmpty ? item.cwd : item.shortPath)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(item.title.isEmpty ? item.shortPath : item.title)
     }
 }
 

@@ -8,6 +8,13 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **项目列表改进（原生客户端 + `/api/v1`）**：
+  - `/api/v1/projects` 支持 `limit/offset/q` 分页搜索，返回 `total/hidden/hasMore/nextOffset/roots/tempSessions`；每个项目返回 `sessionIds`（该 cwd 下全部 live session，`sessionId` 保留为首个）；
+  - 临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）的 live 会话不再混入 `projects`，归到 `tempSessions`；
+  - 新增 `POST /api/v1/projects/roots`（Bearer full）：校验绝对路径/存在目录/最多 20 个，写入 `~/.pi/eink/project-roots.json`（0600），覆盖 `EINK_PROJECT_ROOTS` 默认值；`server.py` 抽出 `project_roots()/set_project_roots()/project_entries()`，`project_choices()` 行为保持兼容；
+  - App Home：搜索栏（防抖）、临时会话独立 Section（`temp.session.<id>` 直达会话）、hidden>0 时显示「另有 N 个目录」+「加载更多」分页；Settings 新增「项目根目录」编辑器保存/刷新；
+  - 门禁同步更新：G1 152→172 项断言（分页/搜索/temp/roots 校验）、G2 78 tests（13 条真实集成）、G3 XCUITest 覆盖 temp session 与 Settings roots editor；全 gate + 突变检查重新跑绿；真机重装更新后截图确认搜索栏与临时会话分离。
+
 - **原生客户端机器门禁 G0–G4（`scripts/native_gate.sh`、`scripts/native_fixture.py`）**：
   - G0 现有回归/ruff/PiKit 单测/iOS+macOS 编译；G1 真实 viewer 子进程 + 确定性
     fake bridge 的 API 黑盒契约（152 项断言：auth/schema/SSE update/Last-Event-ID

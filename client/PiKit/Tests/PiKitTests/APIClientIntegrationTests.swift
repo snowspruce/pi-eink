@@ -9,6 +9,10 @@ private struct IntegrationEnvironment {
     let token: String
     let sessionId: String
     let controlURL: URL
+    let projectRoot: String
+    let extraRoot: String
+    let sessionId2: String
+    let tempSessionId: String
 
     static func fromProcess() throws -> IntegrationEnvironment {
         let env = ProcessInfo.processInfo.environment
@@ -16,6 +20,10 @@ private struct IntegrationEnvironment {
         let token = (env["PIKIT_E2E_TOKEN"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let session = (env["PIKIT_E2E_SESSION"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let control = (env["PIKIT_E2E_CONTROL_URL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let projectRoot = (env["PIKIT_E2E_PROJECT_ROOT"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let extraRoot = (env["PIKIT_E2E_EXTRA_ROOT"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let sessionId2 = (env["PIKIT_E2E_SESSION2"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tempSession = (env["PIKIT_E2E_TEMP_SESSION"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty, !token.isEmpty, !session.isEmpty, !control.isEmpty,
               let baseURL = URL(string: base), let controlURL = URL(string: control)
         else {
@@ -24,7 +32,20 @@ private struct IntegrationEnvironment {
                     + "PIKIT_E2E_CONTROL_URL against scripts/native_fixture.py to run integration tests."
             )
         }
-        return IntegrationEnvironment(baseURL: baseURL, token: token, sessionId: session, controlURL: controlURL)
+        return IntegrationEnvironment(
+            baseURL: baseURL,
+            token: token,
+            sessionId: session,
+            controlURL: controlURL,
+            projectRoot: projectRoot,
+            extraRoot: extraRoot,
+            sessionId2: sessionId2.isEmpty
+                ? "01a20000-0000-7000-8000-000000000002"
+                : sessionId2,
+            tempSessionId: tempSession.isEmpty
+                ? "01a20000-0000-7000-8000-000000000003"
+                : tempSession
+        )
     }
 }
 
@@ -231,6 +252,74 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertEqual(session.title, "Native E2E Session")
         XCTAssertTrue(session.live)
         XCTAssertGreaterThanOrEqual(session.messageCount, 3)
+    }
+
+    func testProjectsPageSearchPaginationAndRoots() async throws {
+        let client = makeClient()
+        let page = try await client.projectsPage(limit: 40, offset: 0)
+
+        XCTAssertGreaterThanOrEqual(page.total, 3)
+        XCTAssertEqual(page.projects.count, min(page.total, 40))
+        XCTAssertEqual(page.hidden, max(0, page.total - page.projects.count))
+        XCTAssertEqual(page.hasMore, page.hidden > 0)
+        XCTAssertFalse(page.roots.isEmpty)
+        XCTAssertNotNil(page.tempSessions.first { $0.id == env.tempSessionId })
+
+        let demo = try XCTUnwrap(page.projects.first { $0.name == "demo" })
+        XCTAssertTrue(demo.live)
+        XCTAssertEqual(demo.sessionId, env.sessionId)
+        XCTAssertTrue(demo.sessionIds.contains(env.sessionId))
+        XCTAssertTrue(demo.sessionIds.contains(env.sessionId2))
+
+        let search = try await client.projectsPage(query: "alp", limit: 40, offset: 0)
+        XCTAssertEqual(search.projects.map(\.name), ["alpha"])
+        XCTAssertEqual(search.total, 1)
+        XCTAssertEqual(search.hidden, 0)
+        XCTAssertFalse(search.hasMore)
+        XCTAssertNil(search.nextOffset)
+
+        let firstPage = try await client.projectsPage(limit: 1, offset: 0)
+        XCTAssertEqual(firstPage.projects.count, 1)
+        XCTAssertEqual(firstPage.total, page.total)
+        XCTAssertEqual(firstPage.hidden, page.total - 1)
+        XCTAssertTrue(firstPage.hasMore)
+        XCTAssertEqual(firstPage.nextOffset, 1)
+
+        let projectRoot = env.projectRoot.isEmpty
+            ? URL(fileURLWithPath: demo.path).deletingLastPathComponent().path
+            : env.projectRoot
+        let extraRoot = env.extraRoot.isEmpty
+            ? URL(fileURLWithPath: projectRoot)
+                .deletingLastPathComponent()
+                .appendingPathComponent("extra-projects")
+                .path
+            : env.extraRoot
+        guard !projectRoot.isEmpty, !extraRoot.isEmpty else {
+            throw XCTSkip("Set PIKIT_E2E_PROJECT_ROOT and PIKIT_E2E_EXTRA_ROOT to test roots updates.")
+        }
+
+        // Restore the original root even if an assertion below fails.
+        defer {
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                _ = try? await client.setProjectRoots([projectRoot])
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 15)
+        }
+
+        let saved = try await client.setProjectRoots([extraRoot])
+        XCTAssertEqual(saved, [extraRoot])
+        let withExtra = try await client.projectsPage(limit: 40, offset: 0)
+        XCTAssertEqual(withExtra.roots, [extraRoot])
+        XCTAssertTrue(withExtra.projects.contains { $0.name == "gamma" })
+
+        let restored = try await client.setProjectRoots([projectRoot])
+        XCTAssertEqual(restored, [projectRoot])
+        let restoredPage = try await client.projectsPage(limit: 40, offset: 0)
+        XCTAssertEqual(restoredPage.roots, [projectRoot])
+        XCTAssertFalse(restoredPage.projects.contains { $0.name == "gamma" })
+        XCTAssertTrue(restoredPage.projects.contains { $0.name == "demo" })
     }
 
     func testSnapshotFieldsMessagesAndImageURL() async throws {

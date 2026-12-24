@@ -10,8 +10,8 @@
 | Gate | 检查 | 命令 | 阈值/断言 | 产物 |
 |---|---|---|---|---|
 | G0 | 现有 Web/e-ink 回归 + 静态检查 + Swift 包单测 + iOS/macOS 编译 | `scripts/native_gate.sh` 内 G0 段 | viewer `unittest discover` 全过；`ruff check viewer/` 无错；`client/PiKit swift test` 全过；两个 `xcodebuild build` 输出 `BUILD SUCCEEDED` | `$LOGDIR/g0_*.log` |
-| G1 | 真实 `viewer/server.py` 子进程 + 确定性 fake bridge/JSONL 的黑盒 API 契约 | `python3 scripts/gates/g1_api_e2e.py --state-file <state>`（由 gate 脚本启动 `scripts/native_fixture.py`） | 152 项断言全过：401/pair/`devices.json` 0600、projects/sessions、snapshot 类型/schema、图片字节、分页、suggest/history/queue/bglog、SSE snapshot→update→id 递增→`Last-Event-ID` 重连、ask/approval/queue/bg 卡片、动作表单精确到达 fake bridge、文本/图片发送、400/413 错误 | `g1_api_e2e.log` |
-| G2 | PiKit 跨进程集成（真实 HTTP + SSE，不用 `URLProtocol` mock） | gate 脚本注入 `PIKIT_E2E_*` 后 `cd client/PiKit && swift test` | `APIClientIntegrationTests` 全部真实往返通过（health/me/projects/sessions/snapshot/messages/imageData/events 增量/重连/sendMessage/action/queue/suggest/history）；普通无 env 的 `swift test` 仍全绿（集成测试 skip） | `g2_pikit_integration.log` |
+| G1 | 真实 `viewer/server.py` 子进程 + 确定性 fake bridge/JSONL 的黑盒 API 契约 | `python3 scripts/gates/g1_api_e2e.py --state-file <state>`（由 gate 脚本启动 `scripts/native_fixture.py`） | 152 项断言全过：401/pair/`devices.json` 0600、projects/sessions、snapshot 类型/schema、图片字节、分页、suggest/history/queue/bglog、SSE snapshot→update→id 递增→`Last-Event-ID` 重连、ask/approval/queue/bg 卡片、动作表单精确到达 fake bridge、文本/图片发送、400/413 错误、projects 分页/搜索/hidden/tempSessions/sessionIds、project roots 配置校验与持久化 | `g1_api_e2e.log` |
+| G2 | PiKit 跨进程集成（真实 HTTP + SSE，不用 `URLProtocol` mock） | gate 脚本注入 `PIKIT_E2E_*` 后 `cd client/PiKit && swift test` | `APIClientIntegrationTests` 全部真实往返通过（health/me/projects 分页/搜索/tempSessions/roots 配置/sessions/snapshot/messages/imageData/events 增量/重连/sendMessage/action/queue/suggest/history）；普通无 env 的 `swift test` 仍全绿（13 条集成测试 skip） | `g2_pikit_integration.log` |
 | G3 | iOS Simulator XCUITest 端到端（真实 viewer+fake bridge） | `xcodebuild test ... -only-testing:PiAppUITests` | 配对态启动 → Home 项目 `demo` → 会话列表 → Session `HelloNativeE2E` 可见 → 控制面追加消息后 UI 出现 `SSE_UPDATE_MARKER` → 输入发送后 fake bridge 收到 `say` 且 UI 出现消息 → approval 点击后 bridge 收到 `approve` → ask 选 Option A 提交后 bridge 收到 `answer`（`answers` 解析断言） | `g3_ui.log` + xcresult |
 | G4 | 生产反向隧道/TLS 门禁 | `python3 scripts/gates/g4_tunnel.py` | 公网 `/api/v1/health`、`/healthz`、`/api/v1/me`、projects、sessions、snapshot schema、SSE 首帧（Content-Type + snapshot + id）全部断言通过；token 不落日志 | `g4_tunnel.log` |
 | G5 | 人工门禁（不声称机器证明） | 真机清单 | 中文 IME/键盘/旋转/长会话滚动/相册选图/触觉/弱网切换/真机签名与 TestFlight/无障碍/安全审查/商店审核 | 人工记录+录屏 |
@@ -50,14 +50,14 @@ scripts/native_gate.sh
 
 ## 当前状态（执行记录）
 
-执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-182230`）：
+执行日期：2026-12-24，命令 `scripts/native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261224-195020`）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
-| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 62 tests, 0 failures`（另 12 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
-| G1 | PASS | `G1 OK: 152/152 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401） |
-| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 74 tests, with 0 failures`（12 条真实 HTTP/SSE 集成测试执行，不 skip） |
-| G3 | PASS | `NativeE2ETests` passed（真实 viewer + fake bridge；Home→项目→会话→SSE 追加→输入发送→approval→ask 全流程，约 25s） |
+| G0 | PASS | viewer `Ran 410 tests ... OK`；`ruff` All checks passed；PiKit `Executed 78 tests, 0 failures`（另 13 条集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED` |
+| G1 | PASS | `G1 OK: 172/172 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、projects 分页搜索/roots 配置） |
+| G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 78 tests, with 0 failures`（13 条真实 HTTP/SSE 集成测试执行，不 skip） |
+| G3 | PASS | `NativeE2ETests` passed（真实 viewer + fake bridge；Home 含 temp session 与 Settings roots editor → 项目→会话→SSE 追加→输入发送→approval→ask 全流程，约 31s） |
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
 | 突变检查 | PASS | `python3 scripts/gates/mutate_check.py`：G1（api cursor 改类型）exit=1；G2（PiKit snapshot 路径改坏）exit=1；G3（approval.approve identifier 改坏）exit=65；G4（错误 Bearer token）exit=1；全部自动还原，文件字节一致；`MUTATION CHECK OK` |
 
@@ -67,6 +67,7 @@ scripts/native_gate.sh
 - 自动签名：`xcodebuild -destination 'platform=iOS,id=00008130-000478A102D3803A' -allowProvisioningUpdates build` → `BUILD SUCCEEDED`（Apple Development: Yiwen Yao / team MT6W7TB9G7，自动生成 `com.wangke.pi.app` 开发描述文件）；
 - 安装+启动：`xcrun devicectl device install app` / `process launch com.wangke.pi.app` 成功；
 - 真机 + 公网隧道实测：通过 `devicectl` 注入 `PI_E2E_BASE_URL=https://eink.blueberry.cafe` 启动，真机截图确认 Home「项目」列表成功加载真实 projects（ai-shop/design-engine/pi/pi-eink 等 LIVE 标记），说明真机网络/TLS/API 链路可用。
+- 项目列表改进后已重新签名安装到真机并启动：真机截图确认 Home 出现搜索栏、临时会话不再混入项目列表（`pi-wf-eval-*` 等从 projects 移除）。
 - 尚未人工验证：真机中文 IME/键盘避让/旋转/相册选图/发送/审批/ask 点击、TestFlight 分发（需 App Store Connect API key 或 Distribution profile 导出）。
 
 ### 尚未纳入机器门禁（G5 人工 / 后续）

@@ -528,12 +528,15 @@ class LiveActions(unittest.TestCase):
     def test_projects_and_sessions_list(self):
         status, data, _h = api_request(self.viewer.port, "/api/v1/projects", token=TOKEN)
         self.assertEqual(status, 200)
-        projects = json.loads(data)["projects"]
-        entry = next((p for p in projects if p["path"] == self.tmp), None)
-        self.assertIsNotNone(entry, projects)
-        self.assertTrue(entry["live"])
-        self.assertEqual(entry["sessionId"], self.SID)
-        self.assertEqual(entry["name"], pathlib.Path(self.tmp).name)
+        payload = json.loads(data)
+        # The test project lives in tempfile.gettempdir(): it is a temp live session,
+        # listed separately instead of polluting the project chooser.
+        self.assertFalse(any(p["path"] == self.tmp for p in payload["projects"]))
+        entry = next((t for t in payload["tempSessions"] if t["id"] == self.SID), None)
+        self.assertIsNotNone(entry, payload)
+        self.assertEqual(entry["cwd"], self.tmp)
+        for key in ("total", "hidden", "hasMore", "roots"):
+            self.assertIn(key, payload)
         status, data, _h = api_request(
             self.viewer.port, "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
             token=TOKEN)

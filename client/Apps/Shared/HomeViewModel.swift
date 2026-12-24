@@ -6,10 +6,19 @@ final class HomeViewModel: ObservableObject {
     let api: APIClient
 
     @Published private(set) var projects: [Project] = []
+    @Published private(set) var hidden = 0
+    @Published private(set) var total = 0
+    @Published private(set) var hasMore = false
+    @Published private(set) var nextOffset: Int?
+    @Published private(set) var tempSessions: [TempSession] = []
+    @Published private(set) var roots: [String] = []
+    @Published private(set) var isLoadingMore = false
+    @Published private(set) var query = ""
     @Published private(set) var isLoading = false
     @Published private(set) var error: Error?
 
     private var hasLoaded = false
+    private var loadGeneration = 0
 
     init(api: APIClient) {
         self.api = api
@@ -20,23 +29,71 @@ final class HomeViewModel: ObservableObject {
         await load()
     }
 
-    func load() async {
-        guard !isLoading else { return }
+    func load(query: String? = nil) async {
+        if let query {
+            self.query = query
+        }
+        let requestQuery = self.query
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoading = true
-        defer { isLoading = false }
-        do {
-            let items = try await api.projects()
-            projects = items.sorted { lhs, rhs in
-                if lhs.live != rhs.live { return lhs.live && !rhs.live }
-                let left = lhs.name.isEmpty ? lhs.path : lhs.name
-                let right = rhs.name.isEmpty ? rhs.path : rhs.name
-                return left.localizedCaseInsensitiveCompare(right) == .orderedAscending
+        defer {
+            if generation == loadGeneration {
+                isLoading = false
             }
+        }
+        do {
+            let page = try await api.projectsPage(query: requestQuery, limit: 40, offset: 0)
+            guard generation == loadGeneration else { return }
+            projects = []
+            merge(page.projects)
+            applyHeader(page)
             error = nil
             hasLoaded = true
         } catch {
+            guard generation == loadGeneration else { return }
             if APIErrorMessage.isCancellation(error) { return }
             self.error = error
         }
+    }
+
+    func loadMore() async {
+        guard !isLoadingMore, !isLoading, hasMore, let offset = nextOffset else { return }
+        let requestQuery = query
+        let generation = loadGeneration
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let page = try await api.projectsPage(query: requestQuery, limit: 40, offset: offset)
+            guard generation == loadGeneration else { return }
+            merge(page.projects)
+            hidden = page.hidden
+            total = page.total
+            hasMore = page.hasMore
+            nextOffset = page.nextOffset
+            roots = page.roots
+            tempSessions = page.tempSessions
+            error = nil
+        } catch {
+            guard generation == loadGeneration else { return }
+            if APIErrorMessage.isCancellation(error) { return }
+            self.error = error
+        }
+    }
+
+    private func merge(_ items: [Project]) {
+        var seen = Set(projects.map(\.path))
+        for item in items where seen.insert(item.path).inserted {
+            projects.append(item)
+        }
+    }
+
+    private func applyHeader(_ page: ProjectsResponse) {
+        hidden = page.hidden
+        total = page.total
+        hasMore = page.hasMore
+        nextOffset = page.nextOffset
+        roots = page.roots
+        tempSessions = page.tempSessions
     }
 }

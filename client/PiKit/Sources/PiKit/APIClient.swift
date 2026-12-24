@@ -109,9 +109,36 @@ public final class APIClient: @unchecked Sendable {
     // MARK: - Projects / sessions
 
     public func projects() async throws -> [Project] {
-        let request = try makeRequest(method: "GET", path: "projects")
-        let response = try await perform(request, as: ProjectsResponse.self)
-        return response.projects
+        try await projectsPage().projects
+    }
+
+    public func projectsPage(query: String? = nil, limit: Int = 40, offset: Int = 0) async throws -> ProjectsResponse {
+        var queryItems = [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset)),
+        ]
+        let trimmed = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            queryItems.append(URLQueryItem(name: "q", value: trimmed))
+        }
+        let request = try makeRequest(method: "GET", path: "projects", query: queryItems)
+        return try await perform(request, as: ProjectsResponse.self)
+    }
+
+    public func setProjectRoots(_ roots: [String]) async throws -> [String] {
+        let body = try encodeBody(ProjectRootsRequest(roots: roots))
+        let request = try makeRequest(
+            method: "POST",
+            path: "projects/roots",
+            body: body,
+            contentType: "application/json"
+        )
+        let response = try await perform(request, as: ProjectRootsResponse.self)
+        guard response.ok else {
+            let message = response.error ?? "failed to update project roots"
+            throw APIError(kind: .http, message: message, code: response.error)
+        }
+        return response.roots
     }
 
     public func sessions(project: String) async throws -> [SessionSummary] {
@@ -612,16 +639,24 @@ private struct EnterProjectRequest: Encodable {
     let path: String
 }
 
-private struct ProjectsResponse: Decodable {
-    let projects: [Project]
+private struct ProjectRootsRequest: Encodable {
+    let roots: [String]
+}
+
+private struct ProjectRootsResponse: Decodable {
+    let ok: Bool
+    let roots: [String]
+    let error: String?
 
     private enum CodingKeys: String, CodingKey {
-        case projects
+        case ok, roots, error
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.projects = container.lossyArray(Project.self, forKey: .projects)
+        self.ok = container.bool(.ok, default: true)
+        self.roots = container.stringArray(.roots)
+        self.error = container.optionalString(.error)
     }
 }
 

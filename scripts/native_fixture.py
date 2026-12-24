@@ -27,6 +27,9 @@ VIEWER = ROOT / "viewer" / "server.py"
 
 TOKEN = "a" * 32
 SID = "01a20000-0000-7000-8000-000000000001"
+SID2 = "01a20000-0000-7000-8000-000000000002"
+TEMP_SID = "01a20000-0000-7000-8000-000000000003"
+TEMP_CWD = "/tmp/pi-native-gate-temp"
 PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
            "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 BASE_ROWS = [
@@ -51,13 +54,19 @@ class Fixture:
         self.viewer_port = viewer_port
         self.bridge_port = bridge_port
         self.home = workdir
-        self.project_dir = workdir / "projects" / "demo"
+        self.projects_root = workdir / "projects"
+        self.project_dir = self.projects_root / "demo"
         self.project_dir.mkdir(parents=True, exist_ok=True)
+        for extra in ("alpha", "zeta"):
+            (self.projects_root / extra).mkdir(parents=True, exist_ok=True)
+        (workdir / "extra-projects" / "gamma").mkdir(parents=True, exist_ok=True)
         self.eink_dir = workdir / ".pi" / "eink"
         self.eink_dir.mkdir(parents=True, exist_ok=True)
         self.session_path = (workdir / ".pi" / "agent" / "sessions" / "--native-gate--"
                              / (SID + ".jsonl"))
         self.session_path.parent.mkdir(parents=True, exist_ok=True)
+        self.session2_path = self.session_path.parent / (SID2 + ".jsonl")
+        self.temp_session_path = self.session_path.parent / (TEMP_SID + ".jsonl")
         self.lock = threading.Lock()
         self.actions = []
         self.queue = []
@@ -77,11 +86,15 @@ class Fixture:
         }
 
     def write_bridges(self):
-        data = {SID: {
-            "port": self.bridge_port, "pid": os.getpid(), "cwd": str(self.project_dir),
-            "sessionFile": str(self.session_path),
-            "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        }}
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        data = {
+            SID: {"port": self.bridge_port, "pid": os.getpid(), "cwd": str(self.project_dir),
+                  "sessionFile": str(self.session_path), "updatedAt": now},
+            SID2: {"port": self.bridge_port, "pid": os.getpid(), "cwd": str(self.project_dir),
+                   "sessionFile": str(self.session2_path), "updatedAt": now},
+            TEMP_SID: {"port": self.bridge_port, "pid": os.getpid(), "cwd": TEMP_CWD,
+                       "sessionFile": str(self.temp_session_path), "updatedAt": now},
+        }
         (self.eink_dir / "bridges.json").write_text(json.dumps(data, ensure_ascii=False))
 
     def write_session_rows(self, rows):
@@ -105,6 +118,15 @@ class Fixture:
                 copy["cwd"] = str(self.project_dir)
             rows.append(copy)
         self.write_session_rows(rows)
+        for extra_sid, title in ((SID2, "Second Demo Session"), (TEMP_SID, "Temp Session")):
+            extra_rows = [
+                {"type": "session", "id": extra_sid,
+                 "cwd": TEMP_CWD if extra_sid == TEMP_SID else str(self.project_dir)},
+                {"type": "message", "id": extra_sid + "-m1", "timestamp": 1700000001000,
+                 "message": {"role": "user", "content": [{"type": "text", "text": title}]}},
+            ]
+            target = self.temp_session_path if extra_sid == TEMP_SID else self.session2_path
+            target.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in extra_rows) + "\n")
         self.write_bridges()
         if not first:
             time.sleep(0.02)
@@ -388,6 +410,10 @@ def main():
         "bridgeURL": "http://127.0.0.1:%d" % args.bridge_port,
         "token": TOKEN,
         "sessionId": SID,
+        "sessionId2": SID2,
+        "tempSessionId": TEMP_SID,
+        "projectRoot": str(fixture.projects_root),
+        "extraRoot": str(workdir / "extra-projects"),
         "projectDir": str(fixture.project_dir),
         "workdir": str(workdir),
     }
