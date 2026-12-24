@@ -1487,6 +1487,16 @@ class ProxyEdges(unittest.TestCase):
         self.assertIn("&lt;script&gt;x&lt;/script&gt;", text)
         self.assertEqual(request(self.viewer.port, "/bglog?s=session-id&id=b1", cookie=False)[0], 403)
 
+    def test_large_form_text_answers_are_forwarded(self):
+        import urllib.parse
+        answers = json.dumps([{"questionIndex": 0, "text": "答" * 2000}])
+        body = "id=tc1&answers=" + urllib.parse.quote(answers)
+        self.assertGreater(len(body), 8192)
+        status, _data = request(self.viewer.port, "/act/answer", "POST", body,
+                                accept="application/json")
+        self.assertEqual(status, 200)
+        self.assertIn("id=tc1", FakeBridge.seen[0][2])
+
     def test_answer_is_forwarded_to_the_bridge_and_refused_when_readonly(self):
         status, _data = request(self.viewer.port, "/act/answer", "POST",
                                 "id=tc1&answers=%5B%5D", accept="application/json")

@@ -959,6 +959,26 @@ describe("eink bridge", () => {
 		assert.equal(st.ask.some((x) => x.toolCallId === "tc-bad"), false);
 	});
 
+	it("accepts a long URL-encoded answer body (> 8 KB)", async () => {
+		const questions = [{ question: "Q", header: "H", multiSelect: false,
+			options: [{ label: "A", description: "", hasPreview: false }] }];
+		pi.events.emit("rpiv:ask-user:prompt", { toolCallId: "tc-long", questions });
+		let captured = null;
+		const off = pi.events.on("rpiv:ask-user:answer", (p) => {
+			captured = p;
+			pi.events.emit("rpiv:ask-user:answer-result", { ok: true, requestId: p.requestId, toolCallId: p.toolCallId });
+		});
+		try {
+			const longText = "答".repeat(2000);
+			const answers = JSON.stringify([{ questionIndex: 0, text: longText }]);
+			const body = "id=tc-long&answers=" + encodeURIComponent(answers);
+			assert.ok(body.length > 8192, "body must exceed the old 8 KB cap");
+			const res = await post("/act/answer", body);
+			assert.equal(res.status, 200);
+			assert.equal(captured.answers[0].text, longText);
+		} finally { off(); }
+	});
+
 	it("stops auto-retrying a queued image whose send keeps failing", async () => {
 		await post("/act/qclear");
 		sent = [];
