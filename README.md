@@ -292,9 +292,12 @@ running).
 `pi-background-tasks` completion notices (`custom_message` with customType
 `background-task-notification`, display:true) are shown on a phone as a small card:
 status glyph (✓/✗/■), task name + id, exit code · duration · output path, the command
-(clipped) and any error. The TUI footer dock (`Shift↓`), `/jobs` overlay and task list
-stay TUI-only; on the page the running task shows up only through the tool call/activity
-line until this notice arrives. Other visible `custom_message` entries render as a
+(clipped) and any error. The TUI footer dock (`Shift↓`) and `/jobs` overlay stay TUI-only; the phone gets a
+background-task panel instead, fed by pi-background-tasks' extension event API
+(`pi-background-tasks:request:v1` status/logs/kill via the bridge `/state`): running tasks
+first (dot-matrix mark + 5 s-bucketed elapsed), then recent terminal tasks; `日志` opens
+`/bglog` (escaped log tail page) and running tasks have `停止` (`POST /act/bgkill`, full
+networks only; read-only sees the list and logs but no kill button). Other visible `custom_message` entries render as a
 "note" card on the phone; e-ink transcripts are unchanged.
 
 `@juicesharp/rpiv-todo`'s list is shown on a phone as a "todos" card: the viewer reads

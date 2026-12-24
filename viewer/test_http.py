@@ -1467,6 +1467,26 @@ class ProxyEdges(unittest.TestCase):
         self.assertEqual(status, 502)
         self.assertIn(b"bridge", data)
 
+    def test_bgkill_is_forwarded_and_refused_when_readonly(self):
+        status, _data = request(self.viewer.port, "/act/bgkill", "POST", "id=b1",
+                                accept="application/json")
+        self.assertEqual(status, 200)
+        self.assertIn("id=b1", FakeBridge.seen[0][2])
+        with mock.patch.object(server, "caps_for", lambda _h: "readonly"):
+            status, _data = request(self.viewer.port, "/act/bgkill", "POST", "id=b1",
+                                    accept="application/json")
+        self.assertEqual(status, 403)
+
+    def test_bglog_page_proxies_bridge_logs_and_escapes(self):
+        FakeBridge.routes["/bglog"] = br'{"ok": true, "id": "b1", "text": "line1\n<script>x</script>"}'
+        self.addCleanup(lambda: FakeBridge.routes.pop("/bglog", None))
+        status, data = request(self.viewer.port, "/bglog?s=session-id&id=b1")
+        text = data.decode("utf-8", "replace")
+        self.assertEqual(status, 200)
+        self.assertIn("line1", text)
+        self.assertIn("&lt;script&gt;x&lt;/script&gt;", text)
+        self.assertEqual(request(self.viewer.port, "/bglog?s=session-id&id=b1", cookie=False)[0], 403)
+
     def test_answer_is_forwarded_to_the_bridge_and_refused_when_readonly(self):
         status, _data = request(self.viewer.port, "/act/answer", "POST",
                                 "id=tc1&answers=%5B%5D", accept="application/json")

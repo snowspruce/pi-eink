@@ -795,6 +795,57 @@ describe("eink bridge", () => {
 		assert.deepEqual(await queued(), []);
 	});
 
+	it("exposes background tasks in /state and supports kill and logs", async () => {
+		const baseCmds = pi.getCommands;
+		pi.getCommands = () => [...baseCmds(),
+			{ name: "bg", description: "bg", source: "extension", sourceInfo: {} }];
+		const seen = [];
+		const off = pi.events.on("pi-background-tasks:request:v1", (req) => {
+			seen.push(req.operation);
+			let result = {};
+			if (req.operation === "status") {
+				result = { tasks: [
+					{ id: "b1", name: "构建", status: "running", command: "npm run build",
+						outputPath: ".pi/tasks/b1.output", startTime: 1000, endTime: 0,
+						exitCode: null, error: "", isAgent: false },
+					{ id: "b0", name: "完成", status: "completed", command: "echo ok",
+						outputPath: ".pi/tasks/b0.output", startTime: 1000, endTime: 61000,
+						exitCode: 0, error: "", isAgent: false },
+				] };
+			} else if (req.operation === "logs") {
+				result = { text: "hello log", taskId: req.payload.taskId };
+			} else if (req.operation === "kill") {
+				result = { task: { id: req.payload.taskId, name: "构建", status: "killed" }, message: "killed" };
+			}
+			pi.events.emit("pi-background-tasks:response:v1", {
+				schema_version: "pi-background-tasks.extension-response.v1",
+				request_id: req.request_id, operation: req.operation, ok: true, result,
+			});
+		});
+		try {
+			const st = await (await fetch(`http://127.0.0.1:${port}/state`, {
+				headers: { Cookie: `pieink=${TOKEN}` },
+			})).json();
+			assert.equal(st.bg.length, 2);
+			assert.equal(st.bg[0].id, "b1");
+			assert.equal(st.bg[0].name, "构建");
+			assert.equal(st.bg[0].status, "running");
+			const killed = await post("/act/bgkill", "id=b1");
+			assert.equal(killed.status, 200);
+			assert.match(killed.json.msg, /构建/);
+			const logRes = await fetch(`http://127.0.0.1:${port}/bglog?id=b1`, {
+				headers: { Cookie: `pieink=${TOKEN}` },
+			});
+			assert.equal(logRes.status, 200);
+			const logJson = await logRes.json();
+			assert.equal(logJson.text, "hello log");
+			assert.deepEqual(seen, ["status", "kill", "logs"]);
+		} finally {
+			off();
+			pi.getCommands = baseCmds;
+		}
+	});
+
 	it("exposes ask_user_question questionnaires on /state and posts the answer back", async () => {
 		const questions = [
 			{ question: "Which?", header: "Type", multiSelect: false,

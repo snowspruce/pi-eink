@@ -8,6 +8,17 @@ All notable changes to this project. The format follows
 
 ### Added
 
+- **手机端后台任务面板（pi-background-tasks）**：
+  - bridge 通过插件的事件 API（`pi-background-tasks:request:v1` / `response:v1`）查询
+    status/logs/kill；仅在检测到 `bg/jobs/tasks` 命令注册时才发请求（没装插件不付超时）；`/state`
+    增加 `bg`（id/name/status/command/outputPath/startTime/endTime/exitCode/error/isAgent）；
+    新增 `GET /bglog?id=` 与 `POST /act/bgkill`（仅 loopback，viewer 代理）。
+  - viewer：手机端 bg 面板（运行中在前：点阵标记 + 5s 档时长；最近终态在后；最多 6 条 + 「另 N 个」），
+    每条有「日志」链接（`/bglog` 渲染转义后的日志尾页）和运行中任务的「停止」按钮；只读网络隐藏停止
+    按钮；非手机不输出。动作 `bgkill` 加入 BRIDGE_ACTIONS（只读 403）。
+  - 测试：bridge 91 pass（+1：/state.bg、bgkill、/bglog），viewer 382 pass
+    （+4：bg 面板/转义/只读/水墨屏、bg 日志页转义、bgkill 转发+只读、/bglog 代理+转义+鉴权）。
+
 - **手机端显示 todos（rpiv-todo）**：viewer 从 session JSONL 读最新一条 `custom/rpiv-todo-state`
   快照（TaskDetails：tasks/nextId，last-write-wins，与 rpiv-todo replay 一致），渲染成手机端
   "todos" 卡片：标题 `●/○ Todos (done/total)`、`○/◐/✓` 行、进行中任务的 activeForm 括号、

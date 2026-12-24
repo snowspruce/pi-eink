@@ -376,7 +376,7 @@ export function gate(ip: string, action: string, path = "", localIp = "",
 	if (!ipAllowed(ip, localIp)) return tt(lang, "gate_ip");
 	// /state exposes the same model/context/idle the status action returns
 	if (!mayProxy(ip, trusted) && ((action !== "" && loopbackOnly(action))
-		|| path === "/state" || path === "/queue" || path === "/suggest")) {
+		|| path === "/state" || path === "/queue" || path === "/suggest" || path === "/bglog")) {
 		return tt(lang, "gate_loopback");
 	}
 	return null;
@@ -530,6 +530,10 @@ const TEXT: Record<string, [string, string]> = {
 		"pi has no answer event bus (ask-user-question missing or too old)"],
 	ask_unsupported: ["这个提问由宿主的原生对话框接管，手机端无法回答（请在电脑/RPC 宿主界面回答）",
 		"This questionnaire runs in the host's own dialogs; answer it in the host UI"],
+	bg_killed: ["已停止后台任务：%s", "Stopped background task: %s"],
+	bg_kill_fail: ["停止失败", "Kill failed"],
+	bg_logs_fail: ["读不到任务日志", "Could not read task log"],
+	bg_bad_id: ["缺少任务 id", "Missing task id"],
 };
 
 /** The slash commands this bridge can actually perform, in the order the page offers
@@ -679,6 +683,94 @@ export default function einkBridge(pi: ExtensionAPI) {
 			// an older pi without the event bus: questionnaire support stays dark
 		}
 	}
+
+	// pi-background-tasks exposes a request/response event API (status/logs/kill).
+	// Used by /state (live task list for the phone), /bglog and /act/bgkill. Only
+	// queried when its commands are registered, so a machine without the plugin pays
+	// no timeout on every poll.
+	type BgTask = {
+		id: string; name: string; status: string; command: string; outputPath: string;
+		startTime: number; endTime: number; exitCode: number | null; error: string; isAgent: boolean;
+	};
+	const bgPending = new Map<string, (resp: Record<string, unknown>) => void>();
+	if (bus && typeof bus.on === "function") {
+		try {
+			bus.on("pi-background-tasks:response:v1", (data: unknown) => {
+				const rec = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+				const rid = typeof rec.request_id === "string" ? rec.request_id : "";
+				const cb = rid ? bgPending.get(rid) : undefined;
+				if (cb) {
+					bgPending.delete(rid);
+					cb(rec);
+				}
+			});
+		} catch {
+			// no event bus: background-task panel stays dark
+		}
+	}
+	const bgPresent = (): boolean => {
+		try {
+			const cmds = typeof pi.getCommands === "function" ? pi.getCommands() : [];
+			return Array.isArray(cmds) && cmds.some((c) =>
+				c && ["bg", "jobs", "tasks", "bg-tasks"].includes(String((c as { name?: unknown }).name ?? "")));
+		} catch {
+			return false;
+		}
+	};
+	const bgRequest = (operation: string, payload: Record<string, unknown>, timeoutMs = 450): Promise<Record<string, unknown> | null> =>
+		new Promise((resolve) => {
+			if (!bus || typeof bus.emit !== "function" || !bgPresent()) {
+				resolve(null);
+				return;
+			}
+			const requestId = randomUUID();
+			const timer = setTimeout(() => {
+				bgPending.delete(requestId);
+				resolve(null);
+			}, timeoutMs);
+			bgPending.set(requestId, (resp) => {
+				clearTimeout(timer);
+				resolve(resp);
+			});
+			try {
+				bus.emit?.("pi-background-tasks:request:v1", {
+					schema_version: "pi-background-tasks.extension-request.v1",
+					request_id: requestId,
+					operation,
+					payload,
+				});
+			} catch {
+				clearTimeout(timer);
+				bgPending.delete(requestId);
+				resolve(null);
+			}
+		});
+	const bgTasks = async (): Promise<BgTask[]> => {
+		const resp = await bgRequest("status", {}, 450);
+		const result = resp && resp.ok === true && resp.result && typeof resp.result === "object"
+			? (resp.result as Record<string, unknown>) : null;
+		const raw = result && Array.isArray(result.tasks) ? result.tasks : [];
+		const out: BgTask[] = [];
+		for (const t of raw.slice(0, 24)) {
+			if (!t || typeof t !== "object") continue;
+			const rec = t as Record<string, unknown>;
+			const id = String(rec.id ?? "");
+			if (!id) continue;
+			out.push({
+				id,
+				name: String(rec.name ?? ""),
+				status: String(rec.status ?? ""),
+				command: String(rec.command ?? "").slice(0, 400),
+				outputPath: String(rec.outputPath ?? ""),
+				startTime: Number(rec.startTime) || 0,
+				endTime: Number(rec.endTime) || 0,
+				exitCode: typeof rec.exitCode === "number" ? rec.exitCode : null,
+				error: String(rec.error ?? "").slice(0, 300),
+				isAgent: rec.isAgent === true,
+			});
+		}
+		return out;
+	};
 
 	const send = async (action: Exclude<Action, "stop" | "status">, lang: Lang = "zh") => {
 		const text = PROMPTS[action];
@@ -915,6 +1007,25 @@ export default function einkBridge(pi: ExtensionAPI) {
 					// already gone
 				}
 				reply(res, action, tt(lang, action === "approve" ? "allowed" : "denied"), req);
+				return;
+			}
+			if (action === "bgkill") {
+				const id = (new URLSearchParams(body).get("id") ?? "").trim();
+				if (!id) {
+					reply(res, "bgkill", tt(lang, "bg_bad_id"), req, 400);
+					return;
+				}
+				const resp = await bgRequest("kill", { taskId: id }, 1200);
+				if (!resp || resp.ok !== true) {
+					const why = resp && typeof resp.error === "string" ? resp.error : tt(lang, "bg_kill_fail");
+					reply(res, "bgkill", why, req, 400);
+					return;
+				}
+				const result = resp.result && typeof resp.result === "object"
+					? (resp.result as Record<string, unknown>) : {};
+				const task = result.task && typeof result.task === "object"
+					? (result.task as Record<string, unknown>) : {};
+				reply(res, "bgkill", tt(lang, "bg_killed", String(task.name || task.id || id)), req);
 				return;
 			}
 			if (action === "answer") {
@@ -1410,31 +1521,45 @@ export default function einkBridge(pi: ExtensionAPI) {
 		}
 
 		if (path === "/state") {
-			const usage = ctx?.getContextUsage();
-			const ask = [...askOpen.values()]
-				.sort((a, b) => a.at - b.at)
-				.map((q) => ({ toolCallId: q.toolCallId, questions: q.questions, at: q.at }));
-			const body = JSON.stringify({
-				idle: ctx ? ctx.isIdle() : true,
-				ask,
-				// pending = pi's own queue (TUI typing, steers): not readable here
-				pending: ctx ? ctx.hasPendingMessages() : false,
-				// queued = the box's queue, which the page renders and edits
-				queued: queue.length,
-				// spawn = "/act/new" opens a window elsewhere instead of moving this
-				// process: a bridge without it must not be offered the button
-				spawn: true,
-				// image = this build understands the image/mime fields on /act/say; the
-				// viewer refuses to send an upload to an older bridge instead of letting
-				// it answer "没有输入内容"
-				image: true,
-				armed,
-				model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : null,
-				thinking: ctx?.thinkingLevel ?? null,
-				context: usage ? { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } : null,
-			});
-			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-			res.end(body);
+			const respond = (bg: BgTask[]) => {
+				const usage = ctx?.getContextUsage();
+				const ask = [...askOpen.values()]
+					.sort((a, b) => a.at - b.at)
+					.map((q) => ({ toolCallId: q.toolCallId, questions: q.questions, at: q.at }));
+				const body = JSON.stringify({
+					idle: ctx ? ctx.isIdle() : true,
+					ask,
+					bg,
+					// pending = pi's own queue (TUI typing, steers): not readable here
+					pending: ctx ? ctx.hasPendingMessages() : false,
+					// queued = the box's queue, which the page renders and edits
+					queued: queue.length,
+					// spawn = "/act/new" opens a window elsewhere instead of moving this
+					// process: a bridge without it must not be offered the button
+					spawn: true,
+					// image = this build understands the image/mime fields on /act/say; the
+					// viewer refuses to send an upload to an older bridge instead of letting
+					// it answer "没有输入内容"
+					image: true,
+					armed,
+					model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : null,
+					thinking: ctx?.thinkingLevel ?? null,
+					context: usage ? { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } : null,
+				});
+				res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+				res.end(body);
+			};
+			if (bgPresent()) {
+				void bgTasks().then((bg) => {
+					try {
+						respond(bg);
+					} catch {
+						// client went away while the status round-trip was pending
+					}
+				});
+			} else {
+				respond([]);
+			}
 			return;
 		}
 
@@ -1460,6 +1585,33 @@ export default function einkBridge(pi: ExtensionAPI) {
 			const body = JSON.stringify({ items: suggest(url.searchParams.get("q") ?? "", lang) });
 			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
 			res.end(body);
+			return;
+		}
+
+		if (req.method === "GET" && path === "/bglog") {
+			const id = (url.searchParams.get("id") ?? "").trim();
+			const rawMax = Number(url.searchParams.get("max") ?? 8000);
+			const maxBytes = Math.min(32000, Math.max(200, Number.isFinite(rawMax) ? Math.floor(rawMax) : 8000));
+			if (!id) {
+				res.writeHead(400, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+				res.end(JSON.stringify({ ok: false, msg: tt(lang, "bg_bad_id") }));
+				return;
+			}
+			void bgRequest("logs", { taskId: id, maxBytes, tail: true }, 1500).then((resp) => {
+				try {
+					if (!resp || resp.ok !== true || !resp.result || typeof resp.result !== "object") {
+						const msg = resp && typeof resp.error === "string" ? resp.error : tt(lang, "bg_logs_fail");
+						res.writeHead(404, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+						res.end(JSON.stringify({ ok: false, msg }));
+						return;
+					}
+					const text = String((resp.result as Record<string, unknown>).text ?? "");
+					res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+					res.end(JSON.stringify({ ok: true, id, text }));
+				} catch {
+					// client gone
+				}
+			});
 			return;
 		}
 

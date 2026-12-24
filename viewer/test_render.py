@@ -471,6 +471,41 @@ class RenderPage(unittest.TestCase):
         finally:
             shutil.rmtree(wdir.parents[4], ignore_errors=True)
 
+    def test_bg_panel_on_phone_with_kill_only_on_full_network(self):
+        state = {"idle": False, "bg": [
+            {"id": "b1", "name": "构建<1>", "status": "running",
+             "startTime": int(time.time() * 1000) - 12000, "endTime": 0, "error": ""},
+            {"id": "b0", "name": "完成项", "status": "completed",
+             "startTime": 1000, "endTime": 61000, "error": "boom<x>"},
+        ]}
+        with mock.patch.object(server, "agent_state", lambda _p: state):
+            _d, _f, _s, _f2, items, _b = server.render(self.path, 20, False, False,
+                                                       sid=SID, kind="phone")
+            html = dict(items)["bg"]
+            self.assertIn("1 \u8fd0\u884c\u4e2d / 2", html)
+            self.assertIn("构建&lt;1&gt;", html)
+            self.assertIn("wf-dots", html)
+            self.assertIn("/bglog?s=%s&amp;id=b1" % SID, html)
+            self.assertIn('/act/bgkill?s=%s' % SID, html)
+            self.assertIn('name="id" value="b1"', html)
+            self.assertIn("01:00", html)
+            self.assertIn("boom&lt;x&gt;", html)
+            _d, _f, _s, _f2, kindle_items, _b = server.render(self.path, 20, False, False, sid=SID)
+            self.assertFalse(any(k == "bg" for k, _h in kindle_items))
+        with mock.patch.object(server, "agent_state", lambda _p: state):
+            _d, _f, _s, _f2, ro_items, _b = server.render(self.path, 20, False, False,
+                                                          sid=SID, caps="readonly", kind="phone")
+            ro_html = dict(ro_items)["bg"]
+            self.assertIn("/bglog?", ro_html)
+            self.assertNotIn("/act/bgkill", ro_html)
+
+    def test_bg_logs_page_escapes_log_text(self):
+        page = server.bg_logs_page("<script>x</script>\nline2", "/?s=1", True, "phone", "zh")
+        self.assertIn("&lt;script&gt;x&lt;/script&gt;", page)
+        self.assertIn("line2", page)
+        self.assertIn('href="/?s=1"', page)
+        self.assertNotIn("<script>x", page)
+
     def test_background_task_notification_card_on_phone(self):
         path = write_session("--render-bg--", "s.jsonl", [
             {"type": "session", "id": SID, "cwd": "/tmp/demo"},

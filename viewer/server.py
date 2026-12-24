@@ -105,6 +105,12 @@ STRINGS = {
     "ask_need": ("\u6bcf\u9898\u81f3\u5c11\u9009\u4e00\u4e2a\u6216\u586b\u5199\u7b54\u6848", "Answer every question"),
     "bg_role": ("bg", "bg"),
     "note_role": ("note", "note"),
+    "bg_panel_head": ("\u540e\u53f0\u4efb\u52a1 \u00b7 %s \u8fd0\u884c\u4e2d / %s",
+                      "Background tasks \u00b7 %s running / %s"),
+    "bg_logs_btn": ("\u65e5\u5fd7", "Log"),
+    "bg_kill_btn": ("\u505c\u6b62", "Stop"),
+    "bg_logs_title": ("\u4efb\u52a1\u65e5\u5fd7", "Task log"),
+    "bg_logs_fail": ("\u8bfb\u4e0d\u5230\u4efb\u52a1\u65e5\u5fd7", "Could not read task log"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -1187,7 +1193,7 @@ READONLY_ACTIONS = {"stop", "status", "unlock", "readonly"}
 QUEUE_ACTIONS = {"qadd", "qdel", "qedit", "qmove", "qclear", "qrun"}
 BRIDGE_ACTIONS = {"say", "continue", "review", "execute", "approve", "deny", "enter",
                   "stop", "status", "new", "resume", "qadd", "qdel", "qedit", "qmove",
-                  "qclear", "qrun", "answer"}
+                  "qclear", "qrun", "answer", "bgkill"}
 
 
 def action_allowed(caps: str, action: str) -> bool:
@@ -2435,6 +2441,20 @@ hr { border-top: 1px solid #d1d1d6; }
 .bg-row { white-space: normal; word-break: break-word; }
 .bg-row.dim { color: #6c6c70; }
 .bg-row.err { color: #c62828; }
+/* background task panel (running + recent terminal tasks, log/kill actions) */
+.bglist { margin-top: 6px; font-size: 0.78em; color: #1c1c1e; }
+.bgphead { font-size: 0.85em; color: #6c6c70; margin-bottom: 4px; }
+.bgtask { padding: 6px 0; border-top: 1px solid #e5e5ea; }
+.bgline { line-height: 1.45; word-break: break-word; }
+.bgtask .dim { color: #6c6c70; }
+.bgtask.fail .bgline b, .bgtask.fail .bgerr { color: #c62828; }
+.bgerr { font-size: 0.9em; margin-top: 2px; word-break: break-word; }
+.bgacts { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bgacts form { margin: 0; }
+.bgsmall { display: inline-flex; align-items: center; justify-content: center; font: inherit;
+  font-size: 0.88em; min-height: 34px; padding: 2px 12px; margin: 0;
+  border: 1px solid #d1d1d6; border-radius: 8px; background: #fff; color: #1c1c1e;
+  text-decoration: none; }
 .sess { border-bottom: 1px solid #e5e5ea; padding: 12px 0; }
 .sess a { color: #1c1c1e; }
 .sess .btn { font-size: 0.85em; min-height: 36px; padding: 0 12px; }
@@ -2577,6 +2597,11 @@ hr { border-top-color: #38383a; }
 .bg-stat.kill { color: #ffd60a; }
 .bg-row.dim { color: #98989d; }
 .bg-row.err { color: #ff6b5e; }
+.bglist { color: #ececf0; }
+.bgphead, .bgtask .dim { color: #98989d; }
+.bgtask { border-top-color: #38383a; }
+.bgtask.fail .bgline b, .bgtask.fail .bgerr { color: #ff6b5e; }
+.bgsmall { background: #2c2c2e; color: #ececf0; border-color: #3a3a3c; }
 .spin::after { background-image: radial-gradient(#e8f0fe 0, #e8f0fe 1.3px, transparent 1.3px); }
 a { color: #4da3ff; }
 #home li { border-bottom-color: #38383a; }
@@ -3625,6 +3650,117 @@ def block_text(block: dict) -> tuple[str, str]:
     return t or "?", json.dumps(block, ensure_ascii=False)[:200]
 
 
+def bg_logs(port: int, task_id: str, max_bytes: int = 12000):
+    """Read the tail of a background task's output through the bridge (/bglog)."""
+    if port <= 0 or not task_id:
+        return None
+    try:
+        url = "http://127.0.0.1:%d/bglog?%s" % (  # noqa: S310 - loopback bridge url, built here
+            port, urlencode({"id": task_id, "max": max_bytes}))
+        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),
+                                                    "User-Agent": "viewer"})
+        with _bridge_opener().open(req, timeout=2.5) as resp:
+            data = json.loads(resp.read())
+    except Exception:
+        return None
+    if isinstance(data, dict) and data.get("ok") and isinstance(data.get("text"), str):
+        return data["text"]
+    return None
+
+
+def bg_logs_page(text: str, back_url: str = "/", dark: bool = False,
+                 kind: str = "other", lang: str = "") -> str:
+    fg, bg = auth_colors(dark, kind)
+    link = "#4da3ff" if dark else "#0066cc"
+    return ('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<meta name="theme-color" content="%s"><title>%s</title>'
+            '<style>body{margin:0;padding:14px;background:%s;color:%s;'
+            'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:%dpx}'
+            'pre{white-space:pre-wrap;word-break:break-word;margin:10px 0 0 0}'
+            'a{color:%s}</style></head><body>'
+            '<div><a href="%s">%s</a></div><pre>%s</pre></body></html>'
+            % (theme_color(dark, kind), esc(tr("bg_logs_title", lang)), bg, fg,
+               14 if kind == "phone" else 16, link, esc(back_url),
+               esc(tr("back", lang)), esc(text)))
+
+
+def bg_html(state, sid: str = "", caps: str = "full", lang: str = "") -> str:
+    """Phone background-task panel from bridge /state.bg (pi-background-tasks events).
+
+    Running tasks first with a dot-matrix mark + live elapsed (5 s bucket, same as
+    workflow cards, so polling stays on the same:true path), then recent terminal
+    tasks; 日志 links to /bglog, 停止 posts /act/bgkill (full networks only).
+    """
+    if caps not in ("full", "readonly") or not isinstance(state, dict):
+        return ""
+    raw = state.get("bg")
+    if not isinstance(raw, list) or not raw:
+        return ""
+    tasks = []
+    for t in raw:
+        if not isinstance(t, dict):
+            continue
+        ident = str(t.get("id") or "").strip()
+        if not ident:
+            continue
+        tasks.append({
+            "id": ident,
+            "name": str(t.get("name") or "").strip(),
+            "status": str(t.get("status") or ""),
+            "startTime": int(t.get("startTime") or 0),
+            "endTime": int(t.get("endTime") or 0),
+            "error": str(t.get("error") or "").strip(),
+        })
+    if not tasks:
+        return ""
+
+    def _sort_key(t):
+        active = t["status"] == "running"
+        ts = t["startTime"] if active else (t["endTime"] or t["startTime"])
+        return (0 if active else 1, -ts)
+
+    tasks.sort(key=_sort_key)
+    shown, hidden = tasks[:6], max(0, len(tasks) - 6)
+    active_n = sum(1 for t in tasks if t["status"] == "running")
+    now_ms = int(time.time() * 1000)
+    suffix = ("?s=" + quote(sid, safe="")) if sid else ""
+    rows_html = []
+    for t in shown:
+        active = t["status"] == "running"
+        if active:
+            mark = '<span class="wf-dots"></span>'
+            dur = max(0, now_ms - t["startTime"]) if t["startTime"] else 0
+            dur = (dur // _WF_TICK_MS) * _WF_TICK_MS
+            cls = "bgtask run"
+        else:
+            mark = {"completed": "\u2713", "failed": "\u2717", "killed": "\u25a0"}.get(t["status"], "?")
+            dur = max(0, t["endTime"] - t["startTime"]) if t["endTime"] and t["startTime"] else 0
+            cls = "bgtask " + ("done" if t["status"] == "completed"
+                               else "fail" if t["status"] == "failed" else "kill")
+        dur_txt = (" \u00b7 " + _wf_elapsed(dur)) if dur > 0 else ""
+        line = ('%s <b>%s</b> <span class="dim">(%s)</span><span class="dim">%s</span>'
+                % (mark, esc(t["name"] or t["id"]), esc(t["id"]), esc(dur_txt)))
+        err = ('<div class="bgerr">%s</div>' % esc(t["error"])) if t["error"] else ""
+        log_q = urlencode([("s", sid), ("id", t["id"])] if sid else [("id", t["id"])])
+        acts = ['<a class="bgsmall" href="/bglog?%s">%s</a>'
+                % (esc(log_q), esc(tr("bg_logs_btn", lang)))]
+        if active and caps == "full":
+            acts.append('<form method="POST" action="/act/bgkill%s">'
+                        '<input type="hidden" name="id" value="%s">'
+                        '<button class="bgsmall" type="submit">%s</button></form>'
+                        % (suffix, esc(t["id"]), esc(tr("bg_kill_btn", lang))))
+        rows_html.append('<div class="%s"><div class="bgline">%s</div>%s'
+                         '<div class="bgacts">%s</div></div>'
+                         % (cls, line, err, "".join(acts)))
+    if hidden > 0:
+        rows_html.append('<div class="bgtask"><div class="bgline dim">\u2026 \u53e6 %d \u4e2a</div></div>'
+                         % hidden)
+    head = tr("bg_panel_head", lang, active_n, len(tasks))
+    return ('<div class="msg workflow bgpanel"><span class="role tool">%s</span>'
+            '<div class="bglist"><div class="bgphead">%s</div>%s</div></div>'
+            % (esc(tr("bg_role", lang)), esc(head), "".join(rows_html)))
+
+
 def custom_message_html(row: dict, lang: str = "") -> str:
     """A visible extension message (session entry type custom_message, display:true).
 
@@ -4406,6 +4542,10 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
     wf = workflow_html(sid, lang, rich=(kind == "phone")) if caps == "full" else ""
     if wf:
         out.append(("workflow", wf))
+    if kind == "phone":
+        bgp = bg_html(state, sid, caps, lang)
+        if bgp:
+            out.append(("bg", bgp))
     if pend:
         # end of the list: the page auto-scrolls to the bottom
         out.append(("pending", pend))
@@ -5613,6 +5753,19 @@ class Handler(BaseHTTPRequestHandler):
                 seen.add(key)
                 append_bounded(DIAG_LOG, line)
             self._send(b"ok", "text/plain; charset=utf-8", extra=extra)
+            return
+
+        if u.path == "/bglog":
+            tid = (q.get("id") or [""])[0]
+            back = "/" + (("?s=" + quote(sid, safe="")) if sid else "")
+            text = bg_logs(port, tid) if tid else None
+            if text is None:
+                self._send(bg_logs_page(tr("bg_logs_fail", lang), back, self._dark(),
+                                        kind, lang).encode("utf-8"),
+                           "text/html; charset=utf-8", 404, extra=extra)
+                return
+            self._send(bg_logs_page(text, back, self._dark(), kind, lang).encode("utf-8"),
+                       "text/html; charset=utf-8", extra=extra)
             return
 
         if u.path == "/img":
