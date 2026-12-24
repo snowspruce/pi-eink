@@ -8,41 +8,147 @@ extension Notification.Name {
 #if os(macOS)
 import AppKit
 
-/// macOS 菜单栏命令：移除「新建窗口」，新增 Pi 菜单。
+/// macOS menu bar commands: full File / Edit (system) / View / Session / Window / Help
+/// coverage. Shortcuts come from `MacMenuSpec` (asserted against the live `NSMenu` by
+/// the runtime probe), and session/window actions are routed through focused scene
+/// values so a command only ever targets the key window. `⌘,` is intentionally left to
+/// the `Settings` scene (no custom binding, no duplicate).
 struct MacCommands: Commands {
     let app: AppModel
     let settings: AppSettings
+    @FocusedValue(\.macWindowCommands) private var windowCommands
+    @FocusedValue(\.macSessionCommands) private var sessionCommands
+    @Environment(\.openWindow) private var openWindow
+
+    private func t(_ key: String) -> String {
+        MacStrings.string(key, language: settings.effectiveLanguage)
+    }
 
     var body: some Commands {
-        CommandGroup(replacing: .newItem) {}
-
-        CommandMenu("Pi") {
-            Button(settings.t("home.refresh")) {
-                NotificationCenter.default.post(name: .piRefreshProjects, object: nil)
+        CommandGroup(replacing: .newItem) {
+            Button(t("mac.menu.newSession")) {
+                windowCommands?.newSession()
             }
-            .keyboardShortcut("r", modifiers: .command)
+            .keyboardShortcut(MacMenuSpec.newSession.keyEquivalent, modifiers: MacMenuSpec.newSession.modifiers)
+            .disabled(windowCommands == nil || !app.canWrite)
 
-            Button(settings.t("mac.openWeb")) {
-                NSWorkspace.shared.open(app.serverURL)
+            Button(t("mac.menu.newWindow")) {
+                openWindow(id: MacWindowID.main)
             }
-            .disabled(!app.isPaired)
+            .keyboardShortcut(MacMenuSpec.newWindow.keyEquivalent, modifiers: MacMenuSpec.newWindow.modifiers)
 
             Divider()
 
-            SettingsLink {
-                Text("\(settings.t("home.settings"))…")
+            Button(t("mac.menu.openWeb")) {
+                NSWorkspace.shared.open(app.serverURL)
             }
-            .keyboardShortcut(",", modifiers: .command)
+            .keyboardShortcut(MacMenuSpec.openWeb.keyEquivalent, modifiers: MacMenuSpec.openWeb.modifiers)
+            .disabled(!app.isPaired)
+        }
+
+        CommandGroup(after: .toolbar) {
+            Button(t("mac.menu.toggleSidebar")) {
+                if let toggle = windowCommands?.toggleSidebar {
+                    toggle()
+                } else {
+                    MacSidebarToggler.toggle()
+                }
+            }
+            .keyboardShortcut(MacMenuSpec.toggleSidebar.keyEquivalent, modifiers: MacMenuSpec.toggleSidebar.modifiers)
+
+            Divider()
+
+            Button(t("mac.menu.refresh")) {
+                if let refresh = windowCommands?.refresh {
+                    refresh()
+                }
+                if let refresh = sessionCommands?.refresh {
+                    refresh()
+                }
+                if windowCommands == nil && sessionCommands == nil {
+                    NotificationCenter.default.post(name: .piRefreshProjects, object: nil)
+                }
+            }
+            .keyboardShortcut(MacMenuSpec.refresh.keyEquivalent, modifiers: MacMenuSpec.refresh.modifiers)
+
+            Button(t("mac.menu.focusSearch")) {
+                windowCommands?.focusSearch()
+            }
+            .keyboardShortcut(MacMenuSpec.focusSearch.keyEquivalent, modifiers: MacMenuSpec.focusSearch.modifiers)
+            .disabled(windowCommands == nil)
+        }
+
+        CommandMenu(t("mac.menu.session")) {
+            Button(t("mac.menu.stop")) {
+                sessionCommands?.stop()
+            }
+            .keyboardShortcut(MacMenuSpec.stop.keyEquivalent, modifiers: MacMenuSpec.stop.modifiers)
+            .disabled(sessionCommands?.canStop != true)
+
+            Button(t("mac.menu.continue")) {
+                sessionCommands?.continueSession()
+            }
+            .disabled(sessionCommands?.canContinue != true)
+
+            Divider()
+
+            Button(t("mac.menu.queue")) {
+                sessionCommands?.toggleQueue()
+            }
+            .disabled(sessionCommands == nil)
+
+            Button(t("mac.menu.copyLink")) {
+                if let copy = sessionCommands?.copyLink {
+                    copy()
+                } else {
+                    windowCommands?.copyLink()
+                }
+            }
+            .keyboardShortcut(MacMenuSpec.copyLink.keyEquivalent, modifiers: MacMenuSpec.copyLink.modifiers)
+            .disabled(!(sessionCommands != nil || windowCommands?.hasSession == true))
+
+            Button(t("mac.menu.openInNewWindow")) {
+                if let open = sessionCommands?.openInNewWindow {
+                    open()
+                } else {
+                    windowCommands?.openInNewWindow()
+                }
+            }
+            .keyboardShortcut(MacMenuSpec.openInNewWindow.keyEquivalent, modifiers: MacMenuSpec.openInNewWindow.modifiers)
+            .disabled(!(sessionCommands != nil || windowCommands?.hasSession == true))
+
+            Divider()
+
+            ForEach(0..<MacMenuSpec.jumpCount, id: \.self) { index in
+                Button(String(format: t("mac.menu.sessionN"), index + 1)) {
+                    windowCommands?.jump(index)
+                }
+                .keyboardShortcut(MacMenuSpec.jump(index).keyEquivalent, modifiers: MacMenuSpec.jump(index).modifiers)
+                .disabled(windowCommands == nil || (windowCommands?.jumpCount ?? 0) <= index)
+            }
+        }
+
+        CommandGroup(replacing: .help) {
+            Button(t("mac.menu.helpOpenWeb")) {
+                NSWorkspace.shared.open(app.serverURL)
+            }
+            .disabled(!app.isPaired)
         }
     }
 }
 
-/// 菜单栏常驻面板内容。
+/// Menu bar extra: pairing status, recent sessions (open in their own window), main
+/// window / refresh / settings / quit.
 struct MacMenuBarContent: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @ObservedObject private var recent = MacRecentSessionsStore.shared
+
+    private func t(_ key: String) -> String {
+        MacStrings.string(key, language: settings.effectiveLanguage)
+    }
 
     var body: some View {
         Text(app.isPaired ? settings.t("mac.paired") : settings.t("mac.unpaired"))
@@ -53,8 +159,22 @@ struct MacMenuBarContent: View {
 
         Divider()
 
+        Text(t("mac.recent.title"))
+        if recent.items.isEmpty {
+            Text(t("mac.recent.empty"))
+        } else {
+            ForEach(recent.items, id: \.id) { item in
+                Button(sessionLabel(item)) {
+                    openWindow(id: MacWindowID.session, value: item.id)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            }
+        }
+
+        Divider()
+
         Button(settings.t("mac.openWindow")) {
-            openWindow(id: "main")
+            openWindow(id: MacWindowID.main)
             NSApp.activate(ignoringOtherApps: true)
             if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
                 window.makeKeyAndOrderFront(nil)
@@ -75,6 +195,11 @@ struct MacMenuBarContent: View {
         Button(settings.t("mac.quit")) {
             NSApp.terminate(nil)
         }
+    }
+
+    private func sessionLabel(_ item: MacRecentSession) -> String {
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? settings.t("project.untitled") : title
     }
 }
 #endif

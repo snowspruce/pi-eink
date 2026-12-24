@@ -19,6 +19,9 @@ struct HomeView: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        MacHomeView(api: app.api)
+        #else
         NavigationStack(path: $path) {
             content
                 .navigationTitle(settings.t("home.title"))
@@ -87,6 +90,7 @@ struct HomeView: View {
                     await vm.load(query: trimmed)
                 }
         }
+        #endif
     }
 
     /// Deep links set `pendingSessionId` on AppModel. When Home becomes visible (after

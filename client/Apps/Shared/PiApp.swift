@@ -31,10 +31,26 @@ struct PiApp: App {
                 }
         }
         #if os(macOS)
-        .defaultSize(width: 620, height: 780)
+        .defaultSize(width: 980, height: 780)
         .commands {
             MacCommands(app: app, settings: settings)
         }
+        #endif
+
+        #if os(macOS)
+        /// One window per session (`openWindow(id: "session", value: <id>)`); the system
+        /// restores the open session windows on relaunch via value-based scene restoration.
+        WindowGroup(id: MacWindowID.session, for: String.self) { $sessionId in
+            RootView(sessionWindowId: sessionId)
+                .environmentObject(app)
+                .environmentObject(settings)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active || phase == .background {
+                        app.scheduleBackgroundRefresh()
+                    }
+                }
+        }
+        .defaultSize(width: 760, height: 840)
         #endif
 
         #if os(macOS)
@@ -54,6 +70,9 @@ struct PiApp: App {
 }
 
 struct RootView: View {
+    /// macOS: non-nil when hosted in a value-based session window.
+    var sessionWindowId: String? = nil
+
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.dynamicTypeSize) private var systemDynamicTypeSize
@@ -84,8 +103,17 @@ struct RootView: View {
         ReduceMotionBridge {
             Group {
                 if app.isPaired {
+                    #if os(macOS)
+                    if let sessionWindowId, !sessionWindowId.isEmpty {
+                        MacSessionWindowView(sessionId: sessionWindowId)
+                    } else {
+                        HomeView(api: app.api)
+                            .id(app.sessionGeneration)
+                    }
+                    #else
                     HomeView(api: app.api)
                         .id(app.sessionGeneration)
+                    #endif
                 } else {
                     PairView()
                 }
@@ -106,6 +134,13 @@ struct RootView: View {
                 await app.refreshMe()
             }
         }
+        .task {
+            #if DEBUG
+            #if os(macOS)
+            MacProbe.scheduleIfRequested()
+            #endif
+            #endif
+        }
     }
 
     @ViewBuilder
@@ -122,7 +157,6 @@ struct RootView: View {
         return nil
         #endif
     }
-
     private var minWindowHeight: CGFloat? {
         #if os(macOS)
         return 520

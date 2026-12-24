@@ -103,5 +103,9 @@ step "G6: real pi process + real eink-bridge extension end-to-end"
 run_logged g6_real_bridge python3 scripts/gates/g6_real_bridge.py
 grep -E "G6 OK" "$LOGDIR/g6_real_bridge.log"
 
+step "G7: macOS desktop shell (logic harness + live menu/split-view/focus probe)"
+run_logged g7_macos_desktop python3 scripts/gates/g7_macos_desktop.py
+grep -E "G7 OK" "$LOGDIR/g7_macos_desktop.log"
+
 step "ALL GATES GREEN"
 echo "logs: $LOGDIR"

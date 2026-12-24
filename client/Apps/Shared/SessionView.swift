@@ -11,6 +11,9 @@ struct SessionView: View {
     @Environment(\.appScale) private var scale
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
@@ -82,6 +85,34 @@ struct SessionView: View {
             }
             .toastOverlay($vm.toast)
             .overlay(alignment: .topLeading) { debugLinkProbeOverlay }
+            .macSessionFocusedCommands(macSessionActions)
+    }
+
+    /// macOS: session-scoped menu commands (∂. stop / continue / queue / copy link /
+    /// open in new window). Routed via focused scene values so the Session menu only
+    /// drives the key window's session.
+    private var macSessionActions: MacSessionCommandActions {
+        #if os(macOS)
+        let live = vm.sessionInfo.live
+        let busy = vm.busyAction != nil
+        return MacSessionCommandActions(
+            sessionId: sessionId,
+            canStop: live && !app.isReadOnly && !busy,
+            canContinue: live && !app.isReadOnly && !busy,
+            stop: { Task { await vm.performAction("stop") } },
+            continueSession: { Task { await vm.performAction("continue") } },
+            toggleQueue: { showQueue = true },
+            copyLink: {
+                if let url = shareURL {
+                    PlatformPasteboard.copy(url.absoluteString)
+                }
+            },
+            openInNewWindow: { openWindow(id: MacWindowID.session, value: sessionId) },
+            refresh: { Task { await vm.refreshSnapshot(silent: true) } }
+        )
+        #else
+        return MacSessionCommandActions()
+        #endif
     }
 
     @ViewBuilder
@@ -152,6 +183,16 @@ struct SessionView: View {
                 .accessibilityLabel(queueAccessibilityLabel)
                 .accessibilityHint(settings.t("a11y.session.queue.hint"))
                 .accessibilityIdentifier("session.queue")
+
+                #if os(macOS)
+                Button {
+                    openWindow(id: MacWindowID.session, value: sessionId)
+                } label: {
+                    Image(systemName: "macwindow.badge.plus")
+                }
+                .accessibilityLabel(settings.mt("mac.menu.openInNewWindow"))
+                .accessibilityIdentifier("session.openWindow")
+                #endif
 
                 if let shareURL {
                     ShareLink(item: shareURL) {
