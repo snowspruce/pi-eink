@@ -46,34 +46,34 @@ struct ApprovalCardView: View {
                 .background(Color.piCodeBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            HStack(spacing: 10) {
-                Button {
-                    PlatformHaptics.play(.medium, tag: "approval.approve")
-                    onApprove()
-                } label: {
-                    Label(settings.t("approval.approve"), systemImage: "checkmark.circle.fill")
-                        .font(piFont(14, weight: .semibold, scale: scale))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .disabled(isBusy || app.isReadOnly)
-                .accessibilityLabel(settings.t("approval.approve"))
-                .accessibilityIdentifier("approval.approve")
-
+            HStack(spacing: DSSpacing.md) {
+                Spacer(minLength: 0)
                 Button {
                     PlatformHaptics.play(.warning, tag: "approval.deny")
                     onDeny()
                 } label: {
-                    Label(settings.t("approval.deny"), systemImage: "xmark.circle.fill")
-                        .font(piFont(14, weight: .semibold, scale: scale))
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Label(settings.t("approval.deny"), systemImage: "xmark")
                 }
-                .buttonStyle(.bordered)
-                .tint(.red)
+                .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .compact))
                 .disabled(isBusy || app.isReadOnly)
                 .accessibilityLabel(settings.t("approval.deny"))
                 .accessibilityIdentifier("approval.deny")
+
+                Button {
+                    PlatformHaptics.play(.medium, tag: "approval.approve")
+                    onApprove()
+                } label: {
+                    Label(settings.t("approval.approve"), systemImage: "checkmark")
+                }
+                .buttonStyle(DSFilledButtonStyle(
+                    tint: .piSuccess,
+                    onTint: .piOnSuccess,
+                    scale: scale,
+                    size: .compact
+                ))
+                .disabled(isBusy || app.isReadOnly)
+                .accessibilityLabel(settings.t("approval.approve"))
+                .accessibilityIdentifier("approval.approve")
             }
         }
         .padding(DSSpacing.lg)
@@ -154,37 +154,39 @@ struct AskCardView: View {
                     .accessibilityIdentifier("ask.validation")
             }
 
-            HStack(spacing: 10) {
-                Button {
-                    attemptSubmit()
-                } label: {
-                    HStack(spacing: 6) {
-                        if isSubmitting {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text(isSubmitting ? settings.t("ask.submitting") : settings.t("ask.submit"))
-                            .font(piFont(14, weight: .semibold, scale: scale))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(isBusy || app.isReadOnly)
-                .accessibilityLabel(settings.t("ask.submit"))
-                .accessibilityIdentifier("ask.submit")
-
+            HStack(spacing: DSSpacing.md) {
+                Spacer(minLength: 0)
                 Button {
                     PlatformHaptics.play(.light, tag: "ask.cancel")
                     onCancel()
                 } label: {
                     Text(settings.t("ask.cancel"))
-                        .font(piFont(14, scale: scale))
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DSQuietButtonStyle(tint: .piTextSecondary, scale: scale, size: .compact))
                 .disabled(isBusy || app.isReadOnly)
                 .accessibilityLabel(settings.t("ask.cancel"))
                 .accessibilityIdentifier("ask.cancel")
+
+                Button {
+                    attemptSubmit()
+                } label: {
+                    HStack(spacing: 5) {
+                        if isSubmitting {
+                            ProgressView()
+                                .controlSize(.mini)
+                        }
+                        Text(isSubmitting ? settings.t("ask.submitting") : settings.t("ask.submit"))
+                    }
+                }
+                .buttonStyle(DSFilledButtonStyle(
+                    tint: .piAccent,
+                    onTint: .piOnAccent,
+                    scale: scale,
+                    size: .compact
+                ))
+                .disabled(isBusy || app.isReadOnly)
+                .accessibilityLabel(settings.t("ask.submit"))
+                .accessibilityIdentifier("ask.submit")
             }
         }
         .padding(DSSpacing.lg)
@@ -1442,13 +1444,8 @@ struct BackgroundCardView: View {
                         onLog(task.id)
                     } label: {
                         Text(settings.t("cards.bg.log"))
-                            .font(.caption.weight(.medium))
-                            .frame(minHeight: 44)
-                            .padding(.horizontal, 4)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .inline))
                     .accessibilityLabel(settings.t("cards.bg.log"))
                     .accessibilityHint(settings.t("a11y.cards.bg.log.hint"))
                     .accessibilityIdentifier("bg.log.\(task.id)")
@@ -1459,11 +1456,9 @@ struct BackgroundCardView: View {
                         onKill(task.id)
                     } label: {
                         Image(systemName: "xmark.octagon")
-                            .foregroundStyle(Color.piDanger)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                            .font(.system(size: 14 * scale, weight: .medium))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .inline))
                     .disabled(isBusy || app.isReadOnly)
                     .accessibilityLabel(settings.t("cards.kill"))
                     .accessibilityHint(settings.t("a11y.cards.kill.hint"))

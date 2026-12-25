@@ -679,6 +679,13 @@ final class NativeE2ETests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(ratio, 4.5, "contrast \(token).\(scheme) = \(label)")
             }
         }
+        for token in ["accent", "success", "warning", "danger"] {
+            for scheme in ["light", "dark"] {
+                let label = descendant(app, "a11y.button.\(token).\(scheme)").label
+                let ratio = Double(label) ?? 0
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "button contrast \(token).\(scheme) = \(label)")
+            }
+        }
 
         // VoiceOver labels and 44pt minimum touch targets on primary controls.
         let send = waitForElement(app, "composer.send", timeout: 10)

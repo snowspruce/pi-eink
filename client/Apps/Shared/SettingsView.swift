@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appScale) private var scale
 
     @State private var showLogoutConfirm = false
     @State private var cacheMessage: String?
@@ -267,11 +268,8 @@ struct SettingsView: View {
                             }
                             Text(settings.t("settings.devices.capsToggle"))
                         }
-                        .font(.caption)
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 6)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .inline))
                     .disabled(busyDeviceId != nil || isLoadingDevices || app.isReadOnly)
                     .accessibilityLabel(settings.t("settings.devices.capsToggle"))
                     .accessibilityIdentifier("settings.device.caps.\(device.id)")
@@ -285,11 +283,8 @@ struct SettingsView: View {
                         showRevokeConfirm = true
                     } label: {
                         Label(settings.t("settings.devices.revoke"), systemImage: "trash")
-                            .font(.caption)
-                            .frame(minHeight: 44)
-                            .padding(.horizontal, 6)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .inline))
                     .disabled(busyDeviceId != nil || isLoadingDevices || app.isReadOnly)
                     .accessibilityLabel(settings.t("settings.devices.revoke"))
                     .accessibilityIdentifier("settings.device.revoke.\(device.id)")

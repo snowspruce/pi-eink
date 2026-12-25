@@ -285,14 +285,9 @@ struct SessionView: View {
                             .controlSize(.small)
                     }
                     Text(vm.isResuming ? settings.t("session.resume.resuming") : settings.t("session.resume"))
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
                 }
-                .frame(minHeight: 44)
-                .padding(.horizontal, 8)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(DSSecondaryButtonStyle(scale: scale, size: .compact))
             .disabled(vm.isResuming)
             .accessibilityLabel(settings.t("session.resume"))
             .accessibilityHint(settings.t("session.resume.hint"))

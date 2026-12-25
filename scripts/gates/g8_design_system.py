@@ -121,6 +121,32 @@ def main():
             stroke_bad.append(r)
     check("no ad-hoc border strokes outside macOS drop highlight", not stroke_bad, str(stroke_bad))
 
+    button_styles = (DS / "Styles/ButtonStyles.swift").read_text(encoding="utf-8")
+    for style in ("DSFilledButtonStyle", "DSSecondaryButtonStyle", "DSQuietButtonStyle"):
+        check("%s defined" % style, re.search(r"struct\s+%s\b" % style, button_styles) is not None)
+    bottom_examples = [
+        ("CardsView.swift", "DSFilledButtonStyle"),
+        ("QueueSheet.swift", "DSFilledButtonStyle"),
+        ("PairView.swift", "DSFilledButtonStyle"),
+        ("CardsView.swift", "DSQuietButtonStyle"),
+        ("SessionView.swift", "DSActionButton"),
+    ]
+    for consumer, symbol in bottom_examples:
+        check("%s used by %s" % (symbol, consumer),
+              symbol in (SHARED / consumer).read_text(encoding="utf-8"))
+    system_buttons = []
+    for path in files:
+        r = rel(path)
+        if r.startswith("DesignSystem/"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"\.buttonStyle\(\.(?:bordered|borderedProminent)\b", text):
+            system_buttons.append(r)
+    check("no system bordered/borderedProminent buttons in feature views", not system_buttons, str(system_buttons))
+    pi_app = (SHARED / "PiApp.swift").read_text(encoding="utf-8")
+    check("RootView does not override button foreground globally",
+          ".tint(Color.piAccent)\n        .foregroundStyle(Color.piTextPrimary)" not in pi_app)
+
     if FAILURES:
         print("G8 FAILED: %d checks failed" % len(FAILURES))
         return 1

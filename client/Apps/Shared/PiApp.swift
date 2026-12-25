@@ -125,7 +125,6 @@ struct RootView: View {
         .dynamicTypeSize(boundedDynamicType)
         .environment(\.appScale, effectiveScale)
         .tint(Color.piAccent)
-        .foregroundStyle(Color.piTextPrimary)
         .onOpenURL { url in
             app.handleIncomingURL(url)
         }
@@ -256,6 +255,24 @@ private struct A11yProbeOverlay: View {
                         "a11y.font.code",
                         String(format: "%.2f", Double(PiFontMetrics.fontSize(base: 12.5, scale: appScale, design: .monospaced)))
                     )
+                    ForEach(Array(PiPalette.buttonPairs.enumerated()), id: \.offset) { item in
+                        probe(
+                            "a11y.button.\(item.element.name).light",
+                            String(format: "%.2f", PiContrast.buttonRatio(
+                                background: item.element.background,
+                                foreground: item.element.foreground,
+                                dark: false
+                            ))
+                        )
+                        probe(
+                            "a11y.button.\(item.element.name).dark",
+                            String(format: "%.2f", PiContrast.buttonRatio(
+                                background: item.element.background,
+                                foreground: item.element.foreground,
+                                dark: true
+                            ))
+                        )
+                    }
                     ForEach(Array(PiPalette.contrastTokens.enumerated()), id: \.offset) { item in
                         probe(
                             "a11y.contrast.\(item.element.name).light",

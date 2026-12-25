@@ -134,11 +134,15 @@ struct PairView: View {
                         .controlSize(.small)
                 }
                 Text(isSubmitting ? settings.t("pair.submitting") : settings.t("pair.submit"))
-                    .font(piFont(16, weight: .semibold, scale: scale))
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(DSFilledButtonStyle(
+            tint: .piAccent,
+            onTint: .piOnAccent,
+            scale: scale,
+            size: .regular,
+            fillsWidth: true
+        ))
         .disabled(isSubmitting || server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .accessibilityLabel(settings.t("pair.submit"))
     }

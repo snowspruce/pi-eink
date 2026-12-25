@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Web-mobile style chat header: circular avatar + role name on one line, content on
-/// the next. The user avatar uses the accent fill; the agent avatar is neutral and
-/// turns tinted while running (with the 4×3 dot matrix beside the name).
+/// Web-mobile style chat header: a compact role pill with avatar icon + name on one
+/// line, content on the next. User uses the accent fill with contrast-audited onAccent;
+/// agent uses a neutral elevated pill and turns accent-tinted while running (with the
+/// 4×3 dot matrix beside the pill).
 enum DSChatRole {
     case user
     case agent
@@ -19,43 +20,51 @@ struct DSChatRoleHeader: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        HStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .fill(avatarBackground)
-                    .frame(width: 20 * scale, height: 20 * scale)
+        HStack(spacing: DSSpacing.sm) {
+            HStack(spacing: 5) {
                 Image(systemName: role == .user ? "person.fill" : "sparkle")
-                    .font(.system(size: 9 * scale, weight: .semibold))
-                    .foregroundStyle(avatarForeground)
+                    .font(.system(size: 10 * scale, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                Text(name)
+                    .font(piFont(12, weight: .semibold, scale: scale))
+                    .foregroundStyle(textColor)
+                    .accessibilityIdentifier(nameIdentifier ?? "")
             }
-            .accessibilityHidden(true)
-            Text(name)
-                .font(piFont(12, weight: .semibold, scale: scale))
-                .foregroundStyle(role == .user ? Color.piTextPrimary : Color.piTextSecondary)
-                .accessibilityIdentifier(nameIdentifier ?? "")
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(pillBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             if role == .agent && running {
                 AgentRunningDots(identifier: dotsIdentifier, scale: scale)
             }
             Spacer(minLength: 0)
         }
-        .frame(minHeight: 20 * scale, alignment: .leading)
     }
 
-    private var avatarBackground: Color {
+    private var pillBackground: Color {
         switch role {
         case .user:
             return Color.piAccent
         case .agent:
-            return running ? Color.piAccent.opacity(0.16) : Color.piSurface
+            return running ? Color.piAccent.opacity(0.16) : Color.piElevated
         }
     }
 
-    private var avatarForeground: Color {
+    private var iconColor: Color {
         switch role {
         case .user:
             return Color.piOnAccent
         case .agent:
-            return running ? Color.piAccent : Color.piTextSecondary
+            return Color.piAccent
+        }
+    }
+
+    private var textColor: Color {
+        switch role {
+        case .user:
+            return Color.piOnAccent
+        case .agent:
+            return running ? Color.piTextPrimary : Color.piTextSecondary
         }
     }
 }

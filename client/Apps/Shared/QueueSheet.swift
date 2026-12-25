@@ -97,10 +97,8 @@ struct QueueSheet: View {
                     Task { await vm.moveQueueItem(index: item.i, delta: -1) }
                 } label: {
                     Image(systemName: "arrow.up")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSQuietButtonStyle(tint: .piTextSecondary, scale: scale, size: .inline))
                 .disabled(listIndex == 0 || vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.moveUp"))
 
@@ -108,10 +106,8 @@ struct QueueSheet: View {
                     Task { await vm.moveQueueItem(index: item.i, delta: 1) }
                 } label: {
                     Image(systemName: "arrow.down")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSQuietButtonStyle(tint: .piTextSecondary, scale: scale, size: .inline))
                 .disabled(listIndex >= vm.queue.count - 1 || vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.moveDown"))
 
@@ -121,11 +117,8 @@ struct QueueSheet: View {
                     openEdit(item)
                 } label: {
                     Label(settings.t("queue.edit"), systemImage: "pencil")
-                        .font(.caption)
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 6)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .inline))
                 .disabled(vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.edit"))
                 .accessibilityIdentifier("queue.edit.\(item.i)")
@@ -134,11 +127,8 @@ struct QueueSheet: View {
                     Task { await vm.deleteQueueItem(index: item.i) }
                 } label: {
                     Label(settings.t("queue.delete"), systemImage: "trash")
-                        .font(.caption)
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 6)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .inline))
                 .disabled(vm.busyAction != nil || app.isReadOnly)
                 .accessibilityLabel(settings.t("queue.delete"))
             }
@@ -163,8 +153,7 @@ struct QueueSheet: View {
                     Button(settings.t("queue.edit.cancel")) {
                         cancelEdit()
                     }
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: 44)
+                    .buttonStyle(DSSecondaryButtonStyle(scale: scale, size: .compact))
                     .disabled(isSavingEdit)
                     .accessibilityLabel(settings.t("queue.edit.cancel"))
                     .accessibilityIdentifier("queue.edit.cancel")
@@ -181,9 +170,13 @@ struct QueueSheet: View {
                             }
                             Text(settings.t("queue.edit.save"))
                         }
-                        .frame(minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(DSFilledButtonStyle(
+                        tint: .piAccent,
+                        onTint: .piOnAccent,
+                        scale: scale,
+                        size: .compact
+                    ))
                     .disabled(
                         isSavingEdit
                             || vm.busyAction != nil || app.isReadOnly
@@ -244,11 +237,13 @@ struct QueueSheet: View {
                     }
                 } label: {
                     Text(settings.t("queue.add"))
-                        .font(piFont(14, weight: .semibold, scale: scale))
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 10)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(DSFilledButtonStyle(
+                    tint: .piAccent,
+                    onTint: .piOnAccent,
+                    scale: scale,
+                    size: .compact
+                ))
                 .disabled(
                     newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || vm.busyAction != nil || app.isReadOnly
@@ -260,9 +255,14 @@ struct QueueSheet: View {
                     Task { await vm.runQueue() }
                 } label: {
                     Label(settings.t("queue.run"), systemImage: "play.fill")
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(DSFilledButtonStyle(
+                    tint: .piAccent,
+                    onTint: .piOnAccent,
+                    scale: scale,
+                    size: .compact,
+                    fillsWidth: true
+                ))
                 .disabled(vm.queue.isEmpty || vm.busyAction != nil || app.isReadOnly || !vm.sessionInfo.live)
                 .accessibilityLabel(settings.t("queue.run"))
 
@@ -270,9 +270,13 @@ struct QueueSheet: View {
                     Task { await vm.clearQueue() }
                 } label: {
                     Label(settings.t("queue.clear"), systemImage: "trash")
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DSSecondaryButtonStyle(
+                    scale: scale,
+                    size: .compact,
+                    fillsWidth: true,
+                    foreground: .piDanger
+                ))
                 .disabled(vm.queue.isEmpty || vm.busyAction != nil || app.isReadOnly || !vm.sessionInfo.live)
                 .accessibilityLabel(settings.t("queue.clear"))
             }

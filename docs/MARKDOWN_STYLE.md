@@ -21,8 +21,8 @@ third-party dependency to the app target.
   dark body **`#1c1c1e` (deep charcoal, never pure black)**, surface `#2c2c2e`,
   elevated/code `#242426`, inline code `#2c2c2e`, separator `#38383a`, secondary `#98989d`,
   primary `#ececf0`, accent `#4da3ff`.
-- **Typography**: body 15pt with line-spacing = 0.25× body; block gap 0.67× body; heading
-  ladder 22/18/16 (bold) with tighter line spacing; all measurements derive from the effective
+- **Typography**: body 16pt with line-spacing = 0.25× body; block gap 0.67× body; heading
+  ladder 24/20/17 (bold) with tighter line spacing; all measurements derive from the effective
   Dynamic Type body size.
 - **Inline**: bold/italic/strikethrough/links from `AttributedString`; inline code monospaced
   0.9× body with `piInlineCodeBackground`; bare `http(s)` URLs auto-linked; links use accent

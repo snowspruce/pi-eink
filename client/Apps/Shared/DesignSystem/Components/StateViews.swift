@@ -27,6 +27,7 @@ struct ErrorStateView: View {
     let message: String
     let retryTitle: String
     let onRetry: () -> Void
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         VStack(spacing: 12) {
@@ -44,10 +45,8 @@ struct ErrorStateView: View {
                 onRetry()
             } label: {
                 Label(retryTitle, systemImage: "arrow.clockwise")
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 8)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(DSSecondaryButtonStyle(scale: scale, size: .compact))
             .accessibilityLabel(retryTitle)
             .accessibilityIdentifier("state.retry")
         }

@@ -14,7 +14,7 @@
 
 1. **Lightweight**: the app is a thin remote for pi; avoid heavy toolbars, chrome, borders, shadows and extra rows.
 2. **Web mobile parity**: same semantic palette, compact chat transcript, dot-matrix running marks, markdown rendering. Dark mode is deep charcoal, never pure black.
-3. **Conversation rows (Web mobile pattern)**: each user/assistant message is a left-aligned role header (`DSChatRoleHeader`: 22pt circular avatar + name `你/You` or `助手/Assistant`; agent header shows the running dot matrix) followed by content on the next line — no right-aligned user bubble. Content blocks use Markdown rendering; thinking/tool details stay hidden.
+3. **Conversation rows (Web mobile pattern)**: each user/assistant message is a left-aligned role pill (`DSChatRoleHeader`: avatar icon + name `你/You` or `助手/Assistant`; user accent fill with contrast-audited `piOnAccent`, agent elevated pill; running agent shows tinted pill + dot matrix) followed by content on the next line — no right-aligned user bubble. Content blocks use Markdown rendering; thinking/tool details stay hidden.
 4. **Calm surfaces**: no decorative strokes/borders. Color and surface contrast carry hierarchy; tables, blockquote bars, markdown rules and required hairlines are the only exceptions.
 5. **Accessible by default**: 44pt minimum touch targets, WCAG AA secondary text (>= 4.5:1), Dynamic Type clamped by `PiFontMetrics`, Reduce Motion honored.
 
@@ -35,7 +35,10 @@ Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusiv
 | `Color.piTextPrimary` | `#1C1C1E` | `#ECECF0` | Primary text |
 | `Color.piTextSecondary` | `#6C6C70` | `#98989D` | Secondary/status text |
 | `Color.piAccent` | `#0066CC` | `#4DA3FF` | Links, primary actions (root `.tint`) |
-| `Color.piOnAccent` | `#FFFFFF` | `#FFFFFF` | Foreground on accent fill (user avatar) |
+| `Color.piOnAccent` | `#FFFFFF` | `#0B1F33` | Foreground on accent fill (white on dark blue; dark on light blue in dark mode) |
+| `Color.piOnSuccess` | `#FFFFFF` | `#063016` | Foreground on success fill |
+| `Color.piOnWarning` | `#FFFFFF` | `#332000` | Foreground on warning fill |
+| `Color.piOnDanger` | `#FFFFFF` | `#3A0B08` | Foreground on danger fill |
 | `Color.piSuccess` / `piWarning` / `piDanger` / `piInfo` | `#15722F` / `#9A4A00` / `#B3261E` / `#0B57D0` | `#4CD964` / `#FFB340` / `#FF6961` / `#64B5F6` | Status/actions |
 
 Rules:
@@ -47,9 +50,9 @@ Rules:
 
 | Role | Base size | Notes |
 |---|---|---|
-| Body | 15 | `piFont(15, scale:)`; Markdown body 15 with line-spacing `0.35×body`, block gap `0.8×body` |
-| Heading 1/2/3 (Markdown) | 22 / 18 / 16 | Bold, tighter line spacing |
-| Role header | 12 semibold | 20pt circular avatar + name (`DSChatRoleHeader`), content follows on next line |
+| Body | 15 app / 16 Markdown | `piFont(15, scale:)`; Markdown body 16 with line-spacing `0.35×body`, block gap `0.8×body`, list gap `0.4×body` |
+| Heading 1/2/3 (Markdown) | 24 / 20 / 17 | Bold, tighter line spacing |
+| Role header | 12 semibold | Compact role pill (`DSChatRoleHeader`): avatar icon + name (user accent fill/onAccent; agent elevated pill), content follows on next line |
 | Labels / buttons | 11–13 | `piFont(...)`; secondary color |
 | Code (block / inline) | 13 / 13.5 | Monospaced, max 20pt |
 | Status micro | 10.5 | Secondary color |
@@ -62,7 +65,7 @@ Rules:
 ### Spacing, radii, hit targets — `Spacing.swift`
 
 - `DSSpacing`: `xxs 2`, `xs 4`, `sm 6`, `md 8`, `lg 12`, `xl 18`, `xxl 24`.
-- Message rhythm: transcript row gap `22` (airy editorial spacing; role header/content gap 4).
+- Message rhythm: transcript row gap `24` (airy editorial spacing; role header/content gap 8).
 - `DSRadius`: `sm 8`, `field 10`, `code 10`, `cardCompact 12`, `card 14`, `sheet 16`, `pill 24`.
 - `DSHitTarget.minimum = 44` for every tappable control.
 - Reading column: `PiLayout.regularMaxContentWidth 820`, `compactLandscapeMaxContentWidth 640`; editor max height `120` regular / `72` compact.
@@ -73,6 +76,7 @@ Rules:
 - **Surfaces**: `piBackground` (screen) → `piSurface` (cards/inputs) → `piElevated` (nested/notes) → `piCodeBackground` (code). Session uses inline navigation title on iOS for more conversation space. No gradients; no decorative shadows (only floating jump-to-bottom control).
 - **Borders**: forbidden for cards, inputs, buttons, code blocks, images and Markdown tables. Tables use **horizontal row separators only** (no vertical lines, no outer border). Remaining allowed lines: blockquote leading bar, Markdown thematic rule, required layout dividers (queue footer divider, system menu separators), and the transient macOS drop-target highlight. Use `.dsSurface` / `.dsField` / `DSCard` instead of ad-hoc strokes.
 - **Background tasks**: running tasks always show; terminal tasks (completed/failed/killed) stay only 5 minutes (`BackgroundTasksPresentation.terminalRetentionMs`) then disappear even without new snapshots (30s tick), so a failed task cannot stick to the bottom forever.
+- **Buttons**: no `.buttonStyle(.bordered)` / `.borderedProminent` in feature views; filled buttons always pass an explicit `onTint` from `piOnAccent/piOnSuccess/piOnWarning/piOnDanger` (contrast >= 4.5:1 enforced by `a11y.button.*` probes and G8). Visual heights are compact (28 inline / 32 compact / 40 regular) while transparent hit padding keeps a 44pt target. Card actions are auto-width compact/trailing, not giant full-width blocks.
 - **Bottom bar**: always one compact row — quiet neutral text actions (no tinted pills/backgrounds, no top divider) + single-line status (truncates/min-scales instead of wrapping to a second row). Composer pill is the only visual focus; input uses `TextField(axis: .vertical)` with native placeholder alignment.
 - **Motion**: default `piWithAnimation(reduceMotion)` 0.15s easeInOut; Reduce Motion must freeze/replace motion (dot matrix static frame). Running marks: agent `.spin` 4×3 LED matrix 1.6s scan + 3.2s glow; workflow/subagent/bg marks 3×3 1.2s; elapsed timers bucket to 5s. No new animations without Reduce Motion path.
 
@@ -88,6 +92,9 @@ Rules:
 | `dsSurface(_:cornerRadius:)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen background + continuous clip modifier |
 | `dsField(...)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen input field surface (no border) |
 | `DSTextActionButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen borderless neutral text action style (bottom bar) |
+| `DSFilledButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen filled semantic button: explicit `tint` + `onTint` (mandatory contrast pair), sizes inline/compact/regular, optional full width |
+| `DSSecondaryButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen neutral elevated button for sheets/forms, optional foreground tint |
+| `DSQuietButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen borderless inline text/icon action for dense card rows |
 | Markdown (`MarkdownTextView`, `CodeBlockView`) | `MarkdownText.swift` | Specialized frozen renderer; style in `docs/MARKDOWN_STYLE.md` |
 | Feature views (`ComposerView`, `SessionBottomBar`, `CardsView`, `MessageRowView`, `TranscriptView`, etc.) | `Apps/Shared/*.swift` | Compose DS tokens/components; **no new generic visual primitives here** |
 

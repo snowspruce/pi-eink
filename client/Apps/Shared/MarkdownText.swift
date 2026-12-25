@@ -292,7 +292,7 @@ struct MarkdownTextView: View {
     }
 
     private var metrics: Metrics {
-        Metrics(body: PiFontMetrics.fontSize(base: 15, scale: scale))
+        Metrics(body: PiFontMetrics.fontSize(base: 16, scale: scale))
     }
 
     private var bodyFont: Font {
@@ -301,7 +301,7 @@ struct MarkdownTextView: View {
 
     /// Heading ladder aligned with Web mobile `h2/h3/h4` (~1.5x / 1.2x / ~1.07x body).
     private func headingFont(level: Int) -> Font {
-        let base: CGFloat = level <= 1 ? 22 : (level == 2 ? 18 : 16)
+        let base: CGFloat = level <= 1 ? 24 : (level == 2 ? 20 : 17)
         return .system(size: PiFontMetrics.fontSize(base: base, scale: scale), weight: .bold)
     }
 
@@ -419,7 +419,7 @@ struct MarkdownTextView: View {
     private func tableCell(_ text: String, header: Bool, showBottomLine: Bool) -> some View {
         Text(Self.attributed(text, scale: scale))
             .font(.system(
-                size: PiFontMetrics.fontSize(base: 13.5, scale: scale),
+                size: PiFontMetrics.fontSize(base: 14, scale: scale),
                 weight: header ? .semibold : .regular
             ))
             .foregroundStyle(header ? Color.piTextPrimary : Color.piTextPrimary.opacity(0.88))
@@ -454,7 +454,7 @@ struct MarkdownTextView: View {
             let range = run.range
             if run.inlinePresentationIntent?.contains(.code) == true {
                 output[range].font = .system(
-                    size: PiFontMetrics.fontSize(base: 13.5, scale: scale, design: .monospaced),
+                    size: PiFontMetrics.fontSize(base: 14.5, scale: scale, design: .monospaced),
                     design: .monospaced
                 )
                 output[range].foregroundColor = Color.piTextPrimary

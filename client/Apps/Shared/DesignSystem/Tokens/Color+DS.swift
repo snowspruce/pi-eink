@@ -43,10 +43,16 @@ enum PiPalette {
     static let primaryText = PiColorPair(light: 0x1C1C1E, dark: 0xECECF0)
     static let secondaryText = PiColorPair(light: 0x6C6C70, dark: 0x98989D)
     static let accent = PiColorPair(light: 0x0066CC, dark: 0x4DA3FF)
-    static let onAccent = PiColorPair(light: 0xFFFFFF, dark: 0xFFFFFF)
+    // On-color pairs guarantee >= 4.5:1 against their filled background in BOTH modes:
+    // dark blue accent in light mode takes white text; light blue accent in dark mode
+    // takes dark text (never white-on-light-blue).
+    static let onAccent = PiColorPair(light: 0xFFFFFF, dark: 0x0B1F33)
     static let success = PiColorPair(light: 0x15722F, dark: 0x4CD964)
+    static let onSuccess = PiColorPair(light: 0xFFFFFF, dark: 0x063016)
     static let warning = PiColorPair(light: 0x9A4A00, dark: 0xFFB340)
+    static let onWarning = PiColorPair(light: 0xFFFFFF, dark: 0x332000)
     static let danger = PiColorPair(light: 0xB3261E, dark: 0xFF6961)
+    static let onDanger = PiColorPair(light: 0xFFFFFF, dark: 0x3A0B08)
     static let info = PiColorPair(light: 0x0B57D0, dark: 0x64B5F6)
 
     static let contrastTokens: [(name: String, pair: PiColorPair)] = [
@@ -55,6 +61,14 @@ enum PiPalette {
         ("warning", warning),
         ("danger", danger),
         ("info", info),
+    ]
+
+    /// Filled-button background/foreground pairs; both modes must clear WCAG AA 4.5:1.
+    static let buttonPairs: [(name: String, background: PiColorPair, foreground: PiColorPair)] = [
+        ("accent", accent, onAccent),
+        ("success", success, onSuccess),
+        ("warning", warning, onWarning),
+        ("danger", danger, onDanger),
     ]
 }
 
@@ -68,8 +82,11 @@ extension Color {
     static var piDanger: Color { PiPalette.danger.color }
     static var piInfo: Color { PiPalette.info.color }
     static var piAccent: Color { PiPalette.accent.color }
-    /// Foreground on an accent-filled surface (e.g. user avatar).
+    /// Foreground on a filled semantic surface; contrast-audited in both modes.
     static var piOnAccent: Color { PiPalette.onAccent.color }
+    static var piOnSuccess: Color { PiPalette.onSuccess.color }
+    static var piOnWarning: Color { PiPalette.onWarning.color }
+    static var piOnDanger: Color { PiPalette.onDanger.color }
 
     /// Screen background behind lists and the transcript (web phone: #fff / #1c1c1e).
     static var piBackground: Color { PiPalette.background.color }
@@ -141,5 +158,9 @@ enum PiContrast {
         let background = ratio(fg, backgroundHex(dark: dark, surface: false))
         let surface = ratio(fg, backgroundHex(dark: dark, surface: true))
         return min(background, surface)
+    }
+
+    static func buttonRatio(background: PiColorPair, foreground: PiColorPair, dark: Bool) -> Double {
+        ratio(foreground.hex(dark: dark), background.hex(dark: dark))
     }
 }
