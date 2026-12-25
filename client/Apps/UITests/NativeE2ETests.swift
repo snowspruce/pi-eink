@@ -162,8 +162,23 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: "HelloNativeE2E", timeout: 20)
         XCTAssertTrue(waitForElement(app, "session.share", timeout: 10).exists,
                       "share link button is missing")
-        XCTAssertTrue(waitForElement(app, "msg.share.m2", timeout: 10).exists,
-                      "message share button is missing")
+        XCTAssertFalse(descendant(app, "msg.share.m2").exists,
+                       "per-message share button must be removed")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "fixture thinking")).firstMatch.exists,
+                       "detailed thinking blocks must be hidden")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tool output")).firstMatch.exists,
+                       "tool result content must be hidden")
+
+        // Busy state: one activity line under the agent plus the 3x3 LED dot matrix.
+        if !isDeviceFixtureMode {
+            setFixtureState(["idle": false])
+            let activity = reveal(app, "activity.line", timeout: 10)
+            XCTAssertTrue(activity.label.contains("bash ls"), "activity line: \(activity.label)")
+            XCTAssertTrue(descendant(app, "activity.dots").exists, "running dot matrix missing")
+            setFixtureState(["idle": true])
+            XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "activity.line").exists },
+                          "activity line should clear when idle")
+        }
 
         // SSE update from /__control/append reaches the transcript.
         appendMessage(role: "assistant", text: Fixture.updateMarker)
@@ -451,7 +466,7 @@ final class NativeE2ETests: XCTestCase {
         let highlightProbe = reveal(app, "code.highlight.probe.python", timeout: 20)
         XCTAssertTrue(highlightProbe.label.contains("number=1"),
                       "highlight probe missing number token: \(highlightProbe.label)")
-        XCTAssertTrue(descendant(app, "code.share.m2.1").exists, "code share identifier missing")
+        XCTAssertFalse(descendant(app, "code.share.m2.1").exists, "code share button must be removed")
 
         // Bare URLs are autolinked as well as markdown links.
         let bareLink = app.descendants(matching: .any)
@@ -621,9 +636,8 @@ final class NativeE2ETests: XCTestCase {
         let attach = waitForElement(app, "composer.attach", timeout: 10)
         XCTAssertEqual(attach.label, "Attach")
         XCTAssertGreaterThanOrEqual(attach.frame.width, 44)
-        let share = waitForElement(app, "msg.share.m2", timeout: 10)
-        XCTAssertGreaterThanOrEqual(share.frame.width, 44, "message share touch target")
-        XCTAssertGreaterThanOrEqual(share.frame.height, 44, "message share touch target")
+        XCTAssertGreaterThanOrEqual(attach.frame.height, 44)
+        XCTAssertFalse(descendant(app, "msg.share.m2").exists, "message share button must be removed")
         let queueButton = waitForElement(app, "session.queue", timeout: 10)
         XCTAssertTrue(queueButton.label.hasPrefix("Queue"), "queue label: \(queueButton.label)")
         let approvalCard = reveal(app, "card.approval", timeout: 20)
@@ -803,8 +817,12 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: "HelloNativeE2E", timeout: 30)
         XCTAssertTrue(waitForElement(app, "session.share", timeout: 10).exists,
                       "share link button is missing")
-        XCTAssertTrue(waitForElement(app, "msg.share.m2", timeout: 10).exists,
-                      "message share button is missing")
+        XCTAssertFalse(descendant(app, "msg.share.m2").exists,
+                       "per-message share button must be removed")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "fixture thinking")).firstMatch.exists,
+                       "detailed thinking blocks must be hidden")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tool output")).firstMatch.exists,
+                       "tool result content must be hidden")
 
         // Approval card was seeded by the fixture; approving must clear it via SSE.
         let approveButton = waitForElement(app, "approval.approve", timeout: 20)

@@ -57,21 +57,6 @@ struct FullscreenImageView: View {
             }
 
             HStack(spacing: 4) {
-                if let image, let data = image.shareablePNGData {
-                    ShareLink(
-                        item: SharedImagePayload(data: data),
-                        preview: SharePreview(settings.t("imageViewer.title"))
-                    ) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.title3)
-                            .foregroundStyle(.white.opacity(0.9))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(settings.t("image.share"))
-                    .accessibilityIdentifier("image.share")
-                }
                 Button {
                     dismiss()
                 } label: {

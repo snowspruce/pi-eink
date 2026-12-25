@@ -8,6 +8,11 @@ All notable changes to this project. The format follows
 
 ### Added
 
+### Changed
+
+- **原生客户端对齐移动端 Web（2026-12-25）**：会话内默认隐藏 thinking 与 tool/toolCall 详情；当前轮最新 assistant 下显示单行 runtime activity，并在 agent 标题旁显示 3×3 LED 点阵动态（Reduce Motion 静态）；当前轮尚无 assistant 时显示工作卡；移除底部 RuntimeStatusBar/ControlBar 两行，动作（stop/continue/review/execute/status）收进导航栏 `session.actions` 菜单；输入区原 ↑/相册/附件合并为单个 `+` 菜单，仅保留 `+ / 编辑器 / 发送`；移除消息/代码/图片级分享（仅保留会话链接 `session.share`）与 thinking 设置开关；修复真机键盘弹出时 `TranscriptScrollView` 几何回调内 `scrollTo` 造成的 SwiftUI 布局死循环。验证：`native_gate.sh` 全绿（log `20261225-105455`，G3 7 tests 160.577s）、G5a 真机 `G5a OK`（log `20261225-105156`，5 passed / 2 skipped）。
+
+
 - **Phase 2B 二次审查修复**：
   - `DeepLink.parse` 校验 sessionId 字符集/长度并拒绝路径穿越（`.`, `..`, `/`, 空白, 控制字符）；PiKit 单测更新；
   - `APIClient` 所有 session 路由改用 path-component 转义（含 snapshot/messages/actions/queue/bglog/suggest/history/images/resume/events），新增路径转义单测；

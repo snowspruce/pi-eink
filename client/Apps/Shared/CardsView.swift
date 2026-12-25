@@ -1,146 +1,6 @@
 import SwiftUI
 import PiKit
 
-// MARK: - Busy indicator
-
-struct BusyIndicator: View {
-    let busy: Bool
-    @Environment(\.piReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if busy {
-            if reduceMotion {
-                dots(step: 0)
-            } else {
-                TimelineView(.periodic(from: .now, by: 0.4)) { context in
-                    dots(step: step(for: context.date))
-                }
-            }
-        } else {
-            Circle()
-                .fill(Color.secondary.opacity(0.5))
-                .frame(width: 6, height: 6)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func dots(step: Int) -> some View {
-        HStack(spacing: 2) {
-            ForEach(0..<3, id: \.self) { index in
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 5, height: 5)
-                    .opacity(opacity(index: index, step: step))
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func opacity(index: Int, step: Int) -> Double {
-        switch (index + step) % 3 {
-        case 0: return 0.35
-        case 1: return 0.65
-        default: return 1.0
-        }
-    }
-
-    private func step(for date: Date) -> Int {
-        Int(date.timeIntervalSinceReferenceDate / 0.4) % 3
-    }
-}
-
-// MARK: - Runtime status
-
-struct RuntimeStatusBar: View {
-    @ObservedObject var vm: SessionViewModel
-    @EnvironmentObject private var settings: AppSettings
-    @Environment(\.appScale) private var scale
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                BusyIndicator(busy: vm.sessionInfo.busy)
-                Text(primaryText)
-                    .font(piFont(12, weight: .medium, scale: scale))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                if vm.sessionInfo.queued > 0 {
-                    StatusBadge(
-                        text: String(format: settings.t("runtime.queued"), vm.sessionInfo.queued),
-                        color: .orange
-                    )
-                }
-                if vm.sessionInfo.pending {
-                    StatusBadge(text: settings.t("runtime.pending"), color: .blue)
-                }
-                elapsedView
-            }
-            if !detailsText.isEmpty {
-                Text(detailsText)
-                    .font(piFont(10.5, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(primaryText)
-        .accessibilityValue(detailsText)
-        .accessibilityIdentifier("runtime.status")
-    }
-
-    private var primaryText: String {
-        let activity = vm.sessionInfo.activity.trimmingCharacters(in: .whitespacesAndNewlines)
-        if vm.sessionInfo.busy {
-            return activity.isEmpty ? settings.t("runtime.busy") : activity
-        }
-        if !vm.sessionInfo.live { return settings.t("runtime.offline") }
-        return settings.t("runtime.idle")
-    }
-
-    @ViewBuilder
-    private var elapsedView: some View {
-        if vm.sessionInfo.busy, let start = vm.busySinceMs {
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                let nowMs = Int(context.date.timeIntervalSince1970 * 1000)
-                Text(
-                    AppFormatting.durationText(
-                        ms: 0,
-                        startTime: start,
-                        endTime: nil,
-                        running: true,
-                        nowMilliseconds: nowMs
-                    )
-                )
-                .font(.system(size: 11 * scale, weight: .medium, design: .monospaced))
-                .foregroundStyle(Color.piTextSecondary)
-            }
-        }
-    }
-
-    private var detailsText: String {
-        var parts: [String] = []
-        let model = AppFormatting.modelShortName(vm.sessionInfo.model)
-        if !model.isEmpty { parts.append(model) }
-        let thinking = vm.sessionInfo.thinking.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !thinking.isEmpty {
-            parts.append("\(settings.t("runtime.thinking")) \(thinking)")
-        }
-        if let context = vm.sessionInfo.context, context.window > 0 || context.tokens > 0 {
-            parts.append(UsageFormatting.context(context))
-        }
-        let usage = vm.sessionInfo.usage
-        if usage.input > 0 || usage.output > 0 {
-            parts.append(UsageFormatting.usage(usage))
-        }
-        return parts.joined(separator: " · ")
-    }
-}
-
 // MARK: - Approval
 
 struct ApprovalCardView: View {
@@ -1116,12 +976,12 @@ private struct WorkflowMarkView: View {
 
 /// Scan progress handed down from `WorkflowsCardView`'s single timeline (0 when the
 /// card is static: no running workflow, or Reduce Motion enabled).
-private struct WorkflowScanPhaseKey: EnvironmentKey {
+struct WorkflowScanPhaseKey: EnvironmentKey {
     static let defaultValue: Double = 0
 }
 
 extension EnvironmentValues {
-    fileprivate var workflowScanPhase: Double {
+    var workflowScanPhase: Double {
         get { self[WorkflowScanPhaseKey.self] }
         set { self[WorkflowScanPhaseKey.self] = newValue }
     }
@@ -1130,7 +990,7 @@ extension EnvironmentValues {
 /// 3x3 LED dot matrix used for workflow "running" marks. Mirrors the Web mobile
 /// `.wf-dots` (3px pitch dots with a bright column scanning left→right every 1.2 s);
 /// with Reduce Motion the scan is frozen on a static frame.
-private struct WorkflowDotMatrixMark: View {
+struct WorkflowDotMatrixMark: View {
     let label: String
     let identifier: String
     let scale: CGFloat

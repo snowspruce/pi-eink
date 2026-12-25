@@ -12,9 +12,9 @@
 - [x] PiKit：模型/宽松解码、REST+SSE、Keychain/缓存、图片迭代压缩、设备 API、深链解析、路径转义（100 tests，18 条真实集成）。
 - [x] iOS/macOS App：配对/Keychain（真机重启免登录）、项目/会话/会话导航、流式 transcript/Markdown/工具/图片、运行态 5s 档、approval/ask/队列编辑/todos/bg/subagents/workflow 卡片、输入区/图片压缩/斜杠/历史、设置/设备管理/roots/只读 UI 门禁、macOS 菜单/MenuBarExtra/Settings 壳。
 - [x] 深链 `piapp://session/<sid>`：iOS+macOS scheme 注册、解析校验（字符集/长度/拒绝路径穿越）、路径段转义、Home 替换栈消费；G3/G5a 深链测试通过。
-- [x] 分享：消息文本（`msg.share.<id>`）、代码块（`code.share.<messageId>.<index>`）、全屏图片（`image.share`）与会话链接（`session.share`）ShareLink。
+- [x] 分享：仅保留会话链接（`session.share`）；消息级/代码块/图片分享已按 2026-12-25 反馈移除（对齐 Web 手机端）。
 - [x] 后台刷新：iOS `BGAppRefreshTask` 刷新最近会话 snapshot+cursor 入 `SessionCache`、失败重排/过期取消/404 清理/冷启动离线缓存；真实系统调度仍未验证。
-- [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-101900`，G7 45 项断言）、真机 `scripts/native_device_gate.sh` G5a 7 tests 中 5 通过/2 skip（日志 `/tmp/pi-native-device-logs/20261225-101551`）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
+- [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-105455`，G7 45 项断言）、真机 `scripts/native_device_gate.sh` G5a 7 tests 中 5 通过/2 skip（日志 `/tmp/pi-native-device-logs/20261225-105156`）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
 - [ ] 未完成：Share Extension、APNs 推送/通知动作、Sparkle、macOS 多窗口/侧栏（M-DESKTOP 已补：NavigationSplitView 侧栏/主从、session 多窗口、菜单快捷键、拖放/剪贴板、G7 门禁；剩余：窗口跨重启恢复人工验证、⌘↩ 发送需 ComposerView macOS 钩子、Sparkle 公证 DMG）、Live Activities/Widgets、无障碍全审、真机 IME/HEIC/压测、TestFlight 上传（暂缓）。
 
 ## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）
@@ -49,7 +49,7 @@
 | 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
 | 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 100 tests |
 | SQLite 缓存 + 图片缓存 | ⚠️ | 磁盘 JSON `SessionCache`（非 SQLite）+ 图片内存缓存（`NSCache`，上限 120）；图片磁盘缓存未做 |
-| Markdown/代码高亮/基础组件 | ✅ | 围栏代码块等宽横向滚动 + AttributedString markdown + 复制/分享；自包含词法语法高亮（Swift/Python/JS/TS/JSON/Bash/HTML/CSS/Rust/Go/C/C++/Java/Kotlin/SQL/YAML 等，浅/深色自适应，不改变复制/分享原文）；裸 URL 自动链接 + Markdown 链接统一交给系统浏览器打开。G3 `testNativeE2ECardsMediaParity` 用 `code.highlight.probe.python` 断言 token 分类、`code.share.m2.1` 标识保留、裸 URL 可点击；真机外链跳转 Safari 未手工点验（simulator 用 DEBUG probe 断言路由） |
+| Markdown/代码高亮/基础组件 | ✅ | 围栏代码块等宽横向滚动 + AttributedString markdown + 复制；自包含词法语法高亮（浅/深色自适应，不改变复制原文）；裸 URL 自动链接 + Markdown 链接统一交给系统浏览器打开；thinking/tool 详情按 Web 手机端默认隐藏，仅显示当前轮单行 activity 与 3×3 点阵。G3 `testNativeE2ECardsMediaParity` 用 `code.highlight.probe.python` 断言 token 分类、`code.share` 不存在、裸 URL 可点击；真机外链跳转 Safari 未手工点验（simulator 用 DEBUG probe 断言路由） |
 | 设计系统/主题/语言/无障碍基础 | ✅ | `Theme.swift` 语义色/深浅色/字号倍率 + 对比度审计语义色 `PiPalette`（`PiContrast` 解析系统背景验证 >=4.5:1）；zh/en 本地化；`PiApp.swift` 将系统 Dynamic Type（铛制到 `.accessibility3`）折入 `appScale`，`PiFontMetrics` 限制 11pt 下限 / 34pt 正文与 20pt 代码上限；`ReduceMotionBridge` 覆盖点阵/折叠/Toast 动画；`PlatformHaptics` 发送/批准/校验/复制/后台任务等触觉；G3 `testNativeE2EAdaptiveA11y`/`testNativeE2EDynamicTypeAndMotion` 探针断言。**真机 VoiceOver 人工听测未做** |
 | 首页/项目/会话列表/新建/恢复/切换 | ✅ | Home 搜索/分页/临时会话、`ProjectSessionsView`、新建（`/projects/enter`）与恢复（`/sessions/{sid}/resume`）；G1/G2/G3/G5a 覆盖 |
 | Transcript 虚拟列表 + 流式增量 + 分页 | ✅ | `TranscriptView` + SSE 增量 + 向上分页；G3/G5a 断言 |
@@ -57,7 +57,7 @@
 | 输入区/IME/键盘/旋转/发送/图片选择上传 | ⚠️ | 输入/发送/PhotosPicker 压缩（PiKit `ImageCompression` 单测）/旋转（G5a）已实现；新增相机拍摄（`UIImagePickerController`）、Files 选择（`.fileImporter`）与拖放导入（`onDrop` image/fileURL，代际防竞态，统一走 `ImageProcessing` 20MB/1280/压缩管线）；composer/reading column 按 `PiLayout` 限宽（regular 820 / 横屏 compact 640），compact-height 编辑器高度上限 72pt，`scrollDismissesKeyboard(.interactively)`，G3 断言旋转后发送仍可点。中文 IME 组合输入、键盘避让细节、相册 HEIC、真机相机拍摄/Files/拖放未由机器证明 |
 | 斜杠候选 + 历史 ↑ | ✅ | `/suggest` + `/history`；G1/G2 断言 |
 | 控制动作（stop/continue/review/execute/status/approve/deny） | ✅ | G3/G5a 断言 approval/ask 提交与动作表单到达 bridge |
-| 状态/activity/foot/连接态 + 基础设置 | ✅ | 运行态栏 5s 档、busy 点阵、设置页（主题/语言/字号/thinking/roots/设备） |
+| 状态/activity/foot/连接态 + 基础设置 | ✅ | 底部 RuntimeStatusBar/ControlBar 已移除；当前轮 assistant 下方单行 activity + 3×3 点阵（web 手机端对齐），动作迁入导航栏菜单；设置页（主题/语言/字号/roots/设备），thinking 开关已移除 |
 | 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 100 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest（7 tests：主链路/深链/Workflow 富卡/卡片+语法高亮+外链+附件菜单 parity/自适应+无障碍探针/Dynamic Type 边界+Reduce Motion/空态+错误态） |
 
 ### Phase 2 — 功能全量对齐
@@ -75,7 +75,7 @@
 | 错误态/重试/权限/非法数据防御完善 | ✅ | `Errors.swift` 错误分类 + 403 readonly 本地化 + 容错解码（PiKit `JSONSupport`，ModelsTests 覆盖）；`LoadingStateView`/`ErrorStateView`/`EmptyStateView` 补 `state.loading`/`state.error`/`state.retry`/`state.empty` 标识、VoiceOver 合并标签与 44pt 重试按钮，G3 断言搜索空态与死会话错误态 |
 | 通知注册/权限引导/深链路由/前台通知 | ⚠️ | **深链路由 `piapp://session/<sid>` ✅ 已完成**（iOS+macOS scheme、`DeepLink` 校验/路径转义、`AppModel.handleIncomingURL`→`pendingSessionId`→Home 替换栈消费、G3/G5a 测试）；APNs 通知注册/权限引导/前台通知 ❌ 未做 |
 | 后台唤醒同步 + 冷启动离线恢复 | ⚠️ | `BGAppRefreshTask`（`com.wangke.pi.app.refresh`）✅ 已实现：刷新最近会话 snapshot+cursor 入 `SessionCache`、失败 30min 重排/过期取消/404 清理/冷启动先读缓存；**真实系统调度未验证，无 APNs 静默推送** |
-| 分享消息/代码/图片 + Share Sheet | ⚠️ | ✅ 消息（`msg.share.<id>`）、代码块（`code.share.<messageId>.<index>`）、全屏图片（`image.share`，PNG 导出）、会话链接（`session.share`）均已用 `ShareLink` 接系统分享面板；**Share Extension（从别的 App 分享进来）❌ 未做** |
+| 分享消息/代码/图片 + Share Sheet | ⚠️ | ⚠️ 消息/代码/图片分享已按反馈移除，仅保留会话链接 `session.share`（`ShareLink`）；**Share Extension（从别的 App 分享进来）❌ 未做** |
 | 测试补充（各卡片/动作/同步一致性） | ⚠️ | PiKit 单测/集成（100 tests / 18 真实集成）+ G1–G6；卡片级 UI 断言只在 G3/G5a 主链路 |
 | 原型打磨与内部反馈修复 | ⚠️ | 仅真机自测与审查修复，无正式内测反馈轮次 |
 

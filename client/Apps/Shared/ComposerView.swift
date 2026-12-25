@@ -126,87 +126,72 @@ struct ComposerView: View {
 
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 4) {
-            historyButton
-            photoPicker
-            attachMenu
+            moreMenu
             editor
             sendButton
         }
     }
 
-    private var historyButton: some View {
-        Button {
-            Task { await recallHistory() }
-        } label: {
-            Group {
-                if isLoadingHistory {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15 * scale, weight: .semibold))
-                }
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(canRecallHistory ? Color.accentColor : Color.piTextSecondary.opacity(0.5))
-        .disabled(!canRecallHistory || isLoadingHistory)
-        .accessibilityLabel(settings.t("composer.history"))
-        .accessibilityHint(settings.t("a11y.composer.history.hint"))
-    }
-
-    private var photoPicker: some View {
-        PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
-            Group {
-                if isProcessingImage {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 15 * scale))
-                }
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
-        .disabled(isProcessingImage || vm.sending || app.isReadOnly)
-        .accessibilityLabel(settings.t("composer.photo"))
-        .accessibilityHint(settings.t("a11y.composer.photo.hint"))
-        .accessibilityIdentifier("composer.photo")
-    }
-
-    private var attachMenu: some View {
+    /// One compact "+" menu replaces the row of separate history/photo/attach buttons,
+    /// matching the mobile Web composer's footprint.
+    private var moreMenu: some View {
         Menu {
+            PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
+                Label(settings.t("composer.photo"), systemImage: "photo.on.rectangle")
+            }
+            .disabled(isProcessingImage || vm.sending || app.isReadOnly)
+            .accessibilityIdentifier("composer.photo")
+
             Button {
                 isFileImporterPresented = true
             } label: {
                 Label(settings.t("composer.files"), systemImage: "folder")
             }
+            .disabled(isProcessingImage || vm.sending || app.isReadOnly)
             .accessibilityIdentifier("composer.files")
+
             if cameraAvailable {
                 Button {
                     isCameraPresented = true
                 } label: {
                     Label(settings.t("composer.camera"), systemImage: "camera")
                 }
+                .disabled(isProcessingImage || vm.sending || app.isReadOnly)
                 .accessibilityIdentifier("composer.camera")
             }
+
+            Divider()
+
+            Button {
+                Task { await recallHistory() }
+            } label: {
+                Label(settings.t("composer.history"), systemImage: "arrow.up")
+            }
+            .disabled(!canRecallHistory || isLoadingHistory)
+            .accessibilityIdentifier("composer.history")
         } label: {
-            Image(systemName: "paperclip")
-                .font(.system(size: 15 * scale))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            Group {
+                if isLoadingHistory {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 25 * scale))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
-        .disabled(isProcessingImage || vm.sending || app.isReadOnly)
+        .foregroundStyle(canWriteAttachments ? Color.accentColor : Color.piTextSecondary.opacity(0.45))
+        .disabled(!canWriteAttachments)
         .accessibilityLabel(settings.t("composer.attach"))
         .accessibilityHint(settings.t("a11y.composer.attach.hint"))
         .accessibilityIdentifier("composer.attach")
+    }
+
+    private var canWriteAttachments: Bool {
+        !isProcessingImage && !vm.sending && !app.isReadOnly
     }
 
     private var cameraAvailable: Bool {

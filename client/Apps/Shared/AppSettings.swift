@@ -32,7 +32,6 @@ final class AppSettings: ObservableObject {
         static let theme = "pi.settings.theme"
         static let language = "pi.settings.language"
         static let fontScale = "pi.settings.fontScale"
-        static let showThinking = "pi.settings.showThinking"
     }
 
     @Published var theme: AppTheme {
@@ -47,10 +46,6 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(fontScale, forKey: Keys.fontScale) }
     }
 
-    @Published var showThinking: Bool {
-        didSet { defaults.set(showThinking, forKey: Keys.showThinking) }
-    }
-
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -59,7 +54,6 @@ final class AppSettings: ObservableObject {
         self.language = AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system
         let storedScale = defaults.object(forKey: Keys.fontScale) as? Double ?? 1.0
         self.fontScale = min(max(storedScale, 0.85), 1.4)
-        self.showThinking = defaults.object(forKey: Keys.showThinking) as? Bool ?? true
     }
 
     var effectiveLanguage: String {

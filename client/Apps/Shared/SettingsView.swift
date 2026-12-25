@@ -92,7 +92,6 @@ struct SettingsView: View {
                     Text(settings.fontScaleTitle(value)).tag(value)
                 }
             }
-            Toggle(settings.t("settings.showThinking"), isOn: $settings.showThinking)
         } header: {
             Text(settings.t("settings.appearance"))
         }

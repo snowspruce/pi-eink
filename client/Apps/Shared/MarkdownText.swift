@@ -63,7 +63,6 @@ enum MarkdownParser {
 struct MarkdownTextView: View {
     let text: String
     let scale: CGFloat
-    var idPrefix: String = ""
 
     private var segments: [MarkdownSegment] {
         MarkdownParser.parse(text)
@@ -72,7 +71,7 @@ struct MarkdownTextView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(segments.enumerated()), id: \.offset) { item in
-                segmentView(item.element, index: item.offset)
+                segmentView(item.element)
             }
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -88,7 +87,7 @@ struct MarkdownTextView: View {
     }
 
     @ViewBuilder
-    private func segmentView(_ segment: MarkdownSegment, index: Int) -> some View {
+    private func segmentView(_ segment: MarkdownSegment) -> some View {
         switch segment {
         case .markdown(let markdown):
             Text(Self.attributed(markdown))
@@ -98,8 +97,7 @@ struct MarkdownTextView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .code(let language, let code):
-            CodeBlockView(language: language, code: code, scale: scale,
-                          shareId: idPrefix.isEmpty ? "code.share.\(index)" : "code.share.\(idPrefix).\(index)")
+            CodeBlockView(language: language, code: code, scale: scale)
         }
     }
 
@@ -166,7 +164,7 @@ struct CodeToken: Equatable {
 }
 
 /// Small self-contained lexical highlighter for fenced code blocks. It never alters
-/// the underlying code text (copy/share still uses the raw string) and degrades to
+/// the underlying code text (copy still uses the raw string) and degrades to
 /// generic highlighting for unknown languages.
 enum CodeHighlighter {
     static func normalizedLanguage(_ raw: String) -> String {
@@ -474,7 +472,6 @@ struct CodeBlockView: View {
     let language: String
     let code: String
     let scale: CGFloat
-    var shareId: String = "code.share"
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.colorScheme) private var colorScheme
@@ -522,16 +519,6 @@ struct CodeBlockView: View {
                 .foregroundStyle(Color.piTextSecondary)
                 .accessibilityLabel(settings.t("common.copy"))
 
-                ShareLink(item: code) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.caption2)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.piTextSecondary)
-                .accessibilityLabel(settings.t("common.share"))
-                .accessibilityIdentifier(shareId)
             }
             .padding(.leading, 10)
             .padding(.trailing, 4)

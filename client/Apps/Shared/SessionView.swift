@@ -202,6 +202,18 @@ struct SessionView: View {
                     .accessibilityIdentifier("session.share")
                 }
 
+                Menu {
+                    actionMenuItem("stop", icon: "stop.circle.fill", title: settings.t("action.stop"))
+                    actionMenuItem("continue", icon: "play.circle.fill", title: settings.t("action.continue"))
+                    actionMenuItem("review", icon: "eye.circle", title: settings.t("action.review"))
+                    actionMenuItem("execute", icon: "bolt.circle", title: settings.t("action.execute"))
+                    actionMenuItem("status", icon: "info.circle", title: settings.t("action.status"))
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel(settings.t("session.actions"))
+                .accessibilityIdentifier("session.actions")
+
                 Button {
                     showSettings = true
                 } label: {
@@ -210,6 +222,19 @@ struct SessionView: View {
                 .accessibilityLabel(settings.t("session.settings"))
             }
         }
+    }
+
+    private func actionMenuItem(_ action: String, icon: String, title: String) -> some View {
+        Button {
+            PlatformHaptics.play(.light, tag: "action.\(action)")
+            Task { await vm.performAction(action) }
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .disabled(vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly)
+        .accessibilityLabel(title)
+        .accessibilityHint(vm.sessionInfo.live ? settings.t("a11y.action.\(action).hint") : settings.t("action.offlineHint"))
+        .accessibilityIdentifier("action.\(action)")
     }
 
     @ViewBuilder
@@ -349,67 +374,13 @@ struct SessionView: View {
     private var bottomPanel: some View {
         VStack(spacing: 0) {
             Divider()
-            VStack(spacing: 0) {
-                RuntimeStatusBar(vm: vm)
-                ControlBar(vm: vm)
-                ComposerView(vm: vm)
-            }
-            .frame(maxWidth: PiLayout.bottomPanelMaxWidth(
-                horizontalSizeClass: hSize,
-                verticalSizeClass: vSize
-            ))
-            .frame(maxWidth: .infinity)
+            ComposerView(vm: vm)
+                .frame(maxWidth: PiLayout.bottomPanelMaxWidth(
+                    horizontalSizeClass: hSize,
+                    verticalSizeClass: vSize
+                ))
+                .frame(maxWidth: .infinity)
         }
         .background(.bar)
-    }
-}
-
-struct ControlBar: View {
-    @ObservedObject var vm: SessionViewModel
-    @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.appScale) private var scale
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                actionButton("stop", icon: "stop.circle.fill", title: settings.t("action.stop"), tint: .red)
-                actionButton("continue", icon: "play.circle.fill", title: settings.t("action.continue"), tint: .green)
-                actionButton("review", icon: "eye.circle", title: settings.t("action.review"), tint: .blue)
-                actionButton("execute", icon: "bolt.circle", title: settings.t("action.execute"), tint: .orange)
-                actionButton("status", icon: "info.circle", title: settings.t("action.status"), tint: .secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 2)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func actionButton(_ action: String, icon: String, title: String, tint: Color) -> some View {
-        Button {
-            PlatformHaptics.play(.light, tag: "action.\(action)")
-            Task { await vm.performAction(action) }
-        } label: {
-            HStack(spacing: 4) {
-                if vm.busyAction == action {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: icon)
-                }
-                Text(title)
-                    .font(piFont(13, weight: .medium, scale: scale))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.bordered)
-        .tint(tint)
-        .disabled(vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly)
-        .accessibilityLabel(title)
-        .accessibilityHint(vm.sessionInfo.live ? settings.t("a11y.action.\(action).hint") : settings.t("action.offlineHint"))
-        .accessibilityIdentifier("action.\(action)")
     }
 }

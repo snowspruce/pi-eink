@@ -87,11 +87,14 @@ struct TranscriptScrollView: View {
                                 MessageRow(
                                     message: message,
                                     sessionId: vm.sessionId,
-                                    showThinking: settings.showThinking,
-                                    scale: scale
+                                    scale: scale,
+                                    runningActivity: message.id == runningAssistantId ? activityText : nil
                                 )
                                 .equatable()
                                 .id(message.id)
+                            }
+                            if vm.sessionInfo.busy && runningAssistantId == nil {
+                                WorkingAgentRow(activity: activityText)
                             }
                         }
                         RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
@@ -204,6 +207,26 @@ struct TranscriptScrollView: View {
                 onDeny: { Task { await vm.performAction("deny") } }
             )
         }
+    }
+
+    /// Web-mobile parity: only the current turn's latest assistant message carries the
+    /// live activity line; earlier turns stay compact and tool/thinking blocks are hidden.
+    private var runningAssistantId: String? {
+        guard vm.sessionInfo.busy else { return nil }
+        var lastUser = -1
+        for (index, message) in vm.messages.enumerated() where message.role == .user {
+            lastUser = index
+        }
+        for index in stride(from: vm.messages.count - 1, to: lastUser, by: -1)
+        where vm.messages[index].role == .assistant {
+            return vm.messages[index].id
+        }
+        return nil
+    }
+
+    private var activityText: String {
+        let raw = vm.sessionInfo.activity.trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? settings.t("runtime.busy") : raw
     }
 
     private var bottomAnchor: some View {
@@ -321,10 +344,12 @@ struct TranscriptScrollView: View {
                     setFollowing(false)
                 }
             } else if isFollowing {
-                // Content grew while we were pinned (streaming, images, new messages):
-                // re-pin without fighting a user drag.
+                // Do not call `scrollTo` from inside the scroll-geometry observer:
+                // keyboard/inset changes can make the pinned content oscillate and spin
+                // SwiftUI's layout loop. Growth re-pinning is driven by message/card
+                // onChange below instead.
                 if value > 30 {
-                    proxy.scrollTo(bottomID, anchor: .bottom)
+                    lastSeenTailId = vm.messages.last?.id
                 }
             } else if value <= 60 {
                 setFollowing(true)
@@ -353,5 +378,73 @@ struct TranscriptScrollView: View {
         if following && unreadWhileAway {
             unreadWhileAway = false
         }
+    }
+}
+
+
+/// 3x3 LED dot matrix next to the running agent badge, matching Web mobile `.wf-dots`
+/// / workflow card marks. Reduce Motion freezes it on a static frame.
+struct AgentRunningDots: View {
+    let identifier: String
+    let scale: CGFloat
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.piReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: reduceMotion)) { context in
+            WorkflowDotMatrixMark(
+                label: settings.t("cards.running"),
+                identifier: identifier,
+                scale: scale
+            )
+            .environment(
+                \.workflowScanPhase,
+                reduceMotion ? 0 : WorkflowDotMatrixMark.scanPhase(context.date)
+            )
+        }
+    }
+}
+
+/// One muted monospace line under the agent: what the current turn is doing now.
+struct RunningActivityLine: View {
+    let activity: String
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        Text(activity)
+            .font(.system(
+                size: PiFontMetrics.fontSize(base: 11.5, scale: scale, design: .monospaced),
+                design: .monospaced
+            ))
+            .foregroundStyle(Color.piTextSecondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("activity.line")
+    }
+}
+
+/// Fresh agent card shown while busy before this turn has produced an assistant message.
+struct WorkingAgentRow: View {
+    let activity: String
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkle")
+                    .font(.system(size: 9 * scale))
+                    .foregroundStyle(Color.accentColor)
+                Text(settings.t("role.assistant"))
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                AgentRunningDots(identifier: "activity.dots", scale: scale)
+                Spacer(minLength: 0)
+            }
+            RunningActivityLine(activity: activity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("agent.working")
     }
 }
