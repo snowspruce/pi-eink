@@ -74,9 +74,6 @@ struct ComposerView: View {
                 .padding(.horizontal, 12)
                 .accessibilityIdentifier("composer.readonly")
             }
-            if sessionWillQueue && !app.isReadOnly {
-                busyHint
-            }
             inputRow
         }
         .padding(.horizontal, 10)
@@ -110,26 +107,23 @@ struct ComposerView: View {
 
     // MARK: - Subviews
 
-    private var busyHint: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "tray.and.arrow.down")
-                .font(.caption2)
-            Text(settings.t("composer.busyHint"))
-                .font(.caption2)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(Color.piTextSecondary)
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(settings.t("composer.busyHint"))
-    }
-
+    /// Unified pill composer (ChatGPT / Telegram / iMessage pattern): the attachment
+    /// menu, text editor and send button share one light input surface instead of a row
+    /// of separate controls — keeps the bottom area minimal.
     private var inputRow: some View {
-        HStack(alignment: .bottom, spacing: 4) {
+        HStack(alignment: .bottom, spacing: 2) {
             moreMenu
             editor
             sendButton
         }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background(Color.piSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.piSeparator.opacity(0.65), lineWidth: 1)
+        )
     }
 
     /// One compact "+" menu replaces the row of separate history/photo/attach buttons,
@@ -175,15 +169,15 @@ struct ComposerView: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 25 * scale))
+                    Image(systemName: "plus")
+                        .font(.system(size: 18 * scale, weight: .semibold))
                 }
             }
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(canWriteAttachments ? Color.accentColor : Color.piTextSecondary.opacity(0.45))
+        .foregroundStyle(canWriteAttachments ? Color.piTextSecondary : Color.piTextSecondary.opacity(0.35))
         .disabled(!canWriteAttachments)
         .accessibilityLabel(settings.t("composer.attach"))
         .accessibilityHint(settings.t("a11y.composer.attach.hint"))
@@ -237,8 +231,8 @@ struct ComposerView: View {
                 Text(settings.t("composer.placeholder"))
                     .font(piFont(15, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 11)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 9)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -247,7 +241,7 @@ struct ComposerView: View {
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
                 .focused($editorFocused)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 2)
                 .padding(.vertical, 3)
                 .frame(height: editorHeight)
                 .disabled(app.isReadOnly)
@@ -255,12 +249,7 @@ struct ComposerView: View {
                 .accessibilityHint(settings.t("a11y.composer.editor.hint"))
                 .accessibilityIdentifier("composer.editor")
         }
-        .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.piSeparator.opacity(0.7), lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity)
     }
 
     private var sendButton: some View {
@@ -273,7 +262,7 @@ struct ComposerView: View {
                         .controlSize(.small)
                 } else {
                     Image(systemName: sessionWillQueue ? "text.append" : "arrow.up.circle.fill")
-                        .font(.system(size: 25 * scale))
+                        .font(.system(size: 24 * scale))
                 }
             }
             .frame(width: 44, height: 44)

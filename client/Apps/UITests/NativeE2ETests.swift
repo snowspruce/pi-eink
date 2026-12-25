@@ -172,6 +172,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
         XCTAssertTrue(descendant(app, "action.stop").exists, "bottom action icon missing")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
+                       "redundant busy hint above composer must be removed")
 
         // Busy state: one activity line under the agent plus the 4x3 LED dot matrix.
         if !isDeviceFixtureMode {
@@ -473,7 +475,7 @@ final class NativeE2ETests: XCTestCase {
         // The transcript pins to the bottom when content grows; scroll back to the top
         // so assertions run top-to-bottom with the reveal helper.
         let transcript = app.scrollViews.firstMatch
-        for _ in 0..<4 where transcript.exists {
+        for _ in 0..<8 where transcript.exists {
             transcript.swipeDown()
             Thread.sleep(forTimeInterval: 0.2)
         }
@@ -860,6 +862,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
+                       "redundant busy hint above composer must be removed")
 
         // Approval card was seeded by the fixture; approving must clear it via SSE.
         let approveButton = waitForElement(app, "approval.approve", timeout: 20)
