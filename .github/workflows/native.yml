@@ -4,22 +4,30 @@ on:
   push:
     paths:
       - "viewer/**"
+      - "extensions/**"
       - "docs/api/**"
       - "docs/NATIVE_API_V1.md"
+      - "docs/NATIVE_CLIENT_PLAN.md"
+      - "DESIGN.md"
       - "scripts/native_fixture.py"
       - "scripts/gates/g1_api_e2e.py"
+      - "scripts/gates/g8_design_system.py"
       - "client/**"
-      - "extensions/eink-bridge.ts"
+      - "package.json"
       - ".github/workflows/native.yml"
   pull_request:
     paths:
       - "viewer/**"
+      - "extensions/**"
       - "docs/api/**"
       - "docs/NATIVE_API_V1.md"
+      - "docs/NATIVE_CLIENT_PLAN.md"
+      - "DESIGN.md"
       - "scripts/native_fixture.py"
       - "scripts/gates/g1_api_e2e.py"
+      - "scripts/gates/g8_design_system.py"
       - "client/**"
-      - "extensions/eink-bridge.ts"
+      - "package.json"
       - ".github/workflows/native.yml"
   workflow_dispatch: {}
 
@@ -29,7 +37,7 @@ concurrency:
 
 jobs:
   viewer:
-    name: viewer tests + ruff
+    name: viewer tests + ruff + design guard
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -43,6 +51,20 @@ jobs:
         run: cd viewer && python3 -m unittest discover -p "test_*.py"
       - name: Ruff
         run: ruff check viewer/
+      - name: Design system guard (G8)
+        run: python3 scripts/gates/g8_design_system.py
+
+  bridge:
+    name: bridge extension tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Extension tests
+        run: npm test
 
   darwin:
     name: PiKit tests + iOS/macOS builds

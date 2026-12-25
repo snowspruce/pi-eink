@@ -123,7 +123,7 @@
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
   - TestFlight 内测两轮与 App Store 提交（**上传暂缓**，IPA 已导出，缺 App Store Connect 凭据）。
-- **质量债/可选**：压测、CI（`docs/ci/native-workflow.yml` 已写好但未放 `.github/workflows`，需 workflow scope token）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
+- **质量债/可选**：压测、CI 未覆盖 G1/G3/G4/G6/G7（`.github/workflows/native.yml` 只跑 viewer/ruff/G8/bridge/PiKit/双端构建）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
 
 ## 剩余工作分工与最优开发计划（2026-12-24）
 

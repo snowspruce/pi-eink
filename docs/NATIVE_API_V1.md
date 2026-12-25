@@ -10,7 +10,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `docs/api/native_api_v1.schemas.json`：JSON Schema 2020-12 `$defs`，覆盖 `HealthResponse`、`PairRequest/Response`、`MeResponse`、`Device*`、`ProjectsResponse`、`SessionsResponse`、`Snapshot`（`SessionState`/`Runtime`/`Cards` 及各卡片）、`Message`/`MessageBlock`、`PostMessageRequest`、`ActionRequest`（`AnswerActionRequest`/`BgkillActionRequest`/`QAddActionRequest`/`QEditActionRequest`/`QMoveActionRequest`/`EmptyActionRequest`）、`ActionResponse`、`ErrorResponse`、`SseEvent` 等。
 - `docs/api/native_api_v1.openapi.json`：OpenAPI 3.1.0；`servers: [{"url":"/api/v1"}]`，全局 `bearerAuth`（仅 `/health`、`/pair` 显式 `security: []`），每条路由的请求/响应 `$ref` 指向上述 `$defs`；`/sessions/{sid}/events` 标注 `text/event-stream`，`/sessions/{sid}/images/...` 标注 `image/*` binary。
 - 校验方式：`viewer/contract.py`（纯标准库 JSON Schema 子集校验器，含自身负例测试）在 `viewer/test_contract.py` 中对真实 viewer + fake bridge fixture 的 devices/projects/sessions/snapshot/actions/SSE 响应与动作请求体做 schema 校验；`scripts/gates/g1_api_e2e.py` 对 `scripts/native_fixture.py` 的实时响应追加同类契约断言。契约变更必须同步修改这两个文件 + `viewer/contract.py`（若用了新关键字）并跑门禁。
-- CI：定义在 `docs/ci/native-workflow.yml`（运行 viewer tests 含契约测试、`ruff check viewer/`、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build）；尚未放入 `.github/workflows`，当前不生效。
+- CI：`.github/workflows/native.yml` 运行 viewer tests（含契约测试）、`ruff check viewer/`、G8 设计系统守卫、`npm test`（bridge 扩展）、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build（G1/G3/G4/G6/G7 仍需本地 `scripts/native_gate.sh`）。
 
 ## 认证
 - `POST /pair` body `{"token":"<viewer master token>","name":"iPhone","readonly":true?}`
