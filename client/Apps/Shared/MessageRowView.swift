@@ -468,7 +468,7 @@ struct NoteMessageView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(String(message.plainText.prefix(280)) + "…")
                     .font(piFont(15, scale: scale))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.piTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("note.excerpt.\(message.id)")

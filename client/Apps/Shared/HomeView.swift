@@ -180,6 +180,7 @@ struct HomeView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .refreshable { await vm.load() }
             .frame(maxWidth: PiLayout.regularMaxContentWidth)
             .frame(maxWidth: .infinity)
@@ -370,6 +371,7 @@ struct ProjectSessionsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .refreshable { await load() }
                 .frame(maxWidth: PiLayout.regularMaxContentWidth)
                 .frame(maxWidth: .infinity)

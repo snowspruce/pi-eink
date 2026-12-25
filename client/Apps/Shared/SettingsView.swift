@@ -35,6 +35,8 @@ struct SettingsView: View {
                 aboutSection
                 logoutSection
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.piBackground.ignoresSafeArea())
             .navigationTitle(settings.t("settings.title"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

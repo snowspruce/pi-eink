@@ -104,7 +104,17 @@ struct PiColorPair {
 }
 
 enum PiPalette {
-    static let secondaryText = PiColorPair(light: 0x5A5A5F, dark: 0xA8A8AE)
+    // Web phone palette (viewer/server.py PHONE_CSS / PHONE_DARK_CSS): light body
+    // #fff with #f2f2f7 surfaces; dark body deep charcoal #1c1c1e (never pure black).
+    static let background = PiColorPair(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let surface = PiColorPair(light: 0xF7F7FA, dark: 0x2C2C2E)
+    static let elevated = PiColorPair(light: 0xF2F2F7, dark: 0x242426)
+    static let codeBackground = PiColorPair(light: 0xF2F2F7, dark: 0x242426)
+    static let inlineCodeBackground = PiColorPair(light: 0xECECF0, dark: 0x2C2C2E)
+    static let separator = PiColorPair(light: 0xD1D1D6, dark: 0x38383A)
+    static let primaryText = PiColorPair(light: 0x1C1C1E, dark: 0xECECF0)
+    static let secondaryText = PiColorPair(light: 0x6C6C70, dark: 0x98989D)
+    static let accent = PiColorPair(light: 0x0066CC, dark: 0x4DA3FF)
     static let success = PiColorPair(light: 0x15722F, dark: 0x4CD964)
     static let warning = PiColorPair(light: 0x9A4A00, dark: 0xFFB340)
     static let danger = PiColorPair(light: 0xB3261E, dark: 0xFF6961)
@@ -120,6 +130,7 @@ enum PiPalette {
 }
 
 extension Color {
+    static var piTextPrimary: Color { PiPalette.primaryText.color }
     /// Secondary information text that keeps WCAG AA contrast (unlike `.secondary`,
     /// which drops to ~3:1 on grouped backgrounds in light mode).
     static var piTextSecondary: Color { PiPalette.secondaryText.color }
@@ -127,51 +138,25 @@ extension Color {
     static var piWarning: Color { PiPalette.warning.color }
     static var piDanger: Color { PiPalette.danger.color }
     static var piInfo: Color { PiPalette.info.color }
+    static var piAccent: Color { PiPalette.accent.color }
 
-    /// Screen background behind lists and the transcript.
-    static var piBackground: Color {
-        #if os(iOS)
-        return Color(uiColor: .systemGroupedBackground)
-        #else
-        return Color(nsColor: .windowBackgroundColor)
-        #endif
-    }
+    /// Screen background behind lists and the transcript (web phone: #fff / #1c1c1e).
+    static var piBackground: Color { PiPalette.background.color }
 
-    /// Card / bubble surface.
-    static var piSurface: Color {
-        #if os(iOS)
-        return Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        return Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
+    /// Card / bubble / input surface (web phone: #f7f7fa / #2c2c2e).
+    static var piSurface: Color { PiPalette.surface.color }
 
-    /// Slightly elevated surface used for composer and code blocks.
-    static var piElevated: Color {
-        #if os(iOS)
-        return Color(uiColor: .tertiarySystemFill)
-        #else
-        return Color(nsColor: .underPageBackgroundColor)
-        #endif
-    }
+    /// More recessed surface for notes, cards and quote/table headers (#f2f2f7 / #242426).
+    static var piElevated: Color { PiPalette.elevated.color }
 
-    /// Code block / monospaced output background.
-    static var piCodeBackground: Color {
-        #if os(iOS)
-        return Color(uiColor: .secondarySystemBackground)
-        #else
-        return Color(nsColor: .textBackgroundColor)
-        #endif
-    }
+    /// Code block / monospaced output background (#f2f2f7 / #242426).
+    static var piCodeBackground: Color { PiPalette.codeBackground.color }
 
-    /// Hairline separator.
-    static var piSeparator: Color {
-        #if os(iOS)
-        return Color(uiColor: .separator)
-        #else
-        return Color(nsColor: .separatorColor)
-        #endif
-    }
+    /// Inline code wash (#ececf0 / #2c2c2e).
+    static var piInlineCodeBackground: Color { PiPalette.inlineCodeBackground.color }
+
+    /// Hairline separator (#d1d1d6 / #38383a).
+    static var piSeparator: Color { PiPalette.separator.color }
 }
 
 #if os(iOS)
@@ -231,13 +216,13 @@ enum PiContrast {
     }
 
     static func backgroundHex(dark: Bool, surface: Bool) -> UInt32 {
-        let color: UIColor = surface ? .secondarySystemGroupedBackground : .systemGroupedBackground
-        return resolvedHex(color, dark: dark)
+        if dark { return surface ? 0x2C2C2E : 0x1C1C1E }
+        return surface ? 0xF2F2F7 : 0xFFFFFF
     }
     #else
     static func backgroundHex(dark: Bool, surface: Bool) -> UInt32 {
-        if dark { return surface ? 0x1C1C1E : 0x000000 }
-        return surface ? 0xFFFFFF : 0xF2F2F7
+        if dark { return surface ? 0x2C2C2E : 0x1C1C1E }
+        return surface ? 0xF2F2F7 : 0xFFFFFF
     }
     #endif
 

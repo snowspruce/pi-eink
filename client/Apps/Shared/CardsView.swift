@@ -306,7 +306,7 @@ struct AskQuestionView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.label.isEmpty ? "—" : option.label)
                         .font(piFont(14, scale: scale))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.piTextPrimary)
                         .multilineTextAlignment(.leading)
                     if !option.description.isEmpty {
                         Text(option.description)

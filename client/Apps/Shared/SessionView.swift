@@ -359,7 +359,7 @@ struct SessionView: View {
             ))
             .frame(maxWidth: .infinity)
         }
-        .background(.bar)
+        .background(Color.piBackground)
     }
 }
 

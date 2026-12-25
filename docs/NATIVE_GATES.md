@@ -57,16 +57,16 @@ scripts/native_device_gate.sh
 
 ## 当前状态（执行记录）
 
-当前门禁状态（最新一轮 2026-12-25，命令 `scripts/native_gate.sh`，日志 `/tmp/pi-native-gate-logs/20261225-121346`；下表单数字以最新一轮为准）：
+当前门禁状态（最新一轮 2026-12-25，命令 `scripts/native_gate.sh`，日志 `/tmp/pi-native-gate-logs/20261225-123438`；下表单数字以最新一轮为准）：
 
 | Gate | 实际结果 | 证据 |
 |---|---|---|
 | G0 | PASS | viewer `Ran 430 tests ... OK`；`ruff` All checks passed；PiKit `Executed 100 tests, 0 failures`（其中 18 条真实集成测试无 env 时 skip）；iOS/macOS `xcodebuild build` 均 `BUILD SUCCEEDED`；iOS+macOS plist `piapp` scheme / iOS background 能力断言通过 |
 | G1 | PASS | `G1 OK: 247/247 checks passed`（真实 viewer 子进程 + fake bridge，含 SSE update 与 Last-Event-ID 重连、动作表单、400/413/401、devices/caps/readonly/限流、qedit、projects 分页搜索/roots 配置） |
 | G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 100 tests, with 0 failures`（18 条真实 HTTP/SSE 集成测试执行，不 skip） |
-| G3 | PASS | 模拟器 `NativeE2ETests` 7 tests 0 failures（180.620s）：`testNativeE2EAdaptiveA11y`、`testNativeE2ECardsMediaParity`、`testNativeE2EDeepLink`、`testNativeE2EDynamicTypeAndMotion`、`testNativeE2EEmptyAndErrorStates`、`testNativeE2EFlow`、`testNativeE2EWorkflowCard` |
+| G3 | PASS | 模拟器 `NativeE2ETests` 7 tests 0 failures（178.383s）：`testNativeE2EAdaptiveA11y`、`testNativeE2ECardsMediaParity`、`testNativeE2EDeepLink`、`testNativeE2EDynamicTypeAndMotion`、`testNativeE2EEmptyAndErrorStates`、`testNativeE2EFlow`、`testNativeE2EWorkflowCard` |
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
-| G5a | PASS | 真机 7 tests 中 5 通过 / 2 skip（日志 `/tmp/pi-native-device-logs/20261225-121756`）：`testNativeE2ECardsMediaParity passed (38.990s)`、`testNativeE2EDeepLink passed (20.341s)`、`testNativeE2EDynamicTypeAndMotion passed (59.145s)`、`testNativeE2EFlow passed (34.270s)`、`testNativeE2EWorkflowCard passed (22.193s)`；`AdaptiveA11y`/`EmptyAndErrorStates` 在设备模式 skip；`G5a OK: physical iPhone UI flow passed` |
+| G5a | PASS | 真机 7 tests 中 5 通过 / 2 skip（日志 `/tmp/pi-native-device-logs/20261225-123900`）：`testNativeE2ECardsMediaParity passed (42.311s)`、`testNativeE2EDeepLink passed (20.105s)`、`testNativeE2EDynamicTypeAndMotion passed (58.657s)`、`testNativeE2EFlow passed (35.292s)`、`testNativeE2EWorkflowCard passed (22.190s)`；`AdaptiveA11y`/`EmptyAndErrorStates` 在设备模式 skip；`G5a OK: physical iPhone UI flow passed` |
 | G6 | PASS | 真实 pi + real eink-bridge 端到端 `G6 OK: 29/29 checks passed` |
 | G7 | PASS | macOS 桌面壳 `G7 OK: macOS desktop shell checks passed`（45 项 `ok`：逻辑 harness `MAC DESKTOP LOGIC OK`、源码结构 3 项、macOS `BUILD SUCCEEDED`、真 app 探针菜单/快捷键/⌘1–9/⌘N/⌘K/⌘./NavigationSplitView/⌃⌘S 折叠恢复；独立 bundle id + 临时 HOME 隔离） |
 | 突变检查 | PASS | `python3 scripts/gates/mutate_check.py`：G1（api cursor 改类型）exit=1；G2（PiKit session snapshot 路径改坏）exit=1；G3（approval.approve identifier 改坏）exit=65；G4（错误 Bearer token）exit=1；全部自动还原，文件字节一致；`MUTATION CHECK OK` |
@@ -139,7 +139,7 @@ scripts/native_device_gate.sh
 - 变更范围（仅 `client/Apps/Shared` + `client/Apps/UITests` + 文档）：`Theme.swift` 新增 `PiPalette`（light/dark 语义色 secondary/success/warning/danger/info，最小对比度 5.41:1）、`PiContrast`（实际解析系统背景计算 WCAG 对比度）、`PiFontMetrics`（Dynamic Type 系数 + min 11 / body max 34 / code max 20 钳制）、`PiLayout`（regular 阅读列 820 / 横屏 compact 640 / compact-height 编辑器 72）、`PlatformHaptics` + DEBUG `HapticProbe`、`piWithAnimation` Reduce Motion 开关、`state.loading`/`state.error`/`state.retry`/`state.empty` 状态标识与无障碍属性；`PiApp.swift` 根节点把系统 Dynamic Type（钳制到 `.accessibility3`）折入 `appScale`、`ReduceMotionBridge`（系统设置 + DEBUG `PI_E2E_REDUCE_MOTION=1`）、`A11yProbeOverlay`（`debug.layout`/`debug.reduceMotion`/`debug.haptic`/`a11y.font.*`/`a11y.contrast.*` 隐藏探针）与 `A11yDebugOverrides`（`PI_E2E_DYNAMIC_TYPE`）；`TranscriptView.swift` 按 `PiLayout` 居中限宽 + 旋转 `jumpToBottom` 对齐 + 传递有效 scale；`SessionView.swift` 底部面板限宽、banner 使用语义色、队列标签带计数与 hint、动作/重试触觉；`ComposerView.swift` compact-height 编辑器上限、键盘交互收起、占位符/错误对比度、发送/附件/校验触觉与 hint；`CardsView.swift` approval 卡 `card.approval` 容器 + VoiceOver 自定义 approve/deny 动作、ask 选项含描述与选中态/hint、todos 行合并标签、卡片容器标识、状态徽标/错误/退出码对比度与 bg/kill/log 触觉；`MessageRowView.swift` 消息分享触摸目标 32→44pt、tool/thinking 展开 Reduce Motion、复制触觉与展开状态值；`MarkdownText.swift` 代码块字号按 `PiFontMetrics` 钳制（<=20pt）与复制触觉；`Toast.swift` Reduce Motion 禁动画；`HomeView.swift` 列表限宽与行无障碍值；`Localization.swift` 新增中英 a11y hint/状态文案；`AppSettings.swift` 移除已被根节点边界策略取代的 `dynamicTypeSize`。
 - 测试先行（红→绿）：先新增 `testNativeE2EAdaptiveA11y` 跑到红（`Timed out waiting for element debug.layout`，1 test failed）；实现后转绿（22.441s）。随后新增 `testNativeE2EDynamicTypeAndMotion`、`testNativeE2EEmptyAndErrorStates` 并跑到绿。
 - 验证命令与真实结果：
-  - `scripts/native_gate.sh` → **ALL GATES GREEN**，日志 `/tmp/pi-native-gate-logs/20261225-121346`：G0 viewer 430 tests / ruff / PiKit 100 / iOS+macOS `BUILD SUCCEEDED`，G1 247/247，G2 100，G3 7 tests 0 failures（180.620s），G4 10/10，G6 29/29；
+  - `scripts/native_gate.sh` → **ALL GATES GREEN**，日志 `/tmp/pi-native-gate-logs/20261225-123438`：G0 viewer 430 tests / ruff / PiKit 100 / iOS+macOS `BUILD SUCCEEDED`，G1 247/247，G2 100，G3 7 tests 0 failures（178.383s），G4 10/10，G6 29/29；
   - iPad 模拟器（`iPad Pro 11-inch (M5)`, iOS 26.5）单跑 `testNativeE2EAdaptiveA11y` → passed (25.885s)，断言 `h=regular`、竖/横屏 content 均 <=820；
   - 真实系统 Dynamic Type 验证：`xcrun simctl ui <iPhone-UDID> content_size accessibility-extra-extra-extra-large` 后跑探针，`a11y.font.scale` 实得 `1.65`（钳制到 `.accessibility3` 系数），验证后恢复 `large`；
   - `xcodebuild -scheme PiApp-macOS ... build` → `BUILD SUCCEEDED`。
@@ -156,12 +156,19 @@ scripts/native_device_gate.sh
   - `docs/NATIVE_CLIENT_PLAN.md` 同步 Phase 3 现状；本文件补 G7 行与本记录。
 - 验证命令与真实结果：
   - `python3 scripts/gates/g7_macos_desktop.py --workdir /tmp/pi-g7-round5` → **`G7 OK: macOS desktop shell checks passed`**（逻辑 harness `MAC DESKTOP LOGIC OK`；源码断言 3/3；macOS 构建 `BUILD SUCCEEDED`；菜单/快捷键/⌘K 焦点/⌃⌘S 折叠恢复断言全过）；
-  - `scripts/native_gate.sh` → **ALL GATES GREEN**，日志 `/tmp/pi-native-gate-logs/20261225-121346`：G0 viewer `Ran 430 tests ... OK` / `ruff` / PiKit `Executed 100 tests, with 18 tests skipped and 0 failures` / iOS+macOS `BUILD SUCCEEDED`；G1 `247/247`；G2 `100 tests 0 failures`；G3 `Executed 7 tests, with 0 failures`（180.620s）；G4 `10/10`；G6 `29/29`；G7 `45 项 ok / G7 OK`；
+  - `scripts/native_gate.sh` → **ALL GATES GREEN**，日志 `/tmp/pi-native-gate-logs/20261225-123438`：G0 viewer `Ran 430 tests ... OK` / `ruff` / PiKit `Executed 100 tests, with 18 tests skipped and 0 failures` / iOS+macOS `BUILD SUCCEEDED`；G1 `247/247`；G2 `100 tests 0 failures`；G3 `Executed 7 tests, with 0 failures`（178.383s）；G4 `10/10`；G6 `29/29`；G7 `45 项 ok / G7 OK`；
   - 单独 `xcodebuild -scheme PiApp-iOS ... build` → `** BUILD SUCCEEDED **`（无 iOS 回归）；`cd client/PiKit && swift test` → `Executed 100 tests, with 18 tests skipped and 0 failures`。
 - 未验证 / 遗留（G5 人工或超出本轮边界）：
   - 窗口跨重启恢复（需关闭“退出时关闭窗口”后人工重启验证）、真实拖放手势（尤其 Finder 拖图进 ComposerView 是否被窗口级 dropDestination 截获）、硬件键盘 Tab 遍历与 VoiceOver 窗口导航、窗口位置/分栏宽度恢复人工验证；
   - `ComposerView` 的 ⌘↩ 发送钩子（I1 文件边界）；`MenuBarExtra` 运行态/停止/继续需 AppModel 全局运行态；Sparkle 2 + 公证 DMG 未实现；
   - 真实窗口跨重启恢复与真实拖放指针手势未被机器覆盖（属 G5 人工）；Sparkle/公证 DMG 仍为未实现项。
+
+### Web 配色（深炭灰）+ Markdown 原生视觉优化（2026-12-25）
+
+- `Theme.swift`：`PiPalette` 改为 Web `PHONE_CSS`/`PHONE_DARK_CSS` 显式色值——背景 light `#fff` / dark **`#1c1c1e`**（不再用 dark `systemGroupedBackground` 纯黑）；surface `#f7f7fa/#2c2c2e`；elevated/code `#f2f2f7/#242426`；inline code `#ececf0/#2c2c2e`；separator `#d1d1d6/#38383a`；primary `#1c1c1e/#ececf0`；secondary `#6c6c70/#98989d`；accent `#0066cc/#4da3ff`；`PiContrast.backgroundHex` 同步并新增 DEBUG `a11y.bg.*` 探针，G3 `AdaptiveA11y` 断言 `FFFFFF/1C1C1E/F2F2F7/2C2C2E`；Home/Project/Queue/Settings 的 List/Form `.scrollContentBackground(.hidden)`，底部栏背景用 `piBackground`；RootView `.tint(piAccent)`/`.foregroundStyle(piTextPrimary)`。
+- Markdown：按开源最佳实践（MarkdownUI/Textual：font-relative spacing/line-height 0.25em、inline code 0.85-0.9em + wash、blockquote 侧条、表头背景/表格横向滚动、代码块横向滚动+复制）调整 `MarkdownText`：body lineSpacing=0.25×body、blockGap=0.67×body、列表 hanging indent、表格圆角边框/表头/选中文本、代码块语言/仅图标复制/13pt/行距/圆角 10；inline code 改用 `piInlineCodeBackground`；`failurePolicy: returnPartiallyParsedIfPossible`；调研记录见 `docs/MARKDOWN_STYLE.md`（MarkdownUI 已维护模式→Textual、MarkdownView、MEGAMarkdown 性能结论）。
+- 验证：`scripts/native_gate.sh` → **ALL GATES GREEN**（日志 `/tmp/pi-native-gate-logs/20261225-123438`：G3 7 tests 178.383s）；`scripts/native_device_gate.sh` → `G5a OK`（日志 `/tmp/pi-native-device-logs/20261225-123900`，5 passed / 2 skipped）；模拟器暗/亮截图人工检查（`/tmp/theme_dark.png` 深炭灰背景+深灰代码块/输入框，`/tmp/theme_light.png` 白底浅灰卡片）。
+- 未验证：真机暗色模式视觉、iPad 分屏、超大 Dynamic Type 下表格/底部状态栏排版仍属 G5 人工项；未引入第三方 Markdown 库（当前聊天子集足够）。
 
 ### 移动端 Web 对齐第二轮：Markdown 块渲染、4×3 助手点阵、空助手过滤、底部操作/状态栏（2026-12-25）
 

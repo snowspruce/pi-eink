@@ -58,6 +58,7 @@ struct QueueSheet: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
             Divider()
             footerBar
@@ -295,6 +296,6 @@ struct QueueSheet: View {
             }
         }
         .padding(12)
-        .background(.bar)
+        .background(Color.piBackground)
     }
 }

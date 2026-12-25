@@ -261,11 +261,12 @@ struct MarkdownTextView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: metrics.blockGap) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { item in
                 blockView(item.element)
             }
         }
+        .foregroundStyle(Color.piTextPrimary)
         .environment(\.openURL, OpenURLAction { url in
             guard PlatformURL.isExternal(url) else { return .systemAction }
             #if DEBUG
@@ -278,12 +279,29 @@ struct MarkdownTextView: View {
         })
     }
 
-    private var bodyFont: Font {
-        .system(size: PiFontMetrics.fontSize(base: 15, scale: scale))
+    /// Font-relative measurements (Textual / MarkdownUI best practice): spacing derives
+    /// from the effective body point size so Dynamic Type scales the whole rhythm.
+    private struct Metrics {
+        let body: CGFloat
+        var lineSpacing: CGFloat { body * 0.25 }
+        var blockGap: CGFloat { body * 0.67 }
+        var listGap: CGFloat { body * 0.35 }
+        var cellPaddingH: CGFloat { body * 0.67 }
+        var cellPaddingV: CGFloat { body * 0.53 }
+        var headingTop: CGFloat { body * 0.13 }
     }
 
+    private var metrics: Metrics {
+        Metrics(body: PiFontMetrics.fontSize(base: 15, scale: scale))
+    }
+
+    private var bodyFont: Font {
+        .system(size: metrics.body)
+    }
+
+    /// Heading ladder aligned with Web mobile `h2/h3/h4` (~1.5x / 1.2x / ~1.07x body).
     private func headingFont(level: Int) -> Font {
-        let base: CGFloat = level <= 1 ? 20 : (level == 2 ? 17 : 15)
+        let base: CGFloat = level <= 1 ? 22 : (level == 2 ? 18 : 16)
         return .system(size: PiFontMetrics.fontSize(base: base, scale: scale), weight: .bold)
     }
 
@@ -293,79 +311,86 @@ struct MarkdownTextView: View {
         case .paragraph(let markdown):
             Text(Self.attributed(markdown, scale: scale))
                 .font(bodyFont)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.piTextPrimary)
                 .textSelection(.enabled)
-                .lineSpacing(2)
+                .lineSpacing(metrics.lineSpacing)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
         case .heading(let level, let title):
             Text(Self.attributed(title, scale: scale))
                 .font(headingFont(level: level))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.piTextPrimary)
                 .textSelection(.enabled)
+                .lineSpacing(max(1, metrics.lineSpacing * 0.5))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, metrics.headingTop)
 
         case .code(let language, let code):
             CodeBlockView(language: language, code: code, scale: scale)
 
         case .bulletList(let items):
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: metrics.listGap) {
                 ForEach(Array(items.enumerated()), id: \.offset) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•")
                             .font(bodyFont)
                             .foregroundStyle(Color.piTextSecondary)
-                            .frame(minWidth: 8 * scale, alignment: .leading)
+                            .frame(minWidth: metrics.body * 0.55, alignment: .leading)
                         Text(Self.attributed(item.element, scale: scale))
                             .font(bodyFont)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.piTextPrimary)
                             .textSelection(.enabled)
+                            .lineSpacing(metrics.lineSpacing)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
+            .padding(.leading, 2)
 
         case .numberedList(let items):
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: metrics.listGap) {
                 ForEach(Array(items.enumerated()), id: \.offset) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(item.offset + 1).")
-                            .font(.system(size: PiFontMetrics.fontSize(base: 14, scale: scale), design: .monospaced))
+                            .font(.system(size: PiFontMetrics.fontSize(base: 13.5, scale: scale, design: .monospaced), design: .monospaced))
                             .foregroundStyle(Color.piTextSecondary)
-                            .frame(minWidth: 20 * scale, alignment: .trailing)
+                            .frame(minWidth: metrics.body * 1.45, alignment: .trailing)
                         Text(Self.attributed(item.element, scale: scale))
                             .font(bodyFont)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.piTextPrimary)
                             .textSelection(.enabled)
+                            .lineSpacing(metrics.lineSpacing)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
+            .padding(.leading, 2)
 
         case .quote(let lines):
-            HStack(alignment: .top, spacing: 8) {
-                Rectangle()
+            HStack(alignment: .top, spacing: 10) {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                     .fill(Color.piSeparator)
                     .frame(width: 3)
                 Text(Self.attributed(lines.joined(separator: "\n"), scale: scale))
                     .font(bodyFont)
                     .foregroundStyle(Color.piTextSecondary)
                     .textSelection(.enabled)
-                    .lineSpacing(2)
+                    .lineSpacing(metrics.lineSpacing)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, metrics.body * 0.2)
+            .padding(.trailing, 4)
 
         case .rule:
             Rectangle()
-                .fill(Color.piSeparator.opacity(0.6))
+                .fill(Color.piSeparator.opacity(0.75))
                 .frame(height: 1)
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
 
         case .table(let headers, let rows):
             ScrollView(.horizontal, showsIndicators: false) {
@@ -383,6 +408,11 @@ struct MarkdownTextView: View {
                         }
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.piSeparator.opacity(0.65), lineWidth: 1)
+                )
             }
         }
     }
@@ -390,23 +420,27 @@ struct MarkdownTextView: View {
     private func tableCell(_ text: String, header: Bool) -> some View {
         Text(Self.attributed(text, scale: scale))
             .font(.system(
-                size: PiFontMetrics.fontSize(base: 13, scale: scale),
+                size: PiFontMetrics.fontSize(base: 13.5, scale: scale),
                 weight: header ? .semibold : .regular
             ))
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.piTextPrimary)
+            .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(minWidth: 48 * scale, maxWidth: 160 * scale, alignment: .leading)
-            .background(header ? Color.piElevated : Color.clear)
+            .padding(.horizontal, metrics.cellPaddingH)
+            .padding(.vertical, metrics.cellPaddingV)
+            .frame(minWidth: metrics.body * 3.2, maxWidth: metrics.body * 12, alignment: .leading)
+            .background(header ? Color.piElevated : Color.piSurface.opacity(0.55))
             .overlay(
                 Rectangle()
-                    .stroke(Color.piSeparator.opacity(0.5), lineWidth: 0.5)
+                    .stroke(Color.piSeparator.opacity(0.55), lineWidth: 0.5)
             )
     }
 
     static func attributed(_ markdown: String, scale: CGFloat = 1) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace,
+            failurePolicy: .returnPartiallyParsedIfPossible
+        )
         let parsed: AttributedString
         if let attributed = try? AttributedString(markdown: markdown, options: options) {
             parsed = attributed
@@ -418,10 +452,11 @@ struct MarkdownTextView: View {
             let range = run.range
             if run.inlinePresentationIntent?.contains(.code) == true {
                 output[range].font = .system(
-                    size: PiFontMetrics.fontSize(base: 14, scale: scale, design: .monospaced),
+                    size: PiFontMetrics.fontSize(base: 13.5, scale: scale, design: .monospaced),
                     design: .monospaced
                 )
-                output[range].backgroundColor = Color.piCodeBackground
+                output[range].foregroundColor = Color.piTextPrimary
+                output[range].backgroundColor = Color.piInlineCodeBackground
             }
             if run.link != nil {
                 output[range].foregroundColor = Color.accentColor
@@ -803,7 +838,11 @@ struct CodeBlockView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(language.isEmpty ? "code" : language)
-                    .font(.caption2.monospaced())
+                    .font(.system(
+                        size: PiFontMetrics.fontSize(base: 11, scale: scale, design: .monospaced),
+                        weight: .medium,
+                        design: .monospaced
+                    ))
                     .foregroundStyle(Color.piTextSecondary)
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["PI_E2E_HIGHLIGHT_PROBE"] == "1" {
@@ -825,17 +864,14 @@ struct CodeBlockView: View {
                         copied = false
                     }
                 } label: {
-                    Label(
-                        copied ? settings.t("common.copied") : settings.t("common.copy"),
-                        systemImage: copied ? "checkmark" : "doc.on.doc"
-                    )
-                    .font(.caption2)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 13 * scale, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.piTextSecondary)
-                .accessibilityLabel(settings.t("common.copy"))
+                .foregroundStyle(copied ? Color.piSuccess : Color.piTextSecondary)
+                .accessibilityLabel(copied ? settings.t("common.copied") : settings.t("common.copy"))
 
             }
             .padding(.leading, 10)
@@ -846,17 +882,20 @@ struct CodeBlockView: View {
 
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(highlighted)
-                    .font(.system(size: PiFontMetrics.fontSize(base: 12.5, scale: scale, design: .monospaced), design: .monospaced))
+                    .font(.system(size: PiFontMetrics.fontSize(base: 13, scale: scale, design: .monospaced), design: .monospaced))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineSpacing(max(2, PiFontMetrics.fontSize(base: 13, scale: scale, design: .monospaced) * 0.22))
                     .textSelection(.enabled)
-                    .padding(10)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
         .background(Color.piCodeBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.piSeparator.opacity(0.5), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.piSeparator.opacity(0.6), lineWidth: 1)
         )
     }
 }

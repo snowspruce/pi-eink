@@ -41,7 +41,7 @@ private struct ToastOverlayModifier: ViewModifier {
                             .foregroundStyle(current.style.color)
                         Text(current.text)
                             .font(.subheadline)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.piTextPrimary)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)

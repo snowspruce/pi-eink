@@ -124,7 +124,8 @@ struct RootView: View {
         .preferredColorScheme(settings.theme.colorScheme)
         .dynamicTypeSize(boundedDynamicType)
         .environment(\.appScale, effectiveScale)
-        .tint(.accentColor)
+        .tint(Color.piAccent)
+        .foregroundStyle(Color.piTextPrimary)
         .onOpenURL { url in
             app.handleIncomingURL(url)
         }
@@ -241,6 +242,10 @@ private struct A11yProbeOverlay: View {
                     probe("debug.layout", layoutValue(size: geo.size))
                     probe("debug.reduceMotion", reduceMotion ? "1" : "0")
                     probe("debug.haptic", haptics.lastTag)
+                    probe("a11y.bg.light", String(format: "%06X", PiContrast.backgroundHex(dark: false, surface: false)))
+                    probe("a11y.bg.dark", String(format: "%06X", PiContrast.backgroundHex(dark: true, surface: false)))
+                    probe("a11y.bg.surfaceLight", String(format: "%06X", PiContrast.backgroundHex(dark: false, surface: true)))
+                    probe("a11y.bg.surfaceDark", String(format: "%06X", PiContrast.backgroundHex(dark: true, surface: true)))
                     probe("a11y.font.category", String(describing: dynamicTypeSize))
                     probe("a11y.font.scale", String(format: "%.2f", Double(appScale)))
                     probe(
