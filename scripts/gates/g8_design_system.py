@@ -32,6 +32,14 @@ REQUIRED = [
     DS / "Components/Buttons.swift",
     DS / "Components/Badges.swift",
     DS / "Components/StateViews.swift",
+    DS / "Components/Icon.swift",
+    DS / "Components/SheetScaffold.swift",
+    DS / "Components/Rows.swift",
+    DS / "Components/Banner.swift",
+    DS / "Components/MediaPlaceholder.swift",
+    DS / "Components/ToastView.swift",
+    DS / "Components/InputField.swift",
+    DS / "Tokens/Elevation.swift",
 ]
 
 FAILURES = []
@@ -109,6 +117,22 @@ def main():
     field_user = (SHARED / "PairView.swift").read_text(encoding="utf-8")
     check("dsField used by PairView.swift", "dsField" in field_user)
 
+    icon_def = (DS / "Components/Icon.swift").read_text(encoding="utf-8")
+    check("DSIcon catalog defined", "enum DSIcon" in icon_def and "struct DSIconView" in icon_def)
+    check("DSSheetScaffold defined", "struct DSSheetScaffold" in (DS / "Components/SheetScaffold.swift").read_text(encoding="utf-8"))
+    for consumer in ("SettingsView.swift", "QueueSheet.swift", "ModelPickerSheet.swift", "CardsView.swift"):
+        check("DSSheetScaffold used by %s" % consumer,
+              "DSSheetScaffold" in (SHARED / consumer).read_text(encoding="utf-8"))
+    check("DSBanner used by SessionView.swift", "DSBanner" in (SHARED / "SessionView.swift").read_text(encoding="utf-8"))
+    check("DSListRow used by ModelPickerSheet.swift", "DSListRow" in (SHARED / "ModelPickerSheet.swift").read_text(encoding="utf-8"))
+    check("DSSectionHeader used by QueueSheet.swift", "DSSectionHeader" in (SHARED / "QueueSheet.swift").read_text(encoding="utf-8"))
+    check("DSFormRow used by SettingsView.swift", "DSFormRow" in (SHARED / "SettingsView.swift").read_text(encoding="utf-8"))
+    check("DSMediaPlaceholder used by MessageRowView.swift", "DSMediaPlaceholder" in (SHARED / "MessageRowView.swift").read_text(encoding="utf-8"))
+    check("DSToastView used by Toast.swift", "DSToastView" in (SHARED / "Toast.swift").read_text(encoding="utf-8"))
+    check("DSInputField used by CardsView/QueueSheet",
+          "DSInputField" in (SHARED / "CardsView.swift").read_text(encoding="utf-8")
+          and "DSInputField" in (SHARED / "QueueSheet.swift").read_text(encoding="utf-8"))
+
     system_text_bad = []
     opacity_surface_bad = []
     for path in files:
@@ -124,6 +148,26 @@ def main():
             opacity_surface_bad.append(r)
     check("no ad-hoc system neutral/status text colors in features", not system_text_bad, str(system_text_bad))
     check("no opacity-derived surfaces", not opacity_surface_bad, str(opacity_surface_bad))
+
+    raw_icon_bad = []
+    raw_corner_bad = []
+    raw_font_bad = []
+    for path in files:
+        r = rel(path)
+        text = path.read_text(encoding="utf-8")
+        if r != "DesignSystem/Components/Icon.swift":
+            if re.search(r"Image\(systemName:", text):
+                raw_icon_bad.append(r)
+            if re.search(r"systemImage:\s*\"", text) or re.search(r"Label\([^\n]*systemImage:", text):
+                raw_icon_bad.append(r)
+        if re.search(r"cornerRadius:\s*[0-9]", text):
+            raw_corner_bad.append(r)
+        if r not in ("MarkdownText.swift", "PiApp.swift", "SessionView.swift") \
+                and re.search(r"\.font\(\.system\(size:", text):
+            raw_font_bad.append(r)
+    check("icons only via DSIconView/DSLabel (no raw Image systemName)", not raw_icon_bad, str(sorted(set(raw_icon_bad))))
+    check("no raw numeric cornerRadius (use DSRadius)", not raw_corner_bad, str(sorted(set(raw_corner_bad))))
+    check("no raw fixed system font sizes in features (piFont only)", not raw_font_bad, str(sorted(set(raw_font_bad))))
 
     allowed_strokes = {"MacHomeView.swift"}
     stroke_bad = []

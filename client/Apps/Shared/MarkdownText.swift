@@ -376,7 +376,7 @@ struct MarkdownTextView: View {
 
         case .quote(let lines):
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                RoundedRectangle(cornerRadius: DSRadius.hairline, style: .continuous)
                     .fill(Color.piSeparator)
                     .frame(width: 3)
                 Text(Self.attributed(lines.joined(separator: "\n"), scale: scale))
@@ -1023,8 +1023,7 @@ struct CodeBlockView: View {
                         copied = false
                     }
                 } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 13 * scale, weight: .medium))
+                    DSIconView(icon: copied ? .checkmark : .docOnDoc, size: .small, weight: .medium)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -1049,6 +1048,6 @@ struct CodeBlockView: View {
             }
         }
         .background(Color.piCodeBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.code, style: .continuous))
     }
 }

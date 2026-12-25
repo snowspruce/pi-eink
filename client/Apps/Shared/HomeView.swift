@@ -12,10 +12,16 @@ struct HomeView: View {
     @StateObject private var vm: HomeViewModel
     @State private var path: [HomeRoute] = []
     @State private var showSettings = false
-    @State private var searchText = ""
+    @State private var searchText: String
 
     init(api: APIClient) {
         _vm = StateObject(wrappedValue: HomeViewModel(api: api))
+        #if DEBUG
+        let initialQuery = ProcessInfo.processInfo.environment["PI_E2E_HOME_QUERY"] ?? ""
+        #else
+        let initialQuery = ""
+        #endif
+        _searchText = State(initialValue: initialQuery)
     }
 
     var body: some View {
@@ -32,14 +38,14 @@ struct HomeView: View {
                             Button {
                                 Task { await vm.load() }
                             } label: {
-                                Image(systemName: "arrow.clockwise")
+                                DSIconView(icon: .refresh)
                             }
                             .accessibilityLabel(settings.t("home.refresh"))
 
                             Button {
                                 showSettings = true
                             } label: {
-                                Image(systemName: "gearshape")
+                                DSIconView(icon: .settings)
                             }
                             .accessibilityLabel(settings.t("home.settings"))
                             .accessibilityIdentifier("home.settings")
@@ -124,7 +130,7 @@ struct HomeView: View {
             .background(Color.piBackground.ignoresSafeArea())
         } else if vm.projects.isEmpty && !vm.query.isEmpty {
             EmptyStateView(
-                icon: "magnifyingglass",
+                icon: .search,
                 title: settings.t("home.search.empty"),
                 message: ""
             )
@@ -133,7 +139,7 @@ struct HomeView: View {
             .background(Color.piBackground.ignoresSafeArea())
         } else if vm.projects.isEmpty {
             EmptyStateView(
-                icon: "folder",
+                icon: .folder,
                 title: settings.t("home.empty.title"),
                 message: settings.t("home.empty.message")
             )
@@ -144,7 +150,7 @@ struct HomeView: View {
                 if let error = vm.error {
                     Section {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle")
+                            DSIconView(icon: .warning, size: .regular)
                                 .foregroundStyle(Color.piWarning)
                             Text(APIErrorMessage.describe(error, settings: settings))
                                 .font(.footnote)
@@ -218,7 +224,7 @@ struct ProjectRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: project.live ? "folder.fill" : "folder")
+            DSIconView(icon: project.live ? .folderFill : .folder, size: .control)
                 .foregroundStyle(project.live ? Color.piSuccess : Color.piAccent)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
@@ -284,7 +290,7 @@ struct ProjectSessionsView: View {
                 ScrollView {
                     VStack(spacing: 12) {
                         EmptyStateView(
-                            icon: "bubble.left.and.bubble.right",
+                            icon: .bubbleLeftRight,
                             title: settings.t("project.empty.title"),
                             message: settings.t("project.empty.message")
                         )
@@ -305,7 +311,7 @@ struct ProjectSessionsView: View {
                         Section {
                             NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                    DSIconView(icon: .live, size: .regular)
                                         .foregroundStyle(Color.piSuccess)
                                     Text(settings.t("project.liveNow"))
                                         .font(.subheadline.weight(.medium))
@@ -342,7 +348,7 @@ struct ProjectSessionsView: View {
                 Button {
                     Task { await load() }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    DSIconView(icon: .refresh)
                 }
                 .accessibilityLabel(settings.t("common.refresh"))
             }
@@ -361,7 +367,7 @@ struct ProjectSessionsView: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Image(systemName: "plus.circle.fill")
+                    DSIconView(icon: .plusCircleFill, size: .control)
                         .foregroundStyle(Color.piAccent)
                 }
                 Text(creating ? settings.t("project.newSession.creating") : settings.t("project.newSession"))
@@ -381,7 +387,7 @@ struct ProjectSessionsView: View {
     private var createErrorRow: some View {
         if let createError {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle")
+                DSIconView(icon: .warning, size: .regular)
                     .foregroundStyle(Color.piWarning)
                 Text(createError)
                     .font(.footnote)

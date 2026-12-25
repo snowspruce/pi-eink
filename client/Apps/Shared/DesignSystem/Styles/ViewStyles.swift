@@ -18,12 +18,13 @@ struct DSFieldModifier: ViewModifier {
     let minHeight: CGFloat
     let horizontalPadding: CGFloat
     let cornerRadius: CGFloat
+    let background: Color
 
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, horizontalPadding)
             .frame(minHeight: minHeight)
-            .dsSurface(Color.piSurface, cornerRadius: cornerRadius)
+            .dsSurface(background, cornerRadius: cornerRadius)
     }
 }
 
@@ -37,9 +38,15 @@ extension View {
 
     func dsField(
         minHeight: CGFloat = DSHitTarget.minimum,
-        horizontalPadding: CGFloat = 12,
-        cornerRadius: CGFloat = DSRadius.field
+        horizontalPadding: CGFloat = DSSpacing.lg,
+        cornerRadius: CGFloat = DSRadius.field,
+        background: Color = .piSurface
     ) -> some View {
-        modifier(DSFieldModifier(minHeight: minHeight, horizontalPadding: horizontalPadding, cornerRadius: cornerRadius))
+        modifier(DSFieldModifier(
+            minHeight: minHeight,
+            horizontalPadding: horizontalPadding,
+            cornerRadius: cornerRadius,
+            background: background
+        ))
     }
 }

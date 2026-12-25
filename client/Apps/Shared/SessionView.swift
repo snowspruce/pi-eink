@@ -9,6 +9,7 @@ struct SessionView: View {
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appScale) private var scale
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     #if os(macOS)
@@ -53,12 +54,20 @@ struct SessionView: View {
         }
             .environmentObject(vm.imageLoader)
             .background(Color.piBackground.ignoresSafeArea())
-            .navigationTitle(titleText)
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .navigationBarBackButtonHidden(true)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    compactHeader
+                    topBanner
+                }
+            }
+            #else
+            .navigationTitle(titleText)
             .toolbar { toolbarContent }
             .safeAreaInset(edge: .top, spacing: 0) { topBanner }
+            #endif
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
             .task {
                 await vm.start()
@@ -74,6 +83,15 @@ struct SessionView: View {
                 app.unregisterRunningSession(token: runningToken)
                 #endif
                 vm.stop()
+            }
+            .onAppear {
+                #if DEBUG
+                switch ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] {
+                case "queue": showQueue = true
+                case "settings": showSettings = true
+                default: break
+                }
+                #endif
             }
             .onChange(of: vm.sessionInfo.id) { _, newId in
                 if !newId.isEmpty {
@@ -193,55 +211,107 @@ struct SessionView: View {
         return components.url
     }
 
+    #if os(iOS)
+    private var compactHeader: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Button {
+                dismiss()
+            } label: {
+                DSIconView(icon: .chevronLeft, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("common.back"))
+            .accessibilityIdentifier("session.back")
+            Text(titleText)
+                .font(piFont(17, weight: .semibold, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                queueToolbarButton
+                shareToolbarButton
+                settingsToolbarButton
+            }
+        }
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(minHeight: DSHitTarget.minimum)
+        .background(Color.piBackground)
+    }
+    #endif
+
+    private var queueToolbarButton: some View {
+        Button {
+            showQueue = true
+        } label: {
+            DSIconView(icon: .queue, size: .control)
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .overlay(alignment: .topTrailing) {
+                    if queueBadgeCount > 0 {
+                        Text("\(min(queueBadgeCount, 99))")
+                            .font(piFont(11, weight: .bold, scale: scale))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 3)
+                            .padding(.vertical, 1)
+                            .background(Color.piWarning)
+                            .clipShape(Capsule())
+                            .offset(x: 4, y: -2)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(queueAccessibilityLabel)
+        .accessibilityHint(settings.t("a11y.session.queue.hint"))
+        .accessibilityIdentifier("session.queue")
+    }
+
+    @ViewBuilder
+    private var shareToolbarButton: some View {
+        if let shareURL {
+            ShareLink(item: shareURL) {
+                DSIconView(icon: .share, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(settings.t("session.share"))
+            .accessibilityIdentifier("session.share")
+        }
+    }
+
+    private var settingsToolbarButton: some View {
+        Button {
+            showSettings = true
+        } label: {
+            DSIconView(icon: .settings, size: .control)
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(settings.t("session.settings"))
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            HStack(spacing: 14) {
-                Button {
-                    showQueue = true
-                } label: {
-                    Image(systemName: "list.bullet.rectangle")
-                        .overlay(alignment: .topTrailing) {
-                            if queueBadgeCount > 0 {
-                                Text("\(min(queueBadgeCount, 99))")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 3)
-                                    .padding(.vertical, 1)
-                                    .background(Color.piWarning)
-                                    .clipShape(Capsule())
-                                    .offset(x: 8, y: -6)
-                            }
-                        }
-                }
-                .accessibilityLabel(queueAccessibilityLabel)
-                .accessibilityHint(settings.t("a11y.session.queue.hint"))
-                .accessibilityIdentifier("session.queue")
+            HStack(spacing: 8) {
+                queueToolbarButton
 
                 #if os(macOS)
                 Button {
                     openWindow(id: MacWindowID.session, value: sessionId)
                 } label: {
-                    Image(systemName: "macwindow.badge.plus")
+                    DSIconView(icon: .macWindowNew, size: .control)
                 }
                 .accessibilityLabel(settings.mt("mac.menu.openInNewWindow"))
                 .accessibilityIdentifier("session.openWindow")
                 #endif
 
-                if let shareURL {
-                    ShareLink(item: shareURL) {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    .accessibilityLabel(settings.t("session.share"))
-                    .accessibilityIdentifier("session.share")
-                }
-
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel(settings.t("session.settings"))
+                shareToolbarButton
+                settingsToolbarButton
             }
         }
     }
@@ -250,12 +320,10 @@ struct SessionView: View {
     private var topBanner: some View {
         VStack(spacing: 0) {
             if app.isReadOnly {
-                bannerRow(
-                    icon: "lock.fill",
+                DSBanner(
+                    icon: .lock,
                     text: settings.t("session.readonly"),
-                    color: .piWarning,
-                    showsProgress: false,
-                    retry: nil
+                    color: .piWarning
                 )
             }
             if vm.snapshot != nil, !vm.sessionInfo.live {
@@ -271,35 +339,35 @@ struct SessionView: View {
         case .idle, .live:
             EmptyView()
         case .connecting:
-            bannerRow(
-                icon: "antenna.radiowaves.left.and.right",
+            DSBanner(
+                icon: .antenna,
                 text: settings.t("conn.connecting"),
-                color: Color.piTextSecondary,
-                showsProgress: true,
-                retry: nil
+                color: .piTextSecondary,
+                showsProgress: true
             )
         case .reconnecting(let attempt):
-            bannerRow(
-                icon: "arrow.triangle.2.circlepath",
+            DSBanner(
+                icon: .arrowTriangleSwap,
                 text: "\(settings.t("conn.reconnecting")) (\(attempt))",
                 color: .piWarning,
-                showsProgress: true,
-                retry: nil
+                showsProgress: true
             )
         case .failed(let message):
-            bannerRow(
-                icon: "exclamationmark.triangle.fill",
+            DSBanner(
+                icon: .warningFill,
                 text: message,
                 color: .piDanger,
-                showsProgress: false,
-                retry: { vm.reconnect() }
+                retryTitle: settings.t("conn.reconnect"),
+                retryIdentifier: "conn.reconnect",
+                retryHint: settings.t("a11y.conn.reconnect.hint"),
+                onRetry: { vm.reconnect() }
             )
         }
     }
 
     private var resumeBanner: some View {
         HStack(spacing: 8) {
-            Image(systemName: "play.circle")
+            DSIconView(icon: .play, size: .regular)
                 .foregroundStyle(Color.piAccent)
             Text(settings.t("session.resume.hint"))
                 .font(.caption)
@@ -331,49 +399,7 @@ struct SessionView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func bannerRow(
-        icon: String,
-        text: String,
-        color: Color,
-        showsProgress: Bool,
-        retry: (() -> Void)?
-    ) -> some View {
-        HStack(spacing: 8) {
-            if showsProgress {
-                ProgressView()
-                    .controlSize(.small)
-            } else {
-                Image(systemName: icon)
-                    .foregroundStyle(color)
-            }
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(color)
-                .lineLimit(2)
-            Spacer(minLength: 0)
-            if let retry {
-                Button {
-                    PlatformHaptics.play(.light, tag: "conn.reconnect")
-                    retry()
-                } label: {
-                    Text(settings.t("conn.reconnect"))
-                        .font(.caption.weight(.semibold))
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 6)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(color)
-                .accessibilityLabel(settings.t("conn.reconnect"))
-                .accessibilityHint(settings.t("a11y.conn.reconnect.hint"))
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, showsProgress ? 6 : 0)
-        .frame(minHeight: 44)
-        .frame(maxWidth: .infinity)
-        .background(color.opacity(0.10))
-        .accessibilityElement(children: .contain)
-    }
+
 
     private var bottomPanel: some View {
         VStack(spacing: 0) {
@@ -411,6 +437,13 @@ struct SessionBottomBar: View {
         .frame(minHeight: DSHitTarget.minimum)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session.bottomBar")
+        .onAppear {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] == "model" {
+                showModelPicker = true
+            }
+            #endif
+        }
         .sheet(isPresented: $showModelPicker) {
             ModelPickerSheet(vm: vm)
                 .environmentObject(settings)
@@ -536,8 +569,7 @@ struct SessionBottomBar: View {
                 HStack(spacing: 2) {
                     Text(modelShortName)
                         .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8 * scale, weight: .semibold))
+                    DSIconView(icon: .chevronDown, size: .micro, weight: .semibold)
                 }
                 .foregroundStyle(Color.piTextSecondary)
                 .padding(.horizontal, 3)

@@ -25,7 +25,7 @@ struct PairView: View {
                 header
                 field(
                     title: settings.t("pair.server"),
-                    icon: "globe"
+                    icon: .globe
                 ) {
                     TextField(settings.t("pair.server.placeholder"), text: $server)
                         .textFieldStyle(.plain)
@@ -37,7 +37,7 @@ struct PairView: View {
                 }
                 field(
                     title: settings.t("pair.token"),
-                    icon: "key.fill"
+                    icon: .keyFill
                 ) {
                     SecureField(settings.t("pair.token.placeholder"), text: $masterToken)
                         .textFieldStyle(.plain)
@@ -49,7 +49,7 @@ struct PairView: View {
                 }
                 field(
                     title: settings.t("pair.deviceName"),
-                    icon: "iphone"
+                    icon: .phone
                 ) {
                     TextField(settings.t("pair.deviceName.placeholder"), text: $deviceName)
                         .textFieldStyle(.plain)
@@ -79,8 +79,7 @@ struct PairView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Image(systemName: "terminal.fill")
-                    .font(.title2)
+                DSIconView(icon: .terminalFill, size: .title)
                     .foregroundStyle(Color.piAccent)
                 Text(settings.t("pair.title"))
                     .font(piFont(24, weight: .bold, scale: scale))
@@ -94,11 +93,11 @@ struct PairView: View {
 
     private func field<Content: View>(
         title: String,
-        icon: String,
+        icon: DSIcon,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: icon)
+            DSLabel(title: title, icon: icon, size: .small)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Color.piTextSecondary)
             content()
@@ -108,20 +107,8 @@ struct PairView: View {
     }
 
     private func errorBox(_ message: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.piDanger)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(Color.piDanger)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .background(Color.piDanger.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(message)
+        DSBanner(icon: .warningFill, text: message, color: .piDanger,
+                 accessibilityLabel: message)
     }
 
     private var submitButton: some View {

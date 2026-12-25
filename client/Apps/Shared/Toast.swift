@@ -13,11 +13,11 @@ enum ToastStyle: Equatable {
         }
     }
 
-    var icon: String {
+    var icon: DSIcon {
         switch self {
-        case .info: return "info.circle.fill"
-        case .success: return "checkmark.circle.fill"
-        case .error: return "exclamationmark.triangle.fill"
+        case .info: return .infoCircleFill
+        case .success: return .checkmarkCircleFill
+        case .error: return .warningFill
         }
     }
 }
@@ -36,26 +36,12 @@ private struct ToastOverlayModifier: ViewModifier {
         content
             .overlay(alignment: .top) {
                 if let current = toast {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: current.style.icon)
-                            .foregroundStyle(current.style.color)
-                        Text(current.text)
-                            .font(.subheadline)
-                            .foregroundStyle(Color.piTextPrimary)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: 2)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    DSToastView(
+                        text: current.text,
+                        icon: current.style.icon,
+                        color: current.style.color
+                    )
                     .transition(.move(edge: .top).combined(with: .opacity))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(current.text)
                     .id(current.id)
                 }
             }

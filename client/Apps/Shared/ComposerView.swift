@@ -54,7 +54,7 @@ struct ComposerView: View {
             }
             if let imageError {
                 HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    DSIconView(icon: .warningFill, size: .small)
                     Text(imageError)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -66,7 +66,7 @@ struct ComposerView: View {
             }
             if app.isReadOnly {
                 HStack(spacing: 6) {
-                    Image(systemName: "lock.fill")
+                    DSIconView(icon: .lock, size: .small)
                     Text(settings.t("composer.readonly"))
                         .font(.caption2)
                     Spacer(minLength: 0)
@@ -135,7 +135,7 @@ struct ComposerView: View {
             Button {
                 isPhotoPickerPresented = true
             } label: {
-                Label(settings.t("composer.photo"), systemImage: "photo.on.rectangle")
+                DSMenuLabel(title: settings.t("composer.photo"), icon: .photoOnRectangle)
             }
             .disabled(isProcessingImage || vm.sending || app.isReadOnly)
             .accessibilityIdentifier("composer.photo")
@@ -143,7 +143,7 @@ struct ComposerView: View {
             Button {
                 isFileImporterPresented = true
             } label: {
-                Label(settings.t("composer.files"), systemImage: "folder")
+                DSMenuLabel(title: settings.t("composer.files"), icon: .folder)
             }
             .disabled(isProcessingImage || vm.sending || app.isReadOnly)
             .accessibilityIdentifier("composer.files")
@@ -152,7 +152,7 @@ struct ComposerView: View {
                 Button {
                     isCameraPresented = true
                 } label: {
-                    Label(settings.t("composer.camera"), systemImage: "camera")
+                    DSMenuLabel(title: settings.t("composer.camera"), icon: .camera)
                 }
                 .disabled(isProcessingImage || vm.sending || app.isReadOnly)
                 .accessibilityIdentifier("composer.camera")
@@ -163,7 +163,7 @@ struct ComposerView: View {
             Button {
                 Task { await recallHistory() }
             } label: {
-                Label(settings.t("composer.history"), systemImage: "arrow.up")
+                DSMenuLabel(title: settings.t("composer.history"), icon: .arrowUp)
             }
             .disabled(!canRecallHistory || isLoadingHistory)
             .accessibilityIdentifier("composer.history")
@@ -173,8 +173,7 @@ struct ComposerView: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18 * scale, weight: .semibold))
+                    DSIconView(icon: .plus, size: .large, weight: .semibold)
                 }
             }
             .frame(width: 44, height: 44)
@@ -216,9 +215,9 @@ struct ComposerView: View {
     private var dropOverlay: some View {
         if isDropTargeted {
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: DSRadius.sheet, style: .continuous)
                     .fill(Color.piSurface)
-                Label(settings.t("composer.dropHint"), systemImage: "arrow.down.doc")
+                DSMenuLabel(title: settings.t("composer.dropHint"), icon: .arrowDownDoc)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.piAccent)
             }
@@ -272,11 +271,9 @@ struct ComposerView: View {
                     ProgressView()
                         .controlSize(.small)
                 } else if stopMode {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 18 * scale, weight: .bold))
+                    DSIconView(icon: .stopFill, size: .large, weight: .bold)
                 } else {
-                    Image(systemName: sessionWillQueue ? "text.append" : "arrow.up.circle.fill")
-                        .font(.system(size: 24 * scale))
+                    DSIconView(icon: sessionWillQueue ? .textAppend : .arrowUpCircleFill, size: .title)
                 }
             }
             .frame(width: 44, height: 44)
@@ -315,7 +312,7 @@ struct ComposerView: View {
         } label: {
             HStack(spacing: 8) {
                 Text(suggestion.text)
-                    .font(.system(size: 13 * scale, weight: .semibold, design: .monospaced))
+                    .font(piFont(13, weight: .semibold, design: .monospaced, scale: scale))
                 if suggestion.current {
                     StatusBadge(text: settings.t("composer.suggestion.current"), color: .piSuccess)
                 }
@@ -341,7 +338,7 @@ struct ComposerView: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
                 .accessibilityLabel(settings.t("composer.image.preview"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(settings.t("composer.image.preview"))
@@ -354,8 +351,7 @@ struct ComposerView: View {
             Button {
                 clearImage()
             } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
+                DSIconView(icon: .closeCircleFill, size: .title)
                     .foregroundStyle(Color.piTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())

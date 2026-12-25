@@ -16,9 +16,8 @@ struct ApprovalCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.shield.fill")
+                DSIconView(icon: .shieldFill, size: .regular)
                     .foregroundStyle(Color.piWarning)
-                    .accessibilityHidden(true)
                 Text(settings.t("approval.title"))
                     .font(piFont(14, weight: .semibold, scale: scale))
                 Spacer(minLength: 0)
@@ -37,14 +36,14 @@ struct ApprovalCardView: View {
             if !card.command.isEmpty {
                 ScrollView(.horizontal, showsIndicators: true) {
                     Text(card.command)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .font(piFont(12.5, design: .monospaced, scale: scale))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.piCodeBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
             }
             HStack(spacing: DSSpacing.md) {
                 Spacer(minLength: 0)
@@ -52,7 +51,7 @@ struct ApprovalCardView: View {
                     PlatformHaptics.play(.warning, tag: "approval.deny")
                     onDeny()
                 } label: {
-                    Label(settings.t("approval.deny"), systemImage: "xmark")
+                    DSLabel(title: settings.t("approval.deny"), icon: .close)
                 }
                 .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .compact))
                 .disabled(isBusy || app.isReadOnly)
@@ -63,7 +62,7 @@ struct ApprovalCardView: View {
                     PlatformHaptics.play(.medium, tag: "approval.approve")
                     onApprove()
                 } label: {
-                    Label(settings.t("approval.approve"), systemImage: "checkmark")
+                    DSLabel(title: settings.t("approval.approve"), icon: .checkmark)
                 }
                 .buttonStyle(DSFilledButtonStyle(
                     tint: .piSuccess,
@@ -116,9 +115,8 @@ struct AskCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Image(systemName: "questionmark.bubble.fill")
+                DSIconView(icon: .questionBubbleFill, size: .regular)
                     .foregroundStyle(Color.piWarning)
-                    .accessibilityHidden(true)
                 Text(settings.t("ask.title"))
                     .font(piFont(14, weight: .semibold, scale: scale))
                 if card.questions.count > 1 {
@@ -271,15 +269,14 @@ struct AskQuestionView: View {
                 Text(settings.t("ask.custom"))
                     .font(.caption)
                     .foregroundStyle(Color.piTextSecondary)
-                TextField(settings.t("ask.custom.placeholder"), text: $customText)
-                    .textFieldStyle(.plain)
-                    .font(piFont(14, scale: scale))
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(Color.piElevated)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .disabled(app.isReadOnly)
-                    .accessibilityIdentifier("ask.text.\(questionIndex)")
+                DSInputField(
+                    text: $customText,
+                    placeholder: settings.t("ask.custom.placeholder"),
+                    background: .piElevated,
+                    readOnly: app.isReadOnly,
+                    identifier: "ask.text.\(questionIndex)",
+                    accessibilityLabel: settings.t("ask.custom.placeholder")
+                )
             }
         }
         .padding(10)
@@ -291,7 +288,7 @@ struct AskQuestionView: View {
             toggle(optionIndex)
         } label: {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: iconName(selected: selected))
+                DSIconView(icon: iconName(selected: selected), size: .regular)
                     .foregroundStyle(selected ? Color.piAccent : Color.piTextSecondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.label.isEmpty ? "—" : option.label)
@@ -311,7 +308,7 @@ struct AskQuestionView: View {
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(selected ? Color.piAccent.opacity(0.12) : Color.piElevated)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -335,11 +332,11 @@ struct AskQuestionView: View {
         return selectedSingle == optionIndex
     }
 
-    private func iconName(selected: Bool) -> String {
+    private func iconName(selected: Bool) -> DSIcon {
         if question.multiSelect {
-            return selected ? "checkmark.square.fill" : "square"
+            return selected ? .checkboxSelected : .checkbox
         }
-        return selected ? "largecircle.fill.circle" : "circle"
+        return selected ? .radioSelected : .radio
     }
 
     private func toggle(_ optionIndex: Int) {
@@ -361,7 +358,7 @@ struct AskQuestionView: View {
 
 struct InfoCard<Content: View>: View {
     let title: String
-    let icon: String
+    let icon: DSIcon
     let trailingText: String
     let titleID: String
     let cardID: String
@@ -369,7 +366,7 @@ struct InfoCard<Content: View>: View {
 
     init(
         title: String,
-        icon: String,
+        icon: DSIcon,
         trailingText: String = "",
         titleID: String = "",
         cardID: String = "",
@@ -387,10 +384,8 @@ struct InfoCard<Content: View>: View {
         DSCard(padding: 10, cornerRadius: DSRadius.cardCompact) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(systemName: icon)
-                        .font(.caption)
+                    DSIconView(icon: icon, size: .small)
                         .foregroundStyle(Color.piAccent)
-                        .accessibilityHidden(true)
                     titleText
                     Spacer(minLength: 0)
                     if !trailingText.isEmpty {
@@ -474,7 +469,7 @@ struct TodosCardView: View {
         if !items.isEmpty {
             InfoCard(
                 title: settings.t("cards.todos"),
-                icon: "checklist",
+                icon: .checklist,
                 trailingText: "\(items.filter { $0.isCompleted }.count)/\(items.count)",
                 cardID: "card.todos"
             ) {
@@ -494,8 +489,7 @@ struct TodosCardView: View {
 
     private func todoRow(_ todo: TodoItem) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: todoIcon(todo.status))
-                .font(.caption)
+            DSIconView(icon: todoIcon(todo.status), size: .small)
                 .foregroundStyle(todoColor(todo.status))
             VStack(alignment: .leading, spacing: 1) {
                 Text(todoTitle(todo))
@@ -538,12 +532,12 @@ struct TodosCardView: View {
         return todo.description ?? ""
     }
 
-    private func todoIcon(_ status: TodoStatus) -> String {
+    private func todoIcon(_ status: TodoStatus) -> DSIcon {
         switch status {
-        case .completed: return "checkmark.circle.fill"
-        case .inProgress: return "circle.lefthalf.filled"
-        case .pending: return "circle"
-        case .deleted, .other: return "minus.circle"
+        case .completed: return .checkmarkCircleFill
+        case .inProgress: return .todoInProgress
+        case .pending: return .radio
+        case .deleted, .other: return .todoRemoved
         }
     }
 
@@ -760,7 +754,7 @@ struct WorkflowsCardView: View {
     var body: some View {
         InfoCard(
             title: settings.t("cards.workflow"),
-            icon: "flowchart",
+            icon: .flowchart,
             trailingText: "\(workflows.count)",
             cardID: "card.workflows"
         ) {
@@ -1276,7 +1270,7 @@ struct SubagentsCardView: View {
     ) -> some View {
         InfoCard(
             title: String(format: settings.t("cards.subagents.head"), presentation.activeCount, presentation.total),
-            icon: "person.2.fill",
+            icon: .people,
             titleID: "cards.subagents.header",
             cardID: "card.subagents"
         ) {
@@ -1389,7 +1383,7 @@ struct BackgroundCardView: View {
     ) -> some View {
         InfoCard(
             title: String(format: settings.t("cards.bg.head"), presentation.activeCount, presentation.total),
-            icon: "gearshape.2.fill",
+            icon: .gears,
             titleID: "cards.bg.header",
             cardID: "card.bg"
         ) {
@@ -1432,7 +1426,7 @@ struct BackgroundCardView: View {
                 Spacer(minLength: 0)
                 if !duration.isEmpty {
                     Text("· \(duration)")
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(piFont(11, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .accessibilityIdentifier("bg.task.\(index).duration")
                 }
@@ -1453,8 +1447,7 @@ struct BackgroundCardView: View {
                         PlatformHaptics.play(.warning, tag: "bg.kill")
                         onKill(task.id)
                     } label: {
-                        Image(systemName: "xmark.octagon")
-                            .font(.system(size: 14 * scale, weight: .medium))
+                        DSIconView(icon: .closeOctagon, size: .regular, weight: .medium)
                     }
                     .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .inline))
                     .disabled(isBusy || app.isReadOnly)
@@ -1500,7 +1493,25 @@ struct BgLogSheet: View {
     @State private var copied = false
 
     var body: some View {
-        NavigationStack {
+        DSSheetScaffold(
+            title: settings.t("bglog.title"),
+            cancelTitle: settings.t("bglog.close"),
+            cancelIdentifier: "bglog.close",
+            trailing: AnyView(
+                Button {
+                    copyLog()
+                } label: {
+                    DSLabel(
+                        title: copied ? settings.t("common.copied") : settings.t("common.copy"),
+                        icon: copied ? .checkmark : .docOnDoc
+                    )
+                }
+                .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+                .disabled((logText ?? "").isEmpty)
+                .accessibilityLabel(settings.t("common.copy"))
+                .accessibilityIdentifier("bglog.copy")
+            )
+        ) {
             VStack(spacing: 0) {
                 header
                 Divider()
@@ -1508,34 +1519,13 @@ struct BgLogSheet: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("bglog.sheet")
-            .background(Color.piBackground.ignoresSafeArea())
-            .navigationTitle(settings.t("bglog.title"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(settings.t("bglog.close")) { dismiss() }
-                        .accessibilityIdentifier("bglog.close")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        copyLog()
-                    } label: {
-                        Label(
-                            copied ? settings.t("common.copied") : settings.t("common.copy"),
-                            systemImage: copied ? "checkmark" : "doc.on.doc"
-                        )
-                    }
-                    .disabled((logText ?? "").isEmpty)
-                    .accessibilityLabel(settings.t("common.copy"))
-                    .accessibilityIdentifier("bglog.copy")
-                }
-            }
         }
         .task(id: logTask.id) { await load() }
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "doc.text")
+            DSIconView(icon: .docText, size: .regular)
                 .foregroundStyle(Color.piAccent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(logTask.name.isEmpty ? logTask.id : logTask.name)
@@ -1576,7 +1566,7 @@ struct BgLogSheet: View {
         } else if let logText, !logText.isEmpty {
             ScrollView([.vertical, .horizontal]) {
                 Text(logText)
-                    .font(.system(size: 12 * scale, design: .monospaced))
+                    .font(piFont(12, design: .monospaced, scale: scale))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(12)
@@ -1586,7 +1576,7 @@ struct BgLogSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             EmptyStateView(
-                icon: "doc.text",
+                icon: .docText,
                 title: settings.t("bglog.empty.title"),
                 message: settings.t("bglog.empty.message")
             )

@@ -365,9 +365,9 @@ private struct SubagentNotifyNoteCard: View {
                     Button {
                         expanded.toggle()
                     } label: {
-                        Label(
-                            expanded ? settings.t("note.collapse") : settings.t("note.expand"),
-                            systemImage: expanded ? "chevron.up" : "chevron.down"
+                        DSLabel(
+                            title: expanded ? settings.t("note.collapse") : settings.t("note.expand"),
+                            icon: expanded ? .chevronUp : .chevronDown
                         )
                         .font(.caption.weight(.medium))
                         .frame(minHeight: 44)
@@ -434,8 +434,7 @@ struct NoteMessageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
-                Image(systemName: "bell.badge")
-                    .font(.caption2)
+                DSIconView(icon: .bellBadge, size: .tiny)
                     .foregroundStyle(Color.piTextSecondary)
                 Text(noteTitle)
                     .font(piFont(11, weight: .semibold, scale: scale))
@@ -468,7 +467,7 @@ struct NoteMessageView: View {
                 Button {
                     expanded = true
                 } label: {
-                    Label(settings.t("note.expand"), systemImage: "chevron.down")
+                    DSLabel(title: settings.t("note.expand"), icon: .chevronDown)
                         .font(.caption.weight(.medium))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -503,7 +502,7 @@ struct CompactionMessageView: View {
     var body: some View {
         HStack(spacing: 8) {
             line
-            Label(settings.t("message.compaction.body"), systemImage: "arrow.down.right.and.arrow.up.left")
+            DSLabel(title: settings.t("message.compaction.body"), icon: .compact)
                 .font(piFont(11, weight: .medium, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .fixedSize()
@@ -644,7 +643,7 @@ struct AttachmentImageView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: 280, maxHeight: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: DSRadius.cardCompact, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings.t("message.image.label"))
@@ -653,41 +652,22 @@ struct AttachmentImageView: View {
     }
 
     private var loadingPlaceholder: some View {
-        VStack(spacing: 8) {
-            ProgressView()
-            Text(settings.t("message.image.loading"))
-                .font(.caption)
-                .foregroundStyle(Color.piTextSecondary)
-        }
-        .frame(width: 220, height: 150)
-        .background(Color.piElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(settings.t("message.image.loading"))
+        DSMediaPlaceholder(
+            showsProgress: true,
+            text: settings.t("message.image.loading"),
+            identifier: "message.image.loading.\(entryId).\(blockIndex)"
+        )
     }
 
     private var failedPlaceholder: some View {
-        Button {
-            reload()
-        } label: {
-            VStack(spacing: 6) {
-                Image(systemName: "photo.badge.exclamationmark")
-                    .font(.title3)
-                Text(settings.t("message.image.failed"))
-                    .font(.caption)
-                Text(settings.t("message.image.retry"))
-                    .font(.caption2)
-                    .foregroundStyle(Color.piTextSecondary)
-            }
-            .foregroundStyle(Color.piTextSecondary)
-            .frame(width: 220, height: 150)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(Color.piElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityLabel(settings.t("message.image.failed"))
-        .accessibilityIdentifier("message.image.failed.\(entryId).\(blockIndex)")
+        DSMediaPlaceholder(
+            icon: .photoFailed,
+            text: settings.t("message.image.failed"),
+            detail: settings.t("message.image.retry"),
+            action: { reload() },
+            accessibilityLabel: settings.t("message.image.failed"),
+            identifier: "message.image.failed.\(entryId).\(blockIndex)"
+        )
     }
 
     private func load() async {

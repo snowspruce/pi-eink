@@ -30,7 +30,7 @@ struct ImageDataPreview: View {
                 .resizable()
                 .scaledToFill()
         } else {
-            Image(systemName: "photo")
+            DSIconView(icon: .photo, size: .title)
                 .foregroundStyle(Color.piTextSecondary)
         }
     }

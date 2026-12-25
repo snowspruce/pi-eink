@@ -65,7 +65,7 @@ Rules:
 
 ### Spacing, radii, hit targets — `Spacing.swift`
 
-- `DSSpacing`: `xxs 2`, `xs 4`, `sm 6`, `md 8`, `lg 12`, `xl 18`, `xxl 24`.
+- `DSSpacing`: `xxs 2`, `xs 4`, `sm 6`, `md 8`, `cardInset 10`, `lg 12`, `gutter 16`, `xl 18`, `xxl 24`.
 - Message rhythm: transcript row gap `32` (airy editorial spacing; role header/content gap 8); transcript horizontal margin 16, bottom panel horizontal margin 16.
 - `DSRadius`: `sm 8`, `field 10`, `code 10`, `cardCompact 12`, `card 14`, `sheet 16`, `pill 24`.
 - `DSHitTarget.minimum = 44` for every tappable control.
@@ -81,6 +81,7 @@ Rules:
 - **Background tasks**: running tasks always show; terminal tasks (completed/failed/killed) stay only 5 minutes (`BackgroundTasksPresentation.terminalRetentionMs`) then disappear even without new snapshots (30s tick), so a failed task cannot stick to the bottom forever.
 - **Buttons**: no `.buttonStyle(.bordered)` / `.borderedProminent` in feature views; filled buttons always pass an explicit `onTint` from `piOnAccent/piOnSuccess/piOnWarning/piOnDanger` (contrast >= 4.5:1 enforced by `a11y.button.*` probes and G8). Visual heights are compact (28 inline / 32 compact / 40 regular) while transparent hit padding keeps a 44pt target. Card actions are auto-width compact/trailing, not giant full-width blocks.
 - **Bottom bar**: always one compact row — quiet neutral text actions (no tinted pills/backgrounds, no top divider) + single-line status (truncates/min-scales instead of wrapping to a second row). Composer pill is the only visual focus; input uses `TextField(axis: .vertical)` with native placeholder alignment.
+- **Native control restraint**: avoid system toolbar glass capsules / large navigation titles in sheets and session pages. Sheets use `DSSheetScaffold` (custom 17pt header + 44pt `DSQuietButtonStyle` actions); iOS Session uses a compact custom top bar (`session.back` + inline 17pt title + 44pt flat icon buttons); dense Settings-like pages use `ScrollView` + `DSSectionHeader`/`DSFormRow`/`Menu` rows instead of `Form`/`Picker` rows with large system spacing. System `Menu` items use `DSMenuLabel` to preserve accessibility identifiers.
 - **Motion**: default `piWithAnimation(reduceMotion)` 0.15s easeInOut; Reduce Motion must freeze/replace motion (dot matrix static frame). Running marks: agent `.spin` 4×3 LED matrix 1.6s scan + 3.2s glow; workflow/subagent/bg marks 3×3 1.2s; elapsed timers bucket to 5s. No new animations without Reduce Motion path.
 
 ## Components & Styles (frozen, single implementation)
@@ -90,10 +91,18 @@ Rules:
 | `DSCard` | `DesignSystem/Components/Card.swift` | Frozen generic card (InfoCard, new cards) |
 | `DSChatRoleHeader` | `DesignSystem/Components/ChatRoleHeader.swift` | Frozen chat header: avatar + role name (user/agent) + running dots; content follows below |
 | `DSActionButton` | `DesignSystem/Components/Buttons.swift` | Frozen bottom-bar text action button (`action.*` ids) |
+| `DSIcon`, `DSIconView`, `DSLabel` | `DesignSystem/Components/Icon.swift` | Frozen SF Symbol catalog + icon/label renderer; only approved icon path |
+| `DSSheetScaffold` | `DesignSystem/Components/SheetScaffold.swift` | Frozen sheet chrome (NavigationStack/title/cancel/done/trailing/background) |
+| `DSListRow`, `DSFormRow`, `DSSectionHeader` | `DesignSystem/Components/Rows.swift` | Frozen list/form row and section header primitives |
+| `DSBanner` | `DesignSystem/Components/Banner.swift` | Frozen connection/readonly/error banner |
+| `DSInputField` | `DesignSystem/Components/InputField.swift` | Frozen single-line input (placeholder/clear/readonly/error) |
+| `DSMediaPlaceholder` | `DesignSystem/Components/MediaPlaceholder.swift` | Frozen image loading/failed placeholder tile |
+| `DSToastView` | `DesignSystem/Components/ToastView.swift` | Frozen floating toast visual |
+| `DSShadow`, `DSOverlay` | `DesignSystem/Tokens/Elevation.swift` | Floating/modal shadow specs + scrim token |
 | `StatusBadge`, `LiveBadge` | `DesignSystem/Components/Badges.swift` | Frozen badges |
-| `LoadingStateView`, `ErrorStateView`, `EmptyStateView` | `DesignSystem/Components/StateViews.swift` | Frozen empty/loading/error states (`state.*` ids) |
+| `LoadingStateView`, `ErrorStateView`, `EmptyStateView` | `DesignSystem/Components/StateViews.swift` | Frozen empty/loading/error states (`state.*` ids; icons are `DSIcon`) |
 | `dsSurface(_:cornerRadius:)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen background + continuous clip modifier |
-| `dsField(...)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen input field surface (no border) |
+| `dsField(...)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen input field surface (no border; supports `background:` for inset fields) |
 | `DSTextActionButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen borderless neutral text action style (bottom bar) |
 | `DSFilledButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen filled semantic button: explicit `tint` + `onTint` (mandatory contrast pair), sizes inline/compact/regular, optional full width |
 | `DSSecondaryButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen neutral elevated button for sheets/forms, optional foreground tint |
@@ -112,7 +121,7 @@ Existing feature views still contain some legacy numeric/ad-hoc spacing from bef
 - Update `DESIGN.md` + DS component + tests in the same change when a new pattern is truly needed.
 
 **Don't**
-- Don't add raw hex colors, `UIColor` system surfaces, new font sizes, new corner radii, or new button/card/bubble/state views.
+- Don't add raw hex colors, `UIColor` system surfaces, new font sizes, new corner radii, or new button/card/bubble/state views. Icons must use `DSIconView`/`DSLabel` (never raw `Image(systemName:)` or `Label(systemImage:)`); new sheets use `DSSheetScaffold`; banners use `DSBanner`; list rows use `DSListRow`/`DSFormRow`/`DSSectionHeader`; inputs use `DSInputField` or `dsField`; shadows/scrims use `DSShadow`/`DSOverlay`.
 - Don't add borders/strokes/shadows/gradients (allowed exceptions above).
 - Don't use pure black dark backgrounds; don't exceed one compact bottom action row.
 - Don't add controls that do nothing or are purely decorative (fake controls).

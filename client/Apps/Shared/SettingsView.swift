@@ -27,23 +27,23 @@ struct SettingsView: View {
     @State private var toast: ToastMessage?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                appearanceSection
-                projectRootsSection
-                devicesSection
-                accountSection
-                aboutSection
-                logoutSection
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.piBackground.ignoresSafeArea())
-            .navigationTitle(settings.t("settings.title"))
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(settings.t("common.done")) { dismiss() }
-                        .accessibilityIdentifier("settings.done")
+        DSSheetScaffold(
+            title: settings.t("settings.title"),
+            doneTitle: settings.t("common.done"),
+            doneIdentifier: "settings.done"
+        ) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DSSpacing.xl) {
+                    appearanceSection
+                    projectRootsSection
+                    devicesSection
+                    accountSection
+                    aboutSection
+                    logoutSection
                 }
+                .padding(.horizontal, DSSpacing.gutter)
+                .padding(.top, DSSpacing.xs)
+                .padding(.bottom, DSSpacing.xxl)
             }
             .toastOverlay($toast)
             .task {
@@ -79,42 +79,65 @@ struct SettingsView: View {
     }
 
     private var appearanceSection: some View {
-        Section {
-            Picker(settings.t("settings.theme"), selection: $settings.theme) {
+        VStack(alignment: .leading, spacing: 0) {
+            DSSectionHeader(title: settings.t("settings.appearance"))
+            menuRow(title: settings.t("settings.theme"), value: settings.themeTitle(settings.theme)) {
                 ForEach(AppTheme.allCases) { theme in
-                    Text(settings.themeTitle(theme)).tag(theme)
+                    Button(settings.themeTitle(theme)) { settings.theme = theme }
                 }
             }
-            Picker(settings.t("settings.language"), selection: $settings.language) {
+            menuRow(title: settings.t("settings.language"), value: settings.languageTitle(settings.language)) {
                 ForEach(AppLanguage.allCases) { language in
-                    Text(settings.languageTitle(language)).tag(language)
+                    Button(settings.languageTitle(language)) { settings.language = language }
                 }
             }
-            Picker(settings.t("settings.fontScale"), selection: $settings.fontScale) {
+            menuRow(title: settings.t("settings.fontScale"), value: settings.fontScaleTitle(settings.fontScale)) {
                 ForEach(AppSettings.fontScaleOptions, id: \.self) { value in
-                    Text(settings.fontScaleTitle(value)).tag(value)
+                    Button(settings.fontScaleTitle(value)) { settings.fontScale = value }
                 }
             }
-        } header: {
-            Text(settings.t("settings.appearance"))
         }
     }
 
+    private func menuRow<MenuContent: View>(
+        title: String,
+        value: String,
+        @ViewBuilder menu: () -> MenuContent
+    ) -> some View {
+        Menu {
+            menu()
+        } label: {
+            DSFormRow(label: title) {
+                HStack(spacing: DSSpacing.xs) {
+                    Text(value)
+                        .font(piFont(13, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piAccent)
+                    DSIconView(icon: .chevronUpDown, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var accountSection: some View {
-        Section {
-            LabeledContent(settings.t("settings.server")) {
+        VStack(alignment: .leading, spacing: 0) {
+            DSSectionHeader(title: settings.t("settings.account"))
+            DSFormRow(label: settings.t("settings.server")) {
                 Text(app.serverURL.absoluteString)
                     .font(.footnote.monospaced())
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            LabeledContent(settings.t("settings.deviceName")) {
+            DSFormRow(label: settings.t("settings.deviceName")) {
                 Text(app.deviceName)
+                    .font(piFont(13, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
             if let deviceId = app.deviceId, !deviceId.isEmpty {
-                LabeledContent(settings.t("settings.deviceId")) {
+                DSFormRow(label: settings.t("settings.deviceId")) {
                     Text(deviceId)
                         .font(.footnote.monospaced())
                         .foregroundStyle(Color.piTextSecondary)
@@ -123,20 +146,22 @@ struct SettingsView: View {
             Button {
                 showLogoutConfirm = true
             } label: {
-                Label(settings.t("settings.changeServer"), systemImage: "arrow.triangle.2.circlepath")
-                    .frame(minHeight: 44)
+                DSLabel(title: settings.t("settings.changeServer"), icon: .arrowTriangleSwap)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
             .accessibilityLabel(settings.t("settings.changeServer"))
-        } header: {
-            Text(settings.t("settings.account"))
         }
     }
 
     private var projectRootsSection: some View {
-        Section {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t("settings.roots.title"))
             TextEditor(text: $rootsText)
                 .font(.footnote.monospaced())
+                .scrollContentBackground(.hidden)
                 .frame(minHeight: 96)
+                .dsField(minHeight: 96, horizontalPadding: DSSpacing.md, background: .piSurface)
                 .disabled(app.isReadOnly)
                 .accessibilityIdentifier("settings.roots.editor")
                 .overlay(alignment: .topLeading) {
@@ -158,35 +183,38 @@ struct SettingsView: View {
             Button {
                 Task { await saveRoots() }
             } label: {
-                HStack {
-                    Label(settings.t("settings.roots.save"), systemImage: "checkmark.circle")
+                HStack(spacing: DSSpacing.sm) {
+                    DSLabel(title: settings.t("settings.roots.save"), icon: .checkmarkCircle)
                     if isSavingRoots {
-                        Spacer()
                         ProgressView()
                             .controlSize(.small)
                     }
+                    Spacer(minLength: 0)
                 }
-                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
             .disabled(isSavingRoots || app.isReadOnly)
             .accessibilityIdentifier("settings.roots.save")
-        } header: {
-            Text(settings.t("settings.roots.title"))
-        } footer: {
             Text(settings.t("settings.roots.hint"))
+                .font(.caption)
+                .foregroundStyle(Color.piTextSecondary)
         }
     }
 
     private var devicesSection: some View {
-        Section {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t("settings.devices.title"))
             if devices.isEmpty {
                 if isLoadingDevices {
-                    HStack(spacing: 8) {
+                    HStack(spacing: DSSpacing.md) {
                         ProgressView()
                             .controlSize(.small)
                         Text(settings.t("common.loading"))
+                            .font(piFont(13, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                     }
+                    .frame(minHeight: DSHitTarget.minimum)
                 } else if devicesMessage == nil {
                     Text(settings.t("settings.devices.empty"))
                         .font(.footnote)
@@ -209,41 +237,41 @@ struct SettingsView: View {
             Button {
                 Task { await loadDevices() }
             } label: {
-                HStack {
-                    Label(settings.t("settings.devices.refresh"), systemImage: "arrow.clockwise")
+                HStack(spacing: DSSpacing.sm) {
+                    DSLabel(title: settings.t("settings.devices.refresh"), icon: .refresh)
                     if isLoadingDevices {
-                        Spacer()
                         ProgressView()
                             .controlSize(.small)
                     }
+                    Spacer(minLength: 0)
                 }
-                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
             .disabled(isLoadingDevices || busyDeviceId != nil)
             .accessibilityIdentifier("settings.devices.refresh")
-        } header: {
-            Text(settings.t("settings.devices.title"))
         }
     }
 
     private func deviceRow(_ device: DeviceInfo) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
                 Text(device.name.isEmpty ? shortDeviceId(device.id) : device.name)
-                    .font(.body)
+                    .font(piFont(15, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
                 if device.current {
                     Text(settings.t("settings.devices.current"))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.piAccent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, DSSpacing.sm)
+                        .padding(.vertical, DSSpacing.xxs)
                         .background(Color.piAccent.opacity(0.12))
                         .clipShape(Capsule())
                         .accessibilityIdentifier("settings.device.current.\(device.id)")
                 }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: DSSpacing.sm) {
                 Text(shortDeviceId(device.id))
                     .font(.caption.monospaced())
                     .foregroundStyle(Color.piTextSecondary)
@@ -256,12 +284,12 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.device.capsLabel.\(device.id)")
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 if !device.current {
                     Button {
                         Task { await toggleCaps(device) }
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: DSSpacing.xs) {
                             if busyDeviceId == device.id {
                                 ProgressView()
                                     .controlSize(.mini)
@@ -274,15 +302,13 @@ struct SettingsView: View {
                     .accessibilityLabel(settings.t("settings.devices.capsToggle"))
                     .accessibilityIdentifier("settings.device.caps.\(device.id)")
                 }
-
                 Spacer(minLength: 0)
-
                 if !device.current {
                     Button(role: .destructive) {
                         revokeTarget = device
                         showRevokeConfirm = true
                     } label: {
-                        Label(settings.t("settings.devices.revoke"), systemImage: "trash")
+                        DSLabel(title: settings.t("settings.devices.revoke"), icon: .trash)
                     }
                     .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .inline))
                     .disabled(busyDeviceId != nil || isLoadingDevices || app.isReadOnly)
@@ -291,50 +317,50 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, DSSpacing.xs)
     }
 
     private var aboutSection: some View {
-        Section {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t("settings.about"))
             Button {
                 Task { await clearCache() }
             } label: {
-                HStack {
-                    Label(settings.t("settings.clearCache"), systemImage: "trash")
+                HStack(spacing: DSSpacing.sm) {
+                    DSLabel(title: settings.t("settings.clearCache"), icon: .trash)
                     if isClearingCache {
-                        Spacer()
                         ProgressView()
                             .controlSize(.small)
                     }
+                    Spacer(minLength: 0)
                 }
-                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
             .disabled(isClearingCache)
             if let cacheMessage {
                 Text(cacheMessage)
                     .font(.caption)
                     .foregroundStyle(Color.piTextSecondary)
             }
-            LabeledContent(settings.t("settings.version")) {
+            DSFormRow(label: settings.t("settings.version")) {
                 Text(verbatim: appVersion)
+                    .font(piFont(13, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
-        } header: {
-            Text(settings.t("settings.about"))
         }
     }
 
     private var logoutSection: some View {
-        Section {
-            Button(role: .destructive) {
-                app.logout()
-                dismiss()
-            } label: {
-                Label(settings.t("settings.logout"), systemImage: "rectangle.portrait.and.arrow.right")
-                    .frame(minHeight: 44)
-            }
-            .accessibilityLabel(settings.t("settings.logout"))
+        Button(role: .destructive) {
+            app.logout()
+            dismiss()
+        } label: {
+            DSLabel(title: settings.t("settings.logout"), icon: .logout)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .compact))
+        .accessibilityLabel(settings.t("settings.logout"))
     }
 
     private var appVersion: String {

@@ -60,7 +60,7 @@ struct PiApp: App {
                 .environmentObject(settings)
         }
 
-        MenuBarExtra("Pi", systemImage: "terminal") {
+        MenuBarExtra("Pi", systemImage: DSIcon.terminal.systemName) {
             MacMenuBarContent()
                 .environmentObject(app)
                 .environmentObject(settings)

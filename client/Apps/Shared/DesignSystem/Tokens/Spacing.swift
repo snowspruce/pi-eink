@@ -7,12 +7,15 @@ enum DSSpacing {
     static let xs: CGFloat = 4
     static let sm: CGFloat = 6
     static let md: CGFloat = 8
+    static let cardInset: CGFloat = 10
     static let lg: CGFloat = 12
+    static let gutter: CGFloat = 16
     static let xl: CGFloat = 18
     static let xxl: CGFloat = 24
 }
 
 enum DSRadius {
+    static let hairline: CGFloat = 1.5
     static let sm: CGFloat = 8
     static let field: CGFloat = 10
     static let code: CGFloat = 10

@@ -326,7 +326,7 @@ struct TranscriptScrollView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "arrow.up.circle")
+                        DSIconView(icon: .arrowUpCircle, size: .small)
                         Text(settings.t("transcript.loadOlder"))
                             .font(.footnote.weight(.medium))
                     }
@@ -358,7 +358,7 @@ struct TranscriptScrollView: View {
             .padding(.top, 32)
         } else {
             EmptyStateView(
-                icon: "text.bubble",
+                icon: .textBubble,
                 title: settings.t("session.empty.title"),
                 message: settings.t("session.empty.message")
             )
@@ -372,13 +372,12 @@ struct TranscriptScrollView: View {
             setFollowing(true)
             proxy.scrollTo(bottomID, anchor: .bottom)
         } label: {
-            Image(systemName: unreadWhileAway ? "arrow.down.circle.fill" : "chevron.down")
-                .font(.system(size: 15, weight: .bold))
+            DSIconView(icon: unreadWhileAway ? .arrowDownCircleFill : .chevronDown, size: .regular, weight: .bold)
                 .foregroundStyle(unreadWhileAway ? Color.piAccent : Color.piTextPrimary)
                 .frame(width: 44, height: 44)
                 .background(.regularMaterial)
                 .clipShape(Circle())
-                .shadow(color: Color.black.opacity(0.2), radius: 6, x: 0, y: 2)
+                .dsShadow(DSShadow.floating)
                 .padding(.trailing, 12)
                 .padding(.bottom, 10)
         }

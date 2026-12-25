@@ -96,7 +96,7 @@ struct MacHomeView: View {
                 Button {
                     refreshAll()
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    DSIconView(icon: .refresh)
                 }
                 .accessibilityLabel(settings.mt("mac.menu.refresh"))
                 .accessibilityIdentifier("mac.sidebar.refresh")
@@ -105,7 +105,7 @@ struct MacHomeView: View {
                 Button {
                     Task { await createSession() }
                 } label: {
-                    Image(systemName: "square.and.pencil")
+                    DSIconView(icon: .newSession)
                 }
                 .accessibilityLabel(settings.mt("mac.menu.newSession"))
                 .disabled(actionInFlight || !app.canWrite)
@@ -116,7 +116,7 @@ struct MacHomeView: View {
 
     private var searchBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
+            DSIconView(icon: .search, size: .small)
                 .foregroundStyle(Color.piTextSecondary)
             TextField(settings.mt("mac.sidebar.searchPlaceholder"), text: $searchText)
                 .textFieldStyle(.plain)
@@ -127,7 +127,7 @@ struct MacHomeView: View {
                 Button {
                     searchText = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    DSIconView(icon: .closeCircleFill, size: .small)
                         .foregroundStyle(Color.piTextSecondary)
                 }
                 .buttonStyle(.plain)
@@ -137,7 +137,7 @@ struct MacHomeView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .padding(.bottom, 4)
@@ -145,7 +145,7 @@ struct MacHomeView: View {
 
     private func errorRow(_ message: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle")
+            DSIconView(icon: .warning, size: .small)
                 .foregroundStyle(Color.piWarning)
             Text(message)
                 .font(.footnote)
@@ -172,7 +172,7 @@ struct MacHomeView: View {
             }
         } else if vm.projects.isEmpty && !vm.query.isEmpty {
             EmptyStateView(
-                icon: "magnifyingglass",
+                icon: .search,
                 title: settings.t("home.search.empty"),
                 message: ""
             )
@@ -180,7 +180,7 @@ struct MacHomeView: View {
             .accessibilityIdentifier("home.search.empty")
         } else if vm.projects.isEmpty {
             EmptyStateView(
-                icon: "folder",
+                icon: .folder,
                 title: settings.t("home.empty.title"),
                 message: settings.t("home.empty.message")
             )
@@ -282,7 +282,7 @@ struct MacHomeView: View {
 
     private var placeholder: some View {
         EmptyStateView(
-            icon: "sidebar.left",
+            icon: .sidebarLeft,
             title: settings.mt("mac.detail.empty.title"),
             message: settings.mt("mac.detail.empty.message")
         )
@@ -292,7 +292,7 @@ struct MacHomeView: View {
     }
 
     private var dropHighlight: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
+        RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous)
             .stroke(Color.piAccent, lineWidth: 3)
             .padding(4)
             .opacity(isDropTargeted ? 1 : 0)
@@ -493,7 +493,7 @@ struct MacProjectPane: View {
                         newSessionButton
                         if let createError {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle")
+                                DSIconView(icon: .warning, size: .small)
                                     .foregroundStyle(Color.piWarning)
                                 Text(createError)
                                     .font(.footnote)
@@ -533,7 +533,7 @@ struct MacProjectPane: View {
                 Button {
                     Task { await load() }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    DSIconView(icon: .refresh)
                 }
                 .accessibilityLabel(settings.mt("mac.project.refresh"))
                 .accessibilityIdentifier("mac.project.refresh")
@@ -556,7 +556,7 @@ struct MacProjectPane: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Image(systemName: "plus.circle.fill")
+                    DSIconView(icon: .plusCircleFill)
                         .foregroundStyle(Color.piAccent)
                 }
                 Text(creating ? settings.t("project.newSession.creating") : settings.mt("mac.project.newSession"))

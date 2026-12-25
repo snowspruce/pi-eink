@@ -117,7 +117,7 @@ final class AppModel: ObservableObject {
             self.deviceName = AppModel.defaultDeviceName
             self.deviceId = "e2e"
             self.caps = "full"
-            self.isPaired = true
+            self.isPaired = env["PI_E2E_FORCE_PAIR"] != "1"
             self.pendingSessionId = nil
             if !e2eDeepLink.isEmpty, let deepLinkURL = URL(string: e2eDeepLink),
                case .session(let id)? = DeepLink.parse(deepLinkURL) {

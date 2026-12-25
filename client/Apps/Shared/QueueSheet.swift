@@ -14,15 +14,12 @@ struct QueueSheet: View {
     @State private var isSavingEdit = false
 
     var body: some View {
-        NavigationStack {
+        DSSheetScaffold(
+            title: settings.t("queue.title"),
+            doneTitle: settings.t("common.done"),
+            doneIdentifier: "queue.done"
+        ) {
             content
-                .navigationTitle(settings.t("queue.title"))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(settings.t("common.done")) { dismiss() }
-                            .accessibilityIdentifier("queue.done")
-                    }
-                }
                 .task {
                     if vm.sessionInfo.live {
                         await vm.refreshQueue()
@@ -42,7 +39,7 @@ struct QueueSheet: View {
         VStack(spacing: 0) {
             if vm.queue.isEmpty {
                 EmptyStateView(
-                    icon: "tray",
+                    icon: .tray,
                     title: settings.t("queue.empty.title"),
                     message: settings.t("queue.empty.message")
                 )
@@ -54,7 +51,7 @@ struct QueueSheet: View {
                             queueRow(item.element, listIndex: item.offset)
                         }
                     } header: {
-                        Text(String(format: settings.t("queue.count"), vm.queue.count))
+                        DSSectionHeader(title: String(format: settings.t("queue.count"), vm.queue.count))
                     }
                 }
                 .listStyle(.plain)
@@ -79,7 +76,7 @@ struct QueueSheet: View {
                         .lineLimit(4)
                     HStack(spacing: 8) {
                         if item.image {
-                            Label(settings.t("queue.image"), systemImage: "photo")
+                            DSLabel(title: settings.t("queue.image"), icon: .photo)
                                 .font(.caption2)
                                 .foregroundStyle(Color.piTextSecondary)
                         }
@@ -96,7 +93,7 @@ struct QueueSheet: View {
                 Button {
                     Task { await vm.moveQueueItem(index: item.i, delta: -1) }
                 } label: {
-                    Image(systemName: "arrow.up")
+                    DSIconView(icon: .arrowUp, size: .small)
                 }
                 .buttonStyle(DSQuietButtonStyle(tint: .piTextSecondary, scale: scale, size: .inline))
                 .disabled(listIndex == 0 || vm.busyAction != nil || app.isReadOnly)
@@ -105,7 +102,7 @@ struct QueueSheet: View {
                 Button {
                     Task { await vm.moveQueueItem(index: item.i, delta: 1) }
                 } label: {
-                    Image(systemName: "arrow.down")
+                    DSIconView(icon: .arrowDown, size: .small)
                 }
                 .buttonStyle(DSQuietButtonStyle(tint: .piTextSecondary, scale: scale, size: .inline))
                 .disabled(listIndex >= vm.queue.count - 1 || vm.busyAction != nil || app.isReadOnly)
@@ -116,7 +113,7 @@ struct QueueSheet: View {
                 Button {
                     openEdit(item)
                 } label: {
-                    Label(settings.t("queue.edit"), systemImage: "pencil")
+                    DSLabel(title: settings.t("queue.edit"), icon: .pencil)
                 }
                 .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .inline))
                 .disabled(vm.busyAction != nil || app.isReadOnly)
@@ -126,7 +123,7 @@ struct QueueSheet: View {
                 Button(role: .destructive) {
                     Task { await vm.deleteQueueItem(index: item.i) }
                 } label: {
-                    Label(settings.t("queue.delete"), systemImage: "trash")
+                    DSLabel(title: settings.t("queue.delete"), icon: .trash)
                 }
                 .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .inline))
                 .disabled(vm.busyAction != nil || app.isReadOnly)
@@ -138,7 +135,7 @@ struct QueueSheet: View {
 
     private var editOverlay: some View {
         ZStack {
-            Color.black.opacity(0.35)
+            DSOverlay.scrim
                 .ignoresSafeArea()
                 .onTapGesture { cancelEdit() }
             VStack(alignment: .leading, spacing: 12) {
@@ -191,8 +188,8 @@ struct QueueSheet: View {
             .padding(16)
             .frame(maxWidth: 420)
             .background(Color.piBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(radius: 12)
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.sheet, style: .continuous))
+            .dsShadow(DSShadow.modal)
             .padding(24)
         }
     }
@@ -223,11 +220,11 @@ struct QueueSheet: View {
     private var footerBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                TextField(settings.t("queue.add.placeholder"), text: $newText)
-                    .textFieldStyle(.plain)
-                    .font(piFont(14, scale: scale))
-                    .dsField(minHeight: 44, horizontalPadding: 10)
-                    .accessibilityLabel(settings.t("queue.add.placeholder"))
+                DSInputField(
+                    text: $newText,
+                    placeholder: settings.t("queue.add.placeholder"),
+                    accessibilityLabel: settings.t("queue.add.placeholder")
+                )
                 Button {
                     let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
@@ -254,7 +251,7 @@ struct QueueSheet: View {
                 Button {
                     Task { await vm.runQueue() }
                 } label: {
-                    Label(settings.t("queue.run"), systemImage: "play.fill")
+                    DSLabel(title: settings.t("queue.run"), icon: .playFill)
                 }
                 .buttonStyle(DSFilledButtonStyle(
                     tint: .piAccent,
@@ -269,7 +266,7 @@ struct QueueSheet: View {
                 Button(role: .destructive) {
                     Task { await vm.clearQueue() }
                 } label: {
-                    Label(settings.t("queue.clear"), systemImage: "trash")
+                    DSLabel(title: settings.t("queue.clear"), icon: .trash)
                 }
                 .buttonStyle(DSSecondaryButtonStyle(
                     scale: scale,

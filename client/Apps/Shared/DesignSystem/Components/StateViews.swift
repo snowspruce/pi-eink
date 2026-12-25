@@ -31,10 +31,8 @@ struct ErrorStateView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.title2)
+            DSIconView(icon: .warning, size: .title)
                 .foregroundStyle(Color.piWarning)
-                .accessibilityHidden(true)
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(Color.piTextSecondary)
@@ -44,7 +42,7 @@ struct ErrorStateView: View {
                 PlatformHaptics.play(.light, tag: "retry")
                 onRetry()
             } label: {
-                Label(retryTitle, systemImage: "arrow.clockwise")
+                DSLabel(title: retryTitle, icon: .refresh)
             }
             .buttonStyle(DSSecondaryButtonStyle(scale: scale, size: .compact))
             .accessibilityLabel(retryTitle)
@@ -58,16 +56,14 @@ struct ErrorStateView: View {
 }
 
 struct EmptyStateView: View {
-    let icon: String
+    let icon: DSIcon
     let title: String
     let message: String
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.largeTitle)
+            DSIconView(icon: icon, size: .hero)
                 .foregroundStyle(Color.piTextSecondary)
-                .accessibilityHidden(true)
             Text(title)
                 .font(.headline)
                 .multilineTextAlignment(.center)

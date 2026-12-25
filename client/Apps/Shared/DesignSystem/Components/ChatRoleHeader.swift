@@ -22,8 +22,7 @@ struct DSChatRoleHeader: View {
     var body: some View {
         HStack(spacing: DSSpacing.sm) {
             HStack(spacing: 5) {
-                Image(systemName: role == .user ? "person.fill" : "sparkle")
-                    .font(.system(size: 10.5 * scale, weight: .semibold))
+                DSIconView(icon: role == .user ? .personFill : .sparkle, size: .tiny, weight: .semibold)
                     .foregroundStyle(iconColor)
                 Text(name)
                     .font(piFont(12.5, weight: .semibold, scale: scale))
@@ -36,7 +35,7 @@ struct DSChatRoleHeader: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(pillBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
             Spacer(minLength: 0)
         }
     }

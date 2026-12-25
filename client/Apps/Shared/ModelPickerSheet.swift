@@ -23,20 +23,16 @@ struct ModelPickerSheet: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
+        DSSheetScaffold(
+            title: settings.t("session.model.title"),
+            doneTitle: settings.t("common.done"),
+            doneIdentifier: "model.done"
+        ) {
             content
-                .navigationTitle(settings.t("session.model.title"))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(settings.t("common.done")) { dismiss() }
-                            .accessibilityIdentifier("model.done")
-                    }
-                }
                 .task {
                     if !hasLoaded { await load() }
                 }
         }
-        .background(Color.piBackground.ignoresSafeArea())
     }
 
     @ViewBuilder
@@ -53,7 +49,7 @@ struct ModelPickerSheet: View {
             .background(Color.piBackground.ignoresSafeArea())
         } else if options.isEmpty {
             EmptyStateView(
-                icon: "cpu",
+                icon: .cpu,
                 title: settings.t("session.model.empty"),
                 message: ""
             )
@@ -95,28 +91,16 @@ struct ModelPickerSheet: View {
                 await vm.switchModel(label)
             }
         } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.id)
-                        .font(piFont(15, weight: option.isCurrent ? .semibold : .regular, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .lineLimit(2)
-                    if !option.provider.isEmpty {
-                        Text(option.provider)
-                            .font(.caption)
-                            .foregroundStyle(Color.piTextSecondary)
-                            .lineLimit(1)
+            DSListRow(
+                title: option.id,
+                subtitle: option.provider.isEmpty ? nil : option.provider,
+                trailing: {
+                    if option.isCurrent {
+                        DSIconView(icon: .checkmark, size: .regular, weight: .semibold)
+                            .foregroundStyle(Color.piAccent)
                     }
                 }
-                Spacer(minLength: 0)
-                if option.isCurrent {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14 * scale, weight: .semibold))
-                        .foregroundStyle(Color.piAccent)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.isCurrent
