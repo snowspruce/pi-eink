@@ -5142,8 +5142,8 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
         # only the current turn's card may spin: everything above the last user
         # message belongs to earlier turns
         last_user = -1
-        for idx, (_key, html) in enumerate(out):
-            if 'class="role user"' in html:
+        for idx, (_key, body) in enumerate(out):
+            if 'class="role user"' in body:
                 last_user = idx
         target = -1
         for idx in range(len(out) - 1, last_user, -1):

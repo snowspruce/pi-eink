@@ -282,12 +282,19 @@ describe("eink bridge", () => {
 		writeFileSync(file, JSON.stringify({ type: "session", id: sid, cwd: dir }) + "\n");
 		const spawned = [];
 		const run = spawnRunner.run;
+		// PI_* stripping only applies to variables that exist in this process: set one
+		// explicitly so the assertion does not depend on the ambient environment (a
+		// developer shell has PI_SESSION_FILE, a CI runner does not).
+		const priorSessionFile = process.env.PI_SESSION_FILE;
+		process.env.PI_SESSION_FILE = file;
 		spawnRunner.run = (_cmd, argv, _o, cb) => { spawned.push(argv); if (cb) cb(null, "", ""); };
 		try {
 			const res = await post("/act/resume", "file=" + encodeURIComponent(file));
 			assert.equal(res.status, 200, JSON.stringify(res.json));
 		} finally {
 			spawnRunner.run = run;
+			if (priorSessionFile === undefined) delete process.env.PI_SESSION_FILE;
+			else process.env.PI_SESSION_FILE = priorSessionFile;
 		}
 		assert.equal(spawned.length, 1);
 		const command = spawned[0].at(-1);
