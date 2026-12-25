@@ -14,7 +14,7 @@
 
 1. **Lightweight**: the app is a thin remote for pi; avoid heavy toolbars, chrome, borders, shadows and extra rows.
 2. **Web mobile parity**: same semantic palette, compact chat transcript, dot-matrix running marks, markdown rendering. Dark mode is deep charcoal, never pure black.
-3. **Conversation rows (Web mobile pattern)**: each user/assistant message is a left-aligned role pill (`DSChatRoleHeader`: avatar icon + name `你/You` or `助手/Assistant`; user accent fill with contrast-audited `piOnAccent`, agent elevated pill; running agent shows tinted pill + dot matrix) followed by content on the next line — no right-aligned user bubble. Content blocks use Markdown rendering; thinking/tool details stay hidden.
+3. **Conversation rows (Web mobile pattern)**: each user/assistant message is a left-aligned role pill (`DSChatRoleHeader`: avatar icon + name `你/You` or `助手/Assistant`; user accent fill with contrast-audited `piOnAccent`, agent elevated pill; running agent shows tinted pill with the 4×3 dot matrix inside the pill) followed by content on the next line — no right-aligned user bubble. Content blocks use Markdown rendering; thinking/tool details stay hidden.
 4. **Calm surfaces**: no decorative strokes/borders. Color and surface contrast carry hierarchy; tables, blockquote bars, markdown rules and required hairlines are the only exceptions.
 5. **Accessible by default**: 44pt minimum touch targets, WCAG AA secondary text (>= 4.5:1), Dynamic Type clamped by `PiFontMetrics`, Reduce Motion honored.
 
@@ -52,7 +52,7 @@ Rules:
 |---|---|---|
 | Body | 15 app / 17 Markdown | `piFont(15, scale:)`; Markdown body 17 with line-spacing `0.42×body`, block gap `0.85×body`, list gap `0.45×body`, tracking 0.25 |
 | Heading 1/2/3 (Markdown) | 26 / 22 / 19 | Bold, tighter line spacing, tracking 0.3 |
-| Role header | 12.5 semibold | Compact role pill (`DSChatRoleHeader`, 9×5 padding): avatar icon + name (user accent fill/onAccent; agent elevated pill), content follows on next line |
+| Role header | 12.5 semibold | Compact role pill (`DSChatRoleHeader`, 9×5 padding): avatar icon + name (user accent fill/onAccent; agent elevated pill; running agent includes the 4×3 dot matrix inside the pill), content follows on next line |
 | Labels / buttons | 11–13 | `piFont(...)`; secondary color |
 | Code (block / inline) | 13 / 13.5 | Monospaced, max 20pt |
 | Status micro | 10.5 | Secondary color |

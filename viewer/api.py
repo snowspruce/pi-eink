@@ -808,6 +808,8 @@ def _sessions(srv, project: str) -> dict:
         path = _resolve_path(srv, sid)
         meta = srv.session_meta(path) if path is not None else {}
         cwd = srv.as_text(info.get("cwd") or meta.get("cwd") or "")
+        if not srv.is_main_workdir(cwd, roots):
+            continue
         if want and _real(cwd) != want:
             continue
         if path is not None and not srv.session_is_main(path):

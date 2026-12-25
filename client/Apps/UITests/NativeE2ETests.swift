@@ -177,7 +177,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
                        "redundant busy hint above composer must be removed")
 
-        // Busy state: one activity line under the agent plus the 4x3 LED dot matrix.
+        // Busy state: 4x3 LED dot matrix inside the agent badge + one activity line under it.
         if !isDeviceFixtureMode {
             let headers = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "identifier BEGINSWITH %@", "assistant.header."))

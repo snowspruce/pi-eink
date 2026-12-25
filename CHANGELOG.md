@@ -10,6 +10,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **运行中点阵移入助手指 badge（2026-12-25）**：`DSChatRoleHeader` 将 4×3 LED 点阵放到助手角色 pill 内部（名字右侧），随运行态 pill 的 accent 浅底一起显示；`activity.dots` 标识与 4×3 比例保持不变，`ui_snapshot.sh` 暗色 busy 截图 `/tmp/pi-ui-shots/20261225-192532` 确认。验证：`native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261225-193048`，G1 250/250、G2 100、G3 7 tests、G4 10/10、G6 29/29、G7、G8 45）、G5a 真机通过（日志 `/tmp/pi-native-device-logs/20261225-193500`）。
+- **移动端 Markdown 表格布局修复（2026-12-25）**：表格改用自定义 `MarkdownTableLayout`，按父容器可用宽度计算列宽：≤4 列自动适配屏幕宽度（按内容权重分配、保留最小可读列宽），≥5 列才横向滚动；单元格顶部对齐、行高取整行最大值，去除越界裁剪与列内容错位；保留无竖线/无外框/仅水平行分隔线设计。`scripts/ui_snapshot.sh` 的 Markdown 样例换成真实长内容三列表格用于截图回归；验证：`ui_snapshot.sh` 截图 `/tmp/pi-ui-shots/20261225-192239` 亮/暗两套确认表格完整显示在卡片内容宽度内。同时补齐 `/api/v1/sessions` live 分支的 `is_main_workdir` 过滤，全局会话列表不再出现临时目录 workflow live 会话（线上重启后实测 `temp_live=[]`；G4 曾因选中临时 live 会话导致 snapshot 404，修复后复跑全绿）。
 - **项目/会话列表只保留主工作目录与主会话**：
   - 新增 `is_temp_dir` / `is_worktree_dir` / `is_main_workdir` / `session_is_main` / `live_bridge_is_main`：项目列表过滤临时目录、git worktree（`.git` 指针文件、`*-wt`、`*-worktrees`、含 `worktree` 的目录名）和子会话 live bridge；会话列表过滤 `session_info` 带 name 的 workflow/subagent 子会话、root 平铺子会话、嵌套 `*/run-*/session.jsonl`、`*_transcript.jsonl` 及临时/worktree 项目下的会话；
   - `/api/v1/projects` 的 `tempSessions` 恒为 `[]`；`/api/v1/sessions` 对临时/worktree 项目返回空列表；Web 首页/新会话目录与会话选择器同样只显示主目录/主会话；`newest_session`/`live_session_in` 不再选中子会话 bridge；

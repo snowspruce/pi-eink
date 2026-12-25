@@ -94,7 +94,7 @@ curl --noproxy "*" -fsS -m 2 -X POST -H 'Content-Type: application/json' \
   --data '{"idle":true}' http://127.0.0.1:8138/__control/set >/dev/null 2>&1 || true
 
 # Markdown review: heading / inline formatting / list / table / quote.
-export SIMCTL_CHILD_PI_E2E_NOTES_JSON='[{"id":"note-md-review","role":"note","customType":"other-note","text":"## 标题样式\n\n这是一段用于审查排版的正文，包含 **粗体**、*斜体*、`inline code` 链接。\n\n- 列表项一：保持克制\n- 列表项二：留白充足\n\n| 名称 | 数值 | 说明 |\n| --- | --- | --- |\n| 延迟 | 12ms | 正常 |\n| 吞吐 | 1.2k/s | 稳定 |\n\n> 引用：保持轻量、克制，不堆叠装饰。"}]'
+export SIMCTL_CHILD_PI_E2E_NOTES_JSON='[{"id":"note-md-review","role":"note","customType":"other-note","text":"## 标题样式\n\n这是一段用于审查排版的正文，包含 **粗体**、*斜体*、`inline code` 链接。\n\n- 列表项一：保持克制\n- 列表项二：留白充足\n\n| 模块 | 内容 | 状态 |\n| --- | --- | --- |\n| 数据库 | schema-guardian native-qa-gate | 用户目录只读检查 |\n| 延迟 | 12ms | 正常 |\n| 吞吐 | 1.2k/s | 稳定 |\n\n> 引用：保持轻量、克制，不堆叠装饰。"}]'
 xcrun simctl terminate "$SIM_ID" com.wangke.pi.app >/dev/null 2>&1 || true
 xcrun simctl ui "$SIM_ID" appearance light >/dev/null 2>&1 || true
 launch

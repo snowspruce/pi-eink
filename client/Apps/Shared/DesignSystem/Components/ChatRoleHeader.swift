@@ -3,7 +3,7 @@ import SwiftUI
 /// Web-mobile style chat header: a compact role pill with avatar icon + name on one
 /// line, content on the next. User uses the accent fill with contrast-audited onAccent;
 /// agent uses a neutral elevated pill and turns accent-tinted while running (with the
-/// 4×3 dot matrix beside the pill).
+/// 4×3 dot matrix inside the pill).
 enum DSChatRole {
     case user
     case agent
@@ -29,14 +29,14 @@ struct DSChatRoleHeader: View {
                     .font(piFont(12.5, weight: .semibold, scale: scale))
                     .foregroundStyle(textColor)
                     .accessibilityIdentifier(nameIdentifier ?? "")
+                if role == .agent && running {
+                    AgentRunningDots(identifier: dotsIdentifier, scale: scale)
+                }
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(pillBackground)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            if role == .agent && running {
-                AgentRunningDots(identifier: dotsIdentifier, scale: scale)
-            }
             Spacer(minLength: 0)
         }
     }

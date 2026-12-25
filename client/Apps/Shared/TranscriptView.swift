@@ -389,7 +389,7 @@ struct TranscriptScrollView: View {
 }
 
 
-/// 4x3 LED dot matrix next to the running agent badge. Mirrors the Web mobile `.spin`
+/// 4x3 LED dot matrix inside the running agent badge. Mirrors the Web mobile `.spin`
 /// (4 columns x 3 rows, 5px/4.5px pitch, 1.6s scan loop + 3.2s breathing glow);
 /// Reduce Motion freezes it on a static frame.
 struct AgentRunningDots: View {

@@ -288,8 +288,6 @@ struct MarkdownTextView: View {
         var lineSpacing: CGFloat { body * 0.42 }
         var blockGap: CGFloat { body * 0.85 }
         var listGap: CGFloat { body * 0.45 }
-        var cellPaddingH: CGFloat { body * 0.7 }
-        var cellPaddingV: CGFloat { body * 0.55 }
         var headingTop: CGFloat { body * 0.2 }
     }
 
@@ -400,50 +398,8 @@ struct MarkdownTextView: View {
                 .padding(.vertical, 6)
 
         case .table(let headers, let rows):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                    GridRow {
-                        ForEach(Array(headers.enumerated()), id: \.offset) { cell in
-                            tableCell(cell.element, header: true, showBottomLine: true)
-                        }
-                    }
-                    ForEach(Array(rows.enumerated()), id: \.offset) { row in
-                        GridRow {
-                            ForEach(0..<headers.count, id: \.self) { col in
-                                tableCell(
-                                    col < row.element.count ? row.element[col] : "",
-                                    header: false,
-                                    showBottomLine: row.offset < rows.count - 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            MarkdownTableView(headers: headers, rows: rows, scale: scale)
         }
-    }
-
-    private func tableCell(_ text: String, header: Bool, showBottomLine: Bool) -> some View {
-        Text(Self.attributed(text, scale: scale))
-            .font(.system(
-                size: PiFontMetrics.fontSize(base: 15, scale: scale),
-                weight: header ? .semibold : .regular
-            ))
-            .foregroundStyle(header ? Color.piTextPrimary : Color.piTextPrimary.opacity(0.9))
-            .tracking(0.15)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, metrics.cellPaddingH)
-            .padding(.vertical, metrics.cellPaddingV)
-            .frame(minWidth: metrics.body * 3.2, maxWidth: metrics.body * 12, alignment: .leading)
-            .background(header ? Color.piElevated.opacity(0.7) : Color.clear)
-            .overlay(alignment: .bottom) {
-                if showBottomLine {
-                    Rectangle()
-                        .fill(Color.piSeparator.opacity(header ? 0.7 : 0.45))
-                        .frame(height: 0.5)
-                }
-            }
     }
 
     static func attributed(_ markdown: String, scale: CGFloat = 1) -> AttributedString {
@@ -828,6 +784,199 @@ enum CodeHighlighter {
             return "\(kind.rawValue)=\(value)"
         }
         return ([lang.isEmpty ? "plain" : lang] + parts).joined(separator: " ")
+    }
+}
+
+private struct MarkdownTableMetrics {
+    let scale: CGFloat
+    var body: CGFloat { PiFontMetrics.fontSize(base: 17, scale: scale) }
+    var tableFont: CGFloat { PiFontMetrics.fontSize(base: 15, scale: scale) }
+    var cellPaddingH: CGFloat { body * 0.62 }
+    var cellPaddingV: CGFloat { body * 0.55 }
+    var cellLineSpacing: CGFloat { tableFont * 0.35 }
+    var minColumnWidth: CGFloat { max(60, body * 4.2) }
+    var maxColumnWidth: CGFloat { max(140, body * 10) }
+}
+
+/// Mobile Markdown table: up to 4 columns always fit the transcript width (weighted
+/// columns, top-aligned cells, horizontal row separators only); wider tables scroll
+/// horizontally with content-sized columns. No vertical lines / outer border.
+private struct MarkdownTableView: View {
+    let headers: [String]
+    let rows: [[String]]
+    let scale: CGFloat
+
+    private var metrics: MarkdownTableMetrics { MarkdownTableMetrics(scale: scale) }
+    private var columnCount: Int {
+        max(headers.count, rows.map(\.count).max() ?? 0, 1)
+    }
+
+    private func header(_ col: Int) -> String {
+        col < headers.count ? headers[col] : ""
+    }
+
+    private func row(_ index: Int, _ col: Int) -> String {
+        let cells = rows[index]
+        return col < cells.count ? cells[col] : ""
+    }
+
+    private func weight(_ text: String) -> CGFloat {
+        var width: CGFloat = 0
+        for scalar in text.unicodeScalars {
+            // Markdown emphasis/code markers take no visual space; CJK/full-width glyphs
+            // take roughly two Latin cells.
+            let value = scalar.value
+            if value == 0x60 || value == 0x2A || value == 0x5F { continue } // ` * _
+            if value >= 0x2E80 { width += 2 } else { width += 1 }
+        }
+        return max(2, min(30, width))
+    }
+
+    private var weights: [CGFloat] {
+        (0..<columnCount).map { col in
+            var best = weight(header(col))
+            for index in rows.indices {
+                best = max(best, weight(row(index, col)))
+            }
+            return best
+        }
+    }
+
+    var body: some View {
+        let cols = columnCount
+        let m = metrics
+        let layout = MarkdownTableLayout(
+            columns: cols,
+            weights: weights,
+            fitToWidth: cols <= 4,
+            metrics: m
+        ) {
+            ForEach(0..<cols, id: \.self) { col in
+                cell(header(col), header: true, showBottomLine: true)
+            }
+            ForEach(Array(rows.enumerated()), id: \.offset) { item in
+                ForEach(0..<cols, id: \.self) { col in
+                    cell(
+                        row(item.offset, col),
+                        header: false,
+                        showBottomLine: item.offset < rows.count - 1
+                    )
+                }
+            }
+        }
+        Group {
+            if cols > 4 {
+                ScrollView(.horizontal) { layout }
+            } else {
+                layout
+            }
+        }
+    }
+
+    private func cell(_ text: String, header: Bool, showBottomLine: Bool) -> some View {
+        let m = metrics
+        return Text(MarkdownTextView.attributed(text, scale: scale))
+            .font(.system(
+                size: m.tableFont,
+                weight: header ? .semibold : .regular
+            ))
+            .foregroundStyle(header ? Color.piTextPrimary : Color.piTextPrimary.opacity(0.9))
+            .tracking(0.15)
+            .lineSpacing(m.cellLineSpacing)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, m.cellPaddingH)
+            .padding(.vertical, m.cellPaddingV)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(header ? Color.piElevated.opacity(0.7) : Color.clear)
+            .overlay(alignment: .bottom) {
+                if showBottomLine {
+                    Rectangle()
+                        .fill(Color.piSeparator.opacity(header ? 0.7 : 0.45))
+                        .frame(height: 0.5)
+                }
+            }
+    }
+}
+
+private struct MarkdownTableLayout: Layout {
+    let columns: Int
+    let weights: [CGFloat]
+    let fitToWidth: Bool
+    let metrics: MarkdownTableMetrics
+
+    private func columnWidths(available: CGFloat?) -> [CGFloat] {
+        let cols = max(1, columns)
+        let totalWeight = max(1, weights.reduce(0, +))
+        if fitToWidth, let available, available.isFinite, available > 0 {
+            let minWidth = metrics.minColumnWidth
+            let base = min(minWidth, available / CGFloat(cols) * 0.7)
+            let extra = max(0, available - base * CGFloat(cols))
+            return weights.map { base + extra * ($0 / totalWeight) }
+        }
+        return weights.map { w in
+            let desired = w * metrics.tableFont * 0.62 + 2 * metrics.cellPaddingH
+            return min(metrics.maxColumnWidth, max(metrics.minColumnWidth, desired))
+        }
+    }
+
+    private func rowHeights(widths: [CGFloat], subviews: Subviews) -> [CGFloat] {
+        guard columns > 0 else { return [] }
+        let rowCount = (subviews.count + columns - 1) / columns
+        var heights = [CGFloat](repeating: 0, count: rowCount)
+        for row in 0..<rowCount {
+            var height: CGFloat = 0
+            for col in 0..<columns {
+                let index = row * columns + col
+                guard index < subviews.count else { continue }
+                let size = subviews[index].sizeThatFits(
+                    ProposedViewSize(width: widths[col], height: nil)
+                )
+                height = max(height, size.height)
+            }
+            heights[row] = height
+        }
+        return heights
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let widths = columnWidths(available: proposal.width)
+        let heights = rowHeights(widths: widths, subviews: subviews)
+        return CGSize(
+            width: widths.reduce(0, +),
+            height: heights.reduce(0, +)
+        )
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard columns > 0 else { return }
+        let widths = columnWidths(available: bounds.width)
+        let heights = rowHeights(widths: widths, subviews: subviews)
+        var y = bounds.minY
+        for row in 0..<heights.count {
+            var x = bounds.minX
+            for col in 0..<columns {
+                let index = row * columns + col
+                if index < subviews.count {
+                    subviews[index].place(
+                        at: CGPoint(x: x, y: y),
+                        anchor: .topLeading,
+                        proposal: ProposedViewSize(width: widths[col], height: heights[row])
+                    )
+                }
+                x += widths[col]
+            }
+            y += heights[row]
+        }
     }
 }
 

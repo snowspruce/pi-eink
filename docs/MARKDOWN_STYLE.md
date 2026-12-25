@@ -56,3 +56,9 @@ images in markdown, math/LaTeX, block directives) or long-document/streaming per
   charcoal background, lighter code/input surfaces, readable status bar and action icons.
 - Full gates: `scripts/native_gate.sh` log `20261225-123438` ALL GATES GREEN; G5a log
   `20261225-123900` `G5a OK`.
+
+## Native table layout (2026-12-25)
+
+- 表格使用 `MarkdownTableLayout`（SwiftUI `Layout`）按父容器实际可用宽度排布：≤4 列自动适配宽度，列宽按内容权重分配并保证最小可读宽度；≥5 列才进入横向 ScrollView，列宽按内容自然宽度收敛（最小/最大 clamp），避免整张表被固定 min/max 宽度撑出屏幕。
+- 单元格顶部对齐（`.topLeading`），换行文本不会把短单元格挤到中间；表头浅色底仅覆盖单元格区域，无竖线、无外框、无单元格描边，仅保留行间水平分隔线（末行无底线）。
+- 行高由该行最高单元格决定，分隔线与背景铺满整行高度；内联 code 与其他 Markdown 块共享字号/颜色 token。
