@@ -171,7 +171,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
-        XCTAssertTrue(descendant(app, "action.stop").exists, "bottom action icon missing")
+        XCTAssertTrue(descendant(app, "action.stop").exists, "bottom action button missing")
+        XCTAssertEqual(descendant(app, "action.stop").label, "Stop", "bottom actions should expose text labels")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
                        "redundant busy hint above composer must be removed")
 
@@ -862,6 +863,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
+        XCTAssertEqual(descendant(app, "action.stop").label, "Stop", "bottom actions should expose text labels")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
                        "redundant busy hint above composer must be removed")
 

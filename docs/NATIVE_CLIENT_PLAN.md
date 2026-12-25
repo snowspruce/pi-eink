@@ -14,7 +14,7 @@
 - [x] 深链 `piapp://session/<sid>`：iOS+macOS scheme 注册、解析校验（字符集/长度/拒绝路径穿越）、路径段转义、Home 替换栈消费；G3/G5a 深链测试通过。
 - [x] 分享：仅保留会话链接（`session.share`）；消息级/代码块/图片分享已按 2026-12-25 反馈移除（对齐 Web 手机端）。
 - [x] 后台刷新：iOS `BGAppRefreshTask` 刷新最近会话 snapshot+cursor 入 `SessionCache`、失败重排/过期取消/404 清理/冷启动离线缓存；真实系统调度仍未验证。
-- [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-130702`，G7 45 项断言）、真机 `scripts/native_device_gate.sh` G5a 7 tests 中 5 通过/2 skip（日志 `/tmp/pi-native-device-logs/20261225-131057`）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
+- [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-131714`，G7 45 项断言）、真机 `scripts/native_device_gate.sh` G5a 7 tests 中 5 通过/2 skip（日志 `/tmp/pi-native-device-logs/20261225-132115`）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
 - [ ] 未完成：Share Extension、APNs 推送/通知动作、Sparkle、macOS 多窗口/侧栏（M-DESKTOP 已补：NavigationSplitView 侧栏/主从、session 多窗口、菜单快捷键、拖放/剪贴板、G7 门禁；剩余：窗口跨重启恢复人工验证、⌘↩ 发送需 ComposerView macOS 钩子、Sparkle 公证 DMG）、Live Activities/Widgets、无障碍全审、真机 IME/HEIC/压测、TestFlight 上传（暂缓）。
 
 ## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）
@@ -57,7 +57,7 @@
 | 输入区/IME/键盘/旋转/发送/图片选择上传 | ⚠️ | 输入/发送/PhotosPicker 压缩（PiKit `ImageCompression` 单测）/旋转（G5a）已实现；新增相机拍摄（`UIImagePickerController`）、Files 选择（`.fileImporter`）与拖放导入（`onDrop` image/fileURL，代际防竞态，统一走 `ImageProcessing` 20MB/1280/压缩管线）；composer/reading column 按 `PiLayout` 限宽（regular 820 / 横屏 compact 640），compact-height 编辑器高度上限 72pt，`scrollDismissesKeyboard(.interactively)`，G3 断言旋转后发送仍可点。中文 IME 组合输入、键盘避让细节、相册 HEIC、真机相机拍摄/Files/拖放未由机器证明 |
 | 斜杠候选 + 历史 ↑ | ✅ | `/suggest` + `/history`；G1/G2 断言 |
 | 控制动作（stop/continue/review/execute/status/approve/deny） | ✅ | G3/G5a 断言 approval/ask 提交与动作表单到达 bridge |
-| 状态/activity/foot/连接态 + 基础设置 | ✅ | 当前轮 assistant 下方单行 activity + Web `.spin` 4×3 点阵（1.6s 扫描/3.2s 辉光）；底部 `SessionBottomBar` 图标操作 stop/continue/review/execute/status + 单行 runtime status（elapsed/model/context/usage/queued/pending）；顶部仅 queue/share/settings；空 assistant 不渲染；回到底部 icon-only；设置页（主题/语言/字号/roots/设备） |
+| 状态/activity/foot/连接态 + 基础设置 | ✅ | 当前轮 assistant 下方单行 activity + Web `.spin` 4×3 点阵（1.6s 扫描/3.2s 辉光）；底部 `SessionBottomBar` 文字操作（停止/继续/审查/执行/状态） stop/continue/review/execute/status + 单行 runtime status（elapsed/model/context/usage/queued/pending）；顶部仅 queue/share/settings；空 assistant 不渲染；回到底部 icon-only；设置页（主题/语言/字号/roots/设备） |
 | 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 100 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest（7 tests：主链路/深链/Workflow 富卡/卡片+语法高亮+外链+附件菜单 parity/自适应+无障碍探针/Dynamic Type 边界+Reduce Motion/空态+错误态） |
 
 ### Phase 2 — 功能全量对齐

@@ -373,37 +373,42 @@ struct SessionBottomBar: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(spacing: 0) {
-            iconAction("stop", icon: "stop.circle.fill", title: settings.t("action.stop"), tint: .red)
-            iconAction("continue", icon: "play.circle.fill", title: settings.t("action.continue"), tint: .green)
-            iconAction("review", icon: "eye.circle", title: settings.t("action.review"), tint: .blue)
-            iconAction("execute", icon: "bolt.circle", title: settings.t("action.execute"), tint: .orange)
-            iconAction("status", icon: "info.circle", title: settings.t("action.status"), tint: .secondary)
+        HStack(spacing: 3) {
+            textAction("stop", title: settings.t("action.stop"), tint: .red)
+            textAction("continue", title: settings.t("action.continue"), tint: .green)
+            textAction("review", title: settings.t("action.review"), tint: .blue)
+            textAction("execute", title: settings.t("action.execute"), tint: .orange)
+            textAction("status", title: settings.t("action.status"), tint: .secondary)
             Spacer(minLength: 2)
             statusSummary
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 6)
         .frame(minHeight: 44)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session.bottomBar")
     }
 
-    private func iconAction(_ action: String, icon: String, title: String, tint: Color) -> some View {
+    /// Text labels instead of ambiguous icon-only controls; tinted subtle capsules
+    /// keep the row light while making every action self-describing.
+    private func textAction(_ action: String, title: String, tint: Color) -> some View {
         let disabled = vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly
         return Button {
             PlatformHaptics.play(.light, tag: "action.\(action)")
             Task { await vm.performAction(action) }
         } label: {
-            Group {
+            HStack(spacing: 3) {
                 if vm.busyAction == action {
                     ProgressView()
                         .controlSize(.mini)
-                } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 17 * scale))
                 }
+                Text(title)
+                    .font(piFont(12, weight: .semibold, scale: scale))
+                    .lineLimit(1)
             }
-            .frame(width: 44, height: 44)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 44)
+            .background(tint.opacity(0.11))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
