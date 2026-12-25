@@ -200,6 +200,8 @@ enum MacMenuSpec {
     static let focusSearch = MacShortcut.command("k")
     static let toggleSidebar = MacShortcut.command("s", control: true)
     static let stop = MacShortcut.command(".")
+    /// Return key equivalent is `"\r"` (NSMenu renders `↩`); `↩` itself would never bind.
+    static let send = MacShortcut.command("\r")
     static let copyLink = MacShortcut.command("c", option: true)
     static let openInNewWindow = MacShortcut.command("o", option: true)
 
@@ -216,6 +218,7 @@ enum MacMenuSpec {
         MacMenuRequirement(actionId: "view.refresh", shortcut: refresh, titleKey: "mac.menu.refresh"),
         MacMenuRequirement(actionId: "view.focusSearch", shortcut: focusSearch, titleKey: "mac.menu.focusSearch"),
         MacMenuRequirement(actionId: "view.toggleSidebar", shortcut: toggleSidebar, titleKey: "mac.menu.toggleSidebar"),
+        MacMenuRequirement(actionId: "session.send", shortcut: send, titleKey: "mac.menu.send"),
         MacMenuRequirement(actionId: "session.stop", shortcut: stop, titleKey: "mac.menu.stop"),
         MacMenuRequirement(actionId: "session.copyLink", shortcut: copyLink, titleKey: "mac.menu.copyLink"),
         MacMenuRequirement(actionId: "session.openInNewWindow", shortcut: openInNewWindow, titleKey: "mac.menu.openInNewWindow"),
@@ -377,6 +380,58 @@ enum MacRecentSessions {
     }
 }
 
+// MARK: - Running sessions (MenuBarExtra)
+
+/// Snapshot of an on-screen session shown in the MenuBarExtra (`id` is the session id).
+struct MacRunningSession: Equatable {
+    let id: String
+    let title: String
+    let busy: Bool
+    let live: Bool
+}
+
+/// One registered `SessionView` instance. The same session can be visible in both the
+/// master-detail window and a standalone window, so entries are keyed by the owner
+/// `token` (not the session id) and `visible(_:)` dedupes by session id.
+struct MacRunningSessionEntry: Equatable {
+    let token: String
+    let session: MacRunningSession
+}
+
+enum MacRunningSessions {
+    static func upsert(
+        _ entries: [MacRunningSessionEntry],
+        token: String,
+        session: MacRunningSession
+    ) -> [MacRunningSessionEntry] {
+        guard !token.isEmpty, MacSessionID.isValid(session.id) else { return entries }
+        let entry = MacRunningSessionEntry(token: token, session: session)
+        var out = entries
+        if let index = out.firstIndex(where: { $0.token == token }) {
+            out[index] = entry
+        } else {
+            out.append(entry)
+        }
+        return out
+    }
+
+    static func remove(_ entries: [MacRunningSessionEntry], token: String) -> [MacRunningSessionEntry] {
+        entries.filter { $0.token != token }
+    }
+
+    /// Deduped by session id (latest registered owner's snapshot wins, first-seen
+    /// order kept); invalid ids never surface.
+    static func visible(_ entries: [MacRunningSessionEntry]) -> [MacRunningSession] {
+        var order: [String] = []
+        var latest: [String: MacRunningSession] = [:]
+        for entry in entries where MacSessionID.isValid(entry.session.id) {
+            if latest[entry.session.id] == nil { order.append(entry.session.id) }
+            latest[entry.session.id] = entry.session
+        }
+        return order.compactMap { latest[$0] }
+    }
+}
+
 // MARK: - macOS shell copy (zh/en)
 
 /// Desktop-shell strings kept out of `Localization.swift` (owned by the iOS UI
@@ -403,6 +458,7 @@ enum MacStrings {
         "mac.menu.toggleSidebar": "显示/隐藏侧栏",
         "mac.menu.refresh": "刷新",
         "mac.menu.focusSearch": "聚焦搜索",
+        "mac.menu.send": "发送",
         "mac.menu.stop": "停止",
         "mac.menu.continue": "继续",
         "mac.menu.queue": "队列",
@@ -418,6 +474,8 @@ enum MacStrings {
         "mac.error.noProject": "没有可用的项目目录。",
         "mac.recent.title": "最近会话",
         "mac.recent.empty": "还没有最近会话",
+        "mac.running.title": "运行中会话",
+        "mac.running.empty": "没有运行中的会话",
         "mac.window.openInNewWindow": "在新窗口打开",
         "mac.window.copyLink": "复制会话链接",
         "mac.menu.copyLinkDone": "已复制会话链接",
@@ -436,6 +494,7 @@ enum MacStrings {
         "mac.menu.toggleSidebar": "Toggle Sidebar",
         "mac.menu.refresh": "Refresh",
         "mac.menu.focusSearch": "Focus Search",
+        "mac.menu.send": "Send",
         "mac.menu.stop": "Stop",
         "mac.menu.continue": "Continue",
         "mac.menu.queue": "Queue",
@@ -451,6 +510,8 @@ enum MacStrings {
         "mac.error.noProject": "No project directory available.",
         "mac.recent.title": "Recent Sessions",
         "mac.recent.empty": "No recent sessions yet",
+        "mac.running.title": "Running Sessions",
+        "mac.running.empty": "No running sessions",
         "mac.window.openInNewWindow": "Open in New Window",
         "mac.window.copyLink": "Copy Session Link",
         "mac.menu.copyLinkDone": "Session link copied",
@@ -535,6 +596,8 @@ enum MacLogicSelfCheck {
         expect(MacMenuSpec.required.contains { $0.shortcut.normalized == "⌘," } == false, "⌘, reserved for system Settings")
         expect(MacMenuSpec.copyLink.normalized == "⌥⌘c", "copy link shortcut is ⌥⌘C")
         expect(MacMenuSpec.stop.normalized == "⌘.", "stop shortcut is ⌘.")
+        expect(MacMenuSpec.send.normalized == "⌘\r", "send shortcut is ⌘↩")
+        expect(MacMenuSpec.required.contains { $0.actionId == "session.send" }, "send is a required menu shortcut")
         expect(MacMenuSpec.jump(8).normalized == "⌘9", "jump 9 shortcut is ⌘9")
         expect(MacMenuSpec.jump(0).normalized != MacMenuSpec.newSession.normalized, "⌘1 does not collide with ⌘N")
 
@@ -586,8 +649,30 @@ enum MacLogicSelfCheck {
         expect(MacRecentSessions.merge(recent, id: "../bad", title: "x") == recent, "invalid recent id ignored")
         expect(MacRecentSessions.decode(MacRecentSessions.encode(merged)) == merged, "recent list codable round-trip")
 
+        // Running-session registry: per-owner tokens, deduped by session id, removal
+        // only drops the disappearing window's own entry.
+        let runA = MacRunningSession(id: "s1", title: "One", busy: false, live: true)
+        let runB = MacRunningSession(id: "s2", title: "Two", busy: true, live: true)
+        let runAAlt = MacRunningSession(id: "s1", title: "One live", busy: true, live: true)
+        var runningEntries: [MacRunningSessionEntry] = []
+        runningEntries = MacRunningSessions.upsert(runningEntries, token: "win-1", session: runA)
+        expect(MacRunningSessions.visible(runningEntries) == [runA], "running session registered")
+        runningEntries = MacRunningSessions.upsert(runningEntries, token: "win-2", session: runAAlt)
+        expect(MacRunningSessions.visible(runningEntries) == [runAAlt], "same session deduped, latest owner wins")
+        runningEntries = MacRunningSessions.upsert(runningEntries, token: "win-3", session: runB)
+        expect(MacRunningSessions.visible(runningEntries) == [runAAlt, runB], "running sessions deduped in registration order")
+        runningEntries = MacRunningSessions.remove(runningEntries, token: "win-1")
+        expect(MacRunningSessions.visible(runningEntries) == [runAAlt, runB], "closing one duplicate window keeps the session")
+        runningEntries = MacRunningSessions.remove(runningEntries, token: "win-2")
+        runningEntries = MacRunningSessions.remove(runningEntries, token: "win-3")
+        expect(MacRunningSessions.visible(runningEntries).isEmpty, "closing the last window removes the running session")
+        let invalidRun = MacRunningSession(id: "../bad", title: "x", busy: false, live: true)
+        expect(MacRunningSessions.upsert([], token: "t", session: invalidRun).isEmpty, "invalid running session id ignored")
+        expect(MacRunningSessions.upsert([], token: "", session: runA).isEmpty, "blank running token ignored")
+
         // Menu bar copy has both languages for every key used by the shell.
-        for key in ["mac.menu.newSession", "mac.menu.stop", "mac.menu.sessionN", "mac.recent.title"] {
+        for key in ["mac.menu.newSession", "mac.menu.send", "mac.menu.stop", "mac.menu.sessionN",
+                    "mac.recent.title", "mac.running.title", "mac.running.empty"] {
             expect(MacStrings.values(key).count == 2, "mac strings zh+en for \(key)")
         }
         expect(MacStrings.string("mac.menu.stop", language: "en") == "Stop", "en lookup")

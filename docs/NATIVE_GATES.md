@@ -162,7 +162,7 @@ scripts/native_device_gate.sh
   - 单独 `xcodebuild -scheme PiApp-iOS ... build` → `** BUILD SUCCEEDED **`（无 iOS 回归）；`cd client/PiKit && swift test` → `Executed 100 tests, with 18 tests skipped and 0 failures`。
 - 未验证 / 遗留（G5 人工或超出本轮边界）：
   - 窗口跨重启恢复（需关闭“退出时关闭窗口”后人工重启验证）、真实拖放手势（尤其 Finder 拖图进 ComposerView 是否被窗口级 dropDestination 截获）、硬件键盘 Tab 遍历与 VoiceOver 窗口导航、窗口位置/分栏宽度恢复人工验证；
-  - `ComposerView` 的 ⌘↩ 发送钩子（I1 文件边界）；`MenuBarExtra` 运行态/停止/继续需 AppModel 全局运行态；Sparkle 2 + 公证 DMG 未实现；
+  - `ComposerView` 的 ⌘↩ 发送钩子与 `MenuBarExtra` 运行态/停止/继续已实现（未由机器证明实际交互，G7 仅断言 ⌘↩ 菜单项存在/无重复/无 composer 焦点时禁用）；Sparkle 2 + 公证 DMG 未实现；
   - 真实窗口跨重启恢复与真实拖放指针手势未被机器覆盖（属 G5 人工）；Sparkle/公证 DMG 仍为未实现项。
 
 ### 透气边距 + 对话间距 + 中文视觉优化（2026-12-25）
@@ -288,7 +288,7 @@ scripts/native_device_gate.sh
 - 前端 UI/UX 打磨：自适应限宽/横屏 compact 布局/触觉/空态错误态加载态标识/对比度 token/Dynamic Type 边界/Reduce Motion 已由 G3 探针 + iPad 模拟器 + 系统 content_size 变更覆盖；**真机 VoiceOver 全量人工听测、内部反馈轮次、视觉人工评审**仍未完成。
 - 真机人工项：中文 IME 组合输入、键盘避让细节、相册选图 HEIC 压缩上传、触觉、弱网/蜂窝切换、连续长时间稳定性、长会话压测、iPad/小屏。
 - 系统集成（功能尚未实现）：APNs 推送/通知动作/静默推送唤醒、Live Activities/灵动岛、Widgets、Share Extension（从其他 App 分享进 pi 会话）、Sparkle 自动更新/公证 DMG。
-- macOS 桌面（G7 机器覆盖部分）：主窗口 `NavigationSplitView` 侧栏/主从、菜单树/快捷键审计/冲突检查、⌘K 焦点路由、⌘1–9 跳转、⌃⌘S 折叠/恢复、⌘N/⌘R 聚焦场景路由命令桥、拖放链接解析（含 host 过滤）、窗口选中持久化 codec 与独立会话窗口的 focusedScene 命令桥已由 G7/逻辑 harness 覆盖；**多窗口重复创建/跨重启窗口恢复、真实拖放/剪贴板手势、硬件键盘 Tab 遍历、VoiceOver、⌘↩ 发送、MenuBarExtra 运行态、Sparkle/公证 DMG 仍为人工或未实现项**。
+- macOS 桌面（G7 机器覆盖部分）：主窗口 `NavigationSplitView` 侧栏/主从、菜单树/快捷键审计/冲突检查、⌘K 焦点路由、⌘1–9 跳转、⌃⌘S 折叠/恢复、⌘N/⌘R 聚焦场景路由命令桥、拖放链接解析（含 host 过滤）、窗口选中持久化 codec 与独立会话窗口的 focusedScene 命令桥已由 G7/逻辑 harness 覆盖；**多窗口重复创建/跨重启窗口恢复、真实拖放/剪贴板手势、硬件键盘 Tab 遍历、VoiceOver、Sparkle/公证 DMG 仍为人工或未实现项；⌘↩ 发送与 MenuBarExtra 运行态（列表/停止/继续）已实现，G7 仅断言 ⌘↩ 菜单项存在/无重复/无 composer 焦点时禁用，实际发送与运行态点击未由机器证明**。
 - 后台刷新 `BGAppRefreshTask` 实际调度未验证（无 APNs 时由 iOS 决定时机）；macOS `ShareLink`/深链未手工验证。
 - 无障碍 VoiceOver/Dynamic Type 全量人工审查（Q 工作流；本轮已覆盖标签/动作/边界/对比度/Reduce Motion 探针）、安全审查（日志脱敏/ATS 审计）、App Store 素材与审核、TestFlight 上传（IPA 已导出，暂缓）。
 - 环境依赖：G4 需要本机可访问 `eink.blueberry.cafe`；G5a 需要物理 iPhone + 局域网。

@@ -18,6 +18,7 @@ struct MacCommands: Commands {
     let settings: AppSettings
     @FocusedValue(\.macWindowCommands) private var windowCommands
     @FocusedValue(\.macSessionCommands) private var sessionCommands
+    @FocusedValue(\.macComposerCommands) private var composerCommands
     @Environment(\.openWindow) private var openWindow
 
     private func t(_ key: String) -> String {
@@ -79,6 +80,12 @@ struct MacCommands: Commands {
         }
 
         CommandMenu(t("mac.menu.session")) {
+            Button(t("mac.menu.send")) {
+                composerCommands?.send()
+            }
+            .keyboardShortcut(MacMenuSpec.send.keyEquivalent, modifiers: MacMenuSpec.send.modifiers)
+            .disabled(composerCommands?.canSend != true)
+
             Button(t("mac.menu.stop")) {
                 sessionCommands?.stop()
             }
@@ -159,6 +166,30 @@ struct MacMenuBarContent: View {
 
         Divider()
 
+        Text(t("mac.running.title"))
+        if app.runningSessions.isEmpty {
+            Text(t("mac.running.empty"))
+        } else {
+            ForEach(app.runningSessions, id: \.id) { session in
+                Button(runningSessionLabel(session)) {
+                    openWindow(id: MacWindowID.session, value: session.id)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+
+                Button("\(t("mac.menu.stop")) · \(runningSessionLabel(session))") {
+                    performRunningAction("stop", session: session)
+                }
+                .disabled(!canActOnRunningSession(session))
+
+                Button("\(t("mac.menu.continue")) · \(runningSessionLabel(session))") {
+                    performRunningAction("continue", session: session)
+                }
+                .disabled(!canActOnRunningSession(session))
+            }
+        }
+
+        Divider()
+
         Text(t("mac.recent.title"))
         if recent.items.isEmpty {
             Text(t("mac.recent.empty"))
@@ -198,8 +229,30 @@ struct MacMenuBarContent: View {
     }
 
     private func sessionLabel(_ item: MacRecentSession) -> String {
-        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        displayTitle(item.title)
+    }
+
+    private func runningSessionLabel(_ session: MacRunningSession) -> String {
+        displayTitle(session.title)
+    }
+
+    private func displayTitle(_ raw: String) -> String {
+        let title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? settings.t("project.untitled") : title
+    }
+
+    /// MenuBarExtra running-session actions reuse `SessionViewModel.performAction`
+    /// (same path as the Session menu); disabled for read-only caps, sessions without
+    /// a live bridge, an in-flight action, or a view model that is already gone.
+    private func canActOnRunningSession(_ session: MacRunningSession) -> Bool {
+        guard session.live, !app.isReadOnly else { return false }
+        guard let vm = app.runningSessionViewModel(id: session.id) else { return false }
+        return vm.busyAction == nil
+    }
+
+    private func performRunningAction(_ action: String, session: MacRunningSession) {
+        guard let vm = app.runningSessionViewModel(id: session.id) else { return }
+        Task { await vm.performAction(action) }
     }
 }
 #endif

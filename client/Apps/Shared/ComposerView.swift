@@ -109,6 +109,7 @@ struct ComposerView: View {
         .sheet(isPresented: $isCameraPresented) {
             cameraSheet
         }
+        .macComposerFocusedCommands(macComposerActions)
     }
 
     // MARK: - Subviews
@@ -377,6 +378,21 @@ struct ComposerView: View {
     private var canSend: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return app.canWrite && (!trimmed.isEmpty || imageData != nil) && !isProcessingImage
+    }
+
+    /// macOS: publishes the composer's send command to the Session menu (⌘↩). Routed
+    /// through the focused scene value so the menu item only drives the key window's
+    /// composer. Disabled for read-only caps / in-flight sends, matching the send
+    /// button; `stopMode` semantics are untouched.
+    private var macComposerActions: MacComposerCommandActions {
+        #if os(macOS)
+        return MacComposerCommandActions(
+            canSend: canSend && !vm.sending && !app.isReadOnly,
+            send: { Task { await send() } }
+        )
+        #else
+        return MacComposerCommandActions()
+        #endif
     }
 
     private var canRecallHistory: Bool {

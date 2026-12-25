@@ -18,6 +18,11 @@ struct SessionView: View {
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
     @State private var showQueue = false
+    #if os(macOS)
+    /// Owner token for the MenuBarExtra running-session registry (one per window, so a
+    /// duplicate window closing never removes a session another window still shows).
+    @State private var runningToken = UUID().uuidString
+    #endif
     @State private var bgLogTask: PiKit.BackgroundTask?
     #if DEBUG
     @StateObject private var linkProbe = ExternalLinkProbe.shared
@@ -58,7 +63,18 @@ struct SessionView: View {
             .task {
                 await vm.start()
             }
-            .onDisappear { vm.stop() }
+            #if os(macOS)
+            .onAppear { registerRunningSession() }
+            .onChange(of: macRunningSession) { _, _ in
+                registerRunningSession()
+            }
+            #endif
+            .onDisappear {
+                #if os(macOS)
+                app.unregisterRunningSession(token: runningToken)
+                #endif
+                vm.stop()
+            }
             .onChange(of: vm.sessionInfo.id) { _, newId in
                 if !newId.isEmpty {
                     app.noteSessionOpened(newId)
@@ -117,6 +133,21 @@ struct SessionView: View {
         return MacSessionCommandActions()
         #endif
     }
+
+    #if os(macOS)
+    private var macRunningSession: MacRunningSession {
+        MacRunningSession(
+            id: sessionId,
+            title: vm.sessionInfo.title,
+            busy: vm.sessionInfo.busy,
+            live: vm.sessionInfo.live
+        )
+    }
+
+    private func registerRunningSession() {
+        app.registerRunningSession(token: runningToken, viewModel: vm, session: macRunningSession)
+    }
+    #endif
 
     @ViewBuilder
     private var debugLinkProbeOverlay: some View {

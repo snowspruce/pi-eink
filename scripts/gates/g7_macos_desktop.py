@@ -267,6 +267,8 @@ def validate_probe(probe, failures):
     # wrong window/session).
     check(by_shortcut.get("⌘.", {}).get("enabled") is not True,
           "⌘. Stop disabled with no active session in the key window", failures)
+    check(by_shortcut.get("⌘\r", {}).get("enabled") is not True,
+          "⌘↩ Send disabled with no composer focus in the key window", failures)
 
     split = probe.get("splitView") or {}
     check(split.get("found") is True, "NavigationSplitView rendered", failures)

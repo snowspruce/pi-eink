@@ -15,7 +15,7 @@
 - [x] 分享：仅保留会话链接（`session.share`）；消息级/代码块/图片分享已按 2026-12-25 反馈移除（对齐 Web 手机端）。
 - [x] 后台刷新：iOS `BGAppRefreshTask` 刷新最近会话 snapshot+cursor 入 `SessionCache`、失败重排/过期取消/404 清理/冷启动离线缓存；真实系统调度仍未验证。
 - [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-152022`，G7 45 项断言 + G8 35 项设计系统守卫）、真机 G5a 已复跑通过（日志 `/tmp/pi-native-device-logs/20261225-162651`，5 passed / 2 skipped）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
-- [ ] 未完成：Share Extension、APNs 推送/通知动作、Sparkle、macOS 多窗口/侧栏（M-DESKTOP 已补：NavigationSplitView 侧栏/主从、session 多窗口、菜单快捷键、拖放/剪贴板、G7 门禁；剩余：窗口跨重启恢复人工验证、⌘↩ 发送需 ComposerView macOS 钩子、Sparkle 公证 DMG）、Live Activities/Widgets、无障碍全审、真机 IME/HEIC/压测、TestFlight 上传（暂缓）。
+- [ ] 未完成：Share Extension、APNs 推送/通知动作、Sparkle、macOS 多窗口/侧栏（M-DESKTOP 已补：NavigationSplitView 侧栏/主从、session 多窗口、菜单快捷键、拖放/剪贴板、G7 门禁；剩余：窗口跨重启恢复人工验证、Sparkle 公证 DMG；⌘↩ 发送与 MenuBarExtra 运行态/停止/继续已实现（未由机器证明实际交互））、Live Activities/Widgets、无障碍全审、真机 IME/HEIC/压测、TestFlight 上传（暂缓）。
 
 ## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）
 
@@ -84,7 +84,7 @@
 | 任务 | 状态 | 现状 / 缺口 |
 |---|---|---|
 | macOS 侧栏/多窗口/窗口恢复/工具栏 | ⚠️ | `MacHomeView.swift`（macOS 分支）：`NavigationSplitView(columnVisibility:)` 两列主从（侧栏 = 项目 + 临时会话 + 搜索，详情 = 项目会话或会话 transcript）、`MacProjectPane`、侧栏工具栏（刷新/新建会话）、详情 `SessionView` 工具栏新增「在新窗口打开」(`session.openWindow`)；多窗口：`WindowGroup(id:"session", for: String.self)` + `openWindow(id:value:)`（`MacSessionWindowView`），菜单/上下文/工具栏均可开独立窗口；窗口恢复：`@SceneStorage("mac.home.selection")` + `MacSelection` JSON codec（项目路径/会话 id+标题），会话窗口依赖 SwiftUI value-based scene restoration。`MacProjectPane` 经 `.id(MacDetailIdentity.project(path:))` 按项目路径重建（修复切换项目复用 State 导致显示上一个项目会话的 Blocker），⌘R/工具栏刷新通过 `refreshToken` 重跑 `.task(id: refreshToken)` 同时刷新侧栏与详情；G7 已断言真实 app 运行时 NSSplitView 2 列 + 侧栏 NSOutlineView、⌘1–9 启用数量与侧栏行一致、⌃⌘S 经 focusedSceneValue 折叠/恢复 key window 侧栏、G7 使用独立 bundle id + 临时 HOME 隔离默认域；**跨重启窗口/选中恢复与工具栏人工点击未验证** |
-| 菜单 Commands + 快捷键 + 设置窗口 + MenuBarExtra | ⚠️ | `MacCommands` 完整菜单：文件（新建会话 ⌘N / 新建窗口 ⇧⌘N / 打开网页版 ⇧⌘O）、显示（显示/隐藏侧栏 ⌃⌘S / 刷新 ⌘R / 聚焦搜索 ⌘K）、会话（停止 ⌘. / 继续 / 队列 / 复制会话链接 ⌥⌘C / 在新窗口打开 ⌥⌘O / 会话 1–9 ⌘1–⌘9）、帮助（打开 pi 网页版）+ 系统 编辑/窗口 菜单；快捷键常量集中在 `MacMenuSpec`，命令经 `focusedSceneValue`（`macWindowCommands`/`macSessionCommands`）只作用于 key window；`⌘,` 仅由系统 `Settings` scene 提供（无自定义重复）；`Settings` scene 与 `MenuBarExtra`（配对状态/设备/服务器/最近会话可分窗打开/打开主窗口/刷新/设置/退出）。G7 断言真实 NSMenu 树：7 个顶级菜单、无重复快捷键、必需快捷键齐全、自定义菜单不占用系统保留键、⌘, 恰好 1 次且在 app 菜单、⌘K 触发后 key window first responder 落到侧栏搜索框。独立会话窗口也发布 `macWindowCommands`，⌘N/⌘K 经 `MacSceneCommandRouter` 唤起主窗口并路由（不再恒禁用）。**未做：⌘↩ 发送（需在 `ComposerView` 加 macOS 钩子，超出本文件边界，未放假菜单项）；MenuBarExtra 运行态/停止/继续需 AppModel 全局运行态（共享文件边界外）** |
+| 菜单 Commands + 快捷键 + 设置窗口 + MenuBarExtra | ⚠️ | `MacCommands` 完整菜单：文件（新建会话 ⌘N / 新建窗口 ⇧⌘N / 打开网页版 ⇧⌘O）、显示（显示/隐藏侧栏 ⌃⌘S / 刷新 ⌘R / 聚焦搜索 ⌘K）、会话（停止 ⌘. / 继续 / 队列 / 复制会话链接 ⌥⌘C / 在新窗口打开 ⌥⌘O / 会话 1–9 ⌘1–⌘9）、帮助（打开 pi 网页版）+ 系统 编辑/窗口 菜单；快捷键常量集中在 `MacMenuSpec`，命令经 `focusedSceneValue`（`macWindowCommands`/`macSessionCommands`）只作用于 key window；`⌘,` 仅由系统 `Settings` scene 提供（无自定义重复）；`Settings` scene 与 `MenuBarExtra`（配对状态/设备/服务器/运行中会话（停止/继续/点击打开窗口）/最近会话可分窗打开/打开主窗口/刷新/设置/退出）。G7 断言真实 NSMenu 树：7 个顶级菜单、无重复快捷键、必需快捷键齐全、自定义菜单不占用系统保留键、⌘, 恰好 1 次且在 app 菜单、⌘K 触发后 key window first responder 落到侧栏搜索框。独立会话窗口也发布 `macWindowCommands`，⌘N/⌘K 经 `MacSceneCommandRouter` 唤起主窗口并路由（不再恒禁用）。**已实现：⌘↩ 发送（`ComposerView` 经 `macComposerCommands` focusedSceneValue 发布 `canSend`+`send()`，Session 菜单「发送 ⌘↩」取自 `MacMenuSpec.send`/`required`，只读/发送中/无 composer 焦点禁用，不改 `stopMode`）；MenuBarExtra 运行态（`SessionView` 向 `AppModel.runningSessions` 按窗口 token 登记去重，列表显示运行中会话，停止/继续复用 `vm.performAction`，只读 caps 或无 live 禁用，点击打开会话窗口）。未由机器证明：⌘↩ 有 composer 焦点时的实际发送/排队行为、MenuBarExtra 运行态列表与停止/继续的 GUI 点击（G7 仅断言 ⌘↩ 菜单项存在于真实 NSMenu、无重复且无 composer 焦点时禁用）** |
 | 拖放/剪贴板/硬件键盘/焦点/窗口状态 | ⚠️ | 窗口级 `.dropDestination(URL/String)` 解析 `piapp://session/<id>` 与 `<server>/?s=<id>`（`MacDropResolver`，字符集/长度/穿路径校验通过且 web 链接 host 必须等于当前 `app.serverURL.host`，其余忽略）+ 拖入高亮 `mac.drop.target`；侧栏临时会话行 `.draggable` 会话链接；右键菜单与菜单栏 ⌥⌘C 复制会话链接到 NSPasteboard（`PlatformPasteboard`）；⌘K 聚焦侧栏搜索（`@FocusState`）、⌘1–9 按 `MacSidebarOrder`（live 优先 → 名称/路径 → 临时会话）跳转、侧栏上下键依赖系统 `List(selection:)`；⌃⌘S 经 `focusedSceneValue` 切换 `columnVisibility`（`MacSidebarToggler` 保留 AppKit 回退）。G7 断言逻辑 harness（codec/顺序/快捷键审计/拖放解析含 host 过滤/最近会话/⌘K 焦点路由/项目 pane 身份）+ 真 app ⌃⌘S 折叠与恢复。**未做/未验证：真实拖放指针手势（外层 dropDestination 是否影响 ComposerView 图片 onDrop 需人工验证）、剪贴板图片粘贴（ComposerView 边界外）、硬件键盘 Tab 遍历与 VoiceOver 窗口导航、窗口位置/分栏宽度恢复由系统 autosave 未断言** |
 | Sparkle 2 自动更新 + 公证 DMG + 首启 | ❌ | 未实现（缺 appcast 托管与 EdDSA key、公证凭据） |
 | Live Activities / 灵动岛（iOS） | ❌ | 未实现 |
@@ -118,7 +118,7 @@
   - Share Extension / App Intents / 主屏快捷操作；
   - Live Activities / 灵动岛 / Widgets（需 App Group）；
   - `BGAppRefreshTask` 真机/系统调度验证（当前仅编译/存在性证明）与弱网/蜂窝切换、长会话压测；
-  - macOS：侧栏/多窗口/窗口恢复/工具栏/完整菜单快捷键/拖放/剪贴板/焦点路由（M-DESKTOP 已完成并纳入 G7）；剩余 ⌘↩ 发送（需 I1 在 `ComposerView` 加 macOS 钩子）、跨重启窗口恢复人工验证、MenuBarExtra 运行态（需 AppModel 扩展）、Sparkle 2 自动更新+公证 DMG。
+  - macOS：侧栏/多窗口/窗口恢复/工具栏/完整菜单快捷键/拖放/剪贴板/焦点路由（M-DESKTOP 已完成并纳入 G7）；⌘↩ 发送与 MenuBarExtra 运行态（列表/停止/继续）已实现但未由机器证明实际交互；剩余跨重启窗口恢复人工验证、Sparkle 2 自动更新+公证 DMG。
 - **QA/发布剩余项**：
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；

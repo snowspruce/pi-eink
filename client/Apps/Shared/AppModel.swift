@@ -350,4 +350,44 @@ final class AppModel: ObservableObject {
         isPaired = false
         sessionGeneration += 1
     }
+
+    // MARK: - Running sessions (macOS MenuBarExtra)
+
+    #if os(macOS)
+    /// On-screen sessions registered by `SessionView` (deduped by session id) for the
+    /// MenuBarExtra running list and its stop/continue actions.
+    @Published private(set) var runningSessions: [MacRunningSession] = []
+    private var runningEntries: [MacRunningSessionEntry] = []
+    private var runningOwners: [String: MacRunningSessionOwner] = [:]
+
+    func registerRunningSession(token: String, viewModel: SessionViewModel, session: MacRunningSession) {
+        pruneStaleRunningSessions()
+        runningOwners[token] = MacRunningSessionOwner(viewModel: viewModel, session: session)
+        runningEntries = MacRunningSessions.upsert(runningEntries, token: token, session: session)
+        runningSessions = MacRunningSessions.visible(runningEntries)
+    }
+
+    func unregisterRunningSession(token: String) {
+        pruneStaleRunningSessions()
+        runningOwners.removeValue(forKey: token)
+        runningEntries = MacRunningSessions.remove(runningEntries, token: token)
+        runningSessions = MacRunningSessions.visible(runningEntries)
+    }
+
+    /// View model of a registered running session (nil once the window is gone).
+    func runningSessionViewModel(id: String) -> SessionViewModel? {
+        runningOwners.values.first { $0.session.id == id }?.viewModel
+    }
+
+    /// Drops owners whose view model was already deallocated without unregistering.
+    private func pruneStaleRunningSessions() {
+        let stale = runningOwners.filter { $0.value.viewModel == nil }.map(\.key)
+        guard !stale.isEmpty else { return }
+        for token in stale {
+            runningOwners.removeValue(forKey: token)
+            runningEntries = MacRunningSessions.remove(runningEntries, token: token)
+        }
+        runningSessions = MacRunningSessions.visible(runningEntries)
+    }
+    #endif
 }

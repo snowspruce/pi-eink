@@ -59,12 +59,23 @@ struct MacSessionCommandActions {
     var refresh: () -> Void
 }
 
+/// Composer-scoped action published by `ComposerView` on macOS so ⌘↩ only ever sends
+/// the key window's own input (same `canSend` / `send()` path as the send button).
+struct MacComposerCommandActions {
+    var canSend: Bool
+    var send: () -> Void
+}
+
 private struct MacWindowCommandsKey: FocusedValueKey {
     typealias Value = MacWindowCommandActions
 }
 
 private struct MacSessionCommandsKey: FocusedValueKey {
     typealias Value = MacSessionCommandActions
+}
+
+private struct MacComposerCommandsKey: FocusedValueKey {
+    typealias Value = MacComposerCommandActions
 }
 
 extension FocusedValues {
@@ -76,6 +87,11 @@ extension FocusedValues {
     var macSessionCommands: MacSessionCommandActions? {
         get { self[MacSessionCommandsKey.self] }
         set { self[MacSessionCommandsKey.self] = newValue }
+    }
+
+    var macComposerCommands: MacComposerCommandActions? {
+        get { self[MacComposerCommandsKey.self] }
+        set { self[MacComposerCommandsKey.self] = newValue }
     }
 }
 
@@ -167,6 +183,20 @@ final class MacRecentSessionsStore: ObservableObject {
     }
 }
 
+/// Weak owner handle for one on-screen `SessionView` registered in the MenuBarExtra
+/// running-session list. Holding the view model weakly prevents the registry from
+/// extending a session's lifetime; actions still go through `performAction`.
+@MainActor
+final class MacRunningSessionOwner {
+    weak var viewModel: SessionViewModel?
+    var session: MacRunningSession
+
+    init(viewModel: SessionViewModel, session: MacRunningSession) {
+        self.viewModel = viewModel
+        self.session = session
+    }
+}
+
 #if DEBUG
 /// DEBUG-only runtime probe (`PI_E2E_MAC_PROBE=<path>`): dumps the live `NSMenu` tree,
 /// window list, split-view/outline view hierarchy and the `MacLogicSelfCheck` results
@@ -229,8 +259,12 @@ enum MacProbe {
     private static func focusProbeWindow() {
         let app = NSApplication.shared
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        app.unhide(nil)
         app.activate(ignoringOtherApps: true)
-        for _ in 0..<30 {
+        // Another GUI process (e.g. a simulator run from a parallel workstream) can hold
+        // the foreground for a few seconds after launch; keep retrying instead of
+        // sampling a key-window-less app and failing every focused-scene assertion.
+        for _ in 0..<150 {
             let candidates = app.windows.filter {
                 $0.isVisible && !($0 is NSPanel) && $0.contentViewController != nil
             }
@@ -389,7 +423,7 @@ enum MacProbe {
             "mac.menu.newSession", "mac.menu.newWindow", "mac.menu.openWeb",
             "mac.menu.openInNewWindow", "mac.menu.toggleSidebar", "mac.menu.refresh",
             "mac.menu.focusSearch", "mac.menu.stop", "mac.menu.continue", "mac.menu.queue",
-            "mac.menu.copyLink", "mac.menu.helpOpenWeb",
+            "mac.menu.send", "mac.menu.copyLink", "mac.menu.helpOpenWeb",
         ] {
             titles.formUnion(MacStrings.values(key))
         }
@@ -509,6 +543,11 @@ extension View {
     func macSessionFocusedCommands(_ actions: MacSessionCommandActions) -> some View {
         focusedSceneValue(\.macSessionCommands, actions)
     }
+
+    /// Binds composer-scoped menu commands to the focused scene (key window).
+    func macComposerFocusedCommands(_ actions: MacComposerCommandActions) -> some View {
+        focusedSceneValue(\.macComposerCommands, actions)
+    }
 }
 
 #else
@@ -527,8 +566,19 @@ struct MacSessionCommandActions {
     var refresh: () -> Void = {}
 }
 
+/// iOS placeholder so shared views (`ComposerView`) can publish the macOS ⌘↩ command
+/// without conditional modifiers; it is a no-op outside macOS.
+struct MacComposerCommandActions {
+    var canSend: Bool = false
+    var send: () -> Void = {}
+}
+
 extension View {
     func macSessionFocusedCommands(_ actions: MacSessionCommandActions) -> some View {
+        self
+    }
+
+    func macComposerFocusedCommands(_ actions: MacComposerCommandActions) -> some View {
         self
     }
 }

@@ -52,6 +52,9 @@ enum L10n {
         "mac.openWindow": "打开窗口",
         "mac.settings": "设置…",
         "mac.quit": "退出",
+        "mac.menu.send": "发送",
+        "mac.running.title": "运行中会话",
+        "mac.running.empty": "没有运行中的会话",
 
         "home.title": "项目",
         "home.refresh": "刷新项目",
@@ -393,6 +396,9 @@ enum L10n {
         "mac.openWindow": "Open Window",
         "mac.settings": "Settings…",
         "mac.quit": "Quit",
+        "mac.menu.send": "Send",
+        "mac.running.title": "Running Sessions",
+        "mac.running.empty": "No running sessions",
 
         "home.title": "Projects",
         "home.refresh": "Refresh projects",
