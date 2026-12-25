@@ -94,13 +94,16 @@ struct UserMessageView: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Spacer(minLength: 44)
-            DSChatBubble {
-                BlocksView(message: message, sessionId: sessionId, scale: scale)
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            DSChatRoleHeader(
+                role: .user,
+                name: settings.t("role.user"),
+                scale: scale,
+                nameIdentifier: "user.header.\(message.id)"
+            )
+            BlocksView(message: message, sessionId: sessionId, scale: scale)
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("role.user"))
     }
@@ -115,19 +118,14 @@ struct AssistantMessageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: "sparkle")
-                    .font(.system(size: 9 * scale))
-                    .foregroundStyle(Color.accentColor)
-                Text(settings.t("role.assistant"))
-                    .font(piFont(11, weight: .semibold, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .accessibilityIdentifier("assistant.header.\(message.id)")
-                if runningActivity != nil {
-                    AgentRunningDots(identifier: "activity.dots", scale: scale)
-                }
-                Spacer(minLength: 0)
-            }
+            DSChatRoleHeader(
+                role: .agent,
+                name: settings.t("role.assistant"),
+                scale: scale,
+                nameIdentifier: "assistant.header.\(message.id)",
+                running: runningActivity != nil,
+                dotsIdentifier: "activity.dots"
+            )
             BlocksView(message: message, sessionId: sessionId, scale: scale)
             if let runningActivity {
                 RunningActivityLine(activity: runningActivity)

@@ -43,6 +43,7 @@ enum PiPalette {
     static let primaryText = PiColorPair(light: 0x1C1C1E, dark: 0xECECF0)
     static let secondaryText = PiColorPair(light: 0x6C6C70, dark: 0x98989D)
     static let accent = PiColorPair(light: 0x0066CC, dark: 0x4DA3FF)
+    static let onAccent = PiColorPair(light: 0xFFFFFF, dark: 0xFFFFFF)
     static let success = PiColorPair(light: 0x15722F, dark: 0x4CD964)
     static let warning = PiColorPair(light: 0x9A4A00, dark: 0xFFB340)
     static let danger = PiColorPair(light: 0xB3261E, dark: 0xFF6961)
@@ -67,6 +68,8 @@ extension Color {
     static var piDanger: Color { PiPalette.danger.color }
     static var piInfo: Color { PiPalette.info.color }
     static var piAccent: Color { PiPalette.accent.color }
+    /// Foreground on an accent-filled surface (e.g. user avatar).
+    static var piOnAccent: Color { PiPalette.onAccent.color }
 
     /// Screen background behind lists and the transcript (web phone: #fff / #1c1c1e).
     static var piBackground: Color { PiPalette.background.color }

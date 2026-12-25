@@ -169,6 +169,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tool output")).firstMatch.exists,
                        "tool result content must be hidden")
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
+        XCTAssertTrue(descendant(app, "user.header.m1").exists, "user role header missing")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
         XCTAssertFalse(descendant(app, "action.stop").exists, "stop must be merged into the composer send button")
@@ -866,6 +867,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tool output")).firstMatch.exists,
                        "tool result content must be hidden")
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
+        XCTAssertTrue(descendant(app, "user.header.m1").exists, "user role header missing")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
         XCTAssertFalse(descendant(app, "action.stop").exists, "stop must be merged into the composer send button")
@@ -875,7 +877,14 @@ final class NativeE2ETests: XCTestCase {
 
         // Approval card was seeded by the fixture; approving must clear it via SSE.
         let approveButton = waitForElement(app, "approval.approve", timeout: 20)
+        scrollIntoView(approveButton, in: app)
         tap(approveButton, in: app)
+        if !waitUntil(timeout: 6) { !app.buttons["approval.approve"].exists },
+           app.buttons["approval.approve"].exists {
+            // A transient system notification banner can swallow the first tap on a
+            // physical device; retry once before failing.
+            tap(app.buttons["approval.approve"], in: app)
+        }
         XCTAssertTrue(
             waitUntil(timeout: 15) { !app.buttons["approval.approve"].exists },
             "approval card did not disappear after approve"
@@ -883,6 +892,7 @@ final class NativeE2ETests: XCTestCase {
 
         // Ask card: select option 0.0, submit; fixture clears ask state.
         let option = waitForElement(app, "ask.option.0.0", timeout: 20)
+        scrollIntoView(option, in: app)
         tap(option, in: app)
         let submit = waitForElement(app, "ask.submit", timeout: 10)
         tap(submit, in: app)
@@ -945,6 +955,26 @@ final class NativeE2ETests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.3)
         }
         return element.exists
+    }
+
+    private func scrollIntoView(_ element: XCUIElement, in app: XCUIApplication) {
+        let screen = app.frame
+        let topSafe: CGFloat = 140
+        let bottomSafe: CGFloat = 190
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<6 {
+            let frame = element.frame
+            if frame.minY >= topSafe && frame.maxY <= screen.maxY - bottomSafe { return }
+            if !scroll.exists { return }
+            if frame.minY > screen.maxY - bottomSafe {
+                scroll.swipeUp()
+            } else if frame.maxY < topSafe {
+                scroll.swipeDown()
+            } else {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
     }
 
     private func scrollTranscriptToBottom(_ app: XCUIApplication) {

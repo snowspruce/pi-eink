@@ -14,8 +14,9 @@
 
 1. **Lightweight**: the app is a thin remote for pi; avoid heavy toolbars, chrome, borders, shadows and extra rows.
 2. **Web mobile parity**: same semantic palette, compact chat transcript, dot-matrix running marks, markdown rendering. Dark mode is deep charcoal, never pure black.
-3. **Calm surfaces**: no decorative strokes/borders. Color and surface contrast carry hierarchy; tables, blockquote bars, markdown rules and required hairlines are the only exceptions.
-4. **Accessible by default**: 44pt minimum touch targets, WCAG AA secondary text (>= 4.5:1), Dynamic Type clamped by `PiFontMetrics`, Reduce Motion honored.
+3. **Conversation rows (Web mobile pattern)**: each user/assistant message is a left-aligned role header (`DSChatRoleHeader`: 22pt circular avatar + name `你/You` or `助手/Assistant`; agent header shows the running dot matrix) followed by content on the next line — no right-aligned user bubble. Content blocks use Markdown rendering; thinking/tool details stay hidden.
+4. **Calm surfaces**: no decorative strokes/borders. Color and surface contrast carry hierarchy; tables, blockquote bars, markdown rules and required hairlines are the only exceptions.
+5. **Accessible by default**: 44pt minimum touch targets, WCAG AA secondary text (>= 4.5:1), Dynamic Type clamped by `PiFontMetrics`, Reduce Motion honored.
 
 ## Tokens (`client/Apps/Shared/DesignSystem/Tokens/`)
 
@@ -34,6 +35,7 @@ Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusiv
 | `Color.piTextPrimary` | `#1C1C1E` | `#ECECF0` | Primary text |
 | `Color.piTextSecondary` | `#6C6C70` | `#98989D` | Secondary/status text |
 | `Color.piAccent` | `#0066CC` | `#4DA3FF` | Links, primary actions (root `.tint`) |
+| `Color.piOnAccent` | `#FFFFFF` | `#FFFFFF` | Foreground on accent fill (user avatar) |
 | `Color.piSuccess` / `piWarning` / `piDanger` / `piInfo` | `#15722F` / `#9A4A00` / `#B3261E` / `#0B57D0` | `#4CD964` / `#FFB340` / `#FF6961` / `#64B5F6` | Status/actions |
 
 Rules:
@@ -77,7 +79,7 @@ Rules:
 | Item | File | Status / use |
 |---|---|---|
 | `DSCard` | `DesignSystem/Components/Card.swift` | Frozen generic card (InfoCard, new cards) |
-| `DSChatBubble` | `DesignSystem/Components/ChatBubble.swift` | Frozen user message bubble |
+| `DSChatRoleHeader` | `DesignSystem/Components/ChatRoleHeader.swift` | Frozen chat header: avatar + role name (user/agent) + running dots; content follows below |
 | `DSActionButton` | `DesignSystem/Components/Buttons.swift` | Frozen bottom-bar text action button (`action.*` ids) |
 | `StatusBadge`, `LiveBadge` | `DesignSystem/Components/Badges.swift` | Frozen badges |
 | `LoadingStateView`, `ErrorStateView`, `EmptyStateView` | `DesignSystem/Components/StateViews.swift` | Frozen empty/loading/error states (`state.*` ids) |
@@ -92,7 +94,7 @@ Existing feature views still contain some legacy numeric/ad-hoc spacing from bef
 ## Do / Don't
 
 **Do**
-- Use `Color.pi*`, `piFont`, `DSSpacing`, `DSRadius`, `DSHitTarget`, `DSCard`, `DSChatBubble`, `DSActionButton`, `dsSurface`, `dsField`.
+- Use `Color.pi*`, `piFont`, `DSSpacing`, `DSRadius`, `DSHitTarget`, `DSCard`, `DSChatRoleHeader`, `DSActionButton`, `dsSurface`, `dsField`.
 - Keep bottom area minimal (compact status/actions row + pill composer); merge controls instead of adding rows.
 - Verify light and dark screenshots after UI changes (`scripts/ui_snapshot.sh`).
 - Update `DESIGN.md` + DS component + tests in the same change when a new pattern is truly needed.

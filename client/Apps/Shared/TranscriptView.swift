@@ -476,16 +476,13 @@ struct WorkingAgentRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: "sparkle")
-                    .font(.system(size: 9 * scale))
-                    .foregroundStyle(Color.accentColor)
-                Text(settings.t("role.assistant"))
-                    .font(piFont(11, weight: .semibold, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                AgentRunningDots(identifier: "activity.dots", scale: scale)
-                Spacer(minLength: 0)
-            }
+            DSChatRoleHeader(
+                role: .agent,
+                name: settings.t("role.assistant"),
+                scale: scale,
+                running: true,
+                dotsIdentifier: "activity.dots"
+            )
             RunningActivityLine(activity: activity)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

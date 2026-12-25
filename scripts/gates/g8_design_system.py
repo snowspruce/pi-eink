@@ -6,7 +6,7 @@ frozen component set:
   - DESIGN.md + AGENTS.md + DesignSystem token/style/component files exist;
   - color/font/spacing/motion token definitions live only under DesignSystem/Tokens;
   - raw 6-digit hex literals live only in DesignSystem/Tokens/Color+DS.swift;
-  - frozen components (DSCard/DSChatBubble/DSActionButton/dsSurface/dsField) are used;
+  - frozen components (DSCard/DSChatRoleHeader/DSActionButton/dsSurface/dsField) are used;
   - no ad-hoc border strokes outside Markdown tables/blockquote and the transient
     macOS drop-target highlight.
 """
@@ -28,7 +28,7 @@ REQUIRED = [
     DS / "Styles/ViewStyles.swift",
     DS / "Styles/ButtonStyles.swift",
     DS / "Components/Card.swift",
-    DS / "Components/ChatBubble.swift",
+    DS / "Components/ChatRoleHeader.swift",
     DS / "Components/Buttons.swift",
     DS / "Components/Badges.swift",
     DS / "Components/StateViews.swift",
@@ -96,7 +96,7 @@ def main():
 
     usage = {
         "Components/Card.swift": ("DSCard", "CardsView.swift"),
-        "Components/ChatBubble.swift": ("DSChatBubble", "MessageRowView.swift"),
+        "Components/ChatRoleHeader.swift": ("DSChatRoleHeader", "MessageRowView.swift"),
         "Components/Buttons.swift": ("DSActionButton", "SessionView.swift"),
         "Styles/ViewStyles.swift": ("dsSurface", "ComposerView.swift"),
     }
