@@ -635,6 +635,19 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(data), {"ok": True, "sessionId": self.SID})
 
+    def test_projects_enter_force_new_skips_live_session(self):
+        ApiBridge.seen = []
+        with mock.patch.object(server, "wait_for_new_session_in", return_value="fresh-sid"):
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/projects/enter", "POST", token=TOKEN,
+                body={"path": self.tmp, "forceNew": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data), {"ok": True, "sessionId": "fresh-sid"})
+        new_calls = [c for c in ApiBridge.seen if c["path"].startswith("/act/new")]
+        self.assertEqual(len(new_calls), 1)
+        form = urllib.parse.parse_qs(new_calls[0]["body"])
+        self.assertEqual(form["dir"], [self.tmp])
+
 
 class DeviceManagement(unittest.TestCase):
     OTHER_TOKEN = "b" * 43

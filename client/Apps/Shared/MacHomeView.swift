@@ -442,7 +442,7 @@ struct MacHomeView: View {
         actionError = nil
         defer { actionInFlight = false }
         do {
-            let result = try await app.api.enterProject(path: target.path)
+            let result = try await app.api.enterProject(path: target.path, forceNew: true)
             let sessionId = (result.sessionId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if result.ok, !sessionId.isEmpty {
                 let title = target.name.isEmpty ? target.path : target.name
@@ -615,7 +615,7 @@ struct MacProjectPane: View {
         createError = nil
         defer { creating = false }
         do {
-            let result = try await api.enterProject(path: project.path)
+            let result = try await api.enterProject(path: project.path, forceNew: true)
             let sessionId = (result.sessionId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if result.ok, !sessionId.isEmpty {
                 onOpen(sessionId, project.name.isEmpty ? project.path : project.name)

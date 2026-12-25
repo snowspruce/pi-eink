@@ -60,7 +60,8 @@ struct TranscriptScrollView: View {
     @State private var isFollowing = true
     @State private var userScrolling = false
     @State private var distanceFromBottom: CGFloat = .greatestFiniteMagnitude
-    @State private var distanceFromTop: CGFloat = .greatestFiniteMagnitude
+    @State private var nearTop = false
+    @State private var anchorEligible = true
     @State private var autoLoadingOlder = false
     @State private var unreadWhileAway = false
     @State private var lastSeenTailId: String?
@@ -152,16 +153,23 @@ struct TranscriptScrollView: View {
                 }
                 .onPreferenceChange(ScrollTopPreferenceKey.self) { topY in
                     guard topY.isFinite else { return }
-                    if abs(distanceFromTop - topY) > 1 {
-                        distanceFromTop = topY
+                    let near = topY > -24
+                    if near != nearTop {
+                        nearTop = near
+                    }
+                    let eligible = topY > -260
+                    if eligible != anchorEligible {
+                        anchorEligible = eligible
                     }
                 }
-                .onChange(of: distanceFromTop) { _, topY in
-                    maybeLoadOlder(proxy: proxy, topY: topY)
+                .onChange(of: nearTop) { _, isNear in
+                    if isNear {
+                        maybeLoadOlder(proxy: proxy)
+                    }
                 }
                 .onChange(of: userScrolling) { _, scrolling in
-                    if scrolling {
-                        maybeLoadOlder(proxy: proxy, topY: distanceFromTop)
+                    if scrolling && nearTop {
+                        maybeLoadOlder(proxy: proxy)
                     }
                 }
                 .onChange(of: userScrolling) { _, scrolling in
@@ -283,9 +291,8 @@ struct TranscriptScrollView: View {
     /// Auto-load older history when the reader scrolls to the top. The old first message
     /// stays anchored at the top after prepending so the viewport does not jump; the
     /// button remains as a fallback / accessible action.
-    private func maybeLoadOlder(proxy: ScrollViewProxy, topY: CGFloat) {
+    private func maybeLoadOlder(proxy: ScrollViewProxy) {
         guard vm.hasMoreHistory, !vm.isLoadingOlder, !autoLoadingOlder else { return }
-        guard topY.isFinite, topY > -24 else { return }
         guard userScrolling || !isFollowing else { return }
         guard let anchor = vm.messages.first?.id, !anchor.isEmpty else { return }
         autoLoadingOlder = true
@@ -293,7 +300,7 @@ struct TranscriptScrollView: View {
             await vm.loadOlder()
             // Only adjust if the reader is still near the top; scrolling down while a
             // slow request is in flight must not yank them back up.
-            if distanceFromTop > -260 {
+            if anchorEligible {
                 proxy.scrollTo(anchor, anchor: .top)
             }
             autoLoadingOlder = false

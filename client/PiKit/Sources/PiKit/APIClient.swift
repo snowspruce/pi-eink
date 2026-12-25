@@ -257,14 +257,32 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func suggest(sessionId: String, q: String) async throws -> [Suggestion] {
+        try await suggestPage(sessionId: sessionId, q: q).items
+    }
+
+    public func suggestPage(
+        sessionId: String,
+        q: String,
+        offset: Int? = nil,
+        limit: Int? = nil
+    ) async throws -> SuggestionPage {
+        var query = [URLQueryItem(name: "q", value: q)]
+        if let offset { query.append(URLQueryItem(name: "offset", value: String(max(0, offset)))) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(min(50, max(1, limit))))) }
         let request = try makeSessionRequest(
             method: "GET",
             sessionId: sessionId,
             suffix: ["suggest"],
-            query: [URLQueryItem(name: "q", value: q)]
+            query: query
         )
         let response = try await perform(request, as: SuggestionsResponse.self)
-        return response.items
+        return SuggestionPage(
+            items: response.items,
+            total: response.total,
+            offset: response.offset ?? offset ?? 0,
+            limit: response.limit ?? limit ?? response.items.count,
+            hasMore: response.hasMore ?? false
+        )
     }
 
     public func history(sessionId: String) async throws -> History {
@@ -291,8 +309,8 @@ public final class APIClient: @unchecked Sendable {
         return ImageData(data: data, mimeType: mime)
     }
 
-    public func enterProject(path: String) async throws -> ActionResult {
-        let body = try encodeBody(EnterProjectRequest(path: path))
+    public func enterProject(path: String, forceNew: Bool = false) async throws -> ActionResult {
+        let body = try encodeBody(EnterProjectRequest(path: path, forceNew: forceNew ? true : nil))
         let request = try makeRequest(
             method: "POST",
             path: "projects/enter",
@@ -776,6 +794,7 @@ private struct SendMessageRequest: Encodable {
 
 private struct EnterProjectRequest: Encodable {
     let path: String
+    let forceNew: Bool?
 }
 
 private struct ProjectRootsRequest: Encodable {
@@ -814,13 +833,21 @@ private struct SessionsResponse: Decodable {
 
 private struct SuggestionsResponse: Decodable {
     let items: [Suggestion]
+    let total: Int?
+    let offset: Int?
+    let limit: Int?
+    let hasMore: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case items
+        case items, total, offset, limit, hasMore
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.items = container.lossyArray(Suggestion.self, forKey: .items)
+        self.total = container.optionalInt(.total)
+        self.offset = container.optionalInt(.offset)
+        self.limit = container.optionalInt(.limit)
+        self.hasMore = container.optionalBool(.hasMore)
     }
 }

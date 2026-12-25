@@ -447,6 +447,22 @@ def main():
     check("suggest model args keep full /model command",
           status == 200 and any(str(t).startswith("/model fixture/") for t in model_texts),
           sug_models)
+    status, _h, _raw, sug_page = request(
+        base, "/api/v1/sessions/%s/suggest?q=%%2Fmodel%%20&offset=0&limit=20" % sid, token=device)
+    validate_contract("contract suggest paging schema", sug_page, "SuggestResponse")
+    check("suggest paging page 1 metadata",
+          status == 200 and sug_page.get("total") == 25
+          and sug_page.get("offset") == 0 and sug_page.get("hasMore") is True
+          and len(sug_page.get("items", [])) == 21, sug_page)
+    status, _h, _raw, sug_page2 = request(
+        base, "/api/v1/sessions/%s/suggest?q=%%2Fmodel%%20&offset=20&limit=20" % sid, token=device)
+    validate_contract("contract suggest paging schema page 2", sug_page2, "SuggestResponse")
+    page2_texts = [i.get("text") for i in sug_page2.get("items", [])]
+    check("suggest paging page 2 continues",
+          status == 200 and sug_page2.get("total") == 25
+          and sug_page2.get("offset") == 20 and sug_page2.get("hasMore") is False
+          and any(str(t).endswith("fixture/model-25") for t in page2_texts)
+          and len(sug_page2.get("items", [])) == 5, sug_page2)
     status, _h, _raw, hist = request(base, "/api/v1/sessions/%s/history" % sid, token=device)
     check("history proxy", status == 200 and isinstance(hist.get("items"), list)
           and any("Native E2E Session" in str(x) for x in hist["items"]), hist)

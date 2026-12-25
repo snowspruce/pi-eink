@@ -21,6 +21,10 @@ struct ModelPickerSheet: View {
     @State private var isLoading = false
     @State private var hasLoaded = false
     @State private var error: String?
+    @State private var hasMore = false
+    @State private var nextOffset = 0
+    @State private var isLoadingMore = false
+    @State private var loadMoreError: String?
 
     var body: some View {
         DSSheetScaffold(
@@ -64,12 +68,52 @@ struct ModelPickerSheet: View {
                             .listRowSeparatorTint(Color.piSeparator)
                     }
                 }
+                if hasMore || loadMoreError != nil {
+                    Section {
+                        if hasMore {
+                            Button {
+                                Task { await loadMore() }
+                            } label: {
+                                DSListRow(
+                                    title: isLoadingMore
+                                        ? settings.t("common.loading")
+                                        : settings.t("session.model.loadMore"),
+                                    icon: .chevronDown,
+                                    iconColor: .piAccent
+                                ) {
+                                    if isLoadingMore {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isLoadingMore)
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparatorTint(Color.piSeparator)
+                            .accessibilityLabel(isLoadingMore
+                                                 ? settings.t("common.loading")
+                                                 : settings.t("session.model.loadMore"))
+                            .accessibilityIdentifier("model.loadMore")
+                        }
+                        if let loadMoreError {
+                            Text(loadMoreError)
+                                .font(.caption)
+                                .foregroundStyle(Color.piDanger)
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparator(.hidden)
+                                .accessibilityIdentifier("model.loadMore.error")
+                        }
+                    }
+                }
                 if !notes.isEmpty {
                     Section {
                         ForEach(notes, id: \.self) { note in
                             Text(note)
                                 .font(.caption)
                                 .foregroundStyle(Color.piTextSecondary)
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparator(.hidden)
                         }
                     }
                 }
@@ -114,40 +158,79 @@ struct ModelPickerSheet: View {
     private func load() async {
         isLoading = true
         error = nil
+        loadMoreError = nil
         defer { isLoading = false }
         do {
-            let items = try await vm.api.suggest(sessionId: vm.sessionId, q: "/model ")
-            var parsed: [ModelOption] = []
-            var seen = Set<String>()
-            var more: [String] = []
-            for item in items {
-                let raw = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if raw.isEmpty {
-                    let note = item.desc.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !note.isEmpty { more.append(note) }
-                    continue
-                }
-                if raw == "/model" { continue }
-                let label: String
-                if raw.hasPrefix("/model ") {
-                    label = String(raw.dropFirst("/model ".count))
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                } else {
-                    label = raw
-                }
-                guard !label.isEmpty, seen.insert(label).inserted else { continue }
-                let providerParts = item.desc
-                    .split(separator: "·", maxSplits: 1)
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                let provider = providerParts.last ?? item.desc
-                parsed.append(ModelOption(id: label, provider: provider, isCurrent: item.current))
-            }
-            options = parsed
-            notes = more
+            let page = try await vm.api.suggestPage(
+                sessionId: vm.sessionId,
+                q: "/model ",
+                offset: 0,
+                limit: 20
+            )
+            apply(page, reset: true)
             hasLoaded = true
         } catch let err {
             if APIErrorMessage.isCancellation(err) { return }
             error = APIErrorMessage.describe(err, settings: settings)
         }
+    }
+
+    private func loadMore() async {
+        guard hasMore, !isLoadingMore else { return }
+        isLoadingMore = true
+        loadMoreError = nil
+        defer { isLoadingMore = false }
+        do {
+            let page = try await vm.api.suggestPage(
+                sessionId: vm.sessionId,
+                q: "/model ",
+                offset: nextOffset,
+                limit: 20
+            )
+            apply(page, reset: false)
+        } catch let err {
+            if APIErrorMessage.isCancellation(err) { return }
+            loadMoreError = APIErrorMessage.describe(err, settings: settings)
+        }
+    }
+
+    private func apply(_ page: SuggestionPage, reset: Bool) {
+        var parsed: [ModelOption] = []
+        var seen = reset ? Set<String>() : Set(options.map(\.id))
+        var more: [String] = []
+        var pageCount = 0
+        for item in page.items {
+            let raw = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if raw.isEmpty {
+                let note = item.desc.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !note.isEmpty && !page.hasMore { more.append(note) }
+                continue
+            }
+            if raw == "/model" { continue }
+            pageCount += 1
+            let label: String
+            if raw.hasPrefix("/model ") {
+                label = String(raw.dropFirst("/model ".count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                label = raw
+            }
+            guard !label.isEmpty, seen.insert(label).inserted else { continue }
+            let providerParts = item.desc
+                .split(separator: "·", maxSplits: 1)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let provider = providerParts.last ?? item.desc
+            parsed.append(ModelOption(id: label, provider: provider, isCurrent: item.current))
+        }
+        if reset {
+            options = parsed
+            notes = page.hasMore ? [] : more
+            nextOffset = (page.offset ?? 0) + pageCount
+        } else {
+            options.append(contentsOf: parsed)
+            if !page.hasMore { notes = more }
+            nextOffset = (page.offset ?? nextOffset) + pageCount
+        }
+        hasMore = page.hasMore
     }
 }

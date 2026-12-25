@@ -426,21 +426,53 @@ final class NativeE2ETests: XCTestCase {
         if !isDeviceFixtureMode { resetFixture() }
     }
 
+    func testNativeE2ENewSessionCreatesFreshSession() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchArguments += [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        let projectRow = waitForElement(app, "project.demo", timeout: 30)
+        tap(projectRow, in: app)
+        let newSession = waitForElement(app, "project.newSession", timeout: 20)
+        tap(newSession, in: app)
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists,
+                      "new session should open an empty fresh session")
+        XCTAssertTrue(waitForElement(app, "session.back", timeout: 10).exists)
+        // The project already has a live session with HelloNativeE2E; a new session
+        // must not just reopen that existing conversation.
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertFalse(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "HelloNativeE2E")
+        ).firstMatch.exists, "new session reused the existing live session")
+    }
+
     /// Card parity + code highlighting + external link + attachment controls run from
     /// DEBUG env fixtures only (no fixture control plane), so the same assertions run on
     /// simulator and physical device.
     func testNativeE2ECardsMediaParity() throws {
         let nowMs = Int(Date().timeIntervalSince1970 * 1000)
         let bgStart = nowMs - 4000
+        let oldDoneEnd = nowMs - 10_000
+        let failedEnd = nowMs - 12_000
+        let doneTwoEnd = nowMs - 14_000
+        let pausedEnd = nowMs - 15_000
+        let stoppedEnd = nowMs - 16_000
+        let staleEnd = nowMs - 3_600_000
         let subagentsJSON = """
         [
-          {"id": "old-done", "active": false, "state": "completed", "agent": "old-done", "task": "done task", "lastTool": "", "tokens": 100, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 8300, "ms": 7300},
+          {"id": "old-done", "active": false, "state": "completed", "agent": "old-done", "task": "done task", "lastTool": "", "tokens": 100, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": \(oldDoneEnd - 7300), "endTime": \(oldDoneEnd), "ms": 7300},
           {"id": "live-run", "active": true, "state": "running", "agent": "reviewer", "task": "long task", "lastTool": "bash ls -la", "tokens": 1500, "cost": 0.42, "turns": 2, "tools": 3, "step": 1, "stepCount": 2, "ms": 7300},
-          {"id": "failed-one", "active": false, "state": "failed", "agent": "worker", "task": "failed task", "lastTool": "", "tokens": 50, "cost": 0.002, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 6000, "ms": 5000},
-          {"id": "done-two", "active": false, "state": "completed", "agent": "done-two", "task": "", "lastTool": "", "tokens": 50, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 5000, "ms": 4000},
+          {"id": "failed-one", "active": false, "state": "failed", "agent": "worker", "task": "failed task", "lastTool": "", "tokens": 50, "cost": 0.002, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": \(failedEnd - 5000), "endTime": \(failedEnd), "ms": 5000},
+          {"id": "done-two", "active": false, "state": "completed", "agent": "done-two", "task": "", "lastTool": "", "tokens": 50, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": \(doneTwoEnd - 4000), "endTime": \(doneTwoEnd), "ms": 4000},
           {"id": "queued-two", "active": true, "state": "queued", "agent": "queued-two", "task": "queued task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "ms": 0},
-          {"id": "paused-old", "active": false, "state": "paused", "agent": "paused-old", "task": "paused task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 2000, "ms": 1000},
-          {"id": "stopped-old", "active": false, "state": "stopped", "agent": "stopped-old", "task": "stopped task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 1000, "ms": 0}
+          {"id": "paused-old", "active": false, "state": "paused", "agent": "paused-old", "task": "paused task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": \(pausedEnd - 1000), "endTime": \(pausedEnd), "ms": 1000},
+          {"id": "stopped-old", "active": false, "state": "stopped", "agent": "stopped-old", "task": "stopped task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": \(stoppedEnd - 1000), "endTime": \(stoppedEnd), "ms": 1000},
+          {"id": "stale-done", "active": false, "state": "completed", "agent": "stale-done", "task": "stale task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": \(staleEnd - 1000), "endTime": \(staleEnd), "ms": 1000}
         ]
         """
         // Recent terminal tasks stay visible for the 5-minute retention window;
@@ -897,6 +929,37 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 12) {
             descendant(app, "session.model").label.contains("other-model")
         }, "model button should show the switched model: \(descendant(app, "session.model").label)")
+    }
+
+    func testNativeE2EModelPickerLoadsMore() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        tap(waitForElement(app, "session.model", timeout: 20), in: app)
+        XCTAssertTrue(waitForElement(app, "model.option.fixture/model", timeout: 15).exists)
+        let loadMore = descendant(app, "model.loadMore")
+        let deadline = Date().addingTimeInterval(20)
+        while !loadMore.exists && Date() < deadline {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertTrue(loadMore.exists, "model picker should offer loading more models")
+        tap(loadMore, in: app)
+        let lastOption = descendant(app, "model.option.fixture/model-25")
+        let optionDeadline = Date().addingTimeInterval(20)
+        while !lastOption.exists && Date() < optionDeadline {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertTrue(lastOption.exists, "second model page should append remaining models")
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "model.loadMore").exists },
+                      "load more should disappear once the last page is loaded")
     }
 
     /// Empty and error states: Home search no-match renders the accessible empty state;

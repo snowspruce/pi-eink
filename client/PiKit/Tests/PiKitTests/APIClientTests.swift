@@ -583,6 +583,9 @@ final class APIClientTests: XCTestCase {
         let entered = try await client.enterProject(path: "/Users/demo/proj")
         XCTAssertTrue(entered.ok)
         XCTAssertEqual(entered.sessionId, "sess-2")
+        let forced = try await client.enterProject(path: "/Users/demo/proj", forceNew: true)
+        XCTAssertTrue(forced.ok)
+        XCTAssertEqual(forced.sessionId, "sess-2")
 
         let resumed = try await client.resumeSession(sessionId: "sess-1")
         XCTAssertTrue(resumed.ok)
@@ -592,12 +595,35 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(enterRequest.httpMethod, "POST")
         XCTAssertEqual(enterRequest.url?.path, "/api/v1/projects/enter")
         XCTAssertEqual(try bodyObject(0)["path"] as? String, "/Users/demo/proj")
+        XCTAssertNil(try bodyObject(0)["forceNew"])
 
-        let resumeRequest = try XCTUnwrap(MockURLProtocol.request(at: 1))
+        let forcedRequest = try XCTUnwrap(MockURLProtocol.request(at: 1))
+        XCTAssertEqual(forcedRequest.url?.path, "/api/v1/projects/enter")
+        XCTAssertEqual(try bodyObject(1)["forceNew"] as? Bool, true)
+
+        let resumeRequest = try XCTUnwrap(MockURLProtocol.request(at: 2))
         XCTAssertEqual(resumeRequest.httpMethod, "POST")
         XCTAssertEqual(resumeRequest.url?.path, "/api/v1/sessions/sess-1/resume")
-        XCTAssertEqual(try XCTUnwrap(MockURLProtocol.body(at: 1)).count, 0)
+        XCTAssertEqual(try XCTUnwrap(MockURLProtocol.body(at: 2)).count, 0)
         XCTAssertNil(resumeRequest.value(forHTTPHeaderField: "Content-Type"))
+    }
+
+    func testSuggestPageSendsPagingAndDecodesMetadata() async throws {
+        MockURLProtocol.setHandler { _ in
+            MockURLProtocol.Response(json: #"{"items":[{"text":"/model a","desc":"prov","current":false}],"total":25,"offset":20,"limit":20,"hasMore":true}"#)
+        }
+        let (client, _) = TestEnv.makeClient()
+        let page = try await client.suggestPage(sessionId: "sess-1", q: "/model ", offset: 20, limit: 20)
+        XCTAssertEqual(page.items.first?.text, "/model a")
+        XCTAssertEqual(page.total, 25)
+        XCTAssertEqual(page.offset, 20)
+        XCTAssertEqual(page.limit, 20)
+        XCTAssertTrue(page.hasMore)
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        let query = queryItems(of: request)
+        XCTAssertEqual(query["q"], "/model ")
+        XCTAssertEqual(query["offset"], "20")
+        XCTAssertEqual(query["limit"], "20")
     }
 
     func testHTTPErrorMapsStatusAndServerMessage() async throws {

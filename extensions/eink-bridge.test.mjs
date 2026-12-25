@@ -635,11 +635,26 @@ describe("eink bridge", () => {
 			const res = await fetch(`http://127.0.0.1:${port}/suggest?q=${encodeURIComponent("/model ")}`, {
 				headers: { Cookie: `pieink=${TOKEN}`, Accept: "application/json" },
 			});
-			const items = (await res.json()).items;
+			const page1 = await res.json();
+			const items = page1.items;
 			assert.equal(items.length, 21);
 			// the note is not a tap target: no insert means the page draws it as text
 			assert.equal(items[20].insert, "");
 			assert.match(items[20].desc, /5/);
+			// paging: the sentinel says how many are left, and offset loads the next page
+			assert.equal(page1.total, 25);
+			assert.equal(page1.hasMore, true);
+			const page2Res = await fetch(
+				`http://127.0.0.1:${port}/suggest?q=${encodeURIComponent("/model ")}&offset=20&limit=20`,
+				{ headers: { Cookie: `pieink=${TOKEN}`, Accept: "application/json" } });
+			const page2 = await page2Res.json();
+			assert.equal(page2.total, 25);
+			assert.equal(page2.offset, 20);
+			assert.equal(page2.hasMore, false);
+			assert.equal(page2.items.length, 5);
+			assert.equal(page2.items[0].label, "m21");
+			assert.equal(page2.items[4].label, "m25");
+			assert.ok(page2.items.every((it) => it.insert));
 		} finally {
 			ctx.modelRegistry.getAvailable = original;
 		}

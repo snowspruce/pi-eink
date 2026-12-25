@@ -1078,6 +1078,28 @@ public struct Suggestion: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+public struct SuggestionPage: Sendable, Equatable, Hashable {
+    public var items: [Suggestion]
+    public var total: Int?
+    public var offset: Int?
+    public var limit: Int?
+    public var hasMore: Bool
+
+    public init(
+        items: [Suggestion] = [],
+        total: Int? = nil,
+        offset: Int? = nil,
+        limit: Int? = nil,
+        hasMore: Bool = false
+    ) {
+        self.items = items
+        self.total = total
+        self.offset = offset
+        self.limit = limit
+        self.hasMore = hasMore
+    }
+}
+
 public struct History: Codable, Sendable, Equatable, Hashable {
     public var items: [String]
 

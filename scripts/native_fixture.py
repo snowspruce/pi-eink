@@ -174,7 +174,10 @@ class Fixture:
         self.session2_path = self.session_path.parent / (SID2 + ".jsonl")
         self.temp_session_path = self.session_path.parent / (TEMP_SID + ".jsonl")
         self.history_session_path = self.session_path.parent / (HISTORY_SID + ".jsonl")
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        self.spawned_bridges = {}
+        self.spawned_paths = []
+        self.spawn_counter = 0
         self.actions = []
         self.queue = []
         self.pending = None
@@ -259,7 +262,28 @@ class Fixture:
             TEMP_SID: {"port": self.bridge_port, "pid": os.getpid(), "cwd": TEMP_CWD,
                        "sessionFile": str(self.temp_session_path), "updatedAt": now},
         }
+        with self.lock:
+            data.update(self.spawned_bridges)
         (self.eink_dir / "bridges.json").write_text(json.dumps(data, ensure_ascii=False))
+
+    def spawn_session(self, directory: str) -> str:
+        """Simulate `/act/new`: a fresh main session appears in `directory`."""
+        with self.lock:
+            self.spawn_counter += 1
+            sid = "01a20000-0000-7000-8000-0000000001%02x" % self.spawn_counter
+            path = self.session_path.parent / (sid + ".jsonl")
+            rows = [
+                {"type": "session", "version": "3", "id": sid, "cwd": directory},
+            ]
+            path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+            now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            self.spawned_bridges[sid] = {
+                "port": self.bridge_port, "pid": os.getpid(), "cwd": directory,
+                "sessionFile": str(path), "updatedAt": now,
+            }
+            self.spawned_paths.append(path)
+        self.write_bridges()
+        return sid
 
     def write_session_rows(self, rows):
         self.session_path.write_text(
@@ -269,6 +293,14 @@ class Fixture:
         self.actions = []
         self.queue = []
         self.pending = None
+        self.spawned_bridges = {}
+        for spawned_path in self.spawned_paths:
+            try:
+                spawned_path.unlink()
+            except FileNotFoundError:
+                pass
+        self.spawned_paths = []
+        self.spawn_counter = 0
         self.state = self.baseline_state()
         pending_file = self.eink_dir / "pending.json"
         try:
@@ -386,11 +418,46 @@ class Fixture:
             query = (q.get("q") or [""])[0]
             low = query.lower()
             if low.startswith("/model "):
-                items = [
-                    {"text": "/model fixture/model", "desc": "当前 · fixture", "current": True},
-                    {"text": "/model fixture/other-model", "desc": "fixture", "current": False},
+                try:
+                    offset = max(0, int((q.get("offset") or ["0"])[0]))
+                except ValueError:
+                    offset = 0
+                try:
+                    limit = min(50, max(1, int((q.get("limit") or ["20"])[0])))
+                except ValueError:
+                    limit = 20
+                arg = query[len("/model "):].strip().lower()
+                with self.lock:
+                    current_model = str(self.state.get("model") or "fixture/model")
+                models = ["fixture/model", "fixture/other-model"] + [
+                    "fixture/model-%02d" % i for i in range(3, 26)
                 ]
-                return handler_reply(handler, 200, {"items": items})
+                if arg and any(m.lower() == arg for m in models):
+                    return handler_reply(handler, 200, {
+                        "items": [], "total": 0, "offset": offset, "limit": limit, "hasMore": False,
+                    })
+                hits = [m for m in models if not arg or arg in m.lower()]
+                if current_model in hits:
+                    hits = [current_model] + [m for m in hits if m != current_model]
+                total = len(hits)
+                start = min(offset, total)
+                page = hits[start:start + limit]
+                items = [{
+                    "text": "/model " + model,
+                    "desc": ("当前 · fixture" if model == current_model else "fixture"),
+                    "current": model == current_model,
+                } for model in page]
+                has_more = start + len(page) < total
+                if has_more:
+                    items.append({
+                        "text": "",
+                        "desc": "…还有 %d 个（直接发 /model 看全部）" % (total - start - len(page)),
+                        "current": False,
+                    })
+                return handler_reply(handler, 200, {
+                    "items": items, "total": total, "offset": start,
+                    "limit": limit, "hasMore": has_more,
+                })
             if low.startswith("/mo"):
                 items = [{"text": "/model", "desc": "fixture model command", "current": False}]
                 return handler_reply(handler, 200, {"items": items})
@@ -405,6 +472,12 @@ class Fixture:
             pairs = urllib.parse.parse_qs(raw, keep_blank_values=True)
             form = {k: (v[0] if len(v) == 1 else v) for k, v in pairs.items()}
             self.record_action(action, form, raw)
+            if action == "new":
+                directory = str(form.get("dir") or "").strip()
+                if not directory or not os.path.isdir(directory):
+                    return handler_reply(handler, 400, {"ok": False, "msg": "new_dir_refused"})
+                self.spawn_session(directory)
+                return handler_reply(handler, 200, {"ok": True, "msg": "new_spawning"})
             if action == "say":
                 text = form.get("text", "")
                 if text.strip().startswith("/model "):

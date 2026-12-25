@@ -93,6 +93,18 @@
         "required": false,
         "schema": {"type": "string", "maxLength": 120}
       },
+      "suggestOffset": {
+        "name": "offset",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "integer", "minimum": 0, "default": 0}
+      },
+      "suggestLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+      },
       "bgId": {
         "name": "id",
         "in": "query",
@@ -364,7 +376,7 @@
     "/projects/enter": {
       "post": {
         "operationId": "enterProject",
-        "summary": "Enter a running project session or spawn a new one in an idle directory",
+        "summary": "Enter a running project session or spawn a new one in an idle directory (forceNew skips the live-session shortcut)",
         "requestBody": {
           "required": true,
           "content": {
@@ -559,7 +571,9 @@
         "summary": "Slash-command suggestions proxied from the session bridge",
         "parameters": [
           {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/suggestQuery"}
+          {"$ref": "#/components/parameters/suggestQuery"},
+          {"$ref": "#/components/parameters/suggestOffset"},
+          {"$ref": "#/components/parameters/suggestLimit"}
         ],
         "responses": {
           "200": {

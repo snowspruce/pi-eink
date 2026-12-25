@@ -477,8 +477,13 @@ def newest_bridge_port() -> int:
     live = live_bridges()
     if not live:
         return 0
+    # Prefer a main session's bridge: workflow/subagent child bridges may live in a
+    # different process context with different project roots; fall back to any live
+    # bridge when only children are around.
+    mains = {sid: info for sid, info in live.items() if live_bridge_is_main(info)}
+    pool = mains or live
     try:
-        best = max(live.values(), key=lambda info: str(info.get("updatedAt") or ""))
+        best = max(pool.values(), key=lambda info: str(info.get("updatedAt") or ""))
         return int(best.get("port") or 0)
     except Exception:
         return 0
@@ -1943,6 +1948,33 @@ def agent_state(port: int = 0):
         return None
 
 
+def bridge_suggest_page(port: int = 0, text: str = "", offset=None, limit=None):
+    """Raw `/suggest` payload from that session's bridge (with paging metadata).
+
+    Returns None when the bridge does not answer or the payload is malformed. The
+    older bridge only returns `{items}`; extra fields are optional and passed
+    through only when the bridge provides them.
+    """
+    if port <= 0:
+        return None
+    params = {"q": text}
+    if offset is not None:
+        params["offset"] = str(max(0, int(offset)))
+    if limit is not None:
+        params["limit"] = str(max(1, min(50, int(limit))))
+    try:
+        url = "http://127.0.0.1:%d/suggest?%s" % (port, urlencode(params))
+        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),  # noqa: S310 - loopback bridge url, built here
+                                                    "User-Agent": "viewer"})
+        with _bridge_opener().open(req, timeout=1.5) as resp:
+            data = json.loads(resp.read())
+    except Exception:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        return None
+    return data
+
+
 def bridge_suggest(port: int = 0, text: str = ""):
     """What the input box can be completed to, asked from that session's bridge.
 
@@ -1951,17 +1983,8 @@ def bridge_suggest(port: int = 0, text: str = ""):
     cannot derive either of them. None = that bridge does not answer /suggest (an
     older build), which the page treats as "no candidates", not as an error.
     """
-    if port <= 0:
-        return None
-    try:
-        url = "http://127.0.0.1:%d/suggest?%s" % (port, urlencode({"q": text}))
-        req = urllib.request.Request(url, headers={"Cookie": "%s=%s" % (COOKIE, token()),  # noqa: S310 - loopback bridge url, built here
-                                                    "User-Agent": "viewer"})
-        with _bridge_opener().open(req, timeout=1.5) as resp:
-            data = json.loads(resp.read())
-    except Exception:
-        return None
-    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+    data = bridge_suggest_page(port, text)
+    if data is None:
         return None
     return [it for it in data["items"] if isinstance(it, dict)]
 

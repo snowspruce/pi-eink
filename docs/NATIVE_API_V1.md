@@ -83,7 +83,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```
    字段 schema 见 `docs/api/native_api_v1.schemas.json` 的 `BackgroundTaskDetails` / `SubagentNotifyDetails` / `SubagentNotifyRunDetails`。
 - `GET /sessions/{sid}/images/{entryId}/{blockIndex}` → 原始图片字节 + 正确 `Content-Type`（鉴权 Bearer）。
-- `GET /sessions/{sid}/suggest?q=/mo` → `{"items":[{"text":"/model","desc":"...","current":false}]}`（透传 bridge `/suggest`）；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型。
+- `GET /sessions/{sid}/suggest?q=/mo&offset=0&limit=20` → `{"items":[{"text":"/model","desc":"...","current":false}],"total":25,"offset":0,"limit":20,"hasMore":true}`（透传 bridge `/suggest` 分页字段；旧 bridge 只有 `items` 时 `hasMore` 省略/视为 false）；`offset` 默认 0，`limit` 1–50 默认 20；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型；`/model ` 候选超过一页时客户端用 `offset` 继续加载（模型弹窗“加载更多”）。
 - `GET /sessions/{sid}/history` → `{"items":["..."]}`（history_list / past_user_messages 合并）。
 
 ## 实时事件（SSE）
@@ -108,7 +108,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - 队列/日志：
   - `GET /sessions/{sid}/queue` → bridge `/queue` JSON（`{items:[{i,text,at,image?}],pending,armed}`）
   - `GET /sessions/{sid}/bglog?id=<id>&max=8000` → bridge `/bglog` JSON
-- `POST /projects/enter` `{"path":"/abs"}`：运行中目录直接返回 `{"ok":true,"sessionId":"..."}`；空闲目录走 bridge `/act/new` spawn 并等待新会话注册（失败 502 `{ok:false,msg}`）。
+- `POST /projects/enter` `{"path":"/abs"}`：运行中目录直接返回 `{"ok":true,"sessionId":"..."}`；空闲目录走 bridge `/act/new` spawn 并等待新会话注册（失败 502 `{ok:false,msg}`）。可选 `"forceNew": true` 跳过运行中会话快捷路径、始终开新窗口（客户端“新建会话”按钮使用；即使该目录已有 live session 也会返回新 `sessionId`）。
 - `POST /sessions/{sid}/resume` → 通过任意 live bridge `/act/resume`（form `file=<session path>`）恢复同一会话；成功 `{"ok":true,"sessionId":"..."}`。
 
 ## 服务端实现约束

@@ -276,20 +276,83 @@ def _real(path: str) -> str:
         return path
 
 
-def _resolve_path(srv, sid: str):
-    path = srv.session_path_by_id(sid)
-    if path is not None:
-        return path
-    info = srv.live_bridges().get(sid)
-    if isinstance(info, dict) and info.get("sessionFile"):
-        candidate = Path(str(info["sessionFile"]))
-        if candidate.exists():
+_SESSION_PATH_CACHE: dict = {}
+_SESSION_SUMMARY_CACHE: dict = {}
+
+
+def _session_summary(srv, path, sid: str, meta: dict) -> tuple:
+    """(title, messageCount) cached by (path, mtime_ns, size).
+
+    `/sessions` listing used to parse every matching session file just to count
+    messages and find the last user line; for a busy 40MB session that dominated the
+    project page time. Cached while unchanged; appended files invalidate by mtime/size.
+    """
+    try:
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return srv.as_text(meta.get("first") or ""), 0
+    cached = _SESSION_SUMMARY_CACHE.get(key)
+    if cached is not None:
+        return cached
+    rows, _totals = srv.load_rows(path)
+    messages = _messages_from_rows(srv, rows, sid)
+    title = srv.session_last_user(path) or srv.as_text(meta.get("first") or "")
+    value = (title, len(messages))
+    if len(_SESSION_SUMMARY_CACHE) > 512:
+        _SESSION_SUMMARY_CACHE.clear()
+    _SESSION_SUMMARY_CACHE[key] = value
+    return value
+
+
+def _remember_session_path(srv, sid: str, path) -> None:
+    if sid and path is not None:
+        _SESSION_PATH_CACHE[(str(srv.SESSIONS), sid)] = str(path)
+
+
+def _cached_session_path(srv, sid: str):
+    raw = _SESSION_PATH_CACHE.get((str(srv.SESSIONS), sid))
+    if not raw:
+        return None
+    candidate = Path(raw)
+    try:
+        if candidate.is_file():
             return candidate
+    except OSError:
+        pass
+    _SESSION_PATH_CACHE.pop((str(srv.SESSIONS), sid), None)
     return None
 
 
+def _resolve_path(srv, sid: str):
+    # Live sessions know their file from the bridge registry; prefer that over the
+    # global session index walk (which can read thousands of headers).
+    info = srv.live_bridges().get(sid)
+    if isinstance(info, dict) and info.get("sessionFile"):
+        candidate = Path(str(info["sessionFile"]))
+        try:
+            if candidate.is_file():
+                _remember_session_path(srv, sid, candidate)
+                return candidate
+        except OSError:
+            pass
+    cached = _cached_session_path(srv, sid)
+    if cached is not None:
+        return cached
+    path = srv.session_path_by_id(sid)
+    if path is not None:
+        _remember_session_path(srv, sid, path)
+    return path
+
+
 def _session_valid(srv, sid: str) -> bool:
-    return bool(sid) and bool(srv.session_selected(sid))
+    if not sid:
+        return False
+    if sid in srv.live_bridges():
+        return True
+    if _cached_session_path(srv, sid) is not None:
+        return True
+    return bool(srv.session_selected(sid))
 
 
 def _block_arguments(srv, args) -> str:
@@ -874,6 +937,27 @@ def _projects(srv, q=None) -> dict:
     }
 
 
+def _project_session_files(srv, cwd: str) -> list:
+    """Session files directly under the project's pi session directory.
+
+    pi stores sessions in `SESSIONS/--<cwd with / -> ->--/*.jsonl`. Listing that one
+    directory avoids walking every session on the machine for a project page.
+    """
+    slug = cwd.strip("/").replace("/", "-")
+    directory = srv.SESSIONS / ("--" + slug + "--")
+    try:
+        files = [p for p in directory.iterdir() if p.is_file() and p.suffix == ".jsonl"]
+    except OSError:
+        return None
+    def stamp(p):
+        try:
+            return p.stat().st_mtime
+        except OSError:
+            return 0
+    files.sort(key=stamp, reverse=True)
+    return files
+
+
 def _sessions(srv, project: str) -> dict:
     live = srv.live_bridges()
     roots = srv.project_roots()
@@ -889,7 +973,15 @@ def _sessions(srv, project: str) -> dict:
     live_items.sort(key=lambda kv: srv.as_text(kv[1].get("updatedAt") or ""), reverse=True)
     for sid_raw, info in live_items:
         sid = srv.as_text(sid_raw)
-        path = _resolve_path(srv, sid)
+        path = None
+        bridge_file = info.get("sessionFile") if isinstance(info, dict) else None
+        if bridge_file:
+            candidate = Path(str(bridge_file))
+            if candidate.is_file():
+                path = candidate
+                _remember_session_path(srv, sid, path)
+        if path is None:
+            path = _resolve_path(srv, sid)
         meta = srv.session_meta(path) if path is not None else {}
         cwd = srv.as_text(info.get("cwd") or meta.get("cwd") or "")
         if not srv.is_main_workdir(cwd, roots):
@@ -899,11 +991,10 @@ def _sessions(srv, project: str) -> dict:
         if path is not None and not srv.session_is_main(path):
             continue
         if path is not None:
-            rows, _totals = srv.load_rows(path)
+            title, message_count = _session_summary(srv, path, sid, meta)
         else:
-            rows = []
-        messages = _messages_from_rows(srv, rows, sid)
-        title = (srv.session_last_user(path) if path is not None else "") or srv.as_text(meta.get("first") or "")
+            title = srv.as_text(meta.get("first") or "")
+            message_count = 0
         out.append({
             "id": sid,
             "project": cwd,
@@ -912,34 +1003,38 @@ def _sessions(srv, project: str) -> dict:
             "live": True,
             "port": _int(info.get("port")) or None,
             "updatedAt": srv.as_text(info.get("updatedAt") or ""),
-            "messageCount": len(messages),
+            "messageCount": message_count,
         })
         seen.add(sid)
     dead = []
-    for path in srv.session_index().values():
+    candidates = None
+    if want:
+        candidates = _project_session_files(srv, want)
+    if candidates is None:
+        candidates = list(srv.session_index().values())
+    for path in candidates:
         if not srv.session_is_main(path):
             continue
         meta = srv.session_meta(path)
         sid = srv.as_text(meta.get("id") or "")
         if not sid or sid in live or sid in seen:
             continue
-        if not srv.is_main_workdir(srv.as_text(meta.get("cwd") or ""), roots):
-            continue
         cwd = srv.as_text(meta.get("cwd") or "")
+        if not srv.is_main_workdir(cwd, roots):
+            continue
         if want and _real(cwd) != want:
             continue
         try:
             mtime = path.stat().st_mtime
         except Exception:
             continue
+        _remember_session_path(srv, sid, path)
         dead.append((mtime, path, sid, meta, cwd))
     dead.sort(key=lambda item: item[0], reverse=True)
     for mtime, path, sid, meta, cwd in dead:
         if len(out) >= 50:
             break
-        rows, _totals = srv.load_rows(path)
-        messages = _messages_from_rows(srv, rows, sid)
-        title = srv.session_last_user(path) or srv.as_text(meta.get("first") or "")
+        title, message_count = _session_summary(srv, path, sid, meta)
         out.append({
             "id": sid,
             "project": cwd,
@@ -948,7 +1043,7 @@ def _sessions(srv, project: str) -> dict:
             "live": False,
             "port": None,
             "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
-            "messageCount": len(messages),
+            "messageCount": message_count,
         })
     return {"sessions": out[:50]}
 
@@ -988,17 +1083,19 @@ def _history_items(srv, sid: str) -> list:
     return items
 
 
-def _suggest_items(srv, sid: str, query: str) -> list:
+def _suggest_response(srv, sid: str, query: str, offset=None, limit=None) -> dict:
     port = srv.bridge_port_for(sid)
     if not port:
-        return []
-    raw_items = srv.bridge_suggest(port, query)
+        return {"items": []}
+    raw = srv.bridge_suggest_page(port, query, offset, limit)
+    if raw is None:
+        return {"items": []}
     items = []
-    for raw in raw_items or []:
-        if not isinstance(raw, dict):
+    for item in raw.get("items") or []:
+        if not isinstance(item, dict):
             continue
-        insert = srv.as_text(raw.get("insert") or "").strip()
-        text = raw.get("text")
+        insert = srv.as_text(item.get("insert") or "").strip()
+        text = item.get("text")
         if not isinstance(text, str) or not text:
             # Slash argument suggestions carry the full command in `insert`
             # (e.g. `/model openai/gpt`); prefer it over the short display label so
@@ -1006,17 +1103,25 @@ def _suggest_items(srv, sid: str, query: str) -> list:
             if insert.startswith("/"):
                 text = insert
             else:
-                text = raw.get("label")
+                text = item.get("label")
                 if not isinstance(text, str) or not text:
                     text = insert
-        desc = srv.as_text(raw.get("desc") or raw.get("description") or "")
-        current_raw = raw.get("current")
+        desc = srv.as_text(item.get("desc") or item.get("description") or "")
+        current_raw = item.get("current")
         if isinstance(current_raw, bool):
             current = current_raw
         else:
             current = desc.startswith("当前 \u00b7 ") or desc.lower().startswith("current \u00b7 ")
         items.append({"text": srv.as_text(text), "desc": desc, "current": bool(current)})
-    return items
+    out = {"items": items}
+    has_more = raw.get("hasMore")
+    if isinstance(has_more, bool):
+        out["hasMore"] = has_more
+    for key in ("total", "offset", "limit"):
+        value = raw.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            out[key] = value
+    return out
 
 
 def _peer_closed(handler) -> bool:
@@ -1120,7 +1225,9 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
                 return
             if sub == "suggest":
                 query = (q.get("q") or [""])[0][:120]
-                _send_json(handler, 200, {"items": _suggest_items(srv, sid, query)})
+                offset = srv.qint(q, "offset", 0, 0, 1_000_000)
+                limit = srv.qint(q, "limit", 20, 1, 50)
+                _send_json(handler, 200, _suggest_response(srv, sid, query, offset, limit))
                 return
             if sub == "events":
                 limit = srv.qint(q, "limit", 50, 1, 200)
@@ -1465,10 +1572,12 @@ def _post_enter(handler, srv, lang: str) -> None:
     if not path:
         _error(handler, 400, "path required", ok=False)
         return
-    live_sid = srv.live_session_in(path)
-    if live_sid:
-        _send_json(handler, 200, {"ok": True, "sessionId": live_sid})
-        return
+    force_new = body.get("forceNew") is True
+    if not force_new:
+        live_sid = srv.live_session_in(path)
+        if live_sid:
+            _send_json(handler, 200, {"ok": True, "sessionId": live_sid})
+            return
     port = srv.newest_bridge_port()
     if not port:
         _error(handler, 502, srv.tr("new_session_none", lang), ok=False)

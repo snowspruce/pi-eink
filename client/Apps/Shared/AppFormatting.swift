@@ -28,6 +28,27 @@ enum AppFormatting {
         return relative.localizedString(for: date, relativeTo: Date())
     }
 
+    /// Localized label for task/subagent/bridge status strings used across notes/cards.
+    @MainActor static func statusLabel(_ raw: String, settings: AppSettings) -> String {
+        let state = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch state {
+        case "completed", "complete", "done":
+            return settings.t("cards.status.completed")
+        case "failed", "error":
+            return settings.t("cards.status.failed")
+        case "killed":
+            return settings.t("cards.status.killed")
+        case "running", "active", "in_progress", "in-progress":
+            return settings.t("cards.status.running")
+        case "stopped", "cancelled", "canceled":
+            return settings.t("cards.stopped")
+        case "paused":
+            return settings.t("cards.paused")
+        default:
+            return raw
+        }
+    }
+
     static func nowMilliseconds() -> Int {
         Int(Date().timeIntervalSince1970 * 1000)
     }

@@ -344,82 +344,85 @@ struct ProjectSessionsView: View {
     }
 
     var body: some View {
-        Group {
-            if isLoading && sessions.isEmpty {
-                LoadingStateView(text: settings.t("project.loading"))
-            } else if let error, sessions.isEmpty {
-                ErrorStateView(
-                    message: APIErrorMessage.describe(error, settings: settings),
-                    retryTitle: settings.t("common.retry")
-                ) {
-                    Task { await load() }
-                }
-            } else if sessions.isEmpty {
-                ScrollView {
-                    VStack(spacing: DSSpacing.xl) {
-                        EmptyStateView(
-                            icon: .bubbleLeftRight,
-                            title: settings.t("project.empty.title"),
-                            message: settings.t("project.empty.message")
-                        )
-                        newSessionButton
-                            .padding(.horizontal, DSSpacing.gutter)
-                        createErrorRow
-                            .padding(.horizontal, DSSpacing.gutter)
+        VStack(spacing: 0) {
+            projectHeader
+            Group {
+                if isLoading && sessions.isEmpty {
+                    LoadingStateView(text: settings.t("project.loading"))
+                } else if let error, sessions.isEmpty {
+                    ErrorStateView(
+                        message: APIErrorMessage.describe(error, settings: settings),
+                        retryTitle: settings.t("common.retry")
+                    ) {
+                        Task { await load() }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, DSSpacing.xxl)
-                }
-            } else {
-                List {
-                    Section {
-                        newSessionButton
-                            .listRowBackground(Color.piBackground)
-                            .listRowSeparatorTint(Color.piSeparator)
-                        createErrorRow
-                            .listRowBackground(Color.piBackground)
-                            .listRowSeparator(.hidden)
+                } else if sessions.isEmpty {
+                    ScrollView {
+                        VStack(spacing: DSSpacing.xl) {
+                            EmptyStateView(
+                                icon: .bubbleLeftRight,
+                                title: settings.t("project.empty.title"),
+                                message: settings.t("project.empty.message")
+                            )
+                            newSessionButton
+                                .padding(.horizontal, DSSpacing.gutter)
+                            createErrorRow
+                                .padding(.horizontal, DSSpacing.gutter)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, DSSpacing.xxl)
                     }
-                    if project.live, let liveId = project.sessionId, !liveId.isEmpty {
+                } else {
+                    List {
                         Section {
-                            NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
-                                HStack(spacing: DSSpacing.md) {
-                                    DSIconView(icon: .live, size: .regular)
-                                        .foregroundStyle(Color.piAccent)
-                                    Text(settings.t("project.liveNow"))
-                                        .font(piFont(15, weight: .medium, scale: scale))
-                                        .foregroundStyle(Color.piTextPrimary)
-                                    Spacer(minLength: 0)
+                            newSessionButton
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparatorTint(Color.piSeparator)
+                            createErrorRow
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparator(.hidden)
+                        }
+                        if project.live, let liveId = project.sessionId, !liveId.isEmpty {
+                            Section {
+                                NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
+                                    HStack(spacing: DSSpacing.md) {
+                                        DSIconView(icon: .live, size: .regular)
+                                            .foregroundStyle(Color.piAccent)
+                                        Text(settings.t("project.liveNow"))
+                                            .font(piFont(15, weight: .medium, scale: scale))
+                                            .foregroundStyle(Color.piTextPrimary)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .frame(minHeight: DSHitTarget.minimum)
+                                    .accessibilityElement(children: .combine)
                                 }
-                                .frame(minHeight: DSHitTarget.minimum)
-                                .accessibilityElement(children: .combine)
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparatorTint(Color.piSeparator)
                             }
-                            .listRowBackground(Color.piBackground)
-                            .listRowSeparatorTint(Color.piSeparator)
+                        }
+                        Section {
+                            ForEach(sessions) { session in
+                                NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
+                                    SessionRow(session: session, settings: settings)
+                                }
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparatorTint(Color.piSeparator)
+                                .accessibilityIdentifier("session.\(session.id)")
+                            }
+                        } header: {
+                            DSSectionHeader(title: "\(settings.t("project.title")) · \(sessions.count)")
                         }
                     }
-                    Section {
-                        ForEach(sessions) { session in
-                            NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
-                                SessionRow(session: session, settings: settings)
-                            }
-                            .listRowBackground(Color.piBackground)
-                            .listRowSeparatorTint(Color.piSeparator)
-                            .accessibilityIdentifier("session.\(session.id)")
-                        }
-                    } header: {
-                        DSSectionHeader(title: "\(settings.t("project.title")) · \(sessions.count)")
-                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .refreshable { await load() }
+                    .frame(maxWidth: PiLayout.regularMaxContentWidth)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.piBackground.ignoresSafeArea())
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .refreshable { await load() }
-                .frame(maxWidth: PiLayout.regularMaxContentWidth)
-                .frame(maxWidth: .infinity)
-                .background(Color.piBackground.ignoresSafeArea())
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { projectHeader }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.piBackground.ignoresSafeArea())
         #if os(iOS)
@@ -510,7 +513,7 @@ struct ProjectSessionsView: View {
         createError = nil
         defer { creating = false }
         do {
-            let result = try await api.enterProject(path: project.path)
+            let result = try await api.enterProject(path: project.path, forceNew: true)
             let sessionId = (result.sessionId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if result.ok, !sessionId.isEmpty {
                 let title = project.name.isEmpty ? project.path : project.name

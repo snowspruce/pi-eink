@@ -256,7 +256,33 @@ export function spawnPiWindow(dir: string, app = process.env.EINK_TERMINAL || "i
 	const command = "cd " + shellQuote(dir) + " && exec env" + strip + " pi"
 		+ args.map((a) => " " + shellQuote(a)).join("");
 	run("osascript", ["-e", script, "--", command], (err, _out, errOut) => {
-		if (err) console.error("[eink] could not open a window in " + app + ":", (errOut || err.message).trim());
+		if (!err) return;
+		const why = (errOut || err.message).trim();
+		console.error("[eink] could not open a window in " + app + ":", why);
+		logBridge("spawn osascript failed app=" + app + " dir=" + dir + " err=" + why);
+		// Some host terminals/IDEs do not have the macOS Automation grant needed to
+		// drive iTerm via AppleScript. LaunchServices (`open`) does not need that
+		// permission, so a small executable `.command` file run in Terminal is a
+		// reliable fallback that still opens pi in a brand-new process/window.
+		try {
+			const dirPath = join(homedir(), ".pi", "eink");
+			mkdirSync(dirPath, { recursive: true });
+			const file = join(dirPath, `spawn-${process.pid}-${Date.now()}.command`);
+			const script = "#!/bin/sh\nexport PATH=" + shellQuote(process.env.PATH || "")
+				+ "\n" + command + "\n";
+			writeFileSync(file, script, { mode: 0o700 });
+			execFile("open", ["-a", "Terminal", file], (openErr) => {
+				if (openErr) {
+					console.error("[eink] fallback Terminal spawn failed:", openErr.message);
+					logBridge("spawn fallback failed dir=" + dir + " err=" + openErr.message);
+				}
+				setTimeout(() => {
+					try { unlinkSync(file); } catch { /* already gone */ }
+				}, 60_000).unref?.();
+			});
+		} catch (fallbackErr) {
+			console.error("[eink] fallback spawn setup failed:", (fallbackErr as Error).message);
+		}
 	});
 }
 
@@ -1452,9 +1478,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 	 *  The bridge is the only side that knows either (the model registry and the
 	 *  registered extension/prompt/skill commands live in this process), which is why
 	 *  the list is served here and not derived in the viewer. */
-	const suggest = (raw: string, lang: Lang) => {
+	const suggest = (raw: string, lang: Lang, offset = 0, limit = 20) => {
+		const start = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0));
+		const size = Math.min(50, Math.max(1, Math.floor(Number.isFinite(limit) ? limit : 20)));
+		const empty = { items: [] as { label: string; desc: string; insert: string }[], total: 0, offset: start, limit: size, hasMore: false };
 		const m = raw.replace(/^\s+/, "").match(/^\/([a-z0-9:_-]*)([\s\S]*)$/i);
-		if (!m) return [];
+		if (!m) return empty;
 		const name = m[1].toLowerCase();
 		const rest = m[2];
 		if (!/\s/.test(rest)) {
@@ -1479,11 +1508,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 				if (out.some((it) => it.label === "/" + cname)) continue;
 				out.push({ label: "/" + cname, desc: String(c?.description ?? ""), insert: "/" + cname + " " });
 			}
-			return out.slice(0, 12);
+			const total = out.length;
+			return { items: out.slice(start, start + size), total, offset: start, limit: size, hasMore: start + size < total };
 		}
 		// Only /model has an argument list to offer: the other commands take free text
 		// or nothing, and pi exposes no argument enumeration for skills/templates.
-		if (name !== "model") return [];
+		if (name !== "model") return empty;
 		const arg = rest.trim().toLowerCase();
 		const cur = ctx?.model ? modelLabel(ctx.model) : "";
 		const pool = availableModels(ctx).map((mdl) => ({
@@ -1493,20 +1523,24 @@ export default function einkBridge(pi: ExtensionAPI) {
 		}));
 		// the argument already names one model: nothing left to choose from, and a list
 		// that keeps offering the one that was just tapped cannot be put away
-		if (arg && pool.some((x) => x.full.toLowerCase() === arg || x.id.toLowerCase() === arg)) return [];
+		if (arg && pool.some((x) => x.full.toLowerCase() === arg || x.id.toLowerCase() === arg)) return empty;
 		const hits = pool.filter((x) => !arg || x.full.toLowerCase().includes(arg));
+		const total = hits.length;
+		if (start >= total) return { ...empty, total };
 		// the model in use first: it is what the reader is most likely to compare against
 		const ordered = hits.filter((x) => x.full === cur).concat(hits.filter((x) => x.full !== cur));
-		const out = ordered.slice(0, 20).map((x) => ({
+		const slice = ordered.slice(start, start + size);
+		const out = slice.map((x) => ({
 			label: x.id,
 			desc: x.full === cur ? tt(lang, "suggest_current") + " · " + x.provider : x.provider,
 			insert: "/model " + x.full + " ",
 		}));
-		if (ordered.length > out.length) {
+		const hasMore = start + slice.length < total;
+		if (hasMore) {
 			// a row with no insert: the page renders it as text, not as a tap target
-			out.push({ label: "", desc: tt(lang, "suggest_more", ordered.length - out.length), insert: "" });
+			out.push({ label: "", desc: tt(lang, "suggest_more", total - start - slice.length), insert: "" });
 		}
-		return out;
+		return { items: out, total, offset: start, limit: size, hasMore };
 	};
 
 	const requestHandler = (req: IncomingMessage, res: ServerResponse) => {
@@ -1617,8 +1651,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 
 		if (req.method === "GET" && path === "/suggest") {
 			// Read while the reader types in the page's box. Kept off /state: that one is
-			// polled every 1.2 s and must not carry a command list.
-			const body = JSON.stringify({ items: suggest(url.searchParams.get("q") ?? "", lang) });
+			// polled every 1.2 s and must not carry a command list. `offset`/`limit` let
+			// clients page through large model pools; absent means the first 20.
+			const offset = Number(url.searchParams.get("offset") ?? 0);
+			const limit = Number(url.searchParams.get("limit") ?? 20);
+			const body = JSON.stringify(suggest(url.searchParams.get("q") ?? "", lang,
+				Number.isFinite(offset) ? offset : 0, Number.isFinite(limit) ? limit : 20));
 			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
 			res.end(body);
 			return;

@@ -1168,8 +1168,19 @@ struct SubagentsPresentation {
     let activeCount: Int
     let total: Int
 
-    init(_ runs: [SubagentRun]) {
-        let sorted = runs.enumerated().sorted { lhs, rhs in
+    /// Terminal runs stick around briefly so a fresh failure is visible, then drop
+    /// out of the bottom card instead of accumulating forever. Running/queued runs
+    /// are always kept; the durable transcript note remains as the history record.
+    static let terminalRetentionMs = BackgroundTasksPresentation.terminalRetentionMs
+
+    init(_ runs: [SubagentRun], nowMs: Int = AppFormatting.nowMilliseconds()) {
+        let visible = runs.filter { run in
+            if run.active { return true }
+            let ended = run.endTime ?? run.startTime ?? 0
+            guard ended > 0 else { return true }
+            return nowMs >= ended && nowMs - ended <= Self.terminalRetentionMs
+        }
+        let sorted = visible.enumerated().sorted { lhs, rhs in
             let left = lhs.element
             let right = rhs.element
             if left.active != right.active { return left.active }
@@ -1223,24 +1234,34 @@ struct SubagentsCardView: View {
 
     var body: some View {
         let presentation = SubagentsPresentation(subagents)
-        if presentation.activeCount > 0 && !reduceMotion {
+        if presentation.total == 0 {
+            EmptyView()
+        } else if presentation.activeCount > 0 && !reduceMotion {
             TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: false)) { context in
-                content(
-                    presentation,
-                    nowMs: Int(context.date.timeIntervalSince1970 * 1000),
-                    phase: WorkflowDotMatrixMark.scanPhase(context.date)
-                )
+                let nowMs = AppFormatting.nowMilliseconds()
+                let current = SubagentsPresentation(subagents, nowMs: nowMs)
+                if current.total > 0 {
+                    content(current, nowMs: nowMs, phase: WorkflowDotMatrixMark.scanPhase(context.date))
+                }
             }
         } else if presentation.activeCount > 0 {
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                content(
-                    presentation,
-                    nowMs: Int(context.date.timeIntervalSince1970 * 1000),
-                    phase: 0
-                )
+            TimelineView(.periodic(from: .now, by: 5)) { _ in
+                let nowMs = AppFormatting.nowMilliseconds()
+                let current = SubagentsPresentation(subagents, nowMs: nowMs)
+                if current.total > 0 {
+                    content(current, nowMs: nowMs, phase: 0)
+                }
             }
         } else {
-            content(presentation, nowMs: AppFormatting.nowMilliseconds(), phase: 0)
+            // Only recent terminal runs: tick slowly so they disappear when the
+            // retention window expires even if no new SSE snapshot arrives.
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                let nowMs = AppFormatting.nowMilliseconds()
+                let current = SubagentsPresentation(subagents, nowMs: nowMs)
+                if current.total > 0 {
+                    content(current, nowMs: nowMs, phase: 0)
+                }
+            }
         }
     }
 
@@ -1282,8 +1303,11 @@ struct SubagentsCardView: View {
                     .lineLimit(1)
                     .accessibilityIdentifier("subagent.\(index).name")
                 if !run.state.isEmpty {
-                    StatusBadge(text: run.state, color: run.active ? .piWarning : stateColor(run.state))
-                        .accessibilityIdentifier("subagent.\(index).state")
+                    StatusBadge(
+                        text: AppFormatting.statusLabel(run.state, settings: settings),
+                        color: run.active ? .piWarning : stateColor(run.state)
+                    )
+                    .accessibilityIdentifier("subagent.\(index).state")
                 }
                 Spacer(minLength: 0)
             }
@@ -1399,8 +1423,11 @@ struct BackgroundCardView: View {
                     .lineLimit(1)
                     .accessibilityIdentifier("bg.task.\(index).title")
                 if !task.status.isEmpty {
-                    StatusBadge(text: task.status, color: task.isRunning ? .piWarning : stateColor(task.status))
-                        .accessibilityIdentifier("bg.task.\(index).state")
+                    StatusBadge(
+                        text: AppFormatting.statusLabel(task.status, settings: settings),
+                        color: task.isRunning ? .piWarning : stateColor(task.status)
+                    )
+                    .accessibilityIdentifier("bg.task.\(index).state")
                 }
                 if let exit = task.exitCode {
                     Text(String(format: settings.t("cards.exit"), exit))
