@@ -268,7 +268,7 @@
 - 数据源：解析 session JSONL（增量读取缓存）+ 汇总 bridge 运行态 + 现有 `$TMPDIR/pi-subagents-*`、workflow `state.json`、todos 快照、bg 任务接口。
 - 推送服务：APNs HTTP/2 提供方（p8 key）、设备表、事件触发/去重/合并、静默同步推送。
 - 反向隧道适配：现有 VPS nginx `eink-edge.conf` 增加 `/api/` SSE 配置（`proxy_buffering off`、`proxy_read_timeout`、HTTP/1.1 keepalive、关闭 SSE gzip）、图片上传体积；保留健康检查与旧路由兼容；配置快照进仓库/文档。
-- 安全与测试：鉴权/越权/只读网络/限流/SSE 断线重放/contract tests/对 Web viewer 回归（当前 417 tests 保持全绿；写作时为 390 条）。
+- 安全与测试：鉴权/越权/只读网络/限流/SSE 断线重放/contract tests/对 Web viewer 回归（`npm run test:regression` 必须全绿，具体条数以命令输出为准）。
 
 ## 三、体验清单逐项落地方式
 
@@ -426,7 +426,7 @@ macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subage
 | D6–D10（W2） | 设备配对/me/caps；projects/sessions；结构化消息分页（复用现有解析器）；图片上传与媒体接口 | REST 客户端 + Keychain/配对页；SQLite 缓存/模型；SSE 客户端重连/快照 resync | 真机完成配对并列出会话 |
 | D11–D15（W3） | SSE `/events` + seq/ring buffer + bridge runtime/activity/queue 扩展；动作 API（say/stop/continue/review/execute/status/approve/deny/answer） | 事件 reducer；虚拟列表 + 流式增量 + Markdown/代码/工具/图片 cell；5s 档时长 | 打开真实会话看到实时 transcript |
 | D16–D20（W4） | 隧道 nginx `/api/` SSE 配置 + 联调（缓冲/超时/keepalive）；历史/斜杠/ask 接口；幂等/错误码完善 | 项目/会话首页、进入/切换；输入区（IME/键盘/旋转/发送）；图片选择压缩上传；斜杠/历史；ask 表单 | 反向隧道端到端可发文字+图片 |
-| D21–D25（W5） | 回归现有 Web 测试（当前 417 tests 全绿；当时基线 390）；契约测试；联调 bug 修复；真机网络弱网测试支持 | 动作按钮/审批卡；忙时入队提示；基础设置（主题/语言）；错误态/重试/只读提示；缓存冷启动 | 常用动作全通，可连续使用 |
+| D21–D25（W5） | 回归现有 Web 测试（`npm run test:regression` 全绿）；契约测试；联调 bug 修复；真机网络弱网测试支持 | 动作按钮/审批卡；忙时入队提示；基础设置（主题/语言）；错误态/重试/只读提示；缓存冷启动 | 常用动作全通，可连续使用 |
 | D26–D30（W6） | 监控/日志脱敏；API 文档；准备内测环境（稳定隧道、healthz） | 真机修 bug（中文 IME、键盘、滚动、长会话）；TestFlight 打包/签名/内测分发 | **Day 30 前后首个内测包** |
 | D31–D40（W7–W8） | 后端缺陷修复支持 | TestFlight 真实使用反馈修复、稳定性/性能、崩溃修复 | **MVP 可用（Day 38–40，约 8 周）** |
 
@@ -454,7 +454,7 @@ macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subage
 
 ## 九、并行 coding agent（workflow + worktree）模式重估
 
-> 第六、七节是“2 人串行 + 20–30% agent 提效”的保守基线，仍适用于没有成熟 web 参照、没有并行 agent 编排的情况。实际已有完整 Web 移动端实现 + viewer 回归契约（当时 390 条，当前 417 条）+ 工作台并行开发，工期应按下表重估。
+> 第六、七节是“2 人串行 + 20–30% agent 提效”的保守基线，仍适用于没有成熟 web 参照、没有并行 agent 编排的情况。实际已有完整 Web 移动端实现 + viewer 回归契约（当时基线 390 条，现以 `npm run test:viewer` 输出为准）+ 工作台并行开发，工期应按下表重估。
 
 ### 为什么可以显著缩短
 - **行为参照已存在**：当前 Web 移动端已把所有交互/边界（忙时入队、ask 多问卷、批准/拒绝、5s 档时长、图片压缩与 `/img`、SSE/轮询语义、只读权限等）跑通；原生端不需要重新定义需求，只需按黄金参照对齐，省掉需求澄清与设计返工。
@@ -499,5 +499,5 @@ macOS 桌面壳打磨、APNs 推送与 Live Activities/Widgets、todos/bg/subage
 2. **集成与契约漂移**：并行波次后需要人审 diff、跑契约测试、处理跨模块不一致；多 agent 产出量越大，review/merge 成为新的瓶颈（预留 20–30% 时间）。
 3. **真机体验验证**：中文 IME/键盘/滚动/触觉/大小屏/弱网/蜂窝切换/反向隧道长连接，只能真机人测；agent 无法验证手感。
 4. **签名/TestFlight/公证/商店审核**：Apple 证书/描述文件、内部/外部 Beta 审核、App Store 审核时间不可压缩。
-5. **已有 Web 端兼容**：新增 API 不得破坏现有 viewer/水墨屏，现有 viewer 回归套件须全绿（当前 417 tests），这部分回归必须真实跑。
+5. **已有 Web 端兼容**：新增 API 不得破坏现有 viewer/水墨屏，现有 viewer 回归套件须全绿（`npm run test:regression`），这部分回归必须真实跑。
 6. **Agent 成本与上下文**：长任务拆得越细，契约/接口说明成本越高；若接口边界不清晰会出现重复实现与合并冲突，实际可能退回 4–6 周。建议每波次结束做一次全量构建+真机冒烟再进入下一波。

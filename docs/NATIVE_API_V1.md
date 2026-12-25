@@ -94,6 +94,6 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `POST /sessions/{sid}/resume` → 通过任意 live bridge `/act/resume`（form `file=<session path>`）恢复同一会话；成功 `{"ok":true,"sessionId":"..."}`。
 
 ## 服务端实现约束
-- 新增 `viewer/api.py`，所有逻辑复用 `viewer/server.py` 现成函数（通过 `sys.modules[__name__]` 传入模块对象），不复制解析/鉴权细节、不破坏现有 `/data`、`/act/*`、`/img`、现有 viewer 回归套件（当前 430 tests，含 13 条契约测试）。
+- 新增 `viewer/api.py`，所有逻辑复用 `viewer/server.py` 现成函数（通过 `sys.modules[__name__]` 传入模块对象），不复制解析/鉴权细节、不破坏现有 `/data`、`/act/*`、`/img`、现有 viewer 回归套件（`npm run test:viewer`，含 `viewer/test_contract.py` 契约测试）。
 - 在 `server.py` 的 `_do_get`/`_do_post` 顶部把 `/api/` 交给 `api.handle_get/handle_post`；API 自己校验 Bearer token，不依赖 viewer cookie/OTP。
 - 所有字符串字段防御未知类型；图片 base64 只接受 jpeg/png/webp/gif。

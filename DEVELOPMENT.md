@@ -686,12 +686,12 @@ p90 那 1.18s 不能全算卡顿：这组间隔混入了「没内容变化就不
 Node 22+ 跑扩展测试，Python 3 跑 viewer（只是打开页面不需要这两样）；原生客户端需要 Xcode/Swift。
 
 ```sh
-npm test                 # 扩展：桩化 pi API、临时 HOME、真实 HTTP handler（当前 98 条）
-npm run test:viewer      # viewer：单元 + HTTP 级强制点（约 25s，当前 417 条）
+npm test                 # 扩展：桩化 pi API、临时 HOME、真实 HTTP handler
+npm run test:viewer      # viewer：单元 + HTTP 级强制点（约 25s）
 npm run test:regression  # 回归门禁：= npm test + npm run test:viewer，改完/推送前必跑
 npm run test:cov         # 扩展覆盖率（node 自带 reporter）
 npm run test:cov:viewer  # viewer 覆盖率（需 `pip install coverage`）
-cd client/PiKit && swift test        # PiKit：当前 100 条（无 PIKIT_E2E_* env 时 18 条集成 skip）
+cd client/PiKit && swift test        # PiKit（无 PIKIT_E2E_* env 时集成测试 skip）
 ruff check viewer/                   # 静态检查
 scripts/native_gate.sh               # 原生客户端机器门禁 G0–G6（见下节与 docs/NATIVE_GATES.md）
 ```
@@ -1165,7 +1165,7 @@ Web 手机页 / Kindle 墨水屏 ── 原路径（cookie/OTP/PIN、UA 分流�
   真实 `viewer/server.py`（临时 HOME/端口/固定 token/session），fake bridge 模拟
   `/state /queue /suggest /bglog /act/*`，再用黑盒断言钉死 auth、devices/`devices.json` 0600、
   projects/sessions、snapshot schema、图片字节、SSE snapshot→update→`Last-Event-ID` 重连、
-  动作表单精确到达 bridge、400/413/403（当前 201 项）。
+  动作表单精确到达 bridge、400/413/403。
 - **G2 PiKit 跨进程集成**：不走 `URLProtocol` mock，真实 HTTP + SSE 往返；无 env 时这些
   用例 skip，其余单测照常跑。
 - **G3 iOS 模拟器 XCUITest**：真实 viewer + fake bridge，从配对态启动到 Home→项目→会话→
@@ -1174,7 +1174,7 @@ Web 手机页 / Kindle 墨水屏 ── 原路径（cookie/OTP/PIN、UA 分流�
   --extension extensions/eink-bridge.ts` + 真 viewer，全程**不向模型发 prompt（无 LLM 成本）**；
   断言 bridge 注册、真实 snapshot（model/thinking/context/messages/图片）、真实 `/suggest`、
   错误契约（approve 409 / answer 404 / qdel 404 / stop idle 200 / 空 say 400）、SSE update
-  保留真实 bridge model、无 queue 文件副作用（当前 29 项）。
+  保留真实 bridge model、无 queue 文件副作用。
 - **G4 公网隧道 + G5a 真机自动化**：G4 打生产域名验 TLS/nginx/SSE 首帧；G5a 用物理 iPhone +
   Mac 局域网 fixture 跑同一套 UI 流程（`scripts/native_device_gate.sh`）。**G5 人工**（IME、键盘、
   相册 HEIC、触觉、弱网、连续稳定性、TestFlight、无障碍、商店审核）单独列出，不声称机器证明。
