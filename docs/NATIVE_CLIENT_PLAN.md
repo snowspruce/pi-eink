@@ -30,7 +30,7 @@
 
 | 任务 | 状态 | 现状 / 缺口 |
 |---|---|---|
-| 协议定义 + JSON Schema/fixture/契约测试 | ⚠️ | 契约写在 `docs/NATIVE_API_V1.md`；fixture `scripts/native_fixture.py` + G1 201 项黑盒断言；无独立 OpenAPI/JSON Schema 文件 |
+| 协议定义 + JSON Schema/fixture/契约测试 | ✅ | 契约 `docs/NATIVE_API_V1.md` + `docs/api/native_api_v1.openapi.json` / `native_api_v1.schemas.json`（459e7cc）；`viewer/contract.py` stdlib 校验器 + `viewer/test_contract.py` 13 tests；fixture `scripts/native_fixture.py` + G1 251 项黑盒断言（含 schema 校验） |
 | 设备配对/token/TOTP/caps/限流/安全 | ⚠️ | 配对/token/设备 caps/pair 失败限流（5 次/600s，第 6 次 429）已实现并被 G1 断言；TOTP 未做 |
 | 项目/会话/结构化消息分页 API | ✅ | `/projects`（limit/offset/q/roots/tempSessions/sessionIds）、`/sessions`、`/messages?before=`、`/images`；G1/G2 覆盖 |
 | SSE 实时流 + seq/游标/重放/snapshot + bridge 结构化状态扩展 | ⚠️ | snapshot/update + `seq`/`Last-Event-ID` floor + 15s 心跳已实现并被 G1/G6 断言；**无 ring buffer 事件重放**（重连一律重发完整 snapshot 替代）；runtime/cards 结构化状态已实现 |
@@ -51,7 +51,7 @@
 | SQLite 缓存 + 图片缓存 | ⚠️ | 磁盘 JSON `SessionCache`（非 SQLite）+ 图片内存缓存（`NSCache`，上限 120）；图片磁盘缓存未做 |
 | Markdown/代码高亮/基础组件 | ✅ | Web `md()` 对齐块渲染 + 原生视觉优化（font-relative spacing、表格圆角滚动、代码块图标复制、inline code wash；调研见 `docs/MARKDOWN_STYLE.md`）+ inline 格式 + 裸 URL；围栏代码块等宽横向滚动 + 复制；自包含词法语法高亮（浅/深色自适应，不改变复制原文）；裸 URL 自动链接 + Markdown 链接统一交给系统浏览器打开；thinking/tool 详情按 Web 手机端默认隐藏，仅显示当前轮单行 activity 与 3×3 点阵。G3 `testNativeE2ECardsMediaParity` 用 `code.highlight.probe.python` 断言 token 分类、`code.share` 不存在、裸 URL 可点击；真机外链跳转 Safari 未手工点验（simulator 用 DEBUG probe 断言路由） |
 | 设计系统/主题/语言/无障碍基础 | ✅ | `Theme.swift` 语义色/深浅色/字号倍率 + 对比度审计语义色 `PiPalette`（`PiContrast` 解析系统背景验证 >=4.5:1）；zh/en 本地化；`PiApp.swift` 将系统 Dynamic Type（铛制到 `.accessibility3`）折入 `appScale`，`PiFontMetrics` 限制 11pt 下限 / 34pt 正文与 20pt 代码上限；`ReduceMotionBridge` 覆盖点阵/折叠/Toast 动画；`PlatformHaptics` 发送/批准/校验/复制/后台任务等触觉；G3 `testNativeE2EAdaptiveA11y`/`testNativeE2EDynamicTypeAndMotion` 探针断言。**真机 VoiceOver 人工听测未做** |
-| 首页/项目/会话列表/新建/恢复/切换 | ✅ | Home 搜索/分页/临时会话、`ProjectSessionsView`、新建（`/projects/enter`）与恢复（`/sessions/{sid}/resume`）；G1/G2/G3/G5a 覆盖 |
+| 首页/项目/会话列表/新建/恢复/切换 | ✅ | Home 搜索/分页（临时会话与 workflow 子会话已按「只保留主工作目录与主会话」移除，`temp.session.*` 不存在）、`ProjectSessionsView`、新建（`/projects/enter`）与恢复（`/sessions/{sid}/resume`）；G1/G2/G3/G5a 覆盖 |
 | Transcript 虚拟列表 + 流式增量 + 分页 | ✅ | `TranscriptView` + SSE 增量 + 向上分页；G3/G5a 断言 |
 | 消息/工具/图片渲染集成 | ✅ | user/assistant/tool/note/system/image；G3/G5a + 真机截图确认 |
 | 输入区/IME/键盘/旋转/发送/图片选择上传 | ⚠️ | 输入/发送/PhotosPicker 压缩（PiKit `ImageCompression` 单测）/旋转（G5a）已实现；新增相机拍摄（`UIImagePickerController`）、Files 选择（`.fileImporter`）与拖放导入（`onDrop` image/fileURL，代际防竞态，统一走 `ImageProcessing` 20MB/1280/压缩管线）；composer/reading column 按 `PiLayout` 限宽（regular 820 / 横屏 compact 640），compact-height 编辑器高度上限 72pt，`scrollDismissesKeyboard(.interactively)`，G3 断言旋转后发送仍可点。中文 IME 组合输入、键盘避让细节、相册 HEIC、真机相机拍摄/Files/拖放未由机器证明 |
@@ -123,7 +123,7 @@
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
   - TestFlight 内测两轮与 App Store 提交（**上传暂缓**，IPA 已导出，缺 App Store Connect 凭据）。
-- **质量债/可选**：压测、CI、独立 OpenAPI/JSON Schema、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
+- **质量债/可选**：压测、CI（`docs/ci/native-workflow.yml` 已写好但未放 `.github/workflows`，需 workflow scope token）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
 
 ## 剩余工作分工与最优开发计划（2026-12-24）
 
