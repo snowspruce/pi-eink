@@ -227,14 +227,21 @@ enum MacProbe {
 
     @MainActor
     private static func focusProbeWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        let candidates = NSApp.windows.filter {
-            $0.isVisible && !($0 is NSPanel) && $0.contentViewController != nil
+        let app = NSApplication.shared
+        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        app.activate(ignoringOtherApps: true)
+        for _ in 0..<30 {
+            let candidates = app.windows.filter {
+                $0.isVisible && !($0 is NSPanel) && $0.contentViewController != nil
+            }
+            let window = candidates.first { $0.title == "Pi" }
+                ?? candidates.first { $0.frame.width >= 600 }
+                ?? candidates.first
+            window?.makeKeyAndOrderFront(nil)
+            app.activate(ignoringOtherApps: true)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            if app.isActive && app.keyWindow != nil { break }
         }
-        let window = candidates.first { $0.frame.width >= 600 } ?? candidates.first
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
     }
 
     private static var probeLanguage: String {

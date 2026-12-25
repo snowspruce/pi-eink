@@ -26,6 +26,7 @@ struct ComposerView: View {
     @State private var suggestTask: Task<Void, Never>?
     @State private var historyItems: [String] = []
     @State private var isLoadingHistory = false
+    @State private var isPhotoPickerPresented = false
     @State private var isCameraPresented = false
     @State private var isFileImporterPresented = false
     @State private var isDropTargeted = false
@@ -100,6 +101,11 @@ struct ComposerView: View {
         ) { result in
             handleFileImport(result)
         }
+        .photosPicker(
+            isPresented: $isPhotoPickerPresented,
+            selection: $pickerItem,
+            matching: .images
+        )
         .sheet(isPresented: $isCameraPresented) {
             cameraSheet
         }
@@ -125,7 +131,9 @@ struct ComposerView: View {
     /// matching the mobile Web composer's footprint.
     private var moreMenu: some View {
         Menu {
-            PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
+            Button {
+                isPhotoPickerPresented = true
+            } label: {
                 Label(settings.t("composer.photo"), systemImage: "photo.on.rectangle")
             }
             .disabled(isProcessingImage || vm.sending || app.isReadOnly)

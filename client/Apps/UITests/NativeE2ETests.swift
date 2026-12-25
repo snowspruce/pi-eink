@@ -440,16 +440,26 @@ final class NativeE2ETests: XCTestCase {
           {"id": "stopped-old", "active": false, "state": "stopped", "agent": "stopped-old", "task": "stopped task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "startTime": 1000, "endTime": 1000, "ms": 0}
         ]
         """
+        // Recent terminal tasks stay visible for the 5-minute retention window;
+        // bg-stale is far older and must be filtered out by BackgroundTasksPresentation.
+        let bgOldEnd = nowMs - 5_000
+        let bgFailEnd = nowMs - 12_000
+        let bg3End = nowMs - 13_000
+        let bg4End = nowMs - 14_000
+        let bg5End = nowMs - 15_000
+        let bg6End = nowMs - 15_500
+        let bg7End = nowMs - 16_000
         let bgJSON = """
         [
-          {"id": "bg-old-id", "name": "bg-old", "status": "completed", "startTime": 1000, "endTime": 8300, "error": ""},
+          {"id": "bg-old-id", "name": "bg-old", "status": "completed", "startTime": \(bgOldEnd - 7_000), "endTime": \(bgOldEnd), "error": ""},
           {"id": "bg-live-id", "name": "bg-live", "status": "running", "startTime": \(bgStart), "endTime": 0, "error": ""},
-          {"id": "bg-fail-id", "name": "bg-fail", "status": "failed", "startTime": 1000, "endTime": 5000, "error": "boom bg", "outputPath": ".pi/tasks/f.output"},
-          {"id": "bg-3", "name": "bg-three", "status": "completed", "startTime": 1000, "endTime": 4000, "error": ""},
-          {"id": "bg-4", "name": "bg-four", "status": "completed", "startTime": 1000, "endTime": 3000, "error": ""},
-          {"id": "bg-5", "name": "bg-five", "status": "completed", "startTime": 1000, "endTime": 2000, "error": ""},
-          {"id": "bg-6", "name": "bg-six", "status": "completed", "startTime": 1000, "endTime": 1500, "error": ""},
-          {"id": "bg-7", "name": "bg-seven", "status": "killed", "startTime": 1000, "endTime": 1000, "error": ""}
+          {"id": "bg-fail-id", "name": "bg-fail", "status": "failed", "startTime": \(bgFailEnd - 5_000), "endTime": \(bgFailEnd), "error": "boom bg", "outputPath": ".pi/tasks/f.output"},
+          {"id": "bg-3", "name": "bg-three", "status": "completed", "startTime": \(bg3End - 3_000), "endTime": \(bg3End), "error": ""},
+          {"id": "bg-4", "name": "bg-four", "status": "completed", "startTime": \(bg4End - 2_000), "endTime": \(bg4End), "error": ""},
+          {"id": "bg-5", "name": "bg-five", "status": "completed", "startTime": \(bg5End - 1_000), "endTime": \(bg5End), "error": ""},
+          {"id": "bg-6", "name": "bg-six", "status": "completed", "startTime": \(bg6End - 500), "endTime": \(bg6End), "error": ""},
+          {"id": "bg-7", "name": "bg-seven", "status": "killed", "startTime": \(bg7End), "endTime": \(bg7End), "error": ""},
+          {"id": "bg-stale-id", "name": "bg-stale", "status": "failed", "startTime": \(nowMs - 3_600_000), "endTime": \(nowMs - 3_500_000), "error": "stale failure"}
         ]
         """
         let notesJSON = """
@@ -593,6 +603,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "bg.kill.bg-live-id").exists, "running bg kill button missing")
         let moreBg = reveal(app, "cards.bg.more", timeout: 10)
         XCTAssertEqual(moreBg.label, "… 2 more", "bg more row: \(moreBg.label)")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "bg-stale")).firstMatch.exists,
+                       "stale failed background task must expire instead of sticking to the bottom")
 
         // Markdown block rendering matches Web mobile: headings, lists, tables, quotes,
         // rules and inline formatting (no raw ## / - / | syntax).
@@ -608,6 +620,7 @@ final class NativeE2ETests: XCTestCase {
         tap(attach, in: app)
         let filesItem = waitForElement(app, "composer.files", timeout: 10)
         XCTAssertTrue(filesItem.exists, "Files attachment item missing")
+        XCTAssertTrue(descendant(app, "composer.photo").exists, "Photos attachment item missing")
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
             XCTAssertTrue(descendant(app, "composer.camera").exists, "camera item missing on camera device")
         }

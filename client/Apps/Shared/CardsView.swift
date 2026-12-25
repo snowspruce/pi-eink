@@ -1132,8 +1132,19 @@ struct BackgroundTasksPresentation {
     let activeCount: Int
     let total: Int
 
-    init(_ tasks: [PiKit.BackgroundTask]) {
-        let sorted = tasks.enumerated().sorted { lhs, rhs in
+    /// Terminal tasks stay visible for a short window after finishing (so a fresh
+    /// failure can be noticed/logged) and then disappear instead of sticking to the
+    /// bottom of the transcript forever. Running tasks are always kept.
+    static let terminalRetentionMs = 5 * 60 * 1000
+
+    init(_ tasks: [PiKit.BackgroundTask], nowMs: Int = AppFormatting.nowMilliseconds()) {
+        let visible = tasks.filter { task in
+            if task.isRunning { return true }
+            let ended = task.endTime > 0 ? task.endTime : task.startTime
+            guard ended > 0 else { return false }
+            return nowMs >= ended && nowMs - ended <= Self.terminalRetentionMs
+        }
+        let sorted = visible.enumerated().sorted { lhs, rhs in
             let left = lhs.element
             let right = rhs.element
             if left.isRunning != right.isRunning { return left.isRunning }
@@ -1336,24 +1347,38 @@ struct BackgroundCardView: View {
 
     var body: some View {
         let presentation = BackgroundTasksPresentation(tasks)
-        if presentation.activeCount > 0 && !reduceMotion {
+        if presentation.total == 0 {
+            EmptyView()
+        } else if presentation.activeCount > 0 && !reduceMotion {
             TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: false)) { context in
-                content(
-                    presentation,
-                    nowMs: Int(context.date.timeIntervalSince1970 * 1000),
-                    phase: WorkflowDotMatrixMark.scanPhase(context.date)
-                )
+                let nowMs = AppFormatting.nowMilliseconds()
+                let current = BackgroundTasksPresentation(tasks, nowMs: nowMs)
+                if current.total > 0 {
+                    content(
+                        current,
+                        nowMs: nowMs,
+                        phase: WorkflowDotMatrixMark.scanPhase(context.date)
+                    )
+                }
             }
         } else if presentation.activeCount > 0 {
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                content(
-                    presentation,
-                    nowMs: Int(context.date.timeIntervalSince1970 * 1000),
-                    phase: 0
-                )
+            TimelineView(.periodic(from: .now, by: 5)) { _ in
+                let nowMs = AppFormatting.nowMilliseconds()
+                let current = BackgroundTasksPresentation(tasks, nowMs: nowMs)
+                if current.total > 0 {
+                    content(current, nowMs: nowMs, phase: 0)
+                }
             }
         } else {
-            content(presentation, nowMs: AppFormatting.nowMilliseconds(), phase: 0)
+            // Only recent terminal tasks: tick slowly so they disappear when the
+            // retention window expires even if no new SSE snapshot arrives.
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                let nowMs = AppFormatting.nowMilliseconds()
+                let current = BackgroundTasksPresentation(tasks, nowMs: nowMs)
+                if current.total > 0 {
+                    content(current, nowMs: nowMs, phase: 0)
+                }
+            }
         }
     }
 
