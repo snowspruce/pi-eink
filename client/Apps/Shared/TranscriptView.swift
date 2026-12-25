@@ -270,12 +270,17 @@ struct TranscriptScrollView: View {
                         }
                     }
                 } label: {
-                    Label(settings.t("transcript.loadOlder"), systemImage: "arrow.up.circle")
-                        .font(.caption.weight(.medium))
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 8)
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.circle")
+                        Text(settings.t("transcript.loadOlder"))
+                            .font(.footnote.weight(.medium))
+                    }
+                    .foregroundStyle(Color.piTextSecondary)
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .accessibilityLabel(settings.t("transcript.loadOlder"))
             }
             Spacer(minLength: 0)

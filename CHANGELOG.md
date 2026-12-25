@@ -10,6 +10,7 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **修复显示异常（2026-12-25）**：`加载更早消息` 从蓝色 bordered 大胶囊改为中性文字按钮；底部状态行改为 `elapsed · model · percent` 紧凑摘要（无 context 时才显示 usage），消除 `·…` 截断；验证 `native_gate.sh` 全绿（log `20261225-171407`，G3 173.202s、G7 OK）、G5a 真机 `G5a OK`（log `20261225-171821`）。
 - **移除状态按钮（2026-12-25）**：native 底部栏去掉 `状态`——它实际是 e-ink `/act/status` HTML 状态页动作，App 只会把截断 HTML 当 toast 弹出，且信息已由头部/activity/底部状态覆盖；保留后端 action 供 Web/e-ink 兼容。验证：`native_gate.sh` 全绿（log `20261225-164433`，G3 170.610s、G7 OK）、G5a 真机 `G5a OK`（log `20261225-164844`，5 passed / 2 skipped）。
 - **截图 VLM 审查回路补强（2026-12-25）**：`scripts/ui_snapshot.sh` 额外用 DEBUG notes 注入 Markdown 样例（标题/粗斜体/inline code/列表/表格/引用），追加 `markdown_light.png` / `markdown_dark.png`；VLM 审查 `/tmp/pi-ui-shots/20261225-163644`：无阻塞视觉问题，表格仅水平分隔线、无竖线边框，输入/底部单行/对话排版符合预期；minor：inline code wash 无内边距（AttributedString 限制）、测试 fixture 的 1×1 图片显示为黑方块（仅测试资产）。
 - **对话/输入/底部栏/表格视觉优化（2026-12-25）**：输入改 SwiftUI 最佳实践 `TextField(axis: .vertical)` 修复 placeholder 垂直对齐；底部操作/状态强制单行（去掉 ViewThatFits 两行回退，status 截断/缩放）；session 导航标题 iOS inline；消息间距 22、角色头 20pt 头像、Markdown body 行距 0.35×body/块间距 0.8×body；表格去竖线与外框/单元格边框仅保留水平行分隔线；G8 描边白名单收紧到仅 macOS 拖放高亮。验证：`ui_snapshot.sh` 截图 `/tmp/pi-ui-shots/20261225-152000` 已核对；`native_gate.sh` 全绿（log `20261225-152022`，G8 35、G3 169.322s、G7 OK）。真机 G5a 已复跑通过（log `20261225-162651`，`G5a OK`，5 passed / 2 skipped）。

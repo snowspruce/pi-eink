@@ -464,11 +464,14 @@ struct SessionBottomBar: View {
         let model = AppFormatting.modelShortName(vm.sessionInfo.model)
         if !model.isEmpty { parts.append(model) }
         if let context = vm.sessionInfo.context, context.window > 0 || context.tokens > 0 {
-            parts.append(UsageFormatting.context(context))
-        }
-        let usage = vm.sessionInfo.usage
-        if usage.input > 0 || usage.output > 0 {
-            parts.append(UsageFormatting.usage(usage))
+            // Compact context readout: bare percent instead of tokens/window/percent so
+            // the single line never truncates into a dangling "·…" on a phone.
+            parts.append(UsageFormatting.percent(context.percent))
+        } else {
+            let usage = vm.sessionInfo.usage
+            if usage.input > 0 || usage.output > 0 {
+                parts.append(UsageFormatting.usage(usage))
+            }
         }
         return parts.isEmpty ? settings.t("runtime.idle") : parts.joined(separator: " · ")
     }
