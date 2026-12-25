@@ -50,9 +50,9 @@ Rules:
 
 | Role | Base size | Notes |
 |---|---|---|
-| Body | 15 app / 16 Markdown | `piFont(15, scale:)`; Markdown body 16 with line-spacing `0.35×body`, block gap `0.8×body`, list gap `0.4×body` |
-| Heading 1/2/3 (Markdown) | 24 / 20 / 17 | Bold, tighter line spacing |
-| Role header | 12 semibold | Compact role pill (`DSChatRoleHeader`): avatar icon + name (user accent fill/onAccent; agent elevated pill), content follows on next line |
+| Body | 15 app / 17 Markdown | `piFont(15, scale:)`; Markdown body 17 with line-spacing `0.42×body`, block gap `0.85×body`, list gap `0.45×body`, tracking 0.25 |
+| Heading 1/2/3 (Markdown) | 26 / 22 / 19 | Bold, tighter line spacing, tracking 0.3 |
+| Role header | 12.5 semibold | Compact role pill (`DSChatRoleHeader`, 9×5 padding): avatar icon + name (user accent fill/onAccent; agent elevated pill), content follows on next line |
 | Labels / buttons | 11–13 | `piFont(...)`; secondary color |
 | Code (block / inline) | 13 / 13.5 | Monospaced, max 20pt |
 | Status micro | 10.5 | Secondary color |
@@ -65,7 +65,7 @@ Rules:
 ### Spacing, radii, hit targets — `Spacing.swift`
 
 - `DSSpacing`: `xxs 2`, `xs 4`, `sm 6`, `md 8`, `lg 12`, `xl 18`, `xxl 24`.
-- Message rhythm: transcript row gap `24` (airy editorial spacing; role header/content gap 8).
+- Message rhythm: transcript row gap `32` (airy editorial spacing; role header/content gap 8); transcript horizontal margin 16, bottom panel horizontal margin 16.
 - `DSRadius`: `sm 8`, `field 10`, `code 10`, `cardCompact 12`, `card 14`, `sheet 16`, `pill 24`.
 - `DSHitTarget.minimum = 44` for every tappable control.
 - Reading column: `PiLayout.regularMaxContentWidth 820`, `compactLandscapeMaxContentWidth 640`; editor max height `120` regular / `72` compact.

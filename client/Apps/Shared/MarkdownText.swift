@@ -283,16 +283,18 @@ struct MarkdownTextView: View {
     /// from the effective body point size so Dynamic Type scales the whole rhythm.
     private struct Metrics {
         let body: CGFloat
-        var lineSpacing: CGFloat { body * 0.35 }
-        var blockGap: CGFloat { body * 0.8 }
-        var listGap: CGFloat { body * 0.4 }
-        var cellPaddingH: CGFloat { body * 0.67 }
-        var cellPaddingV: CGFloat { body * 0.53 }
-        var headingTop: CGFloat { body * 0.13 }
+        // Chinese-first reading rhythm: 17pt body, ~1.65 line-height (lineSpacing 0.42×),
+        // generous paragraph gap (0.85×) and slight positive tracking for CJK glyphs.
+        var lineSpacing: CGFloat { body * 0.42 }
+        var blockGap: CGFloat { body * 0.85 }
+        var listGap: CGFloat { body * 0.45 }
+        var cellPaddingH: CGFloat { body * 0.7 }
+        var cellPaddingV: CGFloat { body * 0.55 }
+        var headingTop: CGFloat { body * 0.2 }
     }
 
     private var metrics: Metrics {
-        Metrics(body: PiFontMetrics.fontSize(base: 16, scale: scale))
+        Metrics(body: PiFontMetrics.fontSize(base: 17, scale: scale))
     }
 
     private var bodyFont: Font {
@@ -301,7 +303,7 @@ struct MarkdownTextView: View {
 
     /// Heading ladder aligned with Web mobile `h2/h3/h4` (~1.5x / 1.2x / ~1.07x body).
     private func headingFont(level: Int) -> Font {
-        let base: CGFloat = level <= 1 ? 24 : (level == 2 ? 20 : 17)
+        let base: CGFloat = level <= 1 ? 26 : (level == 2 ? 22 : 19)
         return .system(size: PiFontMetrics.fontSize(base: base, scale: scale), weight: .bold)
     }
 
@@ -314,6 +316,7 @@ struct MarkdownTextView: View {
                 .foregroundStyle(Color.piTextPrimary)
                 .textSelection(.enabled)
                 .lineSpacing(metrics.lineSpacing)
+                .tracking(0.25)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -322,7 +325,8 @@ struct MarkdownTextView: View {
                 .font(headingFont(level: level))
                 .foregroundStyle(Color.piTextPrimary)
                 .textSelection(.enabled)
-                .lineSpacing(max(1, metrics.lineSpacing * 0.5))
+                .lineSpacing(max(2, metrics.lineSpacing * 0.5))
+                .tracking(0.3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, metrics.headingTop)
@@ -343,6 +347,7 @@ struct MarkdownTextView: View {
                             .foregroundStyle(Color.piTextPrimary)
                             .textSelection(.enabled)
                             .lineSpacing(metrics.lineSpacing)
+                            .tracking(0.25)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -363,6 +368,7 @@ struct MarkdownTextView: View {
                             .foregroundStyle(Color.piTextPrimary)
                             .textSelection(.enabled)
                             .lineSpacing(metrics.lineSpacing)
+                            .tracking(0.25)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -380,10 +386,11 @@ struct MarkdownTextView: View {
                     .foregroundStyle(Color.piTextSecondary)
                     .textSelection(.enabled)
                     .lineSpacing(metrics.lineSpacing)
+                    .tracking(0.25)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, metrics.body * 0.2)
+            .padding(.vertical, metrics.body * 0.25)
             .padding(.trailing, 4)
 
         case .rule:
@@ -419,10 +426,11 @@ struct MarkdownTextView: View {
     private func tableCell(_ text: String, header: Bool, showBottomLine: Bool) -> some View {
         Text(Self.attributed(text, scale: scale))
             .font(.system(
-                size: PiFontMetrics.fontSize(base: 14, scale: scale),
+                size: PiFontMetrics.fontSize(base: 15, scale: scale),
                 weight: header ? .semibold : .regular
             ))
-            .foregroundStyle(header ? Color.piTextPrimary : Color.piTextPrimary.opacity(0.88))
+            .foregroundStyle(header ? Color.piTextPrimary : Color.piTextPrimary.opacity(0.9))
+            .tracking(0.15)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, metrics.cellPaddingH)
@@ -454,7 +462,7 @@ struct MarkdownTextView: View {
             let range = run.range
             if run.inlinePresentationIntent?.contains(.code) == true {
                 output[range].font = .system(
-                    size: PiFontMetrics.fontSize(base: 14.5, scale: scale, design: .monospaced),
+                    size: PiFontMetrics.fontSize(base: 15, scale: scale, design: .monospaced),
                     design: .monospaced
                 )
                 output[range].foregroundColor = Color.piTextPrimary
@@ -882,12 +890,12 @@ struct CodeBlockView: View {
 
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(highlighted)
-                    .font(.system(size: PiFontMetrics.fontSize(base: 13, scale: scale, design: .monospaced), design: .monospaced))
+                    .font(.system(size: PiFontMetrics.fontSize(base: 14, scale: scale, design: .monospaced), design: .monospaced))
                     .foregroundStyle(Color.piTextPrimary)
-                    .lineSpacing(max(2, PiFontMetrics.fontSize(base: 13, scale: scale, design: .monospaced) * 0.22))
+                    .lineSpacing(max(3, PiFontMetrics.fontSize(base: 14, scale: scale, design: .monospaced) * 0.3))
                     .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
                     .fixedSize(horizontal: true, vertical: false)
             }
         }

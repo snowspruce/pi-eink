@@ -23,17 +23,17 @@ struct DSChatRoleHeader: View {
         HStack(spacing: DSSpacing.sm) {
             HStack(spacing: 5) {
                 Image(systemName: role == .user ? "person.fill" : "sparkle")
-                    .font(.system(size: 10 * scale, weight: .semibold))
+                    .font(.system(size: 10.5 * scale, weight: .semibold))
                     .foregroundStyle(iconColor)
                 Text(name)
-                    .font(piFont(12, weight: .semibold, scale: scale))
+                    .font(piFont(12.5, weight: .semibold, scale: scale))
                     .foregroundStyle(textColor)
                     .accessibilityIdentifier(nameIdentifier ?? "")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
             .background(pillBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             if role == .agent && running {
                 AgentRunningDots(identifier: dotsIdentifier, scale: scale)
             }

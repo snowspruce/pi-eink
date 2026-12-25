@@ -375,7 +375,7 @@ struct SessionBottomBar: View {
             Spacer(minLength: 0)
             statusSummary
         }
-        .padding(.horizontal, DSSpacing.lg)
+        .padding(.horizontal, 16)
         .frame(minHeight: DSHitTarget.minimum)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session.bottomBar")

@@ -76,7 +76,7 @@ struct TranscriptScrollView: View {
             )
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
+                    LazyVStack(alignment: .leading, spacing: 32) {
                         if vm.hasMoreHistory && !vm.messages.isEmpty {
                             loadOlderRow(proxy: proxy)
                         }
@@ -102,9 +102,9 @@ struct TranscriptScrollView: View {
                         approvalCardSection
                         bottomAnchor
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, 20)
                     .frame(maxWidth: contentMax, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }

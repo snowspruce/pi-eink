@@ -77,7 +77,7 @@ struct ComposerView: View {
             }
             inputRow
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 8)
         .onChange(of: text) { _, newValue in
