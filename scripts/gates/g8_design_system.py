@@ -109,6 +109,22 @@ def main():
     field_user = (SHARED / "PairView.swift").read_text(encoding="utf-8")
     check("dsField used by PairView.swift", "dsField" in field_user)
 
+    system_text_bad = []
+    opacity_surface_bad = []
+    for path in files:
+        r = rel(path)
+        if r == "DesignSystem/Tokens/Color+DS.swift":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"\.foregroundStyle\(\.(?:primary|secondary|tertiary)\b", text) \
+                or re.search(r"foregroundStyle\([^\n]*Color\.(?:primary|secondary)\b", text) \
+                or re.search(r"Color\.(?:red|green|orange|accentColor)\b", text):
+            system_text_bad.append(r)
+        if re.search(r"Color\.pi(?:Background|Surface|Elevated|CodeBackground|InlineCodeBackground)\.opacity\(", text):
+            opacity_surface_bad.append(r)
+    check("no ad-hoc system neutral/status text colors in features", not system_text_bad, str(system_text_bad))
+    check("no opacity-derived surfaces", not opacity_surface_bad, str(opacity_surface_bad))
+
     allowed_strokes = {"MacHomeView.swift"}
     stroke_bad = []
     for path in files:

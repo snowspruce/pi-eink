@@ -46,7 +46,7 @@ struct DSChatRoleHeader: View {
         case .user:
             return Color.piAccent
         case .agent:
-            return running ? Color.piAccent.opacity(0.16) : Color.piElevated
+            return running ? Color.piAccent.opacity(0.16) : Color.piSurface
         }
     }
 

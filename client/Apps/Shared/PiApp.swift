@@ -245,6 +245,8 @@ private struct A11yProbeOverlay: View {
                     probe("a11y.bg.dark", String(format: "%06X", PiContrast.backgroundHex(dark: true, surface: false)))
                     probe("a11y.bg.surfaceLight", String(format: "%06X", PiContrast.backgroundHex(dark: false, surface: true)))
                     probe("a11y.bg.surfaceDark", String(format: "%06X", PiContrast.backgroundHex(dark: true, surface: true)))
+                    probe("a11y.bg.elevatedLight", String(format: "%06X", PiContrast.elevatedHex(dark: false)))
+                    probe("a11y.bg.elevatedDark", String(format: "%06X", PiContrast.elevatedHex(dark: true)))
                     probe("a11y.font.category", String(describing: dynamicTypeSize))
                     probe("a11y.font.scale", String(format: "%.2f", Double(appScale)))
                     probe(

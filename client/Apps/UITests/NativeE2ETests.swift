@@ -675,6 +675,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(descendant(app, "a11y.bg.dark").label, "1C1C1E", "dark background must be deep charcoal #1c1c1e, not pure black")
         XCTAssertEqual(descendant(app, "a11y.bg.surfaceLight").label, "F2F2F7")
         XCTAssertEqual(descendant(app, "a11y.bg.surfaceDark").label, "2C2C2E")
+        XCTAssertEqual(descendant(app, "a11y.bg.elevatedLight").label, "ECECF0")
+        XCTAssertEqual(descendant(app, "a11y.bg.elevatedDark").label, "242426")
         for token in ["secondary", "success", "warning", "danger", "info"] {
             for scheme in ["light", "dark"] {
                 let label = descendant(app, "a11y.contrast.\(token).\(scheme)").label
@@ -774,6 +776,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(descendant(app, "a11y.bg.dark").label, "1C1C1E", "dark background must be deep charcoal #1c1c1e, not pure black")
         XCTAssertEqual(descendant(app, "a11y.bg.surfaceLight").label, "F2F2F7")
         XCTAssertEqual(descendant(app, "a11y.bg.surfaceDark").label, "2C2C2E")
+        XCTAssertEqual(descendant(app, "a11y.bg.elevatedLight").label, "ECECF0")
+        XCTAssertEqual(descendant(app, "a11y.bg.elevatedDark").label, "242426")
         XCTAssertEqual(descendant(app, "a11y.font.code").label, "12.50")
         app.terminate()
 

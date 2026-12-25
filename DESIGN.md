@@ -27,13 +27,14 @@ Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusiv
 | Token | Light | Dark | Usage |
 |---|---|---|---|
 | `Color.piBackground` | `#FFFFFF` | `#1C1C1E` | Screen / list / bottom panel background |
-| `Color.piSurface` | `#F7F7FA` | `#2C2C2E` | Cards, input pill, fields, bubbles |
-| `Color.piElevated` | `#F2F2F7` | `#242426` | Notes, table header, nested surfaces |
-| `Color.piCodeBackground` | `#F2F2F7` | `#242426` | Code blocks |
-| `Color.piInlineCodeBackground` | `#ECECF0` | `#2C2C2E` | Inline code wash |
-| `Color.piSeparator` | `#D1D1D6` | `#38383A` | Table borders, blockquote bar, required dividers |
+| `Color.piSurface` | `#F2F2F7` | `#2C2C2E` | Outer content cards (notes/ask/approval/workflow), input pill, fields |
+| `Color.piElevated` | `#ECECF0` | `#242426` | Single inset level: code/command blocks, input fields, option rows, table header, inline code |
+| `Color.piCodeBackground` | `#ECECF0` | `#242426` | Alias of `piElevated` |
+| `Color.piInlineCodeBackground` | `#ECECF0` | `#242426` | Alias of `piElevated` |
+| `Color.piSeparator` | `#D1D1D6` | `#38383A` | Quiet hairlines: blockquote/compaction rules, remaining dividers |
+| `Color.piTableSeparator` | `#8E8E93` | `#7C7C80` | Stronger horizontal rules for Markdown tables (header 1pt / rows 0.75pt; ~2.8–4.1:1) |
 | `Color.piTextPrimary` | `#1C1C1E` | `#ECECF0` | Primary text |
-| `Color.piTextSecondary` | `#6C6C70` | `#98989D` | Secondary/status text |
+| `Color.piTextSecondary` | `#636366` | `#98989D` | Secondary/status text (>=4.5:1 on page, surface and inset) |
 | `Color.piAccent` | `#0066CC` | `#4DA3FF` | Links, primary actions (root `.tint`) |
 | `Color.piOnAccent` | `#FFFFFF` | `#0B1F33` | Foreground on accent fill (white on dark blue; dark on light blue in dark mode) |
 | `Color.piOnSuccess` | `#FFFFFF` | `#063016` | Foreground on success fill |
@@ -73,7 +74,9 @@ Rules:
 
 ## Surfaces, borders, materials, motion
 
-- **Surfaces**: `piBackground` (screen) → `piSurface` (cards/inputs) → `piElevated` (nested/notes) → `piCodeBackground` (code). Session uses inline navigation title on iOS for more conversation space. No gradients; no decorative shadows (only floating jump-to-bottom control).
+- **Surfaces (3 roles max)**: `piBackground` (page) → `piSurface` (all outer content cards, notes, composer/input pill) → `piElevated` (the single inset level inside a card: code/command blocks, input fields, option rows, table header, inline code; `piCodeBackground`/`piInlineCodeBackground` are aliases). Never stack opacity-derived surfaces (`piBackground.opacity(...)`) or use a fourth shade inside a card. Session uses inline navigation title on iOS for more conversation space. No gradients; no decorative shadows (only floating jump-to-bottom control).
+- **Text (2 neutral levels + semantic)**: `piTextPrimary` for all body/titles/tree rows/system messages; `piTextSecondary` for metadata/hints/status/descriptions/prefixes; `piAccent` for links/selection/interactive; `piSuccess`/`piWarning`/`piDanger`/`piInfo` only for semantic status icons/values. No system `.primary/.secondary/.tertiary`, no text opacity levels (`0.85/0.86/0.9`), and no system `.red/.green/.orange` in feature views — hierarchy comes from weight, size and spacing.
+- **Separators**: two semantic hairlines, no opacity variants: quiet `piSeparator` for blockquote bar, Markdown rule and compaction line; stronger `piTableSeparator` for Markdown table header/row rules (header 1pt, rows 0.75pt) so horizontal rows stay legible on page/card/inset surfaces.
 - **Borders**: forbidden for cards, inputs, buttons, code blocks, images and Markdown tables. Tables use **horizontal row separators only** (no vertical lines, no outer border). Remaining allowed lines: blockquote leading bar, Markdown thematic rule, required layout dividers (queue footer divider, system menu separators), and the transient macOS drop-target highlight. Use `.dsSurface` / `.dsField` / `DSCard` instead of ad-hoc strokes.
 - **Background tasks**: running tasks always show; terminal tasks (completed/failed/killed) stay only 5 minutes (`BackgroundTasksPresentation.terminalRetentionMs`) then disappear even without new snapshots (30s tick), so a failed task cannot stick to the bottom forever.
 - **Buttons**: no `.buttonStyle(.bordered)` / `.borderedProminent` in feature views; filled buttons always pass an explicit `onTint` from `piOnAccent/piOnSuccess/piOnWarning/piOnDanger` (contrast >= 4.5:1 enforced by `a11y.button.*` probes and G8). Visual heights are compact (28 inline / 32 compact / 40 regular) while transparent hit padding keeps a 44pt target. Card actions are auto-width compact/trailing, not giant full-width blocks.

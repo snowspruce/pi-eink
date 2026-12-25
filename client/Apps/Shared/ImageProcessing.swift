@@ -31,7 +31,7 @@ struct ImageDataPreview: View {
                 .scaledToFill()
         } else {
             Image(systemName: "photo")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.piTextSecondary)
         }
     }
 }

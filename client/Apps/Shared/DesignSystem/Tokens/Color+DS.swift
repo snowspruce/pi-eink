@@ -32,16 +32,21 @@ struct PiColorPair {
 }
 
 enum PiPalette {
-    // Web phone palette (viewer/server.py PHONE_CSS / PHONE_DARK_CSS): light body
-    // #fff with #f2f2f7 surfaces; dark body deep charcoal #1c1c1e (never pure black).
+    // Three-level surface system (Web phone parity): page background -> card surface
+    // -> inset (code/input/options/table header). Code and inline-code share the inset
+    // level so a card never stacks more than two shades. Dark body stays deep charcoal
+    // #1c1c1e (never pure black). Secondary text stays >= 4.5:1 on all three surfaces.
     static let background = PiColorPair(light: 0xFFFFFF, dark: 0x1C1C1E)
-    static let surface = PiColorPair(light: 0xF7F7FA, dark: 0x2C2C2E)
-    static let elevated = PiColorPair(light: 0xF2F2F7, dark: 0x242426)
-    static let codeBackground = PiColorPair(light: 0xF2F2F7, dark: 0x242426)
-    static let inlineCodeBackground = PiColorPair(light: 0xECECF0, dark: 0x2C2C2E)
+    static let surface = PiColorPair(light: 0xF2F2F7, dark: 0x2C2C2E)
+    static let elevated = PiColorPair(light: 0xECECF0, dark: 0x242426)
+    static let codeBackground = PiColorPair(light: 0xECECF0, dark: 0x242426)
+    static let inlineCodeBackground = PiColorPair(light: 0xECECF0, dark: 0x242426)
+    // Table horizontal rules need stronger separation than quiet blockquote/compaction
+    // hairlines (~2.8–4.1:1 against page/card/inset); documented in DESIGN.md.
+    static let tableSeparator = PiColorPair(light: 0x8E8E93, dark: 0x7C7C80)
     static let separator = PiColorPair(light: 0xD1D1D6, dark: 0x38383A)
     static let primaryText = PiColorPair(light: 0x1C1C1E, dark: 0xECECF0)
-    static let secondaryText = PiColorPair(light: 0x6C6C70, dark: 0x98989D)
+    static let secondaryText = PiColorPair(light: 0x636366, dark: 0x98989D)
     static let accent = PiColorPair(light: 0x0066CC, dark: 0x4DA3FF)
     // On-color pairs guarantee >= 4.5:1 against their filled background in BOTH modes:
     // dark blue accent in light mode takes white text; light blue accent in dark mode
@@ -91,20 +96,24 @@ extension Color {
     /// Screen background behind lists and the transcript (web phone: #fff / #1c1c1e).
     static var piBackground: Color { PiPalette.background.color }
 
-    /// Card / bubble / input surface (web phone: #f7f7fa / #2c2c2e).
+    /// Outer content card surface — all cards, notes, inputs (#f2f2f7 / #2c2c2e).
     static var piSurface: Color { PiPalette.surface.color }
 
-    /// More recessed surface for notes, cards and quote/table headers (#f2f2f7 / #242426).
+    /// Single inset level inside a card: code/command blocks, input fields, option
+    /// rows, table header (#ececf0 / #242426).
     static var piElevated: Color { PiPalette.elevated.color }
 
-    /// Code block / monospaced output background (#f2f2f7 / #242426).
+    /// Code block / monospaced output background (alias of the inset surface).
     static var piCodeBackground: Color { PiPalette.codeBackground.color }
 
-    /// Inline code wash (#ececf0 / #2c2c2e).
+    /// Inline code wash (alias of the inset surface).
     static var piInlineCodeBackground: Color { PiPalette.inlineCodeBackground.color }
 
-    /// Hairline separator (#d1d1d6 / #38383a).
+    /// Hairline separator for quiet rules (#d1d1d6 / #38383a).
     static var piSeparator: Color { PiPalette.separator.color }
+
+    /// Stronger horizontal rule for Markdown tables (#8e8e93 / #7c7c80).
+    static var piTableSeparator: Color { PiPalette.tableSeparator.color }
 }
 
 #if os(iOS)
@@ -153,11 +162,16 @@ enum PiContrast {
         return surface ? 0xF2F2F7 : 0xFFFFFF
     }
 
+    static func elevatedHex(dark: Bool) -> UInt32 {
+        dark ? 0x242426 : 0xECECF0
+    }
+
     static func minimumRatio(for pair: PiColorPair, dark: Bool) -> Double {
         let fg = pair.hex(dark: dark)
         let background = ratio(fg, backgroundHex(dark: dark, surface: false))
         let surface = ratio(fg, backgroundHex(dark: dark, surface: true))
-        return min(background, surface)
+        let inset = ratio(fg, elevatedHex(dark: dark))
+        return min(background, surface, inset)
     }
 
     static func buttonRatio(background: PiColorPair, foreground: PiColorPair, dark: Bool) -> Double {

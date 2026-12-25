@@ -21,15 +21,15 @@ struct LiveBadge: View {
     var body: some View {
         HStack(spacing: 4) {
             Circle()
-                .fill(Color.green)
+                .fill(Color.piSuccess)
                 .frame(width: 6, height: 6)
             Text(text)
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(Color.green)
+                .foregroundStyle(Color.piSuccess)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(Color.green.opacity(0.14))
+        .background(Color.piSuccess.opacity(0.14))
         .clipShape(Capsule())
     }
 }

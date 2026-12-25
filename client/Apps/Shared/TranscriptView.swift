@@ -374,7 +374,7 @@ struct TranscriptScrollView: View {
         } label: {
             Image(systemName: unreadWhileAway ? "arrow.down.circle.fill" : "chevron.down")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(unreadWhileAway ? Color.accentColor : Color.primary)
+                .foregroundStyle(unreadWhileAway ? Color.piAccent : Color.piTextPrimary)
                 .frame(width: 44, height: 44)
                 .background(.regularMaterial)
                 .clipShape(Circle())
@@ -484,7 +484,7 @@ struct AgentRunningDots: View {
                             width: Self.dotSize * scale,
                             height: Self.dotSize * scale
                         )
-                        canvas.fill(Path(ellipseIn: rect), with: .color(Color.accentColor.opacity(intensity)))
+                        canvas.fill(Path(ellipseIn: rect), with: .color(Color.piAccent.opacity(intensity)))
                     }
                 }
             }

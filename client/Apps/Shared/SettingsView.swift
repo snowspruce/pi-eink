@@ -143,7 +143,7 @@ struct SettingsView: View {
                     if rootsText.isEmpty {
                         Text(settings.t("settings.roots.placeholder"))
                             .font(.footnote.monospaced())
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.piTextSecondary)
                             .padding(.top, 8)
                             .padding(.leading, 5)
                             .allowsHitTesting(false)
@@ -152,7 +152,7 @@ struct SettingsView: View {
             if let rootsMessage {
                 Text(rootsMessage)
                     .font(.caption)
-                    .foregroundStyle(rootsMessageIsError ? Color.red : Color.secondary)
+                    .foregroundStyle(rootsMessageIsError ? Color.piDanger : Color.piTextSecondary)
                     .accessibilityIdentifier("settings.roots.message")
             }
             Button {
@@ -203,7 +203,7 @@ struct SettingsView: View {
             if let devicesMessage {
                 Text(devicesMessage)
                     .font(.caption)
-                    .foregroundStyle(devicesMessageIsError ? Color.red : Color.secondary)
+                    .foregroundStyle(devicesMessageIsError ? Color.piDanger : Color.piTextSecondary)
                     .accessibilityIdentifier("settings.devices.message")
             }
             Button {
@@ -234,10 +234,10 @@ struct SettingsView: View {
                 if device.current {
                     Text(settings.t("settings.devices.current"))
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.piAccent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.12))
+                        .background(Color.piAccent.opacity(0.12))
                         .clipShape(Capsule())
                         .accessibilityIdentifier("settings.device.current.\(device.id)")
                 }
@@ -249,7 +249,7 @@ struct SettingsView: View {
                     .foregroundStyle(Color.piTextSecondary)
                 Text(verbatim: "·")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.piTextSecondary)
                 Text(device.canWrite ? settings.t("settings.devices.capsFull") : settings.t("settings.devices.capsReadonly"))
                     .font(.caption)
                     .foregroundStyle(Color.piTextSecondary)

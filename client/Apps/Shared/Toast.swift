@@ -7,7 +7,7 @@ enum ToastStyle: Equatable {
 
     var color: Color {
         switch self {
-        case .info: return .accentColor
+        case .info: return .piAccent
         case .success: return .piSuccess
         case .error: return .piDanger
         }

@@ -177,7 +177,7 @@ struct SessionView: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 3)
                                     .padding(.vertical, 1)
-                                    .background(Color.orange)
+                                    .background(Color.piWarning)
                                     .clipShape(Capsule())
                                     .offset(x: 8, y: -6)
                             }
@@ -243,7 +243,7 @@ struct SessionView: View {
             bannerRow(
                 icon: "antenna.radiowaves.left.and.right",
                 text: settings.t("conn.connecting"),
-                color: .secondary,
+                color: Color.piTextSecondary,
                 showsProgress: true,
                 retry: nil
             )
@@ -269,7 +269,7 @@ struct SessionView: View {
     private var resumeBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: "play.circle")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.piAccent)
             Text(settings.t("session.resume.hint"))
                 .font(.caption)
                 .foregroundStyle(Color.piTextSecondary)
@@ -296,7 +296,7 @@ struct SessionView: View {
         .padding(.horizontal, 12)
         .frame(minHeight: 44)
         .frame(maxWidth: .infinity)
-        .background(Color.accentColor.opacity(0.08))
+        .background(Color.piAccent.opacity(0.08))
         .accessibilityElement(children: .contain)
     }
 

@@ -145,7 +145,7 @@ struct HomeView: View {
                     Section {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Color.piWarning)
                             Text(APIErrorMessage.describe(error, settings: settings))
                                 .font(.footnote)
                                 .foregroundStyle(Color.piTextSecondary)
@@ -219,7 +219,7 @@ struct ProjectRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: project.live ? "folder.fill" : "folder")
-                .foregroundStyle(project.live ? Color.green : Color.accentColor)
+                .foregroundStyle(project.live ? Color.piSuccess : Color.piAccent)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -306,7 +306,7 @@ struct ProjectSessionsView: View {
                             NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "dot.radiowaves.left.and.right")
-                                        .foregroundStyle(.green)
+                                        .foregroundStyle(Color.piSuccess)
                                     Text(settings.t("project.liveNow"))
                                         .font(.subheadline.weight(.medium))
                                     Spacer(minLength: 0)
@@ -362,7 +362,7 @@ struct ProjectSessionsView: View {
                         .controlSize(.small)
                 } else {
                     Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.piAccent)
                 }
                 Text(creating ? settings.t("project.newSession.creating") : settings.t("project.newSession"))
                     .font(.subheadline.weight(.medium))
@@ -382,7 +382,7 @@ struct ProjectSessionsView: View {
         if let createError {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.piWarning)
                 Text(createError)
                     .font(.footnote)
                     .foregroundStyle(Color.piTextSecondary)
@@ -440,7 +440,7 @@ struct SessionRow: View {
             HStack(spacing: 6) {
                 if session.live {
                     Circle()
-                        .fill(Color.green)
+                        .fill(Color.piSuccess)
                         .frame(width: 8, height: 8)
                 }
                 Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
@@ -465,13 +465,13 @@ struct SessionRow: View {
                 if let port = session.port {
                     Text(":\(port)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
             }
             if !session.id.isEmpty {
                 Text(String(session.id.prefix(24)))
                     .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

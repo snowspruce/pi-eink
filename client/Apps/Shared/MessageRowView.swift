@@ -321,7 +321,7 @@ private struct BackgroundTaskNoteCard: View {
             if !note.error.isEmpty {
                 Text(noteClip(note.error, 400))
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.piDanger)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("note.background.error.\(messageId)")
@@ -374,7 +374,7 @@ private struct SubagentNotifyNoteCard: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.piAccent)
                     .accessibilityIdentifier("note.toggle.\(messageId)")
                 }
             }
@@ -404,17 +404,17 @@ private struct SubagentNotifyNoteCard: View {
     private func stateStyle(_ state: String) -> (glyph: String, color: Color, labelKey: String) {
         switch state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "completed", "complete", "done":
-            return ("✓", .green, "cards.workflow.completed")
+            return ("✓", .piSuccess, "cards.workflow.completed")
         case "failed", "error":
-            return ("✗", .red, "cards.workflow.failed")
+            return ("✗", .piDanger, "cards.workflow.failed")
         case "stopped":
-            return ("■", .red, "cards.stopped")
+            return ("■", .piDanger, "cards.stopped")
         case "paused":
-            return ("‖", .orange, "cards.paused")
+            return ("‖", .piWarning, "cards.paused")
         case "running":
-            return ("", .accentColor, "cards.running")
+            return ("", .piAccent, "cards.running")
         default:
-            return ("·", .secondary, "cards.state")
+            return ("·", .piTextSecondary, "cards.state")
         }
     }
 }
@@ -446,7 +446,7 @@ struct NoteMessageView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .dsSurface(Color.piElevated, cornerRadius: DSRadius.field)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
     }
 
     @ViewBuilder
@@ -474,7 +474,7 @@ struct NoteMessageView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.piAccent)
                 .accessibilityIdentifier("note.toggle.\(message.id)")
             }
         } else {
@@ -515,7 +515,7 @@ struct CompactionMessageView: View {
 
     private var line: some View {
         Rectangle()
-            .fill(Color.piSeparator.opacity(0.5))
+            .fill(Color.piSeparator)
             .frame(height: 1)
     }
 }
@@ -528,7 +528,6 @@ struct SystemMessageView: View {
     var body: some View {
         BlocksView(message: message, sessionId: sessionId, scale: scale)
             .padding(.horizontal, 4)
-            .opacity(0.85)
     }
 }
 
@@ -678,7 +677,7 @@ struct AttachmentImageView: View {
                     .font(.caption)
                 Text(settings.t("message.image.retry"))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.piTextSecondary)
             }
             .foregroundStyle(Color.piTextSecondary)
             .frame(width: 220, height: 150)

@@ -71,7 +71,7 @@ struct QueueSheet: View {
             HStack(alignment: .top, spacing: 6) {
                 Text("#\(item.i)")
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.text.isEmpty ? settings.t("queue.emptyText") : item.text)

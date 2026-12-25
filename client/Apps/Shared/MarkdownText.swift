@@ -393,7 +393,7 @@ struct MarkdownTextView: View {
 
         case .rule:
             Rectangle()
-                .fill(Color.piSeparator.opacity(0.75))
+                .fill(Color.piSeparator)
                 .frame(height: 1)
                 .padding(.vertical, 6)
 
@@ -425,7 +425,7 @@ struct MarkdownTextView: View {
                 output[range].backgroundColor = Color.piInlineCodeBackground
             }
             if run.link != nil {
-                output[range].foregroundColor = Color.accentColor
+                output[range].foregroundColor = Color.piAccent
             }
         }
         return output
@@ -451,7 +451,7 @@ struct MarkdownTextView: View {
             let range = lower..<upper
             if output[range].runs.contains(where: { $0.link != nil }) { continue }
             output[range].link = url
-            output[range].foregroundColor = .accentColor
+            output[range].foregroundColor = Color.piAccent
         }
         return output
     }
@@ -757,15 +757,15 @@ enum CodeHighlighter {
             ? Color(red: 0.92, green: 0.72, blue: 0.48)
             : Color(red: 0.55, green: 0.32, blue: 0.02)
         return [
-            .plain: .primary,
+            .plain: Color.piTextPrimary,
             .keyword: keyword,
             .string: string,
-            .comment: .secondary,
+            .comment: Color.piTextSecondary,
             .number: number,
             .type: type,
             .function: function,
             .attribute: attribute,
-            .punctuation: .secondary,
+            .punctuation: Color.piTextSecondary,
         ]
     }
 
@@ -880,7 +880,7 @@ private struct MarkdownTableView: View {
                 size: m.tableFont,
                 weight: header ? .semibold : .regular
             ))
-            .foregroundStyle(header ? Color.piTextPrimary : Color.piTextPrimary.opacity(0.9))
+            .foregroundStyle(Color.piTextPrimary)
             .tracking(0.15)
             .lineSpacing(m.cellLineSpacing)
             .textSelection(.enabled)
@@ -888,12 +888,12 @@ private struct MarkdownTableView: View {
             .padding(.horizontal, m.cellPaddingH)
             .padding(.vertical, m.cellPaddingV)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(header ? Color.piElevated.opacity(0.7) : Color.clear)
+            .background(header ? Color.piElevated : Color.clear)
             .overlay(alignment: .bottom) {
                 if showBottomLine {
                     Rectangle()
-                        .fill(Color.piSeparator.opacity(header ? 0.7 : 0.45))
-                        .frame(height: 0.5)
+                        .fill(Color.piTableSeparator)
+                        .frame(height: header ? 1 : 0.75)
                 }
             }
     }

@@ -146,7 +146,7 @@ struct MacHomeView: View {
     private func errorRow(_ message: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.piWarning)
             Text(message)
                 .font(.footnote)
                 .foregroundStyle(Color.piTextSecondary)
@@ -293,7 +293,7 @@ struct MacHomeView: View {
 
     private var dropHighlight: some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(Color.accentColor, lineWidth: 3)
+            .stroke(Color.piAccent, lineWidth: 3)
             .padding(4)
             .opacity(isDropTargeted ? 1 : 0)
             .allowsHitTesting(false)
@@ -494,7 +494,7 @@ struct MacProjectPane: View {
                         if let createError {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Image(systemName: "exclamationmark.triangle")
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(Color.piWarning)
                                 Text(createError)
                                     .font(.footnote)
                                     .foregroundStyle(Color.piTextSecondary)
@@ -557,7 +557,7 @@ struct MacProjectPane: View {
                         .controlSize(.small)
                 } else {
                     Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.piAccent)
                 }
                 Text(creating ? settings.t("project.newSession.creating") : settings.mt("mac.project.newSession"))
                     .font(.subheadline.weight(.medium))

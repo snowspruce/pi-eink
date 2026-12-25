@@ -122,7 +122,7 @@ struct AskCardView: View {
                 Text(settings.t("ask.title"))
                     .font(piFont(14, weight: .semibold, scale: scale))
                 if card.questions.count > 1 {
-                    StatusBadge(text: "\(card.questions.count)", color: .orange)
+                    StatusBadge(text: "\(card.questions.count)", color: .piWarning)
                 }
                 Spacer(minLength: 0)
             }
@@ -283,8 +283,6 @@ struct AskQuestionView: View {
             }
         }
         .padding(10)
-        .background(Color.piBackground.opacity(0.65))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func optionRow(optionIndex: Int, option: AskOption) -> some View {
@@ -294,7 +292,7 @@ struct AskQuestionView: View {
         } label: {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: iconName(selected: selected))
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(selected ? Color.piAccent : Color.piTextSecondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.label.isEmpty ? "—" : option.label)
                         .font(piFont(14, scale: scale))
@@ -312,7 +310,7 @@ struct AskQuestionView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(selected ? Color.accentColor.opacity(0.12) : Color.piSurface)
+            .background(selected ? Color.piAccent.opacity(0.12) : Color.piElevated)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -391,7 +389,7 @@ struct InfoCard<Content: View>: View {
                 HStack(spacing: 6) {
                     Image(systemName: icon)
                         .font(.caption)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.piAccent)
                         .accessibilityHidden(true)
                     titleText
                     Spacer(minLength: 0)
@@ -502,8 +500,8 @@ struct TodosCardView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(todoTitle(todo))
                     .font(piFont(13, scale: scale))
-                    .strikethrough(todo.isCompleted, color: .secondary)
-                    .foregroundStyle(todo.isCompleted ? Color.secondary : Color.primary)
+                    .strikethrough(todo.isCompleted, color: Color.piTextSecondary)
+                    .foregroundStyle(todo.isCompleted ? Color.piTextSecondary : Color.piTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let blocked = todo.blockedBy.first {
                     Text(String(format: settings.t("cards.blockedBy"), blocked))
@@ -876,7 +874,7 @@ private struct WorkflowTreeRow: View {
             if !prefix.isEmpty {
                 Text(prefix)
                     .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .accessibilityHidden(true)
             }
             WorkflowMarkView(
@@ -887,7 +885,7 @@ private struct WorkflowTreeRow: View {
             )
             Text(title)
                 .font(piFont(isHead ? 12 : 11, weight: isHead ? .semibold : .regular, design: .monospaced, scale: scale))
-                .foregroundStyle(isHead ? Color.primary : Color.primary.opacity(0.86))
+                .foregroundStyle(Color.piTextPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityIdentifier("\(identifier).title")
@@ -919,7 +917,7 @@ private struct WorkflowMoreRow: View {
             if !prefix.isEmpty {
                 Text(prefix)
                     .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.piTextSecondary)
                     .accessibilityHidden(true)
             }
             Text(text)
@@ -955,7 +953,7 @@ private struct WorkflowMarkView: View {
         case .completed: return .piSuccess
         case .failed: return .piDanger
         case .pending: return .piTextSecondary
-        case .running: return .accentColor
+        case .running: return .piAccent
         }
     }
 }
@@ -1019,7 +1017,7 @@ struct WorkflowDotMatrixMark: View {
                     )
                     context.fill(
                         Path(ellipseIn: rect),
-                        with: .color(Color.accentColor.opacity(intensity))
+                        with: .color(Color.piAccent.opacity(intensity))
                     )
                 }
             }
@@ -1072,7 +1070,7 @@ enum CardRowMark: Equatable {
 
     var color: Color {
         switch self {
-        case .running: return .accentColor
+        case .running: return .piAccent
         case .completed: return .piSuccess
         case .failed: return .piDanger
         case .killed: return .piDanger
@@ -1309,7 +1307,7 @@ struct SubagentsCardView: View {
                     .lineLimit(1)
                     .accessibilityIdentifier("subagent.\(index).name")
                 if !run.state.isEmpty {
-                    StatusBadge(text: run.state, color: run.active ? .orange : stateColor(run.state))
+                    StatusBadge(text: run.state, color: run.active ? .piWarning : stateColor(run.state))
                         .accessibilityIdentifier("subagent.\(index).state")
                 }
                 Spacer(minLength: 0)
@@ -1538,7 +1536,7 @@ struct BgLogSheet: View {
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "doc.text")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.piAccent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(logTask.name.isEmpty ? logTask.id : logTask.name)
                     .font(piFont(14, weight: .semibold, scale: scale))

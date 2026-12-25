@@ -81,7 +81,7 @@ struct PairView: View {
             HStack(spacing: 10) {
                 Image(systemName: "terminal.fill")
                     .font(.title2)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.piAccent)
                 Text(settings.t("pair.title"))
                     .font(piFont(24, weight: .bold, scale: scale))
             }
@@ -110,15 +110,15 @@ struct PairView: View {
     private func errorBox(_ message: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.piDanger)
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.piDanger)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(Color.red.opacity(0.1))
+        .background(Color.piDanger.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(message)

@@ -7,7 +7,7 @@ struct LoadingStateView: View {
         VStack(spacing: 10) {
             ProgressView()
                 .controlSize(.regular)
-                .tint(.accentColor)
+                .tint(Color.piAccent)
                 .accessibilityHidden(true)
             Text(text)
                 .font(.subheadline)

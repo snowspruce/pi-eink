@@ -219,7 +219,7 @@ struct ComposerView: View {
                     .fill(Color.piSurface)
                 Label(settings.t("composer.dropHint"), systemImage: "arrow.down.doc")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.piAccent)
             }
             .padding(4)
             .allowsHitTesting(false)
@@ -283,7 +283,7 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(
-            stopMode ? Color.piDanger : (canSend ? Color.accentColor : Color.piTextSecondary.opacity(0.45))
+            stopMode ? Color.piDanger : (canSend ? Color.piAccent : Color.piTextSecondary.opacity(0.45))
         )
         .disabled(stopMode ? (vm.busyAction != nil || app.isReadOnly) : (!canSend || vm.sending || app.isReadOnly))
         .accessibilityLabel(
@@ -316,7 +316,7 @@ struct ComposerView: View {
                 Text(suggestion.text)
                     .font(.system(size: 13 * scale, weight: .semibold, design: .monospaced))
                 if suggestion.current {
-                    StatusBadge(text: settings.t("composer.suggestion.current"), color: .green)
+                    StatusBadge(text: settings.t("composer.suggestion.current"), color: .piSuccess)
                 }
                 if !suggestion.desc.isEmpty {
                     Text(suggestion.desc)
