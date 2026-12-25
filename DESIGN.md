@@ -69,6 +69,7 @@ Rules:
 
 - **Surfaces**: `piBackground` (screen) → `piSurface` (cards/inputs) → `piElevated` (nested/notes) → `piCodeBackground` (code). No gradients; no decorative shadows (only floating jump-to-bottom control).
 - **Borders**: forbidden for cards, inputs, buttons, bubbles, code blocks and images. Allowed only for: Markdown tables (outer + cell grid), blockquote leading bar, Markdown thematic rule, required layout dividers (bottom panel top hairline, queue footer divider, system menu separators). Use `.dsSurface` / `.dsField` / `DSCard` instead of ad-hoc strokes.
+- **Bottom bar**: quiet secondary text actions (no tinted pills/backgrounds, no top divider) + single-line status; `ViewThatFits` stacks status under actions on narrow widths / larger Dynamic Type. Composer pill is the only visual focus.
 - **Motion**: default `piWithAnimation(reduceMotion)` 0.15s easeInOut; Reduce Motion must freeze/replace motion (dot matrix static frame). Running marks: agent `.spin` 4×3 LED matrix 1.6s scan + 3.2s glow; workflow/subagent/bg marks 3×3 1.2s; elapsed timers bucket to 5s. No new animations without Reduce Motion path.
 
 ## Components & Styles (frozen, single implementation)
@@ -82,7 +83,7 @@ Rules:
 | `LoadingStateView`, `ErrorStateView`, `EmptyStateView` | `DesignSystem/Components/StateViews.swift` | Frozen empty/loading/error states (`state.*` ids) |
 | `dsSurface(_:cornerRadius:)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen background + continuous clip modifier |
 | `dsField(...)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen input field surface (no border) |
-| `DSPillTextButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen text pill button style |
+| `DSTextActionButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen borderless neutral text action style (bottom bar) |
 | Markdown (`MarkdownTextView`, `CodeBlockView`) | `MarkdownText.swift` | Specialized frozen renderer; style in `docs/MARKDOWN_STYLE.md` |
 | Feature views (`ComposerView`, `SessionBottomBar`, `CardsView`, `MessageRowView`, `TranscriptView`, etc.) | `Apps/Shared/*.swift` | Compose DS tokens/components; **no new generic visual primitives here** |
 

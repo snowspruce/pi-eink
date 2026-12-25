@@ -5,7 +5,6 @@ import SwiftUI
 struct DSActionButton: View {
     let action: String
     let title: String
-    let tint: Color
     let scale: CGFloat
     let isBusy: Bool
     let disabled: Bool
@@ -22,7 +21,7 @@ struct DSActionButton: View {
                 Text(title)
             }
         }
-        .buttonStyle(DSPillTextButtonStyle(tint: tint, scale: scale))
+        .buttonStyle(DSTextActionButtonStyle(scale: scale))
         .disabled(disabled)
         .opacity(disabled ? 0.35 : 1)
         .accessibilityLabel(title)

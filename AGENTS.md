@@ -7,7 +7,7 @@ Global `~/.pi/agent/AGENTS.md` still applies. This file adds native-client UI ru
 - **Read `DESIGN.md` first.** It is the design contract: semantic colors, typography, spacing/radii, surfaces/borders, motion, Do/Don't, and the component index.
 - **Use the frozen DesignSystem only**: `client/Apps/Shared/DesignSystem/`
   - `Tokens/`: `Color+DS.swift`, `Typography.swift`, `Spacing.swift`, `Motion.swift`
-  - `Styles/`: `ViewStyles.swift` (`dsSurface`, `dsField`), `ButtonStyles.swift` (`DSPillTextButtonStyle`)
+  - `Styles/`: `ViewStyles.swift` (`dsSurface`, `dsField`), `ButtonStyles.swift` (`DSTextActionButtonStyle`)
   - `Components/`: `Card.swift` (`DSCard`), `ChatBubble.swift` (`DSChatBubble`), `Buttons.swift` (`DSActionButton`), `Badges.swift`, `StateViews.swift`
 - **禁止新建样式**: do not add raw hex colors, `UIColor`/system surface colors, new font sizes, new corner radii, new borders/strokes/shadows, or new generic button/card/bubble/empty/loading/error components in feature files. Compose existing DS tokens/components only.
 - If a genuinely new token or component is required: update `DESIGN.md`, add it to `DesignSystem/` (single implementation), migrate the call site, and run the gates. Feature-specific layout in feature files is allowed only when it composes DS tokens/components.

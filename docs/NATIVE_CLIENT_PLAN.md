@@ -14,7 +14,7 @@
 - [x] 深链 `piapp://session/<sid>`：iOS+macOS scheme 注册、解析校验（字符集/长度/拒绝路径穿越）、路径段转义、Home 替换栈消费；G3/G5a 深链测试通过。
 - [x] 分享：仅保留会话链接（`session.share`）；消息级/代码块/图片分享已按 2026-12-25 反馈移除（对齐 Web 手机端）。
 - [x] 后台刷新：iOS `BGAppRefreshTask` 刷新最近会话 snapshot+cursor 入 `SessionCache`、失败重排/过期取消/404 清理/冷启动离线缓存；真实系统调度仍未验证。
-- [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-141339`，G7 45 项断言 + G8 35 项设计系统守卫）、真机 `scripts/native_device_gate.sh` G5a 7 tests 中 5 通过/2 skip（日志 `/tmp/pi-native-device-logs/20261225-141812`）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
+- [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-143559`，G7 45 项断言 + G8 35 项设计系统守卫）、真机 `scripts/native_device_gate.sh` G5a 7 tests 中 5 通过/2 skip（日志 `/tmp/pi-native-device-logs/20261225-144013`）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
 - [ ] 未完成：Share Extension、APNs 推送/通知动作、Sparkle、macOS 多窗口/侧栏（M-DESKTOP 已补：NavigationSplitView 侧栏/主从、session 多窗口、菜单快捷键、拖放/剪贴板、G7 门禁；剩余：窗口跨重启恢复人工验证、⌘↩ 发送需 ComposerView macOS 钩子、Sparkle 公证 DMG）、Live Activities/Widgets、无障碍全审、真机 IME/HEIC/压测、TestFlight 上传（暂缓）。
 
 ## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）

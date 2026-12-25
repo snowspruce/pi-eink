@@ -348,7 +348,6 @@ struct SessionView: View {
 
     private var bottomPanel: some View {
         VStack(spacing: 0) {
-            Divider()
             VStack(spacing: 0) {
                 SessionBottomBar(vm: vm)
                 ComposerView(vm: vm)
@@ -363,9 +362,9 @@ struct SessionView: View {
     }
 }
 
-/// Compact bottom bar: icon-only session actions (same behavior/identifiers as the old
-/// text ControlBar) plus the input status info (elapsed / model / context / usage /
-/// queued / pending). Keeps top navigation for queue/share/settings.
+/// Compact bottom bar: quiet borderless text actions plus a single-line status strip.
+/// Keeps top navigation for queue/share/settings; the unified composer is the visual
+/// focus below. Uses ViewThatFits so narrow widths / larger Dynamic Type stack cleanly.
 struct SessionBottomBar: View {
     @ObservedObject var vm: SessionViewModel
     @EnvironmentObject private var settings: AppSettings
@@ -373,28 +372,39 @@ struct SessionBottomBar: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(spacing: 3) {
-            textAction("continue", title: settings.t("action.continue"), tint: .green)
-            textAction("review", title: settings.t("action.review"), tint: .blue)
-            textAction("execute", title: settings.t("action.execute"), tint: .orange)
-            textAction("status", title: settings.t("action.status"), tint: .secondary)
-            Spacer(minLength: 2)
-            statusSummary
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DSSpacing.md) {
+                actionGroup
+                Spacer(minLength: 0)
+                statusSummary
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                actionGroup
+                statusSummary
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .padding(.horizontal, 6)
-        .frame(minHeight: 44)
+        .padding(.horizontal, DSSpacing.lg)
+        .frame(minHeight: DSHitTarget.minimum)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session.bottomBar")
     }
 
-    /// Text labels instead of ambiguous icon-only controls; tinted subtle capsules
-    /// keep the row light while making every action self-describing.
-    private func textAction(_ action: String, title: String, tint: Color) -> some View {
+    private var actionGroup: some View {
+        HStack(spacing: DSSpacing.xxs) {
+            textAction("continue", title: settings.t("action.continue"))
+            textAction("review", title: settings.t("action.review"))
+            textAction("execute", title: settings.t("action.execute"))
+            textAction("status", title: settings.t("action.status"))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func textAction(_ action: String, title: String) -> some View {
         let disabled = vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly
         return DSActionButton(
             action: action,
             title: title,
-            tint: tint,
             scale: scale,
             isBusy: vm.busyAction == action,
             disabled: disabled,
@@ -407,19 +417,20 @@ struct SessionBottomBar: View {
     }
 
     private var statusSummary: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DSSpacing.md) {
             if vm.sessionInfo.queued > 0 {
-                StatusBadge(
-                    text: String(format: settings.t("runtime.queued"), vm.sessionInfo.queued),
-                    color: .orange
-                )
+                Text(String(format: settings.t("runtime.queued"), vm.sessionInfo.queued))
+                    .foregroundStyle(Color.piWarning)
             }
             if vm.sessionInfo.pending {
-                StatusBadge(text: settings.t("runtime.pending"), color: .blue)
+                Text(settings.t("runtime.pending"))
+                    .foregroundStyle(Color.piInfo)
             }
             statusText
         }
+        .font(piFont(11, scale: scale))
         .lineLimit(1)
+        .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("runtime.status")
@@ -438,7 +449,8 @@ struct SessionBottomBar: View {
 
     private func statusLabel(nowMs: Int) -> some View {
         Text(statusString(nowMs: nowMs))
-            .font(piFont(10.5, scale: scale))
+            .font(piFont(11, scale: scale))
+            .monospacedDigit()
             .foregroundStyle(Color.piTextSecondary)
             .lineLimit(1)
             .truncationMode(.tail)

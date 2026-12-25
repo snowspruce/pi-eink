@@ -1,21 +1,19 @@
 import SwiftUI
 
-/// Text pill action button used in compact bars (bottom session bar). Keeps the
-/// lightweight text-first style; no icons, no border, 44pt hit height.
-struct DSPillTextButtonStyle: ButtonStyle {
-    let tint: Color
+/// Borderless text action button used in the compact bottom bar. Deliberately neutral
+/// (no tinted pill backgrounds) so session controls read as quiet secondary actions and
+/// the unified composer stays the single visual focus; 44pt hit target is preserved.
+struct DSTextActionButtonStyle: ButtonStyle {
     let scale: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(piFont(12, weight: .semibold, scale: scale))
+            .font(piFont(13, weight: .regular, scale: scale))
             .lineLimit(1)
+            .foregroundStyle(configuration.isPressed ? Color.piAccent : Color.piTextSecondary)
             .padding(.horizontal, DSSpacing.sm)
-            .frame(minHeight: DSHitTarget.minimum)
-            .foregroundStyle(tint)
-            .background(tint.opacity(configuration.isPressed ? 0.18 : 0.11))
-            .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
+            .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum)
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
