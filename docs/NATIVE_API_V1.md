@@ -34,7 +34,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ## 项目 / 会话
 - `GET /projects?limit=40&offset=0&q=` → 
   `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"sessionId":"...","sessionIds":["..."]}],"total":N,"hidden":N,"hasMore":bool,"nextOffset":int|null,"roots":["/abs/root"],"tempSessions":[]}`
-  - 项目来源：live bridge 的 cwd + `PROJECT_ROOTS` 下直接子目录；**只返回主工作目录**——临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）与 git worktree（`.git` 为指针文件、或目录名含 `worktree` / `-wt` / `_wt`）都不进 `projects`；`tempSessions` 保留字段但恒为 `[]`（客户端不再显示临时会话）；
+  - 项目来源：live bridge 的 cwd + `PROJECT_ROOTS` 下直接子目录；**只返回主工作目录**——临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）与 git worktree（`.git` 为指针文件、或目录名含 `worktree` / `-wt` / `_wt`）都不进 `projects`（例外：当前运行中的 viewer 自身 checkout 根目录在 worktree 环境开发/测试时仍视为主工作目录）；`tempSessions` 保留字段但恒为 `[]`（客户端不再显示临时会话）；
   - `/sessions` 只返回**主会话**：排除 `session_info` 带 name 的 workflow/subagent 子会话、`sessions` 根目录下的散落子会话文件、以及嵌套在会话目录下的 `run-*/session.jsonl` 等子会话；对应的项目路径为临时目录或 worktree 时返回空列表；
   - `limit` 默认 40、最大 200；`offset` 分页；`q` 对 name/path/shortPath 大小写不敏感子串搜索；`hidden = max(0, total - offset - len(projects))`，`hasMore = hidden > 0`；
   - 每个项目的 `sessionIds` 列出该 cwd 下全部 live session（按 updatedAt 倒序），`sessionId` 是第一个（兼容旧字段）。
@@ -64,6 +64,24 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
    {"type":"image","mime":"image/jpeg","url":"/api/v1/sessions/<sid>/images/<messageId>/<blockIndex>"}]}
 ```
    `role=note` 附带 `customType` 与 `text`（如 `subagent-notify`、`background-task-notification`、其它可见 custom_message）。
+   `background-task-notification` 与 `subagent-notify` 还可附带结构化 `details`（白名单字段，未知/空/非法值省略；其它 customType 不下发 `details`；老会话可能缺失，客户端必须容忍缺字段）：
+```json
+{"id":"n1","role":"note","timestamp":1700000004000,
+ "customType":"background-task-notification","text":"completed download pkg",
+ "blocks":[{"type":"text","text":"completed download pkg"}],
+ "details":{"status":"completed","name":"download pkg","id":"b1ce4c57e",
+   "exitCode":0,"startTime":1700000000000,"endTime":1700000007000,
+   "durationMs":7000,"outputPath":".pi/tasks/x.output","command":"npm run build"}}
+```
+   - `details`（background）：`status`/`name`/`id`/`outputPath`/`command`/`error`（非空字符串）、`exitCode`（整数，`0` 合法）、`startTime`/`endTime`（毫秒时间戳，正数才下发）、`durationMs`（≥0；源 details 无该字段时由 `endTime-startTime` 派生，负值/缺失省略）。
+   - `details`（subagent）：`runs: [{agent, status, durationMs?}]`；`agent` 缺省 `"subagent"`、`status` 缺省 `"completed"`，`durationMs` 为 ≥0 时下发；`runId`/`sessionValue`/`childRuns` 等未声明字段不会透传。
+```json
+{"id":"n2","role":"note","timestamp":1700000005000,
+ "customType":"subagent-notify","text":"Background task completed: **reviewer**",
+ "blocks":[{"type":"text","text":"Background task completed: **reviewer**"}],
+ "details":{"runs":[{"agent":"reviewer","status":"completed","durationMs":7300}]}}
+```
+   字段 schema 见 `docs/api/native_api_v1.schemas.json` 的 `BackgroundTaskDetails` / `SubagentNotifyDetails` / `SubagentNotifyRunDetails`。
 - `GET /sessions/{sid}/images/{entryId}/{blockIndex}` → 原始图片字节 + 正确 `Content-Type`（鉴权 Bearer）。
 - `GET /sessions/{sid}/suggest?q=/mo` → `{"items":[{"text":"/model","desc":"...","current":false}]}`（透传 bridge `/suggest`）；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型。
 - `GET /sessions/{sid}/history` → `{"items":["..."]}`（history_list / past_user_messages 合并）。

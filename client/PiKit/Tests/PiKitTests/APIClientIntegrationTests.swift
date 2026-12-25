@@ -337,8 +337,32 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertFalse(snapshot.runtime.busy)
         XCTAssertFalse(snapshot.cursor.isEmpty)
 
-        XCTAssertGreaterThanOrEqual(snapshot.messages.count, 3)
-        XCTAssertEqual(snapshot.messages.map(\.id), ["m1", "m2", "m3"])
+        XCTAssertGreaterThanOrEqual(snapshot.messages.count, 5)
+        XCTAssertEqual(snapshot.messages.map(\.id), ["m1", "m2", "m3", "n1", "n2"])
+
+        let bgNote = try XCTUnwrap(snapshot.messages.first { $0.id == "n1" })
+        guard case .backgroundTask(let bgDetails)? = bgNote.details else {
+            return XCTFail("background-task-notification details missing")
+        }
+        XCTAssertEqual(bgDetails.status, "completed")
+        XCTAssertEqual(bgDetails.name, "fixture-build")
+        XCTAssertEqual(bgDetails.id, "bg-fixture-1")
+        XCTAssertEqual(bgDetails.exitCode, 0)
+        XCTAssertEqual(bgDetails.startTime, 1_700_000_000_000)
+        XCTAssertEqual(bgDetails.endTime, 1_700_000_007_000)
+        XCTAssertEqual(bgDetails.durationMs, 7_000)
+        XCTAssertEqual(bgDetails.outputPath, ".pi/tasks/fixture.output")
+        XCTAssertEqual(bgDetails.command, "echo fixture")
+        XCTAssertNil(bgDetails.error)
+
+        let subNote = try XCTUnwrap(snapshot.messages.first { $0.id == "n2" })
+        guard case .subagentNotify(let subDetails)? = subNote.details else {
+            return XCTFail("subagent-notify details missing")
+        }
+        XCTAssertEqual(subDetails.runs.count, 1)
+        XCTAssertEqual(subDetails.runs[0].agent, "worker")
+        XCTAssertEqual(subDetails.runs[0].status, "completed")
+        XCTAssertEqual(subDetails.runs[0].durationMs, 7_300)
 
         let assistant = try XCTUnwrap(snapshot.messages.first { $0.role == .assistant })
         XCTAssertTrue(assistant.plainText.contains("HelloNativeE2E"))
@@ -365,15 +389,21 @@ final class APIClientIntegrationTests: XCTestCase {
         let client = makeClient()
 
         let tail = try await client.messages(sessionId: env.sessionId, limit: 2)
-        XCTAssertEqual(tail.total, 3)
-        XCTAssertEqual(tail.messages.map(\.id), ["m2", "m3"])
-        XCTAssertEqual(tail.nextBefore, "m2")
+        XCTAssertEqual(tail.total, 5)
+        XCTAssertEqual(tail.messages.map(\.id), ["n1", "n2"])
+        XCTAssertEqual(tail.nextBefore, "n1")
 
         let before = try XCTUnwrap(tail.nextBefore)
         let older = try await client.messages(sessionId: env.sessionId, before: before, limit: 2)
-        XCTAssertEqual(older.messages.map(\.id), ["m1"])
-        XCTAssertNil(older.nextBefore)
-        XCTAssertEqual(older.total, 3)
+        XCTAssertEqual(older.messages.map(\.id), ["m2", "m3"])
+        XCTAssertEqual(older.nextBefore, "m2")
+        XCTAssertEqual(older.total, 5)
+
+        let oldestBefore = try XCTUnwrap(older.nextBefore)
+        let oldest = try await client.messages(sessionId: env.sessionId, before: oldestBefore, limit: 2)
+        XCTAssertEqual(oldest.messages.map(\.id), ["m1"])
+        XCTAssertNil(oldest.nextBefore)
+        XCTAssertEqual(oldest.total, 5)
     }
 
     func testImageDataReturnsPNGBytes() async throws {

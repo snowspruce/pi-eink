@@ -280,7 +280,47 @@
         "name": {"type": "string"},
         "isError": {"type": "boolean"},
         "customType": {"type": "string"},
-        "text": {"type": "string"}
+        "text": {"type": "string"},
+        "details": {
+          "anyOf": [
+            {"$ref": "#/$defs/BackgroundTaskDetails"},
+            {"$ref": "#/$defs/SubagentNotifyDetails"}
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "BackgroundTaskDetails": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "string"},
+        "name": {"type": "string"},
+        "id": {"type": "string"},
+        "exitCode": {"type": "integer"},
+        "startTime": {"type": "integer", "minimum": 0},
+        "endTime": {"type": "integer", "minimum": 0},
+        "durationMs": {"type": "integer", "minimum": 0},
+        "outputPath": {"type": "string"},
+        "command": {"type": "string"},
+        "error": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "SubagentNotifyRunDetails": {
+      "type": "object",
+      "required": ["agent", "status"],
+      "properties": {
+        "agent": {"type": "string"},
+        "status": {"type": "string"},
+        "durationMs": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "SubagentNotifyDetails": {
+      "type": "object",
+      "required": ["runs"],
+      "properties": {
+        "runs": {"type": "array", "items": {"$ref": "#/$defs/SubagentNotifyRunDetails"}}
       },
       "additionalProperties": false
     },

@@ -66,6 +66,7 @@ EXPECTED_SCHEMAS = {
     "OkResponse", "Project", "TempSession", "ProjectsResponse", "ProjectRootsRequest",
     "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
     "SessionsResponse", "Message", "MessageBlock", "MessagePage", "PostMessageRequest",
+    "BackgroundTaskDetails", "SubagentNotifyDetails", "SubagentNotifyRunDetails",
     "Snapshot", "SessionState", "Runtime", "Cards", "AskItem", "ApprovalCard",
     "QueueItem", "TodoItem", "BgTask", "Workflow", "SubagentRun", "Usage", "Context",
     "SuggestItem", "SuggestResponse", "HistoryResponse", "QueueResponse",
@@ -325,6 +326,36 @@ class ValidatorSelfTest(unittest.TestCase):
         for needle in ("caps", "blocks", "cursor", "todos"):
             self.assertIn(needle, joined)
 
+    def test_message_details_schema(self):
+        base_message = {"id": "n1", "role": "note", "timestamp": 1, "blocks": []}
+        # details is optional (historical rows).
+        self.assertEqual(self.validator.validate(base_message, "Message"), [])
+        bg = dict(base_message, details={
+            "status": "completed", "name": "build", "id": "bg-1", "exitCode": 0,
+            "startTime": 1000, "endTime": 8000, "durationMs": 7000,
+            "outputPath": "out.log", "command": "make", "error": "",
+        })
+        self.assertEqual(self.validator.validate(bg, "Message"), [])
+        sub = dict(base_message, details={
+            "runs": [{"agent": "worker", "status": "completed", "durationMs": 7300}],
+        })
+        self.assertEqual(self.validator.validate(sub, "Message"), [])
+        # Missing optional fields inside details are fine.
+        sparse = dict(base_message, details={"runs": [{"agent": "worker", "status": "failed"}]})
+        self.assertEqual(self.validator.validate(sparse, "Message"), [])
+        # Whitelist: undeclared details/run fields and wrong types are rejected.
+        leaky = dict(base_message, details={"status": "completed", "sessionValue": "leak"})
+        self.assertTrue(self.validator.validate(leaky, "Message"))
+        bad_run = dict(base_message, details={
+            "runs": [{"agent": "worker", "status": "completed", "sessionValue": "leak"}],
+        })
+        self.assertTrue(self.validator.validate(bad_run, "Message"))
+        negative = dict(base_message, details={"durationMs": -1})
+        self.assertTrue(self.validator.validate(negative, "Message"))
+        bad_type = dict(base_message, details={"exitCode": "zero"})
+        self.assertTrue(self.validator.validate(bad_type, "Message"))
+        self.assertTrue(self.validator.validate(dict(base_message, details="oops"), "Message"))
+
     def test_error_response_accepts_all_documented_error_shapes(self):
         for payload in ({"error": "unauthorized"},
                         {"ok": False, "error": "readonly"},
@@ -378,7 +409,15 @@ class ContractFixtureTest(unittest.TestCase):
              "message": {"role": "toolResult", "toolName": "bash", "isError": False,
                          "content": [{"type": "text", "text": "out"}]}},
             {"type": "custom_message", "id": "n1", "timestamp": 1700000004000,
-             "customType": "subagent-notify", "display": False, "content": "sub done"},
+             "customType": "subagent-notify", "display": False, "content": "sub done",
+             "details": {"runs": [{"agent": "worker", "status": "completed",
+                                     "durationMs": 7300, "sessionValue": "leak"}]}},
+            {"type": "custom_message", "id": "n2", "timestamp": 1700000004500,
+             "customType": "background-task-notification", "display": True,
+             "content": "bg done",
+             "details": {"status": "completed", "name": "build", "id": "bg-1",
+                         "exitCode": 0, "startTime": 1000, "endTime": 8000,
+                         "command": "make", "error": "", "extraKey": "drop"}},
             {"type": "custom", "customType": "rpiv-todo-state", "timestamp": 1700000005000,
              "data": {"nextId": 3, "tasks": [
                  {"id": 1, "subject": "task one", "status": "in_progress",
@@ -577,7 +616,16 @@ class ContractFixtureTest(unittest.TestCase):
         self.assertEqual(cards["workflows"][0]["name"], "wf-contract")
         self.assertEqual(cards["subagents"][0]["agent"], "worker")
         roles = [m["role"] for m in payload["messages"]]
-        self.assertEqual(roles, ["user", "assistant", "tool", "note"])
+        self.assertEqual(roles, ["user", "assistant", "tool", "note", "note"])
+        notes = {m["id"]: m for m in payload["messages"] if m["role"] == "note"}
+        self.assertEqual(notes["n1"]["details"], {"runs": [
+            {"agent": "worker", "status": "completed", "durationMs": 7300}]})
+        self.assertEqual(notes["n2"]["details"], {
+            "status": "completed", "name": "build", "id": "bg-1", "exitCode": 0,
+            "startTime": 1000, "endTime": 8000, "durationMs": 7000,
+            "command": "make"})
+        # A user/assistant/tool message never carries details.
+        self.assertNotIn("details", payload["messages"][0])
         image_url = payload["messages"][1]["blocks"][3]["url"]
         status, headers, raw = api(self.viewer.port, image_url, token=TOKEN)
         self.assertEqual(status, 200)

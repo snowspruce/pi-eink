@@ -162,8 +162,10 @@ private func noteUnescapeXML(_ raw: String) -> String {
 }
 
 /// Structured view of a `background-task-notification` custom message. The API exposes
-/// the extension's `<background-task-notification>` XML as message text, so the card
-/// parses those fields to match the Web mobile card (status/name/id/exit/output/error).
+/// a whitelisted structured `details` object on the message; the card also keeps the
+/// legacy `<background-task-notification>` XML text parser as a per-field fallback
+/// because historical session rows may lack `details` (or some fields in it).
+/// Priority: structured `details` field > XML text parse > default.
 struct BackgroundTaskNote: Equatable {
     let status: String
     let name: String
@@ -172,6 +174,7 @@ struct BackgroundTaskNote: Equatable {
     let outputPath: String
     let command: String
     let error: String
+    let durationMs: Int?
 
     var normalizedStatus: String {
         status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -224,7 +227,41 @@ struct BackgroundTaskNote: Equatable {
             exitCode: rawExit.flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) },
             outputPath: rawOutput ?? "",
             command: noteXMLTag("command", in: text) ?? "",
-            error: rawError ?? ""
+            error: rawError ?? "",
+            durationMs: nil
+        )
+    }
+
+    static func from(details: BackgroundTaskDetails?, text: String) -> BackgroundTaskNote? {
+        let parsed = BackgroundTaskNote.parse(text)
+        guard let details else { return parsed }
+        func nonEmpty(_ value: String?) -> String? {
+            guard let value else { return nil }
+            return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : value
+        }
+        let status = nonEmpty(details.status) ?? parsed?.status
+        let name = nonEmpty(details.name) ?? parsed?.name ?? ""
+        let ident = nonEmpty(details.id) ?? parsed?.id ?? ""
+        let output = nonEmpty(details.outputPath) ?? parsed?.outputPath ?? ""
+        let command = nonEmpty(details.command) ?? parsed?.command ?? ""
+        let error = nonEmpty(details.error) ?? parsed?.error ?? ""
+        let exitCode = details.exitCode ?? parsed?.exitCode
+        let durationMs = details.resolvedDurationMs
+        let explicitStatus = nonEmpty(status)
+        let statusText = explicitStatus ?? "completed"
+        let hasAny = parsed != nil || explicitStatus != nil || !name.isEmpty || !ident.isEmpty
+            || !output.isEmpty || !command.isEmpty || !error.isEmpty || exitCode != nil
+            || durationMs != nil
+        guard hasAny else { return nil }
+        return BackgroundTaskNote(
+            status: statusText,
+            name: name,
+            id: ident,
+            exitCode: exitCode,
+            outputPath: output,
+            command: command,
+            error: error,
+            durationMs: durationMs
         )
     }
 }
@@ -232,14 +269,40 @@ struct BackgroundTaskNote: Equatable {
 struct SubagentNotifyRun: Equatable {
     let agent: String
     let state: String
+    let durationMs: Int?
+
+    init(agent: String, state: String, durationMs: Int? = nil) {
+        self.agent = agent
+        self.state = state
+        self.durationMs = durationMs
+    }
 }
 
-/// Structured view of a `subagent-notify` completion message, parsed from the content
-/// header produced by pi-subagents (`Background task failed: **worker**`). Successful
-/// completions stay compact; failed/paused/stopped entries show the result excerpt.
+/// Structured view of a `subagent-notify` completion message. The API exposes
+/// whitelisted `details.runs` (agent/status/durationMs); when absent the card falls
+/// back to parsing the content header produced by pi-subagents
+/// (`Background task failed: **worker**`). Successful completions stay compact;
+/// failed/paused/stopped entries show the result excerpt. Priority: structured
+/// `details.runs` > text header parse; the excerpt always comes from the text.
 struct SubagentNotifyNote: Equatable {
     let runs: [SubagentNotifyRun]
     let excerpt: String
+
+    static func from(details: SubagentNotifyDetails?, text: String) -> SubagentNotifyNote? {
+        let parsed = SubagentNotifyNote.parse(text)
+        guard let details, !details.runs.isEmpty else { return parsed }
+        let runs = details.runs.map { run -> SubagentNotifyRun in
+            let agent = run.agent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let state = run.status?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let duration = run.durationMs.flatMap { $0 >= 0 ? $0 : nil }
+            return SubagentNotifyRun(
+                agent: agent.isEmpty ? "subagent" : agent,
+                state: state.isEmpty ? "completed" : state,
+                durationMs: duration
+            )
+        }
+        return SubagentNotifyNote(runs: runs, excerpt: parsed?.excerpt ?? "")
+    }
 
     static func parse(_ content: String) -> SubagentNotifyNote? {
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -334,6 +397,9 @@ private struct BackgroundTaskNoteCard: View {
         if let exit = note.exitCode {
             parts.append(String(format: settings.t("cards.exit"), exit))
         }
+        if let duration = note.durationMs {
+            parts.append(TimeFormatting.elapsed(milliseconds: duration))
+        }
         if !note.outputPath.isEmpty { parts.append(note.outputPath) }
         return parts.joined(separator: " · ")
     }
@@ -397,6 +463,12 @@ private struct SubagentNotifyNoteCard: View {
                 .font(.caption)
                 .foregroundStyle(Color.piTextSecondary)
                 .accessibilityIdentifier("note.subagent.state.\(messageId).\(index)")
+            if let durationMs = run.durationMs, durationMs > 0 {
+                Text(TimeFormatting.elapsed(milliseconds: durationMs))
+                    .font(.caption2)
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("note.subagent.duration.\(messageId).\(index)")
+            }
             Spacer(minLength: 0)
         }
     }
@@ -448,13 +520,25 @@ struct NoteMessageView: View {
         .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
     }
 
+    private var backgroundNote: BackgroundTaskNote? {
+        guard noteType == "background-task-notification" else { return nil }
+        var details: BackgroundTaskDetails?
+        if case .backgroundTask(let value)? = message.details { details = value }
+        return BackgroundTaskNote.from(details: details, text: message.plainText)
+    }
+
+    private var subagentNote: SubagentNotifyNote? {
+        guard noteType == "subagent-notify" else { return nil }
+        var details: SubagentNotifyDetails?
+        if case .subagentNotify(let value)? = message.details { details = value }
+        return SubagentNotifyNote.from(details: details, text: message.plainText)
+    }
+
     @ViewBuilder
     private var noteBody: some View {
-        if noteType == "background-task-notification",
-           let note = BackgroundTaskNote.parse(message.plainText) {
+        if let note = backgroundNote {
             BackgroundTaskNoteCard(note: note, messageId: message.id, scale: scale)
-        } else if noteType == "subagent-notify",
-                  let note = SubagentNotifyNote.parse(message.plainText) {
+        } else if let note = subagentNote {
             SubagentNotifyNoteCard(note: note, messageId: message.id, scale: scale)
         } else if message.plainText.count > 280 && !expanded {
             VStack(alignment: .leading, spacing: 6) {

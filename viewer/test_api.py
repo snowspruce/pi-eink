@@ -178,6 +178,71 @@ class AuthAndPair(unittest.TestCase):
         self.assertEqual(status, 401)
 
 
+class NoteDetailsApi(unittest.TestCase):
+    """Structured `details` whitelist for role=note custom messages."""
+
+    def messages(self, rows):
+        return server.api._messages_from_rows(server, rows, "sid")
+
+    def test_background_details_whitelist_and_duration(self):
+        rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
+                 "customType": "background-task-notification", "display": True,
+                 "content": "bg done",
+                 "details": {"status": "failed", "name": "build", "id": "bg-1",
+                             "exitCode": 0, "startTime": 1000, "endTime": 8000,
+                             "outputPath": "out.log", "command": "make",
+                             "error": "boom", "unknownKey": "leak"}}]
+        details = self.messages(rows)[0]["details"]
+        self.assertEqual(details, {
+            "status": "failed", "name": "build", "id": "bg-1", "exitCode": 0,
+            "startTime": 1000, "endTime": 8000, "durationMs": 7000,
+            "outputPath": "out.log", "command": "make", "error": "boom",
+        })
+
+    def test_background_details_defensive_values(self):
+        rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
+                 "customType": "background-task-notification", "display": True,
+                 "content": "bg done",
+                 "details": {"status": {"a": 1}, "exitCode": True,
+                             "startTime": "-5", "endTime": 0,
+                             "durationMs": -12, "command": 12, "error": "  "}}]
+        details = self.messages(rows)[0]["details"]
+        self.assertEqual(details, {"command": "12"})
+        rows[0]["details"] = {"startTime": 2000, "endTime": 9000, "durationMs": 500}
+        self.assertEqual(self.messages(rows)[0]["details"], {
+            "startTime": 2000, "endTime": 9000, "durationMs": 500})
+        rows[0]["details"] = {"unknownKey": "leak"}
+        self.assertNotIn("details", self.messages(rows)[0])
+        rows[0].pop("details")
+        self.assertNotIn("details", self.messages(rows)[0])
+
+    def test_subagent_details_runs_whitelist(self):
+        rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
+                 "customType": "subagent-notify", "display": False,
+                 "content": "Background task completed: **worker**",
+                 "details": {"runId": "r1", "sessionValue": "leak",
+                             "runs": [{"agent": "worker", "status": "completed",
+                                       "durationMs": 7300, "sessionValue": "leak",
+                                       "childRuns": [1]},
+                                      {"agent": "", "status": ""},
+                                      {"agent": "x", "durationMs": -1},
+                                      "not-a-dict"]}}]
+        details = self.messages(rows)[0]["details"]
+        self.assertEqual(details, {"runs": [
+            {"agent": "worker", "status": "completed", "durationMs": 7300},
+            {"agent": "subagent", "status": "completed"},
+            {"agent": "x", "status": "completed"},
+        ]})
+        rows[0]["details"] = {"runs": []}
+        self.assertNotIn("details", self.messages(rows)[0])
+
+    def test_other_custom_types_never_get_details(self):
+        rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
+                 "customType": "other-note", "display": True, "content": "note",
+                 "details": {"status": "completed"}}]
+        self.assertNotIn("details", self.messages(rows)[0])
+
+
 class SessionApi(unittest.TestCase):
     SID = "11112222-3333-4444-5555-666677778888"
 

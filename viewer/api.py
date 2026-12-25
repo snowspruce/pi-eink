@@ -373,6 +373,86 @@ def _content_text(srv, content) -> str:
     return srv.as_text(content).strip()
 
 
+def _detail_int(srv, value):
+    """Integer whitelist coercion for note details; None for bool/None/non-numeric."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    text = srv.as_text(value).strip()
+    if not text:
+        return None
+    try:
+        int(text)
+    except ValueError:
+        return None
+    return srv._num_int(text)
+
+
+def _detail_text(srv, value) -> str:
+    """Trimmed scalar text for note details; objects/lists/bools are dropped."""
+    if isinstance(value, str):
+        return value.strip()
+    if value is None or isinstance(value, (bool, dict, list)):
+        return ""
+    return srv.as_text(value).strip()
+
+
+def _note_details(srv, custom_type: str, raw):
+    """Structured `details` whitelist for note custom messages.
+
+    Mirrors the fields viewer/server.py renders in `custom_message_html` (background
+    tasks) and `subagent_notify_html` (`details.runs`).  Unknown/extra keys from the
+    extension state never pass through; empty/missing/invalid values are omitted
+    (never negative durations or bool-as-int).  Returns None when nothing is usable.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if custom_type == "background-task-notification":
+        out = {}
+        for key in ("status", "name", "id", "outputPath", "command", "error"):
+            text = _detail_text(srv, raw.get(key))
+            if text:
+                out[key] = text
+        exit_code = _detail_int(srv, raw.get("exitCode"))
+        if exit_code is not None:
+            out["exitCode"] = exit_code
+        start = _detail_int(srv, raw.get("startTime"))
+        end = _detail_int(srv, raw.get("endTime"))
+        if start is not None and start > 0:
+            out["startTime"] = start
+        if end is not None and end > 0:
+            out["endTime"] = end
+        duration = _detail_int(srv, raw.get("durationMs"))
+        # pi-background-tasks snapshots carry start/end but no durationMs; derive it
+        # the same way custom_message_html does (st > 0 and en >= st).
+        if duration is None and start is not None and end is not None and start > 0 and end >= start:
+            duration = end - start
+        if duration is not None and duration >= 0:
+            out["durationMs"] = duration
+        return out or None
+    if custom_type == "subagent-notify":
+        raw_runs = raw.get("runs")
+        if not isinstance(raw_runs, list):
+            return None
+        runs = []
+        for item in raw_runs:
+            if not isinstance(item, dict):
+                continue
+            run = {
+                "agent": _detail_text(srv, item.get("agent")) or "subagent",
+                "status": _detail_text(srv, item.get("status")) or "completed",
+            }
+            duration = _detail_int(srv, item.get("durationMs"))
+            if duration is not None and duration >= 0:
+                run["durationMs"] = duration
+            runs.append(run)
+        return {"runs": runs} if runs else None
+    return None
+
+
 def _messages_from_rows(srv, rows: list, sid: str) -> list:
     out = []
     for index, row in enumerate(rows):
@@ -401,10 +481,14 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
                 ]
                 text = " ".join(bit for bit in bits if bit).strip()
             blocks = [{"type": "text", "text": text}] if text else []
-            out.append({
+            item = {
                 "id": entry_id, "role": "note", "timestamp": timestamp,
                 "customType": custom_type, "text": text, "blocks": blocks,
-            })
+            }
+            details = _note_details(srv, custom_type, row.get("details"))
+            if details:
+                item["details"] = details
+            out.append(item)
             continue
         if kind != "message":
             continue

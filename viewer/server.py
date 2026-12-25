@@ -567,6 +567,11 @@ def is_worktree_dir(path: str) -> bool:
         real = os.path.realpath(os.path.abspath(os.path.expanduser(str(path))))
     except Exception:
         return False
+    # The viewer's own checkout is the project being viewed, not an agent scratch
+    # worktree. When the viewer runs from a linked worktree (dev / workflow runs),
+    # its own repo root must still resolve as a main workdir.
+    if real == os.path.realpath(str(Path(__file__).resolve().parent.parent)):
+        return False
     try:
         if (Path(real) / ".git").is_file():
             return True

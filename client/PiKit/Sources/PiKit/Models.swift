@@ -502,6 +502,145 @@ public enum MessageBlock: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Whitelisted `details` of a `background-task-notification` note message
+/// (`docs/api/native_api_v1.schemas.json#/$defs/BackgroundTaskDetails`). Every field is
+/// optional and decoded leniently: missing/null/wrong-typed values become nil.
+public struct BackgroundTaskDetails: Codable, Sendable, Equatable, Hashable {
+    public var status: String?
+    public var name: String?
+    public var id: String?
+    public var exitCode: Int?
+    public var startTime: Int?
+    public var endTime: Int?
+    public var durationMs: Int?
+    public var outputPath: String?
+    public var command: String?
+    public var error: String?
+
+    public init(
+        status: String? = nil,
+        name: String? = nil,
+        id: String? = nil,
+        exitCode: Int? = nil,
+        startTime: Int? = nil,
+        endTime: Int? = nil,
+        durationMs: Int? = nil,
+        outputPath: String? = nil,
+        command: String? = nil,
+        error: String? = nil
+    ) {
+        self.status = status
+        self.name = name
+        self.id = id
+        self.exitCode = exitCode
+        self.startTime = startTime
+        self.endTime = endTime
+        self.durationMs = durationMs
+        self.outputPath = outputPath
+        self.command = command
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case status, name, id, exitCode, startTime, endTime, durationMs, outputPath, command, error
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.status = container.optionalString(.status)
+        self.name = container.optionalString(.name)
+        self.id = container.optionalString(.id)
+        self.exitCode = container.optionalInt(.exitCode)
+        self.startTime = container.optionalInt(.startTime)
+        self.endTime = container.optionalInt(.endTime)
+        self.durationMs = container.optionalInt(.durationMs)
+        self.outputPath = container.optionalString(.outputPath)
+        self.command = container.optionalString(.command)
+        self.error = container.optionalString(.error)
+    }
+
+    /// `durationMs` when present and non-negative, otherwise derived from
+    /// `endTime - startTime` like the server does.
+    public var resolvedDurationMs: Int? {
+        if let durationMs, durationMs >= 0 { return durationMs }
+        guard let startTime, let endTime, startTime > 0, endTime >= startTime else { return nil }
+        return endTime - startTime
+    }
+}
+
+/// One entry of `SubagentNotifyDetails.runs`.
+public struct SubagentNotifyRunDetails: Codable, Sendable, Equatable, Hashable {
+    public var agent: String?
+    public var status: String?
+    public var durationMs: Int?
+
+    public init(agent: String? = nil, status: String? = nil, durationMs: Int? = nil) {
+        self.agent = agent
+        self.status = status
+        self.durationMs = durationMs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case agent, status, durationMs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.agent = container.optionalString(.agent)
+        self.status = container.optionalString(.status)
+        self.durationMs = container.optionalInt(.durationMs)
+    }
+}
+
+/// Whitelisted `details` of a `subagent-notify` note message
+/// (`docs/api/native_api_v1.schemas.json#/$defs/SubagentNotifyDetails`).
+public struct SubagentNotifyDetails: Codable, Sendable, Equatable, Hashable {
+    public var runs: [SubagentNotifyRunDetails]
+
+    public init(runs: [SubagentNotifyRunDetails] = []) {
+        self.runs = runs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case runs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.runs = container.lossyArray(SubagentNotifyRunDetails.self, forKey: .runs)
+    }
+}
+
+/// Structured note `details`; the server only emits one of the two shapes and clients
+/// must tolerate it being absent (historical session rows).
+public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
+    case backgroundTask(BackgroundTaskDetails)
+    case subagentNotify(SubagentNotifyDetails)
+
+    private enum CodingKeys: String, CodingKey {
+        case runs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.hasValue(.runs) {
+            self = .subagentNotify(try SubagentNotifyDetails(from: decoder))
+        } else {
+            self = .backgroundTask(try BackgroundTaskDetails(from: decoder))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .backgroundTask(let details):
+            try container.encode(details)
+        case .subagentNotify(let details):
+            try container.encode(details)
+        }
+    }
+}
+
 public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var id: String
     public var role: MessageRole
@@ -511,6 +650,7 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var customType: String?
     public var text: String?
     public var blocks: [MessageBlock]
+    public var details: MessageDetails?
 
     public init(
         id: String,
@@ -520,7 +660,8 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         isError: Bool = false,
         customType: String? = nil,
         text: String? = nil,
-        blocks: [MessageBlock] = []
+        blocks: [MessageBlock] = [],
+        details: MessageDetails? = nil
     ) {
         self.id = id
         self.role = role
@@ -530,10 +671,11 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         self.customType = customType
         self.text = text
         self.blocks = blocks
+        self.details = details
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, timestamp, name, isError, customType, text, blocks
+        case id, role, timestamp, name, isError, customType, text, blocks, details
     }
 
     public init(from decoder: Decoder) throws {
@@ -553,6 +695,9 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         }
         self.text = decodedText
         self.blocks = container.lossyArray(MessageBlock.self, forKey: .blocks)
+        // History rows may have no details, and a malformed payload must never fail
+        // the whole snapshot/message-page decode.
+        self.details = try? container.decode(MessageDetails.self, forKey: .details)
     }
 
     /// Text for simple display: the concatenated text blocks, falling back to the

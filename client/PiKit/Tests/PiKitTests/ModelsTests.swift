@@ -181,6 +181,74 @@ final class ModelsTests: XCTestCase {
         XCTAssertFalse(missingRole.isError)
     }
 
+    func testMessageStructuredNoteDetailsDecoding() throws {
+        let bg = try decode(Message.self, #"""
+        {"id":"n1","role":"note","customType":"background-task-notification","text":"bg",
+         "blocks":[],"details":{"status":"completed","name":"build","id":"b1",
+         "exitCode":0,"startTime":1000,"endTime":8000,"durationMs":7000,
+         "outputPath":"out.log","command":"make","error":"","extra":"ignored"}}
+        """#)
+        guard case .backgroundTask(let details)? = bg.details else {
+            return XCTFail("expected backgroundTask details")
+        }
+        XCTAssertEqual(details.status, "completed")
+        XCTAssertEqual(details.name, "build")
+        XCTAssertEqual(details.id, "b1")
+        XCTAssertEqual(details.exitCode, 0)
+        XCTAssertEqual(details.startTime, 1000)
+        XCTAssertEqual(details.endTime, 8000)
+        XCTAssertEqual(details.durationMs, 7000)
+        XCTAssertEqual(details.resolvedDurationMs, 7000)
+        XCTAssertEqual(details.outputPath, "out.log")
+        XCTAssertEqual(details.command, "make")
+        XCTAssertEqual(details.error, "")
+
+        // durationMs missing (older payloads) derives from endTime - startTime.
+        let derived = try decode(Message.self,
+                                 #"{"id":"n2","role":"note","details":{"startTime":2000,"endTime":9000}}"#)
+        guard case .backgroundTask(let derivedDetails)? = derived.details else {
+            return XCTFail("expected backgroundTask details")
+        }
+        XCTAssertNil(derivedDetails.durationMs)
+        XCTAssertEqual(derivedDetails.resolvedDurationMs, 7000)
+
+        let sub = try decode(Message.self, #"""
+        {"id":"n3","role":"note","customType":"subagent-notify","text":"done",
+         "details":{"runs":[{"agent":"worker","status":"completed","durationMs":7300,"sessionValue":"leak"},"bad",{"agent":"x"}]}}
+        """#)
+        guard case .subagentNotify(let subDetails)? = sub.details else {
+            return XCTFail("expected subagentNotify details")
+        }
+        XCTAssertEqual(subDetails.runs.count, 2)
+        XCTAssertEqual(subDetails.runs[0].agent, "worker")
+        XCTAssertEqual(subDetails.runs[0].status, "completed")
+        XCTAssertEqual(subDetails.runs[0].durationMs, 7300)
+        XCTAssertEqual(subDetails.runs[1].agent, "x")
+        XCTAssertNil(subDetails.runs[1].durationMs)
+
+        // Absent / null / malformed details must never fail Message decoding.
+        let missing = try decode(Message.self, #"{"id":"n4","role":"note","text":"plain"}"#)
+        XCTAssertNil(missing.details)
+        let nullDetails = try decode(Message.self, #"{"id":"n5","role":"note","details":null}"#)
+        XCTAssertNil(nullDetails.details)
+        let badType = try decode(Message.self, #"{"id":"n6","role":"note","details":"oops"}"#)
+        XCTAssertNil(badType.details)
+        let badFields = try decode(Message.self, #"{"id":"n7","role":"note","details":{"status":{"a":1},"exitCode":"oops","durationMs":"bad","startTime":"-5"}}"#)
+        guard case .backgroundTask(let badDetails)? = badFields.details else {
+            return XCTFail("expected lenient backgroundTask details")
+        }
+        XCTAssertNil(badDetails.status)
+        XCTAssertNil(badDetails.exitCode)
+        XCTAssertNil(badDetails.durationMs)
+        XCTAssertEqual(badDetails.startTime, -5)
+        XCTAssertNil(badDetails.resolvedDurationMs)
+
+        let roundtrip = try JSONDecoder().decode(
+            Message.self, from: try JSONEncoder().encode(bg)
+        )
+        XCTAssertEqual(roundtrip, bg)
+    }
+
     func testCardsLenientDecoding() throws {
         let json = #"""
         {

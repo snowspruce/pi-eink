@@ -136,6 +136,19 @@ BASE_ROWS = [
     {"type": "message", "id": "m3", "timestamp": 1700000003000,
      "message": {"role": "toolResult", "toolName": "bash", "isError": False,
                  "content": [{"type": "text", "text": "tool output"}]}},
+    {"type": "custom_message", "id": "n1", "timestamp": 1700000004000,
+     "customType": "background-task-notification", "display": True,
+     "content": "completed fixture build",
+     "details": {"status": "completed", "name": "fixture-build", "id": "bg-fixture-1",
+                 "exitCode": 0, "startTime": 1700000000000, "endTime": 1700000007000,
+                 "outputPath": ".pi/tasks/fixture.output", "command": "echo fixture",
+                 "error": "", "secretExtra": "must-not-leak"}},
+    {"type": "custom_message", "id": "n2", "timestamp": 1700000005000,
+     "customType": "subagent-notify", "display": False,
+     "content": "Background task completed: **worker**",
+     "details": {"runs": [{"agent": "worker", "status": "completed", "durationMs": 7300,
+                          "sessionValue": "must-not-leak", "childRuns": []}],
+                 "runId": "run-secret"}},
 ]
 
 

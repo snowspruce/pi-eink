@@ -380,7 +380,7 @@ def main():
     validate_snapshot(snap, sid)
     validate_contract("contract snapshot schema", snap, "Snapshot")
     roles = [m["role"] for m in snap["messages"]]
-    check("snapshot roles", roles == ["user", "assistant", "tool"], roles)
+    check("snapshot roles", roles == ["user", "assistant", "tool", "note", "note"], roles)
     assistant = [m for m in snap["messages"] if m["role"] == "assistant"][0]
     kinds = [b.get("type") for b in assistant["blocks"]]
     check("assistant blocks include thinking/tool_call/text/image",
@@ -403,15 +403,37 @@ def main():
     status, _h, _raw, page = request(base, "/api/v1/sessions/%s/messages?limit=2" % sid,
                                      token=device)
     ids = [m["id"] for m in page.get("messages", [])]
-    check("messages tail page", status == 200 and ids == ["m2", "m3"]
-          and page.get("nextBefore") == "m2" and page.get("total") == 3, page)
+    check("messages tail page", status == 200 and ids == ["n1", "n2"]
+          and page.get("nextBefore") == "n1" and page.get("total") == 5, page)
     validate_contract("contract message page schema", page, "MessagePage")
+    notes = {m["id"]: m for m in page.get("messages", [])}
+    bg_details = (notes.get("n1") or {}).get("details") or {}
+    check("messages note bg details", bg_details.get("status") == "completed"
+          and bg_details.get("exitCode") == 0
+          and bg_details.get("durationMs") == 7000
+          and bg_details.get("command") == "echo fixture"
+          and bg_details.get("name") == "fixture-build"
+          and "secretExtra" not in bg_details, bg_details)
+    sub_details = (notes.get("n2") or {}).get("details") or {}
+    sub_runs = sub_details.get("runs") or []
+    check("messages note subagent details", len(sub_runs) == 1
+          and sub_runs[0].get("agent") == "worker"
+          and sub_runs[0].get("status") == "completed"
+          and sub_runs[0].get("durationMs") == 7300
+          and "sessionValue" not in sub_runs[0]
+          and "runId" not in sub_details, sub_details)
     status, _h, _raw, page2 = request(
-        base, "/api/v1/sessions/%s/messages?limit=2&before=m2" % sid, token=device)
+        base, "/api/v1/sessions/%s/messages?limit=2&before=n1" % sid, token=device)
     check("messages older page", status == 200
-          and [m["id"] for m in page2.get("messages", [])] == ["m1"]
-          and page2.get("nextBefore") is None, page2)
+          and [m["id"] for m in page2.get("messages", [])] == ["m2", "m3"]
+          and page2.get("nextBefore") == "m2", page2)
     validate_contract("contract message older page schema", page2, "MessagePage")
+    status, _h, _raw, page3 = request(
+        base, "/api/v1/sessions/%s/messages?limit=2&before=m2" % sid, token=device)
+    check("messages oldest page", status == 200
+          and [m["id"] for m in page3.get("messages", [])] == ["m1"]
+          and page3.get("nextBefore") is None, page3)
+    validate_contract("contract message oldest page schema", page3, "MessagePage")
 
     # --- suggest / history
     status, _h, _raw, sug = request(base, "/api/v1/sessions/%s/suggest?q=/mo" % sid,
