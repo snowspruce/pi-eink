@@ -103,10 +103,7 @@ struct PairView: View {
                 .foregroundStyle(Color.piTextSecondary)
             content()
                 .font(piFont(15, scale: scale))
-                .padding(.horizontal, 12)
-                .frame(minHeight: 46)
-                .background(Color.piSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .dsField(minHeight: 46)
         }
     }
 

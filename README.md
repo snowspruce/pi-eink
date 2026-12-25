@@ -514,10 +514,13 @@ location with SSE-friendly buffering/timeouts).
   5 s-bucketed duration helpers. Tests: `cd client/PiKit && swift test` (100 tests; the 18
   cross-process integration tests skip unless `PIKIT_E2E_*` env is provided).
 - `client/Apps/Shared` — shared SwiftUI views: pair/login, projects, sessions,
-  virtualized transcript with streaming SSE + Markdown/code/tool/thinking/images,
-  runtime bar (5 s ticker), approval/ask/queue/todos/bg/subagent/workflow cards,
-  composer (Chinese IME-safe, image picker + compression, slash suggestions, history ↑),
-  settings (theme / zh-en / Dynamic Type scale / thinking toggle).
+  virtualized transcript with streaming SSE + Markdown/images (thinking/tool details hidden,
+  one-line activity + 4×3 dot matrix), approval/ask/queue/todos/bg/subagent/workflow cards,
+  unified pill composer (attach menu + editor + send/stop), compact bottom action/status bar,
+  settings (theme / zh-en / Dynamic Type scale / roots / devices).
+- `DESIGN.md` + `AGENTS.md` + `client/Apps/Shared/DesignSystem/` — frozen design contract
+  (tokens/styles/components, web-parity light/dark palette, no ad-hoc borders); G8 guards it.
+  `scripts/ui_snapshot.sh` captures light/dark/dark-busy simulator screenshots for agent review.
 - `client/project.yml` — XcodeGen spec for `PiApp-iOS` (iOS 17+) and `PiApp-macOS`
   (macOS 14+); signing team `MT6W7TB9G7`.
 - Backend: `viewer/api.py` (`/api/v1/*`) + `viewer/server.py` dispatch; `viewer/test_api.py`

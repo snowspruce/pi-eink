@@ -69,6 +69,10 @@ if ! curl --noproxy "*" -fsS -m 2 http://127.0.0.1:8137/api/v1/health >/dev/null
 fi
 echo "fixture ready"
 
+step "G8: design system guard (DESIGN.md / frozen DesignSystem components / no ad-hoc styles)"
+run_logged g8_design_system python3 scripts/gates/g8_design_system.py
+grep -E "G8 OK" "$LOGDIR/g8_design_system.log"
+
 step "G1: API black-box contract against real viewer + fake bridge"
 run_logged g1_api_e2e python3 scripts/gates/g1_api_e2e.py --state-file "$STATE"
 grep -E "G1 OK" "$LOGDIR/g1_api_e2e.log"

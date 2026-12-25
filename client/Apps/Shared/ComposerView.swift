@@ -118,8 +118,7 @@ struct ComposerView: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 3)
-        .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.pill)
     }
 
     /// One compact "+" menu replaces the row of separate history/photo/attach buttons,
@@ -303,8 +302,7 @@ struct ComposerView: View {
             }
         }
         .frame(maxHeight: 176)
-        .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("composer.suggestions"))
     }
@@ -366,8 +364,7 @@ struct ComposerView: View {
         .padding(.leading, 10)
         .padding(.trailing, 4)
         .padding(.vertical, 4)
-        .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
     }
 
     // MARK: - State helpers

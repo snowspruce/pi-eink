@@ -96,13 +96,9 @@ struct UserMessageView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             Spacer(minLength: 44)
-            VStack(alignment: .leading, spacing: 6) {
+            DSChatBubble {
                 BlocksView(message: message, sessionId: sessionId, scale: scale)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(Color.accentColor.opacity(0.13))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
@@ -452,8 +448,7 @@ struct NoteMessageView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.piElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .dsSurface(Color.piElevated, cornerRadius: DSRadius.field)
     }
 
     @ViewBuilder

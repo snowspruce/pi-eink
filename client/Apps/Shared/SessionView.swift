@@ -391,32 +391,19 @@ struct SessionBottomBar: View {
     /// keep the row light while making every action self-describing.
     private func textAction(_ action: String, title: String, tint: Color) -> some View {
         let disabled = vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly
-        return Button {
-            PlatformHaptics.play(.light, tag: "action.\(action)")
-            Task { await vm.performAction(action) }
-        } label: {
-            HStack(spacing: 3) {
-                if vm.busyAction == action {
-                    ProgressView()
-                        .controlSize(.mini)
-                }
-                Text(title)
-                    .font(piFont(12, weight: .semibold, scale: scale))
-                    .lineLimit(1)
+        return DSActionButton(
+            action: action,
+            title: title,
+            tint: tint,
+            scale: scale,
+            isBusy: vm.busyAction == action,
+            disabled: disabled,
+            hint: vm.sessionInfo.live ? settings.t("a11y.action.\(action).hint") : settings.t("action.offlineHint"),
+            perform: {
+                PlatformHaptics.play(.light, tag: "action.\(action)")
+                Task { await vm.performAction(action) }
             }
-            .padding(.horizontal, 6)
-            .frame(minHeight: 44)
-            .background(tint.opacity(0.11))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(tint)
-        .disabled(disabled)
-        .opacity(disabled ? 0.35 : 1)
-        .accessibilityLabel(title)
-        .accessibilityHint(vm.sessionInfo.live ? settings.t("a11y.action.\(action).hint") : settings.t("action.offlineHint"))
-        .accessibilityIdentifier("action.\(action)")
+        )
     }
 
     private var statusSummary: some View {

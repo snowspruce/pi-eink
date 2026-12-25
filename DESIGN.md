@@ -1,0 +1,116 @@
+# DESIGN.md — Native Client (iOS / macOS) Design System Contract
+
+> Scope: `client/Apps/Shared` SwiftUI UI (PiApp iOS 17+ / macOS 14+, Swift 5 mode).
+> This file is the source of truth for visual style. `AGENTS.md` points coding agents here.
+> Web mobile (`viewer/server.py` `PHONE_CSS` / `PHONE_DARK_CSS`) remains the visual parity reference.
+
+## Non-goals
+
+- Do not introduce a third-party UI/design framework without explicit approval.
+- Do not change the Web viewer / e-ink CSS from native UI work.
+- Do not adopt iOS 26/27-only APIs (Liquid Glass, newer SwiftUI APIs) without an `#available` gate or an explicit deployment-target decision. The installed `swiftui-pro` / `apple-skills` reference newer OS versions; treat them as reference, not mandates.
+
+## Design principles
+
+1. **Lightweight**: the app is a thin remote for pi; avoid heavy toolbars, chrome, borders, shadows and extra rows.
+2. **Web mobile parity**: same semantic palette, compact chat transcript, dot-matrix running marks, markdown rendering. Dark mode is deep charcoal, never pure black.
+3. **Calm surfaces**: no decorative strokes/borders. Color and surface contrast carry hierarchy; tables, blockquote bars, markdown rules and required hairlines are the only exceptions.
+4. **Accessible by default**: 44pt minimum touch targets, WCAG AA secondary text (>= 4.5:1), Dynamic Type clamped by `PiFontMetrics`, Reduce Motion honored.
+
+## Tokens (`client/Apps/Shared/DesignSystem/Tokens/`)
+
+### Colors — `Color+DS.swift`
+
+Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusively in `Color+DS.swift`.
+
+| Token | Light | Dark | Usage |
+|---|---|---|---|
+| `Color.piBackground` | `#FFFFFF` | `#1C1C1E` | Screen / list / bottom panel background |
+| `Color.piSurface` | `#F7F7FA` | `#2C2C2E` | Cards, input pill, fields, bubbles |
+| `Color.piElevated` | `#F2F2F7` | `#242426` | Notes, table header, nested surfaces |
+| `Color.piCodeBackground` | `#F2F2F7` | `#242426` | Code blocks |
+| `Color.piInlineCodeBackground` | `#ECECF0` | `#2C2C2E` | Inline code wash |
+| `Color.piSeparator` | `#D1D1D6` | `#38383A` | Table borders, blockquote bar, required dividers |
+| `Color.piTextPrimary` | `#1C1C1E` | `#ECECF0` | Primary text |
+| `Color.piTextSecondary` | `#6C6C70` | `#98989D` | Secondary/status text |
+| `Color.piAccent` | `#0066CC` | `#4DA3FF` | Links, primary actions (root `.tint`) |
+| `Color.piSuccess` / `piWarning` / `piDanger` / `piInfo` | `#15722F` / `#9A4A00` / `#B3261E` / `#0B57D0` | `#4CD964` / `#FFB340` / `#FF6961` / `#64B5F6` | Status/actions |
+
+Rules:
+- Never use `Color.black`, `.systemBackground`, `.systemGroupedBackground` or literal RGB for app surfaces.
+- Never use pure black for dark background; dark background = `Color.piBackground` (`#1C1C1E`).
+- `PiContrast` + DEBUG `a11y.bg.*` probes guard background hex values in G3.
+
+### Typography — `Typography.swift`
+
+| Role | Base size | Notes |
+|---|---|---|
+| Body | 15 | `piFont(15, scale:)`; Markdown body 15 with line-spacing `0.25×body` |
+| Heading 1/2/3 (Markdown) | 22 / 18 / 16 | Bold, tighter line spacing |
+| Labels / buttons | 11–13 | `piFont(...)`; secondary color |
+| Code (block / inline) | 13 / 13.5 | Monospaced, max 20pt |
+| Status micro | 10.5 | Secondary color |
+
+Rules:
+- Always use `piFont(:weight:design:scale:)` or `PiFontMetrics`; no fixed `.font(.system(size:...))` in feature views except specialized Markdown/card internals already owned by DesignSystem/Markdown.
+- `PiFontMetrics` clamps: min 11pt, body max 34pt, code max 20pt, scale `0.85...1.8`; system Dynamic Type is folded into `\.appScale` by `RootView`.
+- Localization: add zh/en strings in `Localization.swift`; no visible hardcoded text.
+
+### Spacing, radii, hit targets — `Spacing.swift`
+
+- `DSSpacing`: `xxs 2`, `xs 4`, `sm 6`, `md 8`, `lg 12`, `xl 18`, `xxl 24`.
+- Message rhythm: transcript row gap `18` (Web `.msg` 18px).
+- `DSRadius`: `sm 8`, `field 10`, `code 10`, `cardCompact 12`, `card 14`, `sheet 16`, `pill 24`.
+- `DSHitTarget.minimum = 44` for every tappable control.
+- Reading column: `PiLayout.regularMaxContentWidth 820`, `compactLandscapeMaxContentWidth 640`; editor max height `120` regular / `72` compact.
+- Bottom bar: one compact row (icons/text actions) + unified pill composer (`+`, editor, send/stop).
+
+## Surfaces, borders, materials, motion
+
+- **Surfaces**: `piBackground` (screen) → `piSurface` (cards/inputs) → `piElevated` (nested/notes) → `piCodeBackground` (code). No gradients; no decorative shadows (only floating jump-to-bottom control).
+- **Borders**: forbidden for cards, inputs, buttons, bubbles, code blocks and images. Allowed only for: Markdown tables (outer + cell grid), blockquote leading bar, Markdown thematic rule, required layout dividers (bottom panel top hairline, queue footer divider, system menu separators). Use `.dsSurface` / `.dsField` / `DSCard` instead of ad-hoc strokes.
+- **Motion**: default `piWithAnimation(reduceMotion)` 0.15s easeInOut; Reduce Motion must freeze/replace motion (dot matrix static frame). Running marks: agent `.spin` 4×3 LED matrix 1.6s scan + 3.2s glow; workflow/subagent/bg marks 3×3 1.2s; elapsed timers bucket to 5s. No new animations without Reduce Motion path.
+
+## Components & Styles (frozen, single implementation)
+
+| Item | File | Status / use |
+|---|---|---|
+| `DSCard` | `DesignSystem/Components/Card.swift` | Frozen generic card (InfoCard, new cards) |
+| `DSChatBubble` | `DesignSystem/Components/ChatBubble.swift` | Frozen user message bubble |
+| `DSActionButton` | `DesignSystem/Components/Buttons.swift` | Frozen bottom-bar text action button (`action.*` ids) |
+| `StatusBadge`, `LiveBadge` | `DesignSystem/Components/Badges.swift` | Frozen badges |
+| `LoadingStateView`, `ErrorStateView`, `EmptyStateView` | `DesignSystem/Components/StateViews.swift` | Frozen empty/loading/error states (`state.*` ids) |
+| `dsSurface(_:cornerRadius:)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen background + continuous clip modifier |
+| `dsField(...)` | `DesignSystem/Styles/ViewStyles.swift` | Frozen input field surface (no border) |
+| `DSPillTextButtonStyle` | `DesignSystem/Styles/ButtonStyles.swift` | Frozen text pill button style |
+| Markdown (`MarkdownTextView`, `CodeBlockView`) | `MarkdownText.swift` | Specialized frozen renderer; style in `docs/MARKDOWN_STYLE.md` |
+| Feature views (`ComposerView`, `SessionBottomBar`, `CardsView`, `MessageRowView`, `TranscriptView`, etc.) | `Apps/Shared/*.swift` | Compose DS tokens/components; **no new generic visual primitives here** |
+
+Existing feature views still contain some legacy numeric/ad-hoc spacing from before this contract; when touching a file, migrate its generic UI to DS tokens/components. New UI must only compose the frozen items above.
+
+## Do / Don't
+
+**Do**
+- Use `Color.pi*`, `piFont`, `DSSpacing`, `DSRadius`, `DSHitTarget`, `DSCard`, `DSChatBubble`, `DSActionButton`, `dsSurface`, `dsField`.
+- Keep bottom area minimal (compact status/actions row + pill composer); merge controls instead of adding rows.
+- Verify light and dark screenshots after UI changes (`scripts/ui_snapshot.sh`).
+- Update `DESIGN.md` + DS component + tests in the same change when a new pattern is truly needed.
+
+**Don't**
+- Don't add raw hex colors, `UIColor` system surfaces, new font sizes, new corner radii, or new button/card/bubble/state views.
+- Don't add borders/strokes/shadows/gradients (allowed exceptions above).
+- Don't use pure black dark backgrounds; don't exceed one compact bottom action row.
+- Don't add controls that do nothing or are purely decorative (fake controls).
+- Don't hardcode zh/en UI text; add Localization keys.
+
+## Visual verification loop
+
+No dedicated screenshot MCP server is configured. The equivalent agent loop is:
+1. `scripts/ui_snapshot.sh` — starts the deterministic fixture, builds/installs `PiApp` on the booted iPhone Simulator, captures light / dark / dark-busy screenshots into `/tmp/pi-ui-shots/<stamp>/`.
+2. Open the PNGs with the agent `read` tool to inspect layout/colors; iterate.
+3. Run `scripts/native_gate.sh` (includes G3 simulator XCUITest + G0–G7) and `scripts/native_device_gate.sh` (G5a real iPhone) before commit.
+
+## Skill guidance installed (2026-12-25)
+
+- `~/.agents/skills/swiftui-pro/` (twostraws/SwiftUI-Agent-Skill): SwiftUI review checklist (deprecated API, accessibility, performance, navigation, design, resizability). Targets iOS 27 / Swift 6.4 — apply suggestions only within our iOS 17/macOS 14/Swift 5 target.
+- `~/.agents/skills/` selective apple-skills (Prisma-Labs-Dev/apple-skills): `ios-dev`, `swiftui`, `hig`, `xcuitest`, `backgroundtasks`, `photosui`, `usernotifications`, `widgetkit`, `corehaptics`, `swift-testing`, `swift-concurrency`, `guide-macos-spm-packaging`, `guide-swiftui-performance-audit`. Targets iOS 26+/Swift 6; use as API reference, not as an override of this project's web-parity design or deployment target.

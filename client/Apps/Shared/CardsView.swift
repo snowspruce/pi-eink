@@ -76,9 +76,8 @@ struct ApprovalCardView: View {
                 .accessibilityIdentifier("approval.deny")
             }
         }
-        .padding(12)
-        .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(DSSpacing.lg)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("approval.title"))
         .accessibilityHint(settings.t("a11y.approval.hint"))
@@ -188,9 +187,8 @@ struct AskCardView: View {
                 .accessibilityIdentifier("ask.cancel")
             }
         }
-        .padding(12)
-        .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(DSSpacing.lg)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("ask.title"))
         .accessibilityHint(settings.t("a11y.ask.hint"))
@@ -386,26 +384,24 @@ struct InfoCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.caption)
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
-                titleText
-                Spacer(minLength: 0)
-                if !trailingText.isEmpty {
-                    Text(trailingText)
-                        .font(.caption2)
-                        .foregroundStyle(Color.piTextSecondary)
+        DSCard(padding: 10, cornerRadius: DSRadius.cardCompact) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.caption)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                    titleText
+                    Spacer(minLength: 0)
+                    if !trailingText.isEmpty {
+                        Text(trailingText)
+                            .font(.caption2)
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
                 }
+                content
             }
-            content
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.piSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(cardID)
     }

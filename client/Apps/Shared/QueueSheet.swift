@@ -157,9 +157,7 @@ struct QueueSheet: View {
                 TextEditor(text: $editText)
                     .font(piFont(14, scale: scale))
                     .frame(minHeight: 110)
-                    .padding(6)
-                    .background(Color.piSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .dsField(minHeight: 110, horizontalPadding: 6)
                     .accessibilityIdentifier("queue.edit.text")
                 HStack(spacing: 10) {
                     Button(settings.t("queue.edit.cancel")) {
@@ -235,10 +233,7 @@ struct QueueSheet: View {
                 TextField(settings.t("queue.add.placeholder"), text: $newText)
                     .textFieldStyle(.plain)
                     .font(piFont(14, scale: scale))
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(Color.piSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .dsField(minHeight: 44, horizontalPadding: 10)
                     .accessibilityLabel(settings.t("queue.add.placeholder"))
                 Button {
                     let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
