@@ -650,6 +650,14 @@ export default function einkBridge(pi: ExtensionAPI) {
 	let modelView: any[] = [];
 	let ctx: ExtensionContext | null = null;
 	let heartbeat: ReturnType<typeof setInterval> | null = null;
+	// The queue used to be pumped by `agent_settled` alone, so an item added while the
+	// session was busy for a reason that ends without a run — an explicit `/compact` in
+	// flight makes `isIdle()` false via `isCompacting`, and compaction finishing fires no
+	// run event — stayed queued for ever (2026-12-25: /compact at 08:53:46, message
+	// queued 08:54:19, compaction ended 08:55:14, queue never moved again). A 1 s pump
+	// that only acts on `armed && queue.length > 0 && idle` closes every such hole.
+	const QUEUE_PUMP_MS = 1000;
+	let queuePump: ReturnType<typeof setInterval> | null = null;
 	let boundPort = 0;
 	// e-ink taps double-fire easily and a page reload replays a POST. Side-effecting
 	// actions are deduped by name within this window.
@@ -1866,6 +1874,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 			heartbeat = setInterval(publishState, 60_000);
 			heartbeat.unref?.();
 		}
+		if (!queuePump) {
+			queuePump = setInterval(() => {
+				if (armed && queue.length > 0 && !delivering && !runStarted && ctx?.isIdle()) void deliverNext();
+			}, QUEUE_PUMP_MS);
+			queuePump.unref?.();
+		}
 	});
 
 	// The queue's delivery point: one message per settled run. `aborted` is ignored on
@@ -1884,6 +1898,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 		if (heartbeat) {
 			clearInterval(heartbeat);
 			heartbeat = null;
+		}
+		if (queuePump) {
+			clearInterval(queuePump);
+			queuePump = null;
 		}
 		// the queue file is written on every mutation; this only flushes the last state
 		saveQueue();

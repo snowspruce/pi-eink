@@ -1153,6 +1153,25 @@ describe("eink bridge", () => {
 		await post("/act/qclear");
 	});
 
+	it("delivers a queued message once a non-run busy period ends (explicit /compact)", async () => {
+		// An explicit /compact sets isCompacting, so the box queues; compaction ending
+		// fires no run event, so the settle pump can never pick it up.
+		await post("/act/qclear");
+		await handlers.agent_settled({ aborted: false }, ctx);   // clear a stale run flag from an earlier case
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;   // compaction in flight
+		try {
+			await post("/act/qadd", "text=" + encodeURIComponent("after compact"));
+		} finally {
+			// compaction finished: idle again, but no agent_settled will ever arrive
+			ctx.isIdle = wasIdle;
+		}
+		sent = [];
+		await new Promise((r) => setTimeout(r, 1400));
+		assert.deepEqual(sent.map((s) => s.text), ["after compact"]);
+		assert.deepEqual(await queued(), []);
+	});
+
 	it("keeps going when a hook swallows the message and no run starts", async () => {
 		await post("/act/qclear");
 		const wasIdle = ctx.isIdle;
