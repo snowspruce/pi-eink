@@ -158,7 +158,6 @@ enum L10n {
         "action.continue": "继续",
         "action.review": "审查",
         "action.execute": "执行",
-        "action.status": "状态",
         "action.offlineHint": "会话未运行，控制不可用",
 
         "approval.title": "待审批命令",
@@ -323,7 +322,6 @@ enum L10n {
         "a11y.action.continue.hint": "让 pi 继续当前任务",
         "a11y.action.review.hint": "请求 pi 审查当前改动",
         "a11y.action.execute.hint": "请求 pi 执行计划",
-        "a11y.action.status.hint": "查询当前运行状态",
         "a11y.transcript.jumpBottom.hint": "滚动到最新消息",
         "a11y.message.share.hint": "通过系统分享面板分享该消息",
         "a11y.message.image.hint": "全屏查看图片",
@@ -493,7 +491,6 @@ enum L10n {
         "action.continue": "Continue",
         "action.review": "Review",
         "action.execute": "Execute",
-        "action.status": "Status",
         "action.offlineHint": "Session is not live; controls unavailable",
 
         "approval.title": "Command awaiting approval",
@@ -658,7 +655,6 @@ enum L10n {
         "a11y.action.continue.hint": "Asks pi to continue the current task",
         "a11y.action.review.hint": "Asks pi to review the current changes",
         "a11y.action.execute.hint": "Asks pi to execute the plan",
-        "a11y.action.status.hint": "Reports the current run status",
         "a11y.transcript.jumpBottom.hint": "Scrolls to the latest message",
         "a11y.message.share.hint": "Shares this message with the system share sheet",
         "a11y.message.image.hint": "Opens the image full screen",

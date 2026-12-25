@@ -391,7 +391,6 @@ struct SessionBottomBar: View {
             textAction("continue", title: settings.t("action.continue"))
             textAction("review", title: settings.t("action.review"))
             textAction("execute", title: settings.t("action.execute"))
-            textAction("status", title: settings.t("action.status"))
         }
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
