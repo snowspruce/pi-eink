@@ -735,40 +735,32 @@ def _projects(srv, q=None) -> dict:
     live = srv.live_bridges()
     by_cwd = {}
     for sid_raw, info in live.items():
-        if not isinstance(info, dict):
+        if not isinstance(info, dict) or not srv.live_bridge_is_main(info):
             continue
         sid = srv.as_text(sid_raw)
         cwd = _real(srv.as_text(info.get("cwd") or ""))
         if not sid or not cwd:
             continue
+        if not srv.is_main_workdir(cwd, roots):
+            continue
         by_cwd.setdefault(cwd, []).append(
             (srv.as_text(info.get("updatedAt") or ""), sid, info))
 
     out = []
-    temp_sessions = []
     for directory, has_live in srv.project_entries():
         path = os.path.abspath(os.path.expanduser(str(directory)))
         key = _real(path)
-        sessions = sorted(by_cwd.get(key, []), key=lambda item: item[0], reverse=True)
-        if _is_temp_path(path, roots):
-            for _updated, sid, _info in sessions:
-                title = ""
-                session_path = _resolve_path(srv, sid)
-                if session_path is not None:
-                    title = srv.session_last_user(session_path) or srv.as_text(
-                        srv.session_meta(session_path).get("first") or "")
-                temp_sessions.append({
-                    "id": sid,
-                    "cwd": path,
-                    "project": path,
-                    "shortPath": srv.short_path(path),
-                    "title": title,
-                })
+        if not srv.is_main_workdir(path, roots):
             continue
+        sessions = sorted(by_cwd.get(key, []), key=lambda item: item[0], reverse=True)
         live_sids = [sid for _updated, sid, _info in sessions]
-        live_sid = live_sids[0] if live_sids else srv.live_session_in(path)
-        if live_sid and live_sid not in live_sids:
-            live_sids.insert(0, live_sid)
+        live_sid = live_sids[0] if live_sids else ""
+        if not live_sid:
+            candidate = srv.live_session_in(path)
+            info = live.get(candidate) if candidate else None
+            if isinstance(info, dict) and srv.live_bridge_is_main(info):
+                live_sid = candidate
+                live_sids = [candidate]
         item = {
             "path": path,
             "name": Path(path).name or path,
@@ -792,18 +784,23 @@ def _projects(srv, q=None) -> dict:
         "hasMore": hidden > 0,
         "nextOffset": (offset + len(page)) if hidden > 0 else None,
         "roots": roots,
-        "tempSessions": temp_sessions,
+        # Temporary scratch sessions are intentionally hidden from native/client lists:
+        # only main working directories and main sessions are shown.
+        "tempSessions": [],
     }
 
 
 def _sessions(srv, project: str) -> dict:
     live = srv.live_bridges()
+    roots = srv.project_roots()
     want = _real(project) if project else ""
+    if want and (srv.is_temp_dir(want, roots) or srv.is_worktree_dir(want)):
+        return {"sessions": []}
     out = []
     seen = set()
     live_items = []
     for sid_raw, info in live.items():
-        if isinstance(info, dict):
+        if isinstance(info, dict) and srv.live_bridge_is_main(info):
             live_items.append((sid_raw, info))
     live_items.sort(key=lambda kv: srv.as_text(kv[1].get("updatedAt") or ""), reverse=True)
     for sid_raw, info in live_items:
@@ -812,6 +809,8 @@ def _sessions(srv, project: str) -> dict:
         meta = srv.session_meta(path) if path is not None else {}
         cwd = srv.as_text(info.get("cwd") or meta.get("cwd") or "")
         if want and _real(cwd) != want:
+            continue
+        if path is not None and not srv.session_is_main(path):
             continue
         if path is not None:
             rows, _totals = srv.load_rows(path)
@@ -832,9 +831,13 @@ def _sessions(srv, project: str) -> dict:
         seen.add(sid)
     dead = []
     for path in srv.session_index().values():
+        if not srv.session_is_main(path):
+            continue
         meta = srv.session_meta(path)
         sid = srv.as_text(meta.get("id") or "")
         if not sid or sid in live or sid in seen:
+            continue
+        if not srv.is_main_workdir(srv.as_text(meta.get("cwd") or ""), roots):
             continue
         cwd = srv.as_text(meta.get("cwd") or "")
         if want and _real(cwd) != want:

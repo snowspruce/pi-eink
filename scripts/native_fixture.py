@@ -29,6 +29,10 @@ TOKEN = "a" * 32
 SID = "01a20000-0000-7000-8000-000000000001"
 SID2 = "01a20000-0000-7000-8000-000000000002"
 TEMP_SID = "01a20000-0000-7000-8000-000000000003"
+CHILD_ROOT_SID = "01a20000-0000-7000-8000-0000000000c1"
+CHILD_NESTED_SID = "01a20000-0000-7000-8000-0000000000c2"
+CHILD_DIRECT_SID = "01a20000-0000-7000-8000-0000000000c3"
+CHILD_SESSION_IDS = [CHILD_ROOT_SID, CHILD_NESTED_SID, CHILD_DIRECT_SID]
 TEMP_CWD = "/tmp/pi-native-gate-temp"
 # Pre-seeded paired devices for device-management/caps gate tests (no pair needed).
 DEVICE_OTHER_TOKEN = "b" * 43
@@ -100,6 +104,44 @@ class Fixture:
             "context": {"tokens": 1200, "window": 100000, "percent": 1.2},
         }
 
+
+    def write_child_sessions(self):
+        """Workflow/subagent child sessions that must never appear in main lists."""
+        cwd = str(self.project_dir)
+        rows = [
+            {"type": "session", "version": "3", "id": CHILD_ROOT_SID, "cwd": cwd},
+            {"type": "session_info", "id": "c1", "name": "native:worker:attempt-1"},
+            {"type": "message", "id": "c1-m", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "child root"}]}},
+        ]
+        root_file = self.home / ".pi" / "agent" / "sessions" / ("2026-12-24T00-00-00-000Z_%s.jsonl" % CHILD_ROOT_SID)
+        root_file.parent.mkdir(parents=True, exist_ok=True)
+        root_file.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+        nested = self.session_path.parent / SID / "worker-run" / "run-0" / "session.jsonl"
+        nrows = [
+            {"type": "session", "version": "3", "id": CHILD_NESTED_SID, "cwd": cwd},
+            {"type": "session_info", "id": "c2", "name": "worker"},
+            {"type": "message", "id": "c2-m", "timestamp": 1700000002000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "child nested"}]}},
+        ]
+        nested.parent.mkdir(parents=True, exist_ok=True)
+        nested.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in nrows) + "\n")
+        direct = self.session_path.parent / (CHILD_DIRECT_SID + ".jsonl")
+        drows = [
+            {"type": "session", "version": "3", "id": CHILD_DIRECT_SID, "cwd": cwd},
+            {"type": "session_info", "id": "c3", "name": "reviewer"},
+            {"type": "message", "id": "c3-m", "timestamp": 1700000003000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "child direct"}]}},
+        ]
+        direct.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in drows) + "\n")
+        # Worktree-like directories under the project root must not be listed.
+        for name in ("demo-wt", "demo-worktrees", "demo-worktree-copy"):
+            wdir = self.project_dir.parent / name
+            wdir.mkdir(parents=True, exist_ok=True)
+            if name == "demo-wt":
+                (wdir / ".git").write_text("gitdir: %s\n" % (self.project_dir / ".git" / "worktrees" / name))
+            (wdir / "README.md").write_text("worktree fixture\n")
+
     def write_bridges(self):
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         data = {
@@ -149,6 +191,7 @@ class Fixture:
             target = self.temp_session_path if extra_sid == TEMP_SID else self.session2_path
             target.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in extra_rows) + "\n")
         self.write_bridges()
+        self.write_child_sessions()
         if not first:
             time.sleep(0.02)
             os.utime(self.session_path, None)
@@ -441,6 +484,7 @@ def main():
         "sessionId": SID,
         "sessionId2": SID2,
         "tempSessionId": TEMP_SID,
+        "childSessionIds": CHILD_SESSION_IDS,
         "projectRoot": str(fixture.projects_root),
         "extraRoot": str(workdir / "extra-projects"),
         "projectDir": str(fixture.project_dir),

@@ -146,7 +146,7 @@ def main():
     token = state["token"]
     sid = state["sessionId"]
     sid2 = state.get("sessionId2", "")
-    temp_sid = state.get("tempSessionId", "")
+    child_sids = state.get("childSessionIds", [])
     project = state["projectDir"]
     project_root = state.get("projectRoot", "")
     extra_root = state.get("extraRoot", "")
@@ -314,9 +314,11 @@ def main():
     paths = [p.get("path") for p in projects["projects"]]
     check("temp live dir excluded from projects",
           "/tmp/pi-native-gate-temp" not in paths, paths)
-    check("temp session listed separately", any(
-        t.get("id") == temp_sid and t.get("cwd") == "/tmp/pi-native-gate-temp"
-        for t in projects.get("tempSessions", [])), projects.get("tempSessions"))
+    check("temp sessions hidden from native lists",
+          projects.get("tempSessions") == [], projects.get("tempSessions"))
+    check("worktree dirs excluded from projects",
+          not any(str(p).endswith(("-wt", "-worktrees", "-worktree-copy")) for p in paths),
+          paths)
     # pagination + search
     status, _h, _raw, p1 = request(base, "/api/v1/projects?limit=1", token=device)
     check("projects limit=1 pagination", status == 200 and len(p1.get("projects", [])) == 1
@@ -363,6 +365,11 @@ def main():
     hit = [s for s in rows if s.get("id") == sid]
     check("sessions lists fixture", len(hit) == 1 and hit[0].get("live") is True
           and hit[0].get("title") == "Native E2E Session", rows)
+    listed_ids = {s.get("id") for s in rows}
+    check("sessions list excludes workflow/subagent child sessions",
+          not (listed_ids & set(child_sids)), (listed_ids, child_sids))
+    check("sessions list includes all main sessions only",
+          listed_ids == {sid, sid2} if sid2 else listed_ids == {sid}, listed_ids)
     validate_contract("contract sessions schema", sessions, "SessionsResponse")
 
     # --- snapshot contract

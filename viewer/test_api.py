@@ -550,23 +550,17 @@ class LiveActions(unittest.TestCase):
         status, data, _h = api_request(self.viewer.port, "/api/v1/projects", token=TOKEN)
         self.assertEqual(status, 200)
         payload = json.loads(data)
-        # The test project lives in tempfile.gettempdir(): it is a temp live session,
-        # listed separately instead of polluting the project chooser.
+        # Temp scratch projects/sessions are hidden from native lists (main working
+        # dirs + main sessions only).
         self.assertFalse(any(p["path"] == self.tmp for p in payload["projects"]))
-        entry = next((t for t in payload["tempSessions"] if t["id"] == self.SID), None)
-        self.assertIsNotNone(entry, payload)
-        self.assertEqual(entry["cwd"], self.tmp)
+        self.assertEqual(payload["tempSessions"], [])
         for key in ("total", "hidden", "hasMore", "roots"):
             self.assertIn(key, payload)
         status, data, _h = api_request(
             self.viewer.port, "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
             token=TOKEN)
         self.assertEqual(status, 200)
-        sessions = json.loads(data)["sessions"]
-        self.assertEqual(sessions[0]["id"], self.SID)
-        self.assertTrue(sessions[0]["live"])
-        self.assertEqual(sessions[0]["port"], self.bridge_port)
-        self.assertEqual(sessions[0]["messageCount"], 2)
+        self.assertEqual(json.loads(data)["sessions"], [])
 
     def test_projects_enter_running_directory(self):
         status, data, _h = api_request(

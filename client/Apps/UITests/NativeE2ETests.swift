@@ -115,9 +115,9 @@ final class NativeE2ETests: XCTestCase {
         ]
         app.launch()
 
-        // Home: temporary sessions render in their own section before any project is opened.
-        let tempRow = waitForElement(app, "temp.session.\(Fixture.tempSessionId)", timeout: 20)
-        XCTAssertTrue(tempRow.exists, "temporary session row is missing")
+        // Temporary sessions are hidden: Home lists main working dirs only.
+        XCTAssertFalse(descendant(app, "temp.session.\(Fixture.tempSessionId)").exists,
+                       "temporary sessions must not be listed in Home")
 
         // Settings exposes the project roots editor; dismissing it reloads Home.
         let settingsButton = waitForElement(app, "home.settings", timeout: 10)
@@ -868,8 +868,8 @@ final class NativeE2ETests: XCTestCase {
         app.launch()
         allowLocalNetworkIfNeeded(app)
 
-        let tempRow = waitForElement(app, "temp.session.\(Fixture.tempSessionId)", timeout: 30)
-        XCTAssertTrue(tempRow.exists, "temporary session row missing on device")
+        XCTAssertFalse(descendant(app, "temp.session.\(Fixture.tempSessionId)").exists,
+                       "temporary sessions must not be listed on device")
         let projectRow = waitForElement(app, "project.demo", timeout: 30)
         tap(projectRow, in: app)
         let newSessionButton = waitForElement(app, "project.newSession", timeout: 20)

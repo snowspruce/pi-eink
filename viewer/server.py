@@ -409,7 +409,7 @@ def live_session_in(directory: str) -> str:
     except Exception:
         return ""
     for sid, info in live_bridges().items():
-        if not isinstance(info, dict):
+        if not isinstance(info, dict) or not live_bridge_is_main(info):
             continue
         cwd = str(info.get("cwd") or "")
         try:
@@ -497,7 +497,7 @@ def session_meta(path: Path) -> dict:
     cached = SESSION_META_CACHE.get(key)
     if cached and cached[0] == stamp:
         return cached[1]
-    meta = {"cwd": "", "first": "", "id": ""}
+    meta = {"cwd": "", "first": "", "id": "", "name": ""}
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for i, line in enumerate(fh):
@@ -513,6 +513,10 @@ def session_meta(path: Path) -> dict:
                 if row.get("type") == "session":
                     meta["cwd"] = row.get("cwd") or ""
                     meta["id"] = row.get("id") or ""
+                elif row.get("type") == "session_info":
+                    name = row.get("name")
+                    if isinstance(name, str) and name.strip():
+                        meta["name"] = name.strip()
                 elif row.get("type") == "message" and row.get("message", {}).get("role") == "user":
                     content = row["message"].get("content")
                     text = content if isinstance(content, str) else "".join(
@@ -523,6 +527,110 @@ def session_meta(path: Path) -> dict:
         pass
     SESSION_META_CACHE[key] = (stamp, meta)
     return meta
+
+
+_WORKTREE_NAME = re.compile(r"(?:^|[-_.])(?:worktrees?|wt)(?:$|[-_.])", re.I)
+
+
+def is_temp_dir(path: str, roots=None) -> bool:
+    """True for a temp scratch directory (unless it is explicitly under a project root)."""
+    if not path:
+        return False
+    try:
+        real = os.path.realpath(os.path.abspath(os.path.expanduser(str(path))))
+    except Exception:
+        return False
+    for root in roots or []:
+        try:
+            rr = os.path.realpath(str(root)).rstrip("/")
+        except Exception:
+            continue
+        if rr and (real == rr or real.startswith(rr + "/")):
+            return False
+    prefixes = {"/tmp", "/private/tmp", "/var/folders", "/private/var/folders"}  # noqa: S108
+    try:
+        prefixes.add(os.path.realpath(tempfile.gettempdir()))
+    except Exception:
+        pass
+    for prefix in prefixes:
+        pp = prefix.rstrip("/")
+        if pp and (real == pp or real.startswith(pp + "/")):
+            return True
+    return False
+
+
+def is_worktree_dir(path: str) -> bool:
+    """True for git worktrees / worktree containers (never project-list entries)."""
+    if not path:
+        return False
+    try:
+        real = os.path.realpath(os.path.abspath(os.path.expanduser(str(path))))
+    except Exception:
+        return False
+    try:
+        if (Path(real) / ".git").is_file():
+            return True
+    except Exception:
+        pass
+    for part in Path(real).parts:
+        low = part.lower()
+        if "worktree" in low or _WORKTREE_NAME.search(low):
+            return True
+    return False
+
+
+def is_main_workdir(path: str, roots=None) -> bool:
+    """Main working directory: not a temp scratch dir, not a git worktree."""
+    try:
+        if not path or not os.path.isdir(os.path.abspath(os.path.expanduser(str(path)))):
+            # A live bridge whose directory vanished cannot be a main workdir.
+            return False
+    except Exception:
+        return False
+    return not is_temp_dir(path, roots) and not is_worktree_dir(path)
+
+
+def session_is_main(path) -> bool:
+    """Main conversation session (not a workflow/subagent child transcript).
+
+    Main sessions live directly under a project directory (`--<cwd>--/<file>.jsonl`)
+    and have no `session_info` name. Workflow/subagent children are stored flat in the
+    sessions root, nested under a parent session folder (`<id>/<uuid>/run-N/session.jsonl`),
+    or carry a `session_info` name (`worker`, `reviewer`, `<workflow>:...:attempt-1`).
+    """
+    if path is None:
+        return False
+    try:
+        p = Path(path)
+        parent = p.parent
+        if parent.parent != SESSIONS:
+            return False
+        if not (parent.name.startswith("--") and parent.name.endswith("--")):
+            return False
+    except Exception:
+        return False
+    meta = session_meta(p)
+    if str(meta.get("name") or "").strip():
+        return False
+    return bool(meta.get("id")) and bool(meta.get("cwd"))
+
+
+def live_bridge_is_main(info: dict) -> bool:
+    """Whether a live bridge entry points at a main session (not a child transcript)."""
+    if not isinstance(info, dict):
+        return False
+    raw = str(info.get("sessionFile") or "").strip()
+    if not raw:
+        return True
+    try:
+        path = Path(raw)
+        if not path.exists():
+            # A session created moments ago has a bridge before its jsonl lands; it is
+            # not a child transcript until a file proves it.
+            return True
+        return session_is_main(path)
+    except Exception:
+        return False
 
 
 def session_last_user(path: Path, chunk: int = 128 * 1024, budget: int = 1024 * 1024) -> str:
@@ -722,6 +830,7 @@ def sessions_html(lang: str = "", sid: str = "", cwd: str = "") -> str:
             want = os.path.realpath(cwd)
         except Exception:
             want = cwd
+    roots = project_roots()
     new_suffix = ("?s=" + quote(sid, safe="")) if sid else ""
     if want:
         # The button comes first: "new session" is the one action that is not about
@@ -743,7 +852,11 @@ def sessions_html(lang: str = "", sid: str = "", cwd: str = "") -> str:
                     % (new_suffix, esc(tr("new_session", lang)),
                        esc(tr("new_session_hint", lang))))
     for sid_live, info in sorted(live.items(), key=lambda kv: kv[1].get("updatedAt", ""), reverse=True):
+        if not live_bridge_is_main(info):
+            continue
         cwd = info.get("cwd") or ""
+        if not is_main_workdir(cwd, roots):
+            continue
         if want:
             try:
                 if os.path.realpath(cwd) != want:
@@ -770,10 +883,14 @@ def sessions_html(lang: str = "", sid: str = "", cwd: str = "") -> str:
     files = sorted(session_index().values(), key=lambda f: f.stat().st_mtime, reverse=True)
     shown = 0
     for path in files:
+        if not session_is_main(path):
+            continue   # workflow/subagent child session, or a non-session transcript
         meta = session_meta(path)
         sid = str(meta.get("id") or "")
         if not sid or sid in live:
-            continue   # a file with no session header is not a session (transcripts)
+            continue
+        if not is_main_workdir(str(meta.get("cwd") or ""), roots):
+            continue
         if want:
             try:
                 if os.path.realpath(str(meta.get("cwd") or "")) != want:
@@ -859,15 +976,24 @@ def set_project_roots(roots):
 
 
 def project_entries() -> list:
-    """All [(dir, has_live_pi)] candidates, uncapped, live dirs first."""
+    """All [(dir, has_live_pi)] main working-directory candidates, uncapped, live first.
+
+    Only main working directories: temporary scratch dirs and git worktrees (including
+    `*-wt`, `*-worktrees`, and dirs whose `.git` is a pointer file) are filtered out.
+    """
     live = live_bridges()
-    live_dirs = {str(i.get("cwd") or "") for i in live.values() if i.get("cwd")}
+    roots = project_roots()
+    live_dirs = {
+        str(i.get("cwd") or "")
+        for i in live.values()
+        if i.get("cwd") and live_bridge_is_main(i) and is_main_workdir(str(i.get("cwd") or ""), roots)
+    }
     seen, out = set(), []
     for cwd in sorted(live_dirs):
         seen.add(cwd)
         out.append((cwd, True))
     rest = []
-    for root in project_roots():
+    for root in roots:
         try:
             entries = list(Path(root).expanduser().iterdir())
         except Exception:
@@ -875,6 +1001,8 @@ def project_entries() -> list:
         for entry in entries:
             try:
                 if not entry.is_dir() or entry.name.startswith("."):
+                    continue
+                if is_worktree_dir(str(entry)) or is_temp_dir(str(entry), roots):
                     continue
                 stamp = entry.stat().st_mtime
             except Exception:
@@ -3516,8 +3644,13 @@ def newest_session(session_id: str = "") -> Path | None:
         target = session_path_by_id(session_id)
         if target:
             return target
-    # otherwise follow the most recently active live bridge
-    live = live_bridges()
+    # otherwise follow the most recently active main live bridge
+    roots = project_roots()
+    live = {
+        sid: info for sid, info in live_bridges().items()
+        if isinstance(info, dict) and live_bridge_is_main(info)
+        and is_main_workdir(str(info.get("cwd") or ""), roots)
+    }
     if live:
         newest = max(live.values(), key=lambda i: i.get("updatedAt", ""))
         if newest.get("sessionFile"):

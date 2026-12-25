@@ -33,8 +33,9 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 
 ## 项目 / 会话
 - `GET /projects?limit=40&offset=0&q=` → 
-  `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"sessionId":"...","sessionIds":["..."]}],"total":N,"hidden":N,"hasMore":bool,"nextOffset":int|null,"roots":["/abs/root"],"tempSessions":[{"id":"...","cwd":"/tmp/…","project":"/tmp/…","shortPath":"/tmp/…","title":"..."}]}`
-  - 项目来源：live bridge 的 cwd + `PROJECT_ROOTS` 下直接子目录；临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）的 live 会话归入 `tempSessions`，不进 `projects`；
+  `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"sessionId":"...","sessionIds":["..."]}],"total":N,"hidden":N,"hasMore":bool,"nextOffset":int|null,"roots":["/abs/root"],"tempSessions":[]}`
+  - 项目来源：live bridge 的 cwd + `PROJECT_ROOTS` 下直接子目录；**只返回主工作目录**——临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）与 git worktree（`.git` 为指针文件、或目录名含 `worktree` / `-wt` / `_wt`）都不进 `projects`；`tempSessions` 保留字段但恒为 `[]`（客户端不再显示临时会话）；
+  - `/sessions` 只返回**主会话**：排除 `session_info` 带 name 的 workflow/subagent 子会话、`sessions` 根目录下的散落子会话文件、以及嵌套在会话目录下的 `run-*/session.jsonl` 等子会话；对应的项目路径为临时目录或 worktree 时返回空列表；
   - `limit` 默认 40、最大 200；`offset` 分页；`q` 对 name/path/shortPath 大小写不敏感子串搜索；`hidden = max(0, total - offset - len(projects))`，`hasMore = hidden > 0`；
   - 每个项目的 `sessionIds` 列出该 cwd 下全部 live session（按 updatedAt 倒序），`sessionId` 是第一个（兼容旧字段）。
 - `POST /projects/roots` body `{"roots":["/abs/dir", ...]}` → 200 `{"ok":true,"roots":[...]}`；校验绝对路径/存在且为目录/最多 20 个/至少一个，写入 `~/.pi/eink/project-roots.json`（0600），覆盖 `EINK_PROJECT_ROOTS` 默认值；错误 `{"ok":false,"error":"..."}` 400，只读 caps 403。

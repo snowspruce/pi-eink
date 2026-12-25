@@ -1032,12 +1032,37 @@ class QueueRendering(unittest.TestCase):
 
 
 class SessionPicker(unittest.TestCase):
+    def _main_session_file(self, sid=SID, cwd=None):
+        cwd = cwd or str(pathlib.Path(__file__).resolve().parents[1])
+        path = server.SESSIONS / "--live-picker--" / (sid + ".jsonl")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"type": "session", "id": sid, "cwd": cwd}) + "\n")
+        self.addCleanup(shutil.rmtree, path.parent, True)
+        server.SESSION_META_CACHE.clear()
+        return path, cwd
+
     def test_live_bridges_are_listed_first(self):
-        entry = {"port": 8123, "pid": os.getpid(), "cwd": "/tmp/live", "sessionFile": "/tmp/live.jsonl"}
+        path, cwd = self._main_session_file()
+        entry = {"port": 8123, "pid": os.getpid(), "cwd": cwd, "sessionFile": str(path)}
         with mock.patch.object(server, "live_bridges", lambda: {SID: entry}):
             html = server.sessions_html()
         self.assertIn(SID, html)
         self.assertIn("运行中", html)
+
+    def test_temp_and_worktree_live_bridges_are_hidden(self):
+        temp_entry = {"port": 8123, "pid": os.getpid(), "cwd": "/tmp/live",
+                      "sessionFile": "/tmp/live.jsonl"}
+        wt = server.SESSIONS / "--live-picker--" / (SID + ".jsonl")
+        wt.parent.mkdir(parents=True, exist_ok=True)
+        wt.write_text(json.dumps({"type": "session", "id": SID, "cwd": "/tmp/wt"}) + "\n")
+        self.addCleanup(shutil.rmtree, wt.parent, True)
+        server.SESSION_META_CACHE.clear()
+        entry = {"port": 8123, "pid": os.getpid(), "cwd": "/tmp/wt", "sessionFile": str(wt)}
+        with mock.patch.object(server, "live_bridges",
+                               lambda: {"temp-1": temp_entry, "wt-1": entry}):
+            html = server.sessions_html()
+        self.assertNotIn("temp-1", html)
+        self.assertNotIn("wt-1", html)
 
     def test_empty_state_says_so(self):
         with mock.patch.object(server, "live_bridges", dict), \
@@ -1049,8 +1074,9 @@ class SessionPicker(unittest.TestCase):
         """"+ new session" is one entry at the top, not a button on every row: the second
         step is picking the project, and two sessions in the same directory would offer
         the same choice twice."""
-        entry = {"port": 8123, "pid": os.getpid(), "cwd": "/tmp/live",
-                 "sessionFile": "/tmp/live.jsonl", "updatedAt": "2026-01-01T00:00:00Z"}
+        path, cwd = self._main_session_file()
+        entry = {"port": 8123, "pid": os.getpid(), "cwd": cwd,
+                 "sessionFile": str(path), "updatedAt": "2026-01-01T00:00:00Z"}
         with mock.patch.object(server, "live_bridges", lambda: {SID: entry}):
             html = server.sessions_html()
         self.assertEqual(html.count('href="/new'), 1)
@@ -1064,8 +1090,12 @@ class SessionPicker(unittest.TestCase):
         (root / "beta").mkdir()
         (root / ".hidden").mkdir()
         self.addCleanup(shutil.rmtree, root, True)
-        live = {"running-here": {"port": 1, "pid": os.getpid(), "cwd": "/tmp/live-project",
-                                 "updatedAt": "2026-01-01T00:00:00Z"}}
+        live_dir = root / "live-project"
+        live_dir.mkdir()
+        live = {"running-here": {"port": 1, "pid": os.getpid(), "cwd": str(live_dir),
+                                 "updatedAt": "2026-01-01T00:00:00Z"},
+                "temp-here": {"port": 2, "pid": os.getpid(), "cwd": "/tmp/live-project",
+                              "updatedAt": "2026-01-01T00:00:00Z"}}
         with mock.patch.object(server, "PROJECT_ROOTS", [str(root)]), \
              mock.patch.object(server, "live_bridges", lambda: live), \
              mock.patch.object(server, "bridge_port_for", lambda _sid: 1), \
@@ -1073,8 +1103,9 @@ class SessionPicker(unittest.TestCase):
              mock.patch.object(server, "rendered_session_id", lambda: "running-here"):
             html = server.new_session_html("running-here")
         self.assertIn('/act/new?s=running-here', html)
-        for name in ("alpha", "beta", "/tmp/live-project"):
-            self.assertIn('name="dir" value="%s"' % (str(root / name) if name in ("alpha", "beta") else name), html)
+        for name in ("alpha", "beta", "live-project"):
+            self.assertIn('name="dir" value="%s"' % (str(root / name) if name in ("alpha", "beta") else str(live_dir)), html)
+        self.assertNotIn("/tmp/live-project", html)
         self.assertNotIn(".hidden", html)
         self.assertIn("pi 在这里跑着", html)     # the live one is marked
 
@@ -1149,8 +1180,9 @@ class SessionPicker(unittest.TestCase):
         # sessions that were written into an existing file, and this id appears in no
         # file name at all
         unique = "99990000-1111-2222-3333-444488889999"
+        main_cwd = str(pathlib.Path(__file__).resolve().parents[1])
         write_session("--picker--", "2026-01-01T00-00-00-000Z_ffffffff-0000-1111-2222-333333333333.jsonl", [
-            {"type": "session", "id": unique, "cwd": "/tmp/picker"},
+            {"type": "session", "id": unique, "cwd": main_cwd},
         ])
         self.addCleanup(clean, "--picker--")
         with mock.patch.object(server, "live_bridges", dict):

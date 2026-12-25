@@ -3,7 +3,7 @@ import SwiftUI
 import AppKit
 import PiKit
 
-/// macOS master-detail home: `NavigationSplitView` sidebar (projects + temp sessions,
+/// macOS master-detail home: `NavigationSplitView` sidebar (main projects only,
 /// search, ⌘1–⌘9 order) + detail (project sessions or the focused session transcript).
 /// Sidebar selection is persisted through `@SceneStorage` so window restoration reopens
 /// on the same project/session.
@@ -160,17 +160,17 @@ struct MacHomeView: View {
 
     @ViewBuilder
     private var sidebarList: some View {
-        if vm.isLoading && vm.projects.isEmpty && vm.tempSessions.isEmpty && vm.query.isEmpty {
+        if vm.isLoading && vm.projects.isEmpty && vm.query.isEmpty {
             LoadingStateView(text: settings.t("home.loading"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = vm.error, vm.projects.isEmpty, vm.tempSessions.isEmpty {
+        } else if let error = vm.error, vm.projects.isEmpty {
             ErrorStateView(
                 message: APIErrorMessage.describe(error, settings: settings),
                 retryTitle: settings.t("common.retry")
             ) {
                 Task { await vm.load() }
             }
-        } else if vm.projects.isEmpty && vm.tempSessions.isEmpty && !vm.query.isEmpty {
+        } else if vm.projects.isEmpty && !vm.query.isEmpty {
             EmptyStateView(
                 icon: "magnifyingglass",
                 title: settings.t("home.search.empty"),
@@ -178,7 +178,7 @@ struct MacHomeView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityIdentifier("home.search.empty")
-        } else if vm.projects.isEmpty && vm.tempSessions.isEmpty {
+        } else if vm.projects.isEmpty {
             EmptyStateView(
                 icon: "folder",
                 title: settings.t("home.empty.title"),
@@ -220,26 +220,6 @@ struct MacHomeView: View {
                     Text(settings.t("home.section.projects"))
                 }
 
-                if !vm.tempSessions.isEmpty {
-                    Section {
-                        ForEach(vm.tempSessions) { item in
-                            TempSessionRow(item: item, settings: settings)
-                                .tag(MacSelection.session(id: item.id, title: item.title))
-                                .accessibilityIdentifier("temp.session.\(item.id)")
-                                .draggable(sessionLink(item.id)?.absoluteString ?? item.id)
-                                .contextMenu {
-                                    Button(settings.mt("mac.window.openInNewWindow")) {
-                                        openWindow(id: MacWindowID.session, value: item.id)
-                                    }
-                                    Button(settings.mt("mac.window.copyLink")) {
-                                        copySessionLink(item.id)
-                                    }
-                                }
-                        }
-                    } header: {
-                        Text(String(format: settings.t("home.tempSessions"), vm.tempSessions.count))
-                    }
-                }
             }
             .listStyle(.sidebar)
             .accessibilityIdentifier("mac.sidebar.list")

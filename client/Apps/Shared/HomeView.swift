@@ -109,11 +109,11 @@ struct HomeView: View {
 
     @ViewBuilder
     private var content: some View {
-        if vm.isLoading && vm.projects.isEmpty && vm.tempSessions.isEmpty {
+        if vm.isLoading && vm.projects.isEmpty {
             LoadingStateView(text: settings.t("home.loading"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.piBackground.ignoresSafeArea())
-        } else if let error = vm.error, vm.projects.isEmpty && vm.tempSessions.isEmpty {
+        } else if let error = vm.error, vm.projects.isEmpty {
             ErrorStateView(
                 message: APIErrorMessage.describe(error, settings: settings),
                 retryTitle: settings.t("common.retry")
@@ -122,15 +122,16 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
-        } else if vm.projects.isEmpty && vm.tempSessions.isEmpty && !vm.query.isEmpty {
+        } else if vm.projects.isEmpty && !vm.query.isEmpty {
             EmptyStateView(
                 icon: "magnifyingglass",
                 title: settings.t("home.search.empty"),
                 message: ""
             )
+            .accessibilityIdentifier("home.search.empty")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
-        } else if vm.projects.isEmpty && vm.tempSessions.isEmpty {
+        } else if vm.projects.isEmpty {
             EmptyStateView(
                 icon: "folder",
                 title: settings.t("home.empty.title"),
@@ -175,9 +176,6 @@ struct HomeView: View {
                             .accessibilityIdentifier("home.search.empty")
                     }
                 }
-                if !vm.tempSessions.isEmpty {
-                    tempSessionsSection
-                }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -210,47 +208,6 @@ struct HomeView: View {
             .disabled(vm.isLoadingMore)
             .accessibilityIdentifier("home.loadMore")
         }
-    }
-
-    private var tempSessionsSection: some View {
-        Section {
-            ForEach(vm.tempSessions) { item in
-                NavigationLink(value: HomeRoute.session(id: item.id, title: item.title)) {
-                    TempSessionRow(item: item, settings: settings)
-                }
-                .accessibilityIdentifier("temp.session.\(item.id)")
-            }
-        } header: {
-            Text(String(format: settings.t("home.tempSessions"), vm.tempSessions.count))
-        }
-    }
-}
-
-struct TempSessionRow: View {
-    let item: TempSession
-    let settings: AppSettings
-    @Environment(\.appScale) private var scale
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Image(systemName: "clock")
-                    .foregroundStyle(.orange)
-                Text(item.title.isEmpty ? settings.t("project.untitled") : item.title)
-                    .font(piFont(15, weight: .semibold, scale: scale))
-                    .lineLimit(1)
-            }
-            Text(item.shortPath.isEmpty ? item.cwd : item.shortPath)
-                .font(.caption)
-                .foregroundStyle(Color.piTextSecondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(item.title.isEmpty ? item.shortPath : item.title)
-        .accessibilityValue(item.cwd)
     }
 }
 

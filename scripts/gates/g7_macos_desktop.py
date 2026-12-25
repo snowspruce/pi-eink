@@ -245,18 +245,18 @@ def validate_probe(probe, failures):
         check(required["shortcut"] in actual,
               "menu shortcut %s present (%s)" % (required["shortcut"], required["actionId"]), failures)
 
-    # Session jump items: enabled count == sidebar rows (3 projects + 1 temp session),
-    # out-of-range items disabled.
+    # Session jump items: enabled count == sidebar rows (3 main projects; temporary
+    # sessions are hidden), out-of-range items disabled.
     jump_items = [
         item for _, item in flatten_menu(menus)
         if item.get("shortcut", "") in {"⌘%d" % i for i in range(1, 10)}
     ]
     enabled_jumps = [item for item in jump_items if item.get("enabled")]
     check(len(jump_items) == 9, "⌘1–⌘9 session jump items exported", failures)
-    check(len(enabled_jumps) == 4,
-          "⌘1–⌘4 enabled for fixture sidebar rows (3 projects + 1 temp session), got %d" % len(enabled_jumps), failures)
+    check(len(enabled_jumps) == 3,
+          "⌘1–⌘3 enabled for fixture sidebar rows (3 main projects), got %d" % len(enabled_jumps), failures)
     disabled_jumps = [item for item in jump_items if not item.get("enabled")]
-    check(len(disabled_jumps) == 5, "⌘5–⌘9 disabled (no rows)", failures)
+    check(len(disabled_jumps) == 6, "⌘4–⌘9 disabled (no rows)", failures)
 
     # New session (⌘N) and focus search (⌘K) enabled proves window commands reached the
     # key window through the focused scene value.

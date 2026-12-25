@@ -263,7 +263,8 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertEqual(page.hidden, max(0, page.total - page.projects.count))
         XCTAssertEqual(page.hasMore, page.hidden > 0)
         XCTAssertFalse(page.roots.isEmpty)
-        XCTAssertNotNil(page.tempSessions.first { $0.id == env.tempSessionId })
+        // Temporary sessions are hidden from the native API and clients.
+        XCTAssertTrue(page.tempSessions.isEmpty)
 
         let demo = try XCTUnwrap(page.projects.first { $0.name == "demo" })
         XCTAssertTrue(demo.live)
