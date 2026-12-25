@@ -14,7 +14,7 @@ Global `~/.pi/agent/AGENTS.md` still applies. This file adds native-client UI ru
 - Style rules currently enforced by convention + G8 (`scripts/gates/g8_design_system.py`, if present): no decorative strokes except Markdown tables/blockquote/rules/required hairlines; dark background must be `Color.piBackground` (`#1C1C1E`, never pure black); bottom area stays lightweight (compact actions/status + unified pill composer; Stop and Send share one button).
 - Keep 44pt touch targets, Dynamic Type (`piFont`/`PiFontMetrics`), Reduce Motion, and zh/en localization (`Localization.swift`).
 - Verify UI changes with:
-  - `scripts/ui_snapshot.sh` → inspect `/tmp/pi-ui-shots/<stamp>/{light,dark,dark_busy}.png` with the `read` tool;
+  - `scripts/ui_snapshot.sh` → inspect `/tmp/pi-ui-shots/<stamp>/{light,dark,dark_busy,markdown_light,markdown_dark}.png` with the `read` tool;
   - `scripts/native_gate.sh` and `scripts/native_device_gate.sh`; update tests when identifiers/behavior change.
 - Markdown rendering style is documented in `docs/MARKDOWN_STYLE.md`; do not fork a second renderer.
 - Installed SwiftUI/Apple reference skills (`~/.agents/skills/swiftui-pro`, `ios-dev`, `swiftui`, `hig`, `xcuitest`, …) target iOS 26/27 + Swift 6; this app targets iOS 17+/macOS 14+/Swift 5 mode — check deployment targets and use `#available` before adopting newer APIs; do not overwrite the project's web-parity palette/design with skill defaults.
