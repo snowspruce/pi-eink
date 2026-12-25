@@ -462,7 +462,8 @@ def main():
             "queue": [{"i": 1, "text": "queued item", "at": 1700000000000}],
             "bg": [{"id": "bg-1", "name": "sleep 30", "status": "running",
                     "startTime": 1700000000000, "isAgent": False}],
-            "approval": {"command": "rm -rf /tmp/e2e", "reason": "gate test"},
+            "approval": {"command": "rm -rf /tmp/e2e", "reason": "gate test",
+                         "timeoutMs": 3600000},
         })
     fixture.start()
     stop = False
