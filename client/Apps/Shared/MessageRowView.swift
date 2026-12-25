@@ -94,7 +94,7 @@ struct UserMessageView: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             DSChatRoleHeader(
                 role: .user,
                 name: settings.t("role.user"),
@@ -117,7 +117,7 @@ struct AssistantMessageView: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             DSChatRoleHeader(
                 role: .agent,
                 name: settings.t("role.assistant"),

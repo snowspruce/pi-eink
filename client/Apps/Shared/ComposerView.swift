@@ -220,30 +220,23 @@ struct ComposerView: View {
     }
 
     private var editor: some View {
-        ZStack(alignment: .topLeading) {
-            if text.isEmpty {
-                Text(settings.t("composer.placeholder"))
-                    .font(piFont(15, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 9)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            TextEditor(text: $text)
-                .font(piFont(15, scale: scale))
-                .scrollContentBackground(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .focused($editorFocused)
-                .padding(.horizontal, 2)
-                .padding(.vertical, 3)
-                .frame(height: editorHeight)
-                .disabled(app.isReadOnly)
-                .accessibilityLabel(settings.t("composer.placeholder"))
-                .accessibilityHint(settings.t("a11y.composer.editor.hint"))
-                .accessibilityIdentifier("composer.editor")
-        }
-        .frame(maxWidth: .infinity)
+        TextField(settings.t("composer.placeholder"), text: $text, axis: .vertical)
+            .font(piFont(15, scale: scale))
+            .textFieldStyle(.plain)
+            .lineLimit(editorLineLimit)
+            .focused($editorFocused)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 10)
+            .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
+            .disabled(app.isReadOnly)
+            .accessibilityLabel(settings.t("composer.placeholder"))
+            .accessibilityHint(settings.t("a11y.composer.editor.hint"))
+            .accessibilityIdentifier("composer.editor")
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var editorLineLimit: ClosedRange<Int> {
+        vSize == .compact ? 1...3 : 1...6
     }
 
     /// One button plays both roles (ChatGPT/Telegram pattern): while the agent is busy
@@ -380,13 +373,6 @@ struct ComposerView: View {
 
     private var canRecallHistory: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !vm.sending
-    }
-
-    private var editorHeight: CGFloat {
-        let lines = text.components(separatedBy: "\n").count
-        let wrapped = max(lines, Int(ceil(Double(text.count) / 40.0)))
-        let raw = CGFloat(wrapped) * 20 * scale + 18
-        return min(PiLayout.editorMaxHeight(verticalSizeClass: vSize), max(44, raw))
     }
 
     // MARK: - Actions

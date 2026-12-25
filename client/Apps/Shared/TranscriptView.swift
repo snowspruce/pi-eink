@@ -76,7 +76,7 @@ struct TranscriptScrollView: View {
             )
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 22) {
                         if vm.hasMoreHistory && !vm.messages.isEmpty {
                             loadOlderRow(proxy: proxy)
                         }
@@ -475,7 +475,7 @@ struct WorkingAgentRow: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             DSChatRoleHeader(
                 role: .agent,
                 name: settings.t("role.assistant"),

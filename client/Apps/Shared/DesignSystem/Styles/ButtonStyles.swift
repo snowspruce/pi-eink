@@ -10,6 +10,7 @@ struct DSTextActionButtonStyle: ButtonStyle {
         configuration.label
             .font(piFont(13, weight: .regular, scale: scale))
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .foregroundStyle(configuration.isPressed ? Color.piAccent : Color.piTextSecondary)
             .padding(.horizontal, DSSpacing.sm)
             .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum)

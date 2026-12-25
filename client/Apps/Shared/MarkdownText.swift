@@ -283,9 +283,9 @@ struct MarkdownTextView: View {
     /// from the effective body point size so Dynamic Type scales the whole rhythm.
     private struct Metrics {
         let body: CGFloat
-        var lineSpacing: CGFloat { body * 0.25 }
-        var blockGap: CGFloat { body * 0.67 }
-        var listGap: CGFloat { body * 0.35 }
+        var lineSpacing: CGFloat { body * 0.35 }
+        var blockGap: CGFloat { body * 0.8 }
+        var listGap: CGFloat { body * 0.4 }
         var cellPaddingH: CGFloat { body * 0.67 }
         var cellPaddingV: CGFloat { body * 0.53 }
         var headingTop: CGFloat { body * 0.13 }
@@ -397,43 +397,45 @@ struct MarkdownTextView: View {
                 Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                     GridRow {
                         ForEach(Array(headers.enumerated()), id: \.offset) { cell in
-                            tableCell(cell.element, header: true)
+                            tableCell(cell.element, header: true, showBottomLine: true)
                         }
                     }
                     ForEach(Array(rows.enumerated()), id: \.offset) { row in
                         GridRow {
                             ForEach(0..<headers.count, id: \.self) { col in
-                                tableCell(col < row.element.count ? row.element[col] : "", header: false)
+                                tableCell(
+                                    col < row.element.count ? row.element[col] : "",
+                                    header: false,
+                                    showBottomLine: row.offset < rows.count - 1
+                                )
                             }
                         }
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Color.piSeparator.opacity(0.65), lineWidth: 1)
-                )
             }
         }
     }
 
-    private func tableCell(_ text: String, header: Bool) -> some View {
+    private func tableCell(_ text: String, header: Bool, showBottomLine: Bool) -> some View {
         Text(Self.attributed(text, scale: scale))
             .font(.system(
                 size: PiFontMetrics.fontSize(base: 13.5, scale: scale),
                 weight: header ? .semibold : .regular
             ))
-            .foregroundStyle(Color.piTextPrimary)
+            .foregroundStyle(header ? Color.piTextPrimary : Color.piTextPrimary.opacity(0.88))
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, metrics.cellPaddingH)
             .padding(.vertical, metrics.cellPaddingV)
             .frame(minWidth: metrics.body * 3.2, maxWidth: metrics.body * 12, alignment: .leading)
-            .background(header ? Color.piElevated : Color.piSurface.opacity(0.55))
-            .overlay(
-                Rectangle()
-                    .stroke(Color.piSeparator.opacity(0.55), lineWidth: 0.5)
-            )
+            .background(header ? Color.piElevated.opacity(0.7) : Color.clear)
+            .overlay(alignment: .bottom) {
+                if showBottomLine {
+                    Rectangle()
+                        .fill(Color.piSeparator.opacity(header ? 0.7 : 0.45))
+                        .frame(height: 0.5)
+                }
+            }
     }
 
     static func attributed(_ markdown: String, scale: CGFloat = 1) -> AttributedString {

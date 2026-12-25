@@ -109,7 +109,7 @@ def main():
     field_user = (SHARED / "PairView.swift").read_text(encoding="utf-8")
     check("dsField used by PairView.swift", "dsField" in field_user)
 
-    allowed_strokes = {"MarkdownText.swift", "MacHomeView.swift"}
+    allowed_strokes = {"MacHomeView.swift"}
     stroke_bad = []
     for path in files:
         r = rel(path)
@@ -119,7 +119,7 @@ def main():
             continue
         if re.search(r"\.stroke\(", path.read_text(encoding="utf-8")):
             stroke_bad.append(r)
-    check("no ad-hoc border strokes outside allowed files", not stroke_bad, str(stroke_bad))
+    check("no ad-hoc border strokes outside macOS drop highlight", not stroke_bad, str(stroke_bad))
 
     if FAILURES:
         print("G8 FAILED: %d checks failed" % len(FAILURES))

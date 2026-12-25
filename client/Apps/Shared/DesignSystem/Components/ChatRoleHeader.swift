@@ -23,9 +23,9 @@ struct DSChatRoleHeader: View {
             ZStack {
                 Circle()
                     .fill(avatarBackground)
-                    .frame(width: 22 * scale, height: 22 * scale)
+                    .frame(width: 20 * scale, height: 20 * scale)
                 Image(systemName: role == .user ? "person.fill" : "sparkle")
-                    .font(.system(size: 10 * scale, weight: .semibold))
+                    .font(.system(size: 9 * scale, weight: .semibold))
                     .foregroundStyle(avatarForeground)
             }
             .accessibilityHidden(true)
@@ -38,7 +38,7 @@ struct DSChatRoleHeader: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(minHeight: 22 * scale, alignment: .leading)
+        .frame(minHeight: 20 * scale, alignment: .leading)
     }
 
     private var avatarBackground: Color {

@@ -47,8 +47,9 @@ Rules:
 
 | Role | Base size | Notes |
 |---|---|---|
-| Body | 15 | `piFont(15, scale:)`; Markdown body 15 with line-spacing `0.25×body` |
+| Body | 15 | `piFont(15, scale:)`; Markdown body 15 with line-spacing `0.35×body`, block gap `0.8×body` |
 | Heading 1/2/3 (Markdown) | 22 / 18 / 16 | Bold, tighter line spacing |
+| Role header | 12 semibold | 20pt circular avatar + name (`DSChatRoleHeader`), content follows on next line |
 | Labels / buttons | 11–13 | `piFont(...)`; secondary color |
 | Code (block / inline) | 13 / 13.5 | Monospaced, max 20pt |
 | Status micro | 10.5 | Secondary color |
@@ -61,7 +62,7 @@ Rules:
 ### Spacing, radii, hit targets — `Spacing.swift`
 
 - `DSSpacing`: `xxs 2`, `xs 4`, `sm 6`, `md 8`, `lg 12`, `xl 18`, `xxl 24`.
-- Message rhythm: transcript row gap `18` (Web `.msg` 18px).
+- Message rhythm: transcript row gap `22` (airy editorial spacing; role header/content gap 4).
 - `DSRadius`: `sm 8`, `field 10`, `code 10`, `cardCompact 12`, `card 14`, `sheet 16`, `pill 24`.
 - `DSHitTarget.minimum = 44` for every tappable control.
 - Reading column: `PiLayout.regularMaxContentWidth 820`, `compactLandscapeMaxContentWidth 640`; editor max height `120` regular / `72` compact.
@@ -69,9 +70,9 @@ Rules:
 
 ## Surfaces, borders, materials, motion
 
-- **Surfaces**: `piBackground` (screen) → `piSurface` (cards/inputs) → `piElevated` (nested/notes) → `piCodeBackground` (code). No gradients; no decorative shadows (only floating jump-to-bottom control).
-- **Borders**: forbidden for cards, inputs, buttons, bubbles, code blocks and images. Allowed only for: Markdown tables (outer + cell grid), blockquote leading bar, Markdown thematic rule, required layout dividers (bottom panel top hairline, queue footer divider, system menu separators). Use `.dsSurface` / `.dsField` / `DSCard` instead of ad-hoc strokes.
-- **Bottom bar**: quiet secondary text actions (no tinted pills/backgrounds, no top divider) + single-line status; `ViewThatFits` stacks status under actions on narrow widths / larger Dynamic Type. Composer pill is the only visual focus.
+- **Surfaces**: `piBackground` (screen) → `piSurface` (cards/inputs) → `piElevated` (nested/notes) → `piCodeBackground` (code). Session uses inline navigation title on iOS for more conversation space. No gradients; no decorative shadows (only floating jump-to-bottom control).
+- **Borders**: forbidden for cards, inputs, buttons, code blocks, images and Markdown tables. Tables use **horizontal row separators only** (no vertical lines, no outer border). Remaining allowed lines: blockquote leading bar, Markdown thematic rule, required layout dividers (queue footer divider, system menu separators), and the transient macOS drop-target highlight. Use `.dsSurface` / `.dsField` / `DSCard` instead of ad-hoc strokes.
+- **Bottom bar**: always one compact row — quiet neutral text actions (no tinted pills/backgrounds, no top divider) + single-line status (truncates/min-scales instead of wrapping to a second row). Composer pill is the only visual focus; input uses `TextField(axis: .vertical)` with native placeholder alignment.
 - **Motion**: default `piWithAnimation(reduceMotion)` 0.15s easeInOut; Reduce Motion must freeze/replace motion (dot matrix static frame). Running marks: agent `.spin` 4×3 LED matrix 1.6s scan + 3.2s glow; workflow/subagent/bg marks 3×3 1.2s; elapsed timers bucket to 5s. No new animations without Reduce Motion path.
 
 ## Components & Styles (frozen, single implementation)

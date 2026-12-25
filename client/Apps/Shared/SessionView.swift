@@ -49,6 +49,9 @@ struct SessionView: View {
             .environmentObject(vm.imageLoader)
             .background(Color.piBackground.ignoresSafeArea())
             .navigationTitle(titleText)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar { toolbarContent }
             .safeAreaInset(edge: .top, spacing: 0) { topBanner }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
@@ -372,17 +375,10 @@ struct SessionBottomBar: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: DSSpacing.md) {
-                actionGroup
-                Spacer(minLength: 0)
-                statusSummary
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                actionGroup
-                statusSummary
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        HStack(spacing: DSSpacing.md) {
+            actionGroup
+            Spacer(minLength: 0)
+            statusSummary
         }
         .padding(.horizontal, DSSpacing.lg)
         .frame(minHeight: DSHitTarget.minimum)
@@ -398,6 +394,7 @@ struct SessionBottomBar: View {
             textAction("status", title: settings.t("action.status"))
         }
         .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(1)
     }
 
     private func textAction(_ action: String, title: String) -> some View {
@@ -431,6 +428,8 @@ struct SessionBottomBar: View {
         .font(piFont(11, scale: scale))
         .lineLimit(1)
         .truncationMode(.tail)
+        .minimumScaleFactor(0.85)
+        .layoutPriority(0)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("runtime.status")
