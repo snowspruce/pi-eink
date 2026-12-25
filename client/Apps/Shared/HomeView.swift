@@ -13,6 +13,10 @@ struct HomeView: View {
     @State private var path: [HomeRoute] = []
     @State private var showSettings = false
     @State private var searchText: String
+    @State private var showSearch: Bool
+    @FocusState private var searchFocused: Bool
+    @Environment(\.appScale) private var scale
+    @Environment(\.piReduceMotion) private var reduceMotion
 
     init(api: APIClient) {
         _vm = StateObject(wrappedValue: HomeViewModel(api: api))
@@ -22,6 +26,7 @@ struct HomeView: View {
         let initialQuery = ""
         #endif
         _searchText = State(initialValue: initialQuery)
+        _showSearch = State(initialValue: !initialQuery.isEmpty)
     }
 
     var body: some View {
@@ -30,28 +35,9 @@ struct HomeView: View {
         #else
         NavigationStack(path: $path) {
             content
-                .navigationTitle(settings.t("home.title"))
-                .searchable(text: $searchText, prompt: Text(settings.t("home.search.prompt")))
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        HStack(spacing: 14) {
-                            Button {
-                                Task { await vm.load() }
-                            } label: {
-                                DSIconView(icon: .refresh)
-                            }
-                            .accessibilityLabel(settings.t("home.refresh"))
-
-                            Button {
-                                showSettings = true
-                            } label: {
-                                DSIconView(icon: .settings)
-                            }
-                            .accessibilityLabel(settings.t("home.settings"))
-                            .accessibilityIdentifier("home.settings")
-                        }
-                    }
-                }
+                .safeAreaInset(edge: .top, spacing: 0) { homeHeader }
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarBackButtonHidden(true)
                 .navigationDestination(for: HomeRoute.self) { route in
                     switch route {
                     case .project(let project):
@@ -96,7 +82,97 @@ struct HomeView: View {
                     await vm.load(query: trimmed)
                 }
         }
+        .background(Color.piBackground.ignoresSafeArea())
         #endif
+    }
+
+    private var homeHeader: some View {
+        VStack(spacing: DSSpacing.xs) {
+            HStack(spacing: DSSpacing.xs) {
+                Text(settings.t("home.title"))
+                    .font(piFont(22, weight: .bold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: DSSpacing.sm)
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                        showSearch.toggle()
+                        if showSearch {
+                            searchFocused = true
+                        } else {
+                            searchText = ""
+                        }
+                    }
+                } label: {
+                    DSIconView(icon: .search, size: .control)
+                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(showSearch ? Color.piAccent : Color.piTextPrimary)
+                .accessibilityLabel(settings.t("home.search.prompt"))
+                .accessibilityIdentifier("home.searchButton")
+
+                Button {
+                    Task { await vm.load() }
+                } label: {
+                    DSIconView(icon: .refresh, size: .control)
+                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.piTextPrimary)
+                .accessibilityLabel(settings.t("home.refresh"))
+
+                Button {
+                    showSettings = true
+                } label: {
+                    DSIconView(icon: .settings, size: .control)
+                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.piTextPrimary)
+                .accessibilityLabel(settings.t("home.settings"))
+                .accessibilityIdentifier("home.settings")
+            }
+            .padding(.horizontal, DSSpacing.sm)
+            .frame(minHeight: DSHitTarget.minimum)
+
+            if showSearch {
+                HStack(spacing: DSSpacing.md) {
+                    DSIconView(icon: .search, size: .small)
+                        .foregroundStyle(Color.piTextSecondary)
+                    TextField(settings.t("home.search.prompt"), text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(piFont(15, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .autocorrectionDisabled()
+                        .focused($searchFocused)
+                        .submitLabel(.search)
+                        .accessibilityIdentifier("home.search")
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            DSIconView(icon: .closeCircleFill, size: .regular)
+                                .foregroundStyle(Color.piTextSecondary)
+                                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(settings.t("common.clear"))
+                    }
+                }
+                .padding(.horizontal, DSSpacing.lg)
+                .frame(minHeight: DSHitTarget.minimum)
+                .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+                .padding(.horizontal, DSSpacing.gutter)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.top, DSSpacing.xs)
+        .padding(.bottom, showSearch ? DSSpacing.sm : DSSpacing.xs)
+        .background(Color.piBackground)
     }
 
     /// Deep links set `pendingSessionId` on AppModel. When Home becomes visible (after
@@ -146,48 +222,41 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
         } else {
-            List {
-                if let error = vm.error {
-                    Section {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            DSIconView(icon: .warning, size: .regular)
-                                .foregroundStyle(Color.piWarning)
-                            Text(APIErrorMessage.describe(error, settings: settings))
-                                .font(.footnote)
-                                .foregroundStyle(Color.piTextSecondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DSSpacing.md) {
+                    if let error = vm.error {
+                        DSBanner(
+                            icon: .warning,
+                            text: APIErrorMessage.describe(error, settings: settings),
+                            color: .piWarning
+                        )
+                    }
+                    ForEach(vm.projects, id: \.path) { project in
+                        NavigationLink(value: HomeRoute.project(project)) {
+                            ProjectRow(
+                                project: project,
+                                liveText: settings.t("home.live")
+                            )
+                            .padding(.horizontal, DSSpacing.lg)
+                            .padding(.vertical, DSSpacing.cardInset)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
+                    }
+                    if vm.hidden > 0 {
+                        moreProjectsRow
                     }
                 }
-                if !vm.projects.isEmpty {
-                    Section {
-                        ForEach(vm.projects, id: \.path) { project in
-                            NavigationLink(value: HomeRoute.project(project)) {
-                                ProjectRow(
-                                    project: project,
-                                    liveText: settings.t("home.live")
-                                )
-                            }
-                            .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
-                        }
-                        if vm.hidden > 0 {
-                            moreProjectsRow
-                        }
-                    }
-                } else if !vm.query.isEmpty {
-                    Section {
-                        Text(settings.t("home.search.empty"))
-                            .font(.subheadline)
-                            .foregroundStyle(Color.piTextSecondary)
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("home.search.empty")
-                    }
-                }
+                .padding(.horizontal, DSSpacing.gutter)
+                .padding(.top, DSSpacing.xs)
+                .padding(.bottom, DSSpacing.xxl)
+                .frame(maxWidth: PiLayout.regularMaxContentWidth)
+                .frame(maxWidth: .infinity)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
             .refreshable { await vm.load() }
-            .frame(maxWidth: PiLayout.regularMaxContentWidth)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
         }
     }
@@ -243,6 +312,8 @@ struct ProjectRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
+            DSIconView(icon: .chevronRight, size: .tiny)
+                .foregroundStyle(Color.piTextSecondary)
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
@@ -258,6 +329,8 @@ struct ProjectSessionsView: View {
     let onOpenSession: (String, String) -> Void
 
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appScale) private var scale
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = false
     @State private var error: Error?
@@ -288,81 +361,124 @@ struct ProjectSessionsView: View {
                 }
             } else if sessions.isEmpty {
                 ScrollView {
-                    VStack(spacing: 12) {
+                    VStack(spacing: DSSpacing.xl) {
                         EmptyStateView(
                             icon: .bubbleLeftRight,
                             title: settings.t("project.empty.title"),
                             message: settings.t("project.empty.message")
                         )
                         newSessionButton
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, DSSpacing.gutter)
                         createErrorRow
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, DSSpacing.gutter)
                     }
                     .frame(maxWidth: .infinity)
+                    .padding(.top, DSSpacing.xxl)
                 }
             } else {
-                List {
-                    Section {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: DSSpacing.md) {
                         newSessionButton
                         createErrorRow
-                    }
-                    if project.live, let liveId = project.sessionId, !liveId.isEmpty {
-                        Section {
+                        if project.live, let liveId = project.sessionId, !liveId.isEmpty {
                             NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
-                                HStack(spacing: 8) {
+                                HStack(spacing: DSSpacing.md) {
                                     DSIconView(icon: .live, size: .regular)
-                                        .foregroundStyle(Color.piSuccess)
+                                        .foregroundStyle(Color.piAccent)
                                     Text(settings.t("project.liveNow"))
-                                        .font(.subheadline.weight(.medium))
+                                        .font(piFont(15, weight: .medium, scale: scale))
+                                        .foregroundStyle(Color.piTextPrimary)
                                     Spacer(minLength: 0)
+                                    DSIconView(icon: .chevronRight, size: .tiny)
+                                        .foregroundStyle(Color.piTextSecondary)
                                 }
-                                .frame(minHeight: 44)
+                                .padding(.horizontal, DSSpacing.lg)
+                                .padding(.vertical, DSSpacing.cardInset)
+                                .frame(minHeight: DSHitTarget.minimum)
+                                .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
                                 .accessibilityElement(children: .combine)
                             }
+                            .buttonStyle(.plain)
                         }
-                    }
-                    Section {
+                        DSSectionHeader(title: "\(settings.t("project.title")) · \(sessions.count)")
+                            .padding(.top, DSSpacing.sm)
                         ForEach(sessions) { session in
                             NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
-                                SessionRow(session: session, settings: settings)
+                                HStack(spacing: DSSpacing.md) {
+                                    SessionRow(session: session, settings: settings)
+                                    Spacer(minLength: 0)
+                                    DSIconView(icon: .chevronRight, size: .tiny)
+                                        .foregroundStyle(Color.piTextSecondary)
+                                }
+                                .padding(.horizontal, DSSpacing.lg)
+                                .padding(.vertical, DSSpacing.cardInset)
+                                .frame(minHeight: DSHitTarget.minimum)
+                                .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
                             }
+                            .buttonStyle(.plain)
                             .accessibilityIdentifier("session.\(session.id)")
                         }
-                    } header: {
-                        Text("\(settings.t("project.title")) · \(sessions.count)")
                     }
+                    .padding(.horizontal, DSSpacing.gutter)
+                    .padding(.top, DSSpacing.xs)
+                    .padding(.bottom, DSSpacing.xxl)
+                    .frame(maxWidth: PiLayout.regularMaxContentWidth)
+                    .frame(maxWidth: .infinity)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
                 .refreshable { await load() }
-                .frame(maxWidth: PiLayout.regularMaxContentWidth)
-                .frame(maxWidth: .infinity)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { projectHeader }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.piBackground.ignoresSafeArea())
-        .navigationTitle(project.name.isEmpty ? settings.t("project.title") : project.name)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await load() }
-                } label: {
-                    DSIconView(icon: .refresh)
-                }
-                .accessibilityLabel(settings.t("common.refresh"))
-            }
-        }
+        #if os(iOS)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         .task {
             if !hasLoaded { await load() }
         }
+    }
+
+    private var projectHeader: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Button {
+                dismiss()
+            } label: {
+                DSIconView(icon: .chevronLeft, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("common.back"))
+            .accessibilityIdentifier("project.back")
+            Text(project.name.isEmpty ? settings.t("project.title") : project.name)
+                .font(piFont(17, weight: .semibold, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button {
+                Task { await load() }
+            } label: {
+                DSIconView(icon: .refresh, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("common.refresh"))
+        }
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(minHeight: DSHitTarget.minimum)
+        .background(Color.piBackground)
     }
 
     private var newSessionButton: some View {
         Button {
             Task { await createSession() }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 if creating {
                     ProgressView()
                         .controlSize(.small)
@@ -371,10 +487,14 @@ struct ProjectSessionsView: View {
                         .foregroundStyle(Color.piAccent)
                 }
                 Text(creating ? settings.t("project.newSession.creating") : settings.t("project.newSession"))
-                    .font(.subheadline.weight(.medium))
+                    .font(piFont(15, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 44)
+            .padding(.horizontal, DSSpacing.lg)
+            .padding(.vertical, DSSpacing.cardInset)
+            .frame(maxWidth: .infinity, minHeight: DSHitTarget.minimum, alignment: .leading)
+            .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -386,16 +506,12 @@ struct ProjectSessionsView: View {
     @ViewBuilder
     private var createErrorRow: some View {
         if let createError {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                DSIconView(icon: .warning, size: .regular)
-                    .foregroundStyle(Color.piWarning)
-                Text(createError)
-                    .font(.footnote)
-                    .foregroundStyle(Color.piTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("project.newSession.error")
+            DSBanner(
+                icon: .warning,
+                text: createError,
+                color: .piWarning,
+                identifier: "project.newSession.error"
+            )
         }
     }
 

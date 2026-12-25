@@ -73,6 +73,7 @@ shoot() {
   xcrun simctl io "$SIM_ID" screenshot "$OUT/${name}_dark.png" >/dev/null 2>&1
 }
 
+shoot home
 shoot model_picker SIMCTL_CHILD_PI_E2E_DEEPLINK="piapp://session/$SID" SIMCTL_CHILD_PI_E2E_OPEN_SHEET=model
 shoot queue SIMCTL_CHILD_PI_E2E_DEEPLINK="piapp://session/$SID" SIMCTL_CHILD_PI_E2E_OPEN_SHEET=queue
 shoot settings SIMCTL_CHILD_PI_E2E_DEEPLINK="piapp://session/$SID" SIMCTL_CHILD_PI_E2E_OPEN_SHEET=settings

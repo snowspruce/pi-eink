@@ -13,6 +13,7 @@ enum L10n {
 
     private static let zh: [String: String] = [
         "common.cancel": "取消",
+        "common.clear": "清除",
         "common.back": "返回",
         "common.done": "完成",
         "common.retry": "重试",
@@ -358,6 +359,7 @@ enum L10n {
 
     private static let en: [String: String] = [
         "common.cancel": "Cancel",
+        "common.clear": "Clear",
         "common.back": "Back",
         "common.done": "Done",
         "common.retry": "Retry",

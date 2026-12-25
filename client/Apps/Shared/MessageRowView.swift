@@ -184,13 +184,13 @@ struct BackgroundTaskNote: Equatable {
         CardRowMark.background(normalizedStatus)
     }
 
-    var glyph: String {
+    var icon: DSIcon {
         switch normalizedStatus {
-        case "completed": return "✓"
-        case "failed": return "✗"
-        case "killed": return "■"
-        case "running": return ""
-        default: return "▷"
+        case "completed": return .checkmark
+        case "failed": return .close
+        case "killed": return .stopFill
+        case "running": return .ellipsis
+        default: return .play
         }
     }
 
@@ -354,10 +354,15 @@ private struct BackgroundTaskNoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text("\(note.glyph) \(note.statusLabel(settings))")
-                    .font(piFont(12, weight: .semibold, scale: scale))
-                    .foregroundStyle(note.mark.color)
-                    .accessibilityIdentifier("note.background.status.\(messageId)")
+                HStack(spacing: DSSpacing.xs) {
+                    DSIconView(icon: note.icon, size: .tiny, weight: .semibold)
+                    Text(note.statusLabel(settings))
+                }
+                .font(piFont(12, weight: .semibold, scale: scale))
+                .foregroundStyle(note.mark.color)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(note.statusLabel(settings))
+                .accessibilityIdentifier("note.background.status.\(messageId)")
                 if !note.displayName.isEmpty {
                     Text(note.displayName)
                         .font(piFont(12.5, weight: .semibold, scale: scale))
@@ -450,11 +455,14 @@ private struct SubagentNotifyNoteCard: View {
     private func runRow(_ run: SubagentNotifyRun, index: Int) -> some View {
         let style = stateStyle(run.state)
         return HStack(spacing: 6) {
-            Text(style.glyph)
-                .font(piFont(12, weight: .semibold, scale: scale))
-                .foregroundStyle(style.color)
-                .accessibilityLabel(Text(settings.t(style.labelKey)))
-                .accessibilityIdentifier("note.subagent.glyph.\(messageId).\(index)")
+            DSIconView(
+                icon: style.icon,
+                size: .tiny,
+                weight: .semibold,
+                label: settings.t(style.labelKey)
+            )
+            .foregroundStyle(style.color)
+            .accessibilityIdentifier("note.subagent.glyph.\(messageId).\(index)")
             Text(run.agent)
                 .font(piFont(12.5, weight: .semibold, scale: scale))
                 .lineLimit(1)
@@ -473,20 +481,20 @@ private struct SubagentNotifyNoteCard: View {
         }
     }
 
-    private func stateStyle(_ state: String) -> (glyph: String, color: Color, labelKey: String) {
+    private func stateStyle(_ state: String) -> (icon: DSIcon, color: Color, labelKey: String) {
         switch state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "completed", "complete", "done":
-            return ("✓", .piSuccess, "cards.workflow.completed")
+            return (.checkmark, .piTextSecondary, "cards.workflow.completed")
         case "failed", "error":
-            return ("✗", .piDanger, "cards.workflow.failed")
+            return (.close, .piDanger, "cards.workflow.failed")
         case "stopped":
-            return ("■", .piDanger, "cards.stopped")
+            return (.stopFill, .piTextSecondary, "cards.stopped")
         case "paused":
-            return ("‖", .piWarning, "cards.paused")
+            return (.pauseFill, .piWarning, "cards.paused")
         case "running":
-            return ("", .piAccent, "cards.running")
+            return (.ellipsis, .piAccent, "cards.running")
         default:
-            return ("·", .piTextSecondary, "cards.state")
+            return (.ellipsis, .piTextSecondary, "cards.state")
         }
     }
 }

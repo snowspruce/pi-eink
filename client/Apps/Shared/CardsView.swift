@@ -670,12 +670,12 @@ enum WorkflowMarkKind: Equatable {
         }
     }
 
-    var glyph: String {
+    var icon: DSIcon {
         switch self {
-        case .completed: return "✓"
-        case .failed: return "✗"
-        case .pending: return "·"
-        case .running: return ""
+        case .completed: return .checkmark
+        case .failed: return .close
+        case .pending: return .ellipsis
+        case .running: return .ellipsis
         }
     }
 
@@ -800,7 +800,7 @@ private struct WorkflowTreeView: View {
         VStack(alignment: .leading, spacing: 2) {
             WorkflowTreeRow(
                 identifier: "workflow.\(index).head",
-                prefix: "",
+                indent: 0,
                 markState: tree.state,
                 title: headTitle(tree),
                 stats: WorkflowCardFormatting.headStats(tree),
@@ -809,7 +809,7 @@ private struct WorkflowTreeView: View {
             ForEach(tree.phases) { phase in
                 WorkflowTreeRow(
                     identifier: "workflow.\(index).phase.\(phase.index)",
-                    prefix: phase.isLast ? "╰─ " : "├─ ",
+                    indent: 12,
                     markState: phase.state,
                     title: "\(phase.name) · \(phase.doneAgents)/\(phase.totalAgents)",
                     stats: WorkflowCardFormatting.phaseStats(tokens: phase.tokens, cost: phase.cost),
@@ -818,7 +818,7 @@ private struct WorkflowTreeView: View {
                 ForEach(Array(phase.agents.enumerated()), id: \.offset) { item in
                     WorkflowTreeRow(
                         identifier: "workflow.\(index).phase.\(phase.index).agent.\(item.offset)",
-                        prefix: agentPrefix(phase: phase, isLastAgent: item.offset == phase.agents.count - 1),
+                        indent: 24,
                         markState: item.element.state,
                         title: item.element.label.isEmpty ? "—" : item.element.label,
                         stats: WorkflowCardFormatting.agentStats(item.element),
@@ -828,7 +828,7 @@ private struct WorkflowTreeView: View {
                 if phase.hiddenAgents > 0 {
                     WorkflowMoreRow(
                         identifier: "workflow.\(index).phase.\(phase.index).more",
-                        prefix: phase.isLast ? "   " : "  │",
+                        indent: 24,
                         text: String(format: settings.t("cards.workflow.moreAgents"), phase.hiddenAgents)
                     )
                 }
@@ -844,16 +844,11 @@ private struct WorkflowTreeView: View {
         return "\(name) · \(tree.doneAgents)/\(tree.totalAgents)"
     }
 
-    private func agentPrefix(phase: WorkflowTree.Phase, isLastAgent: Bool) -> String {
-        let stem = phase.isLast ? "   " : "  │"
-        let branch = isLastAgent ? "└─" : "├─"
-        return "\(stem) \(branch) "
-    }
 }
 
 private struct WorkflowTreeRow: View {
     let identifier: String
-    let prefix: String
+    let indent: CGFloat
     let markState: String
     let title: String
     let stats: String
@@ -865,12 +860,6 @@ private struct WorkflowTreeRow: View {
     var body: some View {
         let kind = WorkflowMarkKind(state: markState)
         HStack(alignment: .center, spacing: 4) {
-            if !prefix.isEmpty {
-                Text(prefix)
-                    .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .accessibilityHidden(true)
-            }
             WorkflowMarkView(
                 kind: kind,
                 label: settings.t(kind.localizationKey),
@@ -893,6 +882,7 @@ private struct WorkflowTreeRow: View {
                     .accessibilityIdentifier("\(identifier).stats")
             }
         }
+        .padding(.leading, indent)
         .frame(minHeight: 20, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
@@ -901,25 +891,20 @@ private struct WorkflowTreeRow: View {
 
 private struct WorkflowMoreRow: View {
     let identifier: String
-    let prefix: String
+    let indent: CGFloat
     let text: String
 
     @Environment(\.appScale) private var scale
 
     var body: some View {
         HStack(alignment: .center, spacing: 4) {
-            if !prefix.isEmpty {
-                Text(prefix)
-                    .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .accessibilityHidden(true)
-            }
             Text(text)
                 .font(piFont(11, design: .monospaced, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .lineLimit(1)
                 .accessibilityIdentifier(identifier)
         }
+        .padding(.leading, indent)
         .frame(minHeight: 18, alignment: .leading)
     }
 }
@@ -934,17 +919,15 @@ private struct WorkflowMarkView: View {
         if kind.isDotMatrix {
             WorkflowDotMatrixMark(label: label, identifier: "\(identifier).dots", scale: scale)
         } else {
-            Text(kind.glyph)
-                .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
+            DSIconView(icon: kind.icon, size: .tiny, weight: .semibold, label: label)
                 .foregroundStyle(color)
-                .accessibilityLabel(Text(label))
                 .accessibilityIdentifier("\(identifier).glyph")
         }
     }
 
     private var color: Color {
         switch kind {
-        case .completed: return .piSuccess
+        case .completed: return .piTextSecondary
         case .failed: return .piDanger
         case .pending: return .piTextSecondary
         case .running: return .piAccent
@@ -1037,15 +1020,15 @@ enum CardRowMark: Equatable {
 
     var isDotMatrix: Bool { self == .running }
 
-    var glyph: String {
+    var icon: DSIcon {
         switch self {
-        case .running: return ""
-        case .completed: return "✓"
-        case .failed: return "✗"
-        case .killed, .stopped: return "■"
-        case .paused: return "‖"
-        case .pending: return "·"
-        case .unknown: return "?"
+        case .running: return .ellipsis
+        case .completed: return .checkmark
+        case .failed: return .close
+        case .killed, .stopped: return .stopFill
+        case .paused: return .pauseFill
+        case .pending: return .ellipsis
+        case .unknown: return .questionmark
         }
     }
 
@@ -1065,10 +1048,10 @@ enum CardRowMark: Equatable {
     var color: Color {
         switch self {
         case .running: return .piAccent
-        case .completed: return .piSuccess
+        case .completed: return .piTextSecondary
         case .failed: return .piDanger
-        case .killed: return .piDanger
-        case .stopped: return .piDanger
+        case .killed: return .piTextSecondary
+        case .stopped: return .piTextSecondary
         case .paused: return .piWarning
         case .pending: return .piTextSecondary
         case .unknown: return .piTextSecondary
@@ -1109,10 +1092,8 @@ private struct CardMarkView: View {
         if mark.isDotMatrix {
             WorkflowDotMatrixMark(label: label, identifier: "\(identifier).dots", scale: scale)
         } else {
-            Text(mark.glyph)
-                .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
+            DSIconView(icon: mark.icon, size: .tiny, weight: .semibold, label: label)
                 .foregroundStyle(mark.color)
-                .accessibilityLabel(Text(label))
                 .accessibilityIdentifier("\(identifier).glyph")
         }
     }
@@ -1314,11 +1295,15 @@ struct SubagentsCardView: View {
                     .accessibilityIdentifier("subagent.\(index).meta")
             }
             if !run.lastTool.isEmpty {
-                Text("↳ \(run.lastTool)")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("subagent.\(index).tool")
+                HStack(spacing: DSSpacing.xs) {
+                    DSIconView(icon: .arrowDownRight, size: .micro)
+                    Text(run.lastTool)
+                        .lineLimit(1)
+                }
+                .font(.caption2.monospaced())
+                .foregroundStyle(Color.piTextSecondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("subagent.\(index).tool")
             }
         }
         .padding(.vertical, 2)

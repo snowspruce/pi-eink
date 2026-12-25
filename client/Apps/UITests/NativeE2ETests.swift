@@ -526,7 +526,8 @@ final class NativeE2ETests: XCTestCase {
             // exposed with its URL.
             XCTAssertEqual(link.label, "Example", "inline link label: \(link.label)")
         } else {
-            tap(link, in: app)
+            centerLink(link, in: app)
+            link.tap()
             let openedURL = app.descendants(matching: .any).matching(identifier: "debug.openedURL").firstMatch
             XCTAssertTrue(waitUntil(timeout: 10) { openedURL.exists && openedURL.label.contains("https://example.com/x") },
                           "external link did not reach the browser opener: \(openedURL.label)")
@@ -573,7 +574,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(firstMeta.label.contains("00:05"), "active subagent duration not 5s-bucketed: \(firstMeta.label)")
         XCTAssertTrue(firstMeta.label.contains("turns 2/ tools 3"), "subagent meta turns/tools: \(firstMeta.label)")
         let firstTool = reveal(app, "subagent.0.tool", timeout: 10)
-        XCTAssertTrue(firstTool.label.contains("↳ bash ls -la"), "subagent last tool: \(firstTool.label)")
+        XCTAssertTrue(firstTool.label.contains("bash ls -la"), "subagent last tool: \(firstTool.label)")
         let oldDoneMeta = reveal(app, "subagent.2.meta", timeout: 10)
         XCTAssertTrue(oldDoneMeta.label.contains("00:07"), "terminal subagent duration must not be 5s-bucketed: \(oldDoneMeta.label)")
         XCTAssertEqual(reveal(app, "subagent.2.glyph", timeout: 10).label, "Completed")
@@ -880,9 +881,12 @@ final class NativeE2ETests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(waitForElement(app, "home.settings", timeout: 30).exists)
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 15), "home search field missing")
-        search.tap()
+        let searchButton = waitForElement(app, "home.searchButton", timeout: 15)
+        XCTAssertTrue(searchButton.exists, "home search button missing")
+        tap(searchButton, in: app)
+        let search = waitForElement(app, "home.search", timeout: 10)
+        XCTAssertTrue(search.exists, "home search field missing")
+        tap(search, in: app)
         search.typeText("zzzz-no-such-project")
         let emptyState = waitForElement(app, "home.search.empty", timeout: 15)
         XCTAssertTrue(emptyState.exists, "search empty state missing")
@@ -1135,6 +1139,23 @@ final class NativeE2ETests: XCTestCase {
             return
         }
         XCTFail("Timed out waiting for text containing \(needle)\n\(app.debugDescription)", file: file, line: line)
+    }
+
+    /// Bring an inline link into the comfortable middle of the transcript with slow
+    /// coordinate drags (full-speed swipes fling past the target on long sessions).
+    private func centerLink(_ link: XCUIElement, in app: XCUIApplication) {
+        let scroll = app.scrollViews.firstMatch
+        guard scroll.exists else { return }
+        for _ in 0..<12 {
+            let screen = app.frame
+            let frame = link.frame
+            if frame.midY >= 180 && frame.midY <= screen.maxY - 240 { return }
+            let below = frame.midY > screen.maxY - 240
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: below ? 0.65 : 0.35))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: below ? 0.35 : 0.65))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            Thread.sleep(forTimeInterval: 0.35)
+        }
     }
 
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
