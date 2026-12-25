@@ -66,6 +66,16 @@ python3 scripts/gates/mutate_check.py  # 突变验证：改坏必须变红
 - 两个样式必须互斥：手机 UA 与墨水屏 UA 各拿各的，互相污染会被契约测试抓住。
 - 新增可配置项要确认读取路径存在（写了不生效、无日志无报错 = 假控件）。
 
+## 原生客户端开发（iOS/macOS，实施中）
+
+- **状态与待办只看 `docs/NATIVE_CLIENT_PLAN.md`**：实施状态表（✅/⚠️/❌ 逐项）、尚未完成项、B/I1/I2/M/Q 五条工作流的剩余任务与波次、文件/合并边界都在那里；机器证据清单在 `docs/NATIVE_GATES.md`。别凭记忆判断某个功能是否已完成。
+- **`client/PiApp.xcodeproj` 是 `client/project.yml` 的生成物**：新增文件/改 targets/Info.plist 后必须 `cd client && xcodegen generate`（门禁与 `ui_snapshot.sh` 也会跑）。
+- **并行开发遵守单写者边界**：`client/PiKit/.../Models.swift`、`APIClient.swift`、`CardsView.swift`、`MessageRowView.swift`、`MarkdownText.swift`、`Localization.swift`、`client/project.yml`、`viewer/api.py`、`extensions/**`、`scripts/native_gate.sh` —— 见 PLAN 的「文件/合并边界（防冲突）」，多流并行时不要同时改同一批文件。
+- **流程编排**：原生客户端批量任务走 `nativePipelineFlow`（`~/Documents/Program/pi-expert-workflows`，需 `/reload` 才在当前 pi 会话注册；`dryRun:true` 先看计划，`finalVerifyCommand: "scripts/native_gate.sh"`）。
+- **验收口径**：任何「已完成/已通过」的结论必须来自门禁命令输出（G0–G8 由 `scripts/native_gate.sh`，G5a 由 `scripts/native_device_gate.sh`）；G5 人工门禁（真机 IME/HEIC/触觉/VoiceOver/上架）不得声称机器证明。
+- **已定决策别推翻**：App 只读用 device caps（`GET /api/v1/me` 的 `caps`，缺字段 fail-closed 为 readonly）；旧 Web/e-ink 的「只读网络 + PIN unlock」不迁移到 App。
+- **部署目标**：iOS 17+ / macOS 14+ / Swift 5 mode（`SWIFT_VERSION: "5.0"`），新 API 必须 `#available`。
+
 ## Native client (iOS / macOS) UI work — read before editing `client/Apps/Shared`
 
 - **Read `DESIGN.md` first.** It is the design contract: semantic colors, typography, spacing/radii, surfaces/borders, motion, Do/Don't, and the component index.
