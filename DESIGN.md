@@ -26,15 +26,15 @@ Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusiv
 
 | Token | Light | Dark | Usage |
 |---|---|---|---|
-| `Color.piBackground` | `#FFFFFF` | `#1C1C1E` | Screen / list / bottom panel background |
-| `Color.piSurface` | `#F2F2F7` | `#2C2C2E` | Outer content cards (notes/ask/approval/workflow), input pill, fields |
-| `Color.piElevated` | `#ECECF0` | `#242426` | Single inset level: code/command blocks, input fields, option rows, table header, inline code |
-| `Color.piCodeBackground` | `#ECECF0` | `#242426` | Alias of `piElevated` |
-| `Color.piInlineCodeBackground` | `#ECECF0` | `#242426` | Alias of `piElevated` |
-| `Color.piSeparator` | `#D1D1D6` | `#38383A` | Quiet hairlines: blockquote/compaction rules, remaining dividers |
-| `Color.piTableSeparator` | `#8E8E93` | `#7C7C80` | Stronger horizontal rules for Markdown tables (header 1pt / rows 0.75pt; ~2.8–4.1:1) |
-| `Color.piTextPrimary` | `#1C1C1E` | `#ECECF0` | Primary text |
-| `Color.piTextSecondary` | `#636366` | `#98989D` | Secondary/status text (>=4.5:1 on page, surface and inset) |
+| `Color.piBackground` | `#FFFFFF` | `#161616` | Screen / list row / bottom panel background (neutral charcoal) |
+| `Color.piSurface` | `#F2F2F7` | `#242424` | Outer content cards (notes/ask/approval/workflow), input pill, fields |
+| `Color.piElevated` | `#ECECF0` | `#1E1E1E` | Single inset level: code/command blocks, input fields, option rows, table header, inline code |
+| `Color.piCodeBackground` | `#ECECF0` | `#1E1E1E` | Alias of `piElevated` |
+| `Color.piInlineCodeBackground` | `#ECECF0` | `#1E1E1E` | Alias of `piElevated` |
+| `Color.piSeparator` | `#D1D1D6` | `#3A3A3A` | Quiet hairlines: blockquote/compaction rules, remaining dividers |
+| `Color.piTableSeparator` | `#8E8E93` | `#7A7A7A` | Stronger horizontal rules for Markdown tables (header 1pt / rows 0.75pt; ~2.8–4.1:1) |
+| `Color.piTextPrimary` | `#1C1C1E` | `#ECECEC` | Primary text |
+| `Color.piTextSecondary` | `#636366` | `#9C9C9C` | Secondary/status text (>=4.5:1 on page, surface and inset) |
 | `Color.piAccent` | `#0066CC` | `#4DA3FF` | Links, primary actions (root `.tint`) |
 | `Color.piOnAccent` | `#FFFFFF` | `#0B1F33` | Foreground on accent fill (white on dark blue; dark on light blue in dark mode) |
 | `Color.piOnSuccess` | `#FFFFFF` | `#063016` | Foreground on success fill |
@@ -44,7 +44,7 @@ Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusiv
 
 Rules:
 - Never use `Color.black`, `.systemBackground`, `.systemGroupedBackground` or literal RGB for app surfaces.
-- Never use pure black for dark background; dark background = `Color.piBackground` (`#1C1C1E`).
+- Never use pure black or blue-tinted dark gray for the dark background; dark background = `Color.piBackground` (`#161616`, neutral charcoal).
 - `PiContrast` + DEBUG `a11y.bg.*` probes guard background hex values in G3.
 
 ### Typography — `Typography.swift`
@@ -81,8 +81,9 @@ Rules:
 - **Background tasks**: running tasks always show; terminal tasks (completed/failed/killed) stay only 5 minutes (`BackgroundTasksPresentation.terminalRetentionMs`) then disappear even without new snapshots (30s tick), so a failed task cannot stick to the bottom forever.
 - **Buttons**: no `.buttonStyle(.bordered)` / `.borderedProminent` in feature views; filled buttons always pass an explicit `onTint` from `piOnAccent/piOnSuccess/piOnWarning/piOnDanger` (contrast >= 4.5:1 enforced by `a11y.button.*` probes and G8). Visual heights are compact (28 inline / 32 compact / 40 regular) while transparent hit padding keeps a 44pt target. Card actions are auto-width compact/trailing, not giant full-width blocks.
 - **Bottom bar**: always one compact row — quiet neutral text actions (no tinted pills/backgrounds, no top divider) + single-line status (truncates/min-scales instead of wrapping to a second row). Composer pill is the only visual focus; input uses `TextField(axis: .vertical)` with native placeholder alignment.
+- **Back gesture**: custom compact headers hide the system navigation bar, so push destinations (Session / ProjectSessions) must apply `.edgeSwipeBack()` (leading 24pt edge drag → dismiss); never ship a custom-header pushed page without it.
 - **Native control restraint**: avoid system toolbar glass capsules / large navigation titles / translucent status-bar slabs in sheets and pages. Sheets use `DSSheetScaffold` (custom 17pt header + 44pt `DSQuietButtonStyle` actions); iOS Home / ProjectSessions / Session use compact custom top bars (44pt flat back/actions + inline 17pt title + opaque `piBackground`; Home search is a collapsed toggle row). Dense Settings-like pages use `ScrollView` + `DSSectionHeader`/`DSFormRow`/`Menu` rows instead of `Form`/`Picker` rows with large system spacing. System `Menu` items use `DSMenuLabel` to preserve accessibility identifiers.
-- **No pure-black list rows**: `List`/`Form` in dark mode can paint row backgrounds `systemBackground` (#000) under `scrollContentBackground(.hidden)`. Project/session lists must use `ScrollView` + `LazyVStack` of `piSurface` cards on `piBackground`, keeping page/header/list the same charcoal family; never rely on default `List` row backgrounds.
+- **Line-separated lists with charcoal rows**: `List`/`Form` in dark mode can paint row backgrounds `systemBackground` (#000) under `scrollContentBackground(.hidden)`. Every row must set `.listRowBackground(Color.piBackground)` + `.listRowSeparatorTint(Color.piSeparator)`; cards remain `piSurface`. Never use default List row backgrounds or `ScrollView` cards for project/session lists.
 - **Motion**: default `piWithAnimation(reduceMotion)` 0.15s easeInOut; Reduce Motion must freeze/replace motion (dot matrix static frame). Running marks: agent `.spin` 4×3 LED matrix 1.6s scan + 3.2s glow; workflow/subagent/bg marks 3×3 1.2s; elapsed timers bucket to 5s. No new animations without Reduce Motion path.
 
 ## Components & Styles (frozen, single implementation)

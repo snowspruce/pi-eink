@@ -49,6 +49,8 @@ struct QueueSheet: View {
                     Section {
                         ForEach(Array(vm.queue.enumerated()), id: \.element.id) { item in
                             queueRow(item.element, listIndex: item.offset)
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparatorTint(Color.piSeparator)
                         }
                     } header: {
                         DSSectionHeader(title: String(format: settings.t("queue.count"), vm.queue.count))

@@ -60,6 +60,8 @@ struct ModelPickerSheet: View {
                 Section {
                     ForEach(options) { option in
                         optionRow(option)
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparatorTint(Color.piSeparator)
                     }
                 }
                 if !notes.isEmpty {

@@ -673,11 +673,11 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(descendant(app, "a11y.font.scale").label, "1.00")
         XCTAssertEqual(descendant(app, "a11y.font.body").label, "15.00")
         XCTAssertEqual(descendant(app, "a11y.bg.light").label, "FFFFFF", "light background should match web phone #fff")
-        XCTAssertEqual(descendant(app, "a11y.bg.dark").label, "1C1C1E", "dark background must be deep charcoal #1c1c1e, not pure black")
+        XCTAssertEqual(descendant(app, "a11y.bg.dark").label, "161616", "dark background must be neutral charcoal #161616, not pure black")
         XCTAssertEqual(descendant(app, "a11y.bg.surfaceLight").label, "F2F2F7")
-        XCTAssertEqual(descendant(app, "a11y.bg.surfaceDark").label, "2C2C2E")
+        XCTAssertEqual(descendant(app, "a11y.bg.surfaceDark").label, "242424")
         XCTAssertEqual(descendant(app, "a11y.bg.elevatedLight").label, "ECECF0")
-        XCTAssertEqual(descendant(app, "a11y.bg.elevatedDark").label, "242426")
+        XCTAssertEqual(descendant(app, "a11y.bg.elevatedDark").label, "1E1E1E")
         for token in ["secondary", "success", "warning", "danger", "info"] {
             for scheme in ["light", "dark"] {
                 let label = descendant(app, "a11y.contrast.\(token).\(scheme)").label
@@ -774,11 +774,11 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(descendant(app, "a11y.font.scale").label, "1.00")
         XCTAssertEqual(descendant(app, "a11y.font.body").label, "15.00")
         XCTAssertEqual(descendant(app, "a11y.bg.light").label, "FFFFFF", "light background should match web phone #fff")
-        XCTAssertEqual(descendant(app, "a11y.bg.dark").label, "1C1C1E", "dark background must be deep charcoal #1c1c1e, not pure black")
+        XCTAssertEqual(descendant(app, "a11y.bg.dark").label, "161616", "dark background must be neutral charcoal #161616, not pure black")
         XCTAssertEqual(descendant(app, "a11y.bg.surfaceLight").label, "F2F2F7")
-        XCTAssertEqual(descendant(app, "a11y.bg.surfaceDark").label, "2C2C2E")
+        XCTAssertEqual(descendant(app, "a11y.bg.surfaceDark").label, "242424")
         XCTAssertEqual(descendant(app, "a11y.bg.elevatedLight").label, "ECECF0")
-        XCTAssertEqual(descendant(app, "a11y.bg.elevatedDark").label, "242426")
+        XCTAssertEqual(descendant(app, "a11y.bg.elevatedDark").label, "1E1E1E")
         XCTAssertEqual(descendant(app, "a11y.font.code").label, "12.50")
         app.terminate()
 
@@ -842,6 +842,38 @@ final class NativeE2ETests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.15)
         }
         XCTAssertTrue(oldest.exists, "scrolling to the top should auto-load older history")
+    }
+
+    /// Hiding the native navigation bar must not lose the iOS interactive edge-swipe
+    /// back gesture on session and project-session pages.
+    func testNativeE2ESwipeBackEdgeGesture() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        edgeSwipeBack(in: app)
+        XCTAssertTrue(waitForElement(app, "home.settings", timeout: 15).exists,
+                      "edge swipe from session should return to Home")
+
+        let projectRow = waitForElement(app, "project.demo", timeout: 15)
+        tap(projectRow, in: app)
+        XCTAssertTrue(waitForElement(app, "project.newSession", timeout: 15).exists)
+        edgeSwipeBack(in: app)
+        XCTAssertTrue(waitForElement(app, "project.demo", timeout: 15).exists,
+                      "edge swipe from project sessions should return to Home")
+    }
+
+    private func edgeSwipeBack(in app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        Thread.sleep(forTimeInterval: 0.5)
     }
 
     /// Model name in the bottom bar opens a picker; choosing another model switches via

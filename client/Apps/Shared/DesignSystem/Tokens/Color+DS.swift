@@ -43,7 +43,7 @@ enum PiPalette {
     static let inlineCodeBackground = PiColorPair(light: 0xECECF0, dark: 0x242426)
     // Table horizontal rules need stronger separation than quiet blockquote/compaction
     // hairlines (~2.8–4.1:1 against page/card/inset); documented in DESIGN.md.
-    static let tableSeparator = PiColorPair(light: 0x8E8E93, dark: 0x7C7C80)
+    static let tableSeparator = PiColorPair(light: 0x8E8E93, dark: 0x7A7A7A)
     static let separator = PiColorPair(light: 0xD1D1D6, dark: 0x38383A)
     static let primaryText = PiColorPair(light: 0x1C1C1E, dark: 0xECECF0)
     static let secondaryText = PiColorPair(light: 0x636366, dark: 0x98989D)
@@ -93,14 +93,14 @@ extension Color {
     static var piOnWarning: Color { PiPalette.onWarning.color }
     static var piOnDanger: Color { PiPalette.onDanger.color }
 
-    /// Screen background behind lists and the transcript (web phone: #fff / #1c1c1e).
+    /// Screen background behind lists and the transcript (#fff / neutral charcoal #161616).
     static var piBackground: Color { PiPalette.background.color }
 
-    /// Outer content card surface — all cards, notes, inputs (#f2f2f7 / #2c2c2e).
+    /// Outer content card surface — all cards, notes, inputs (#f2f2f7 / #242424).
     static var piSurface: Color { PiPalette.surface.color }
 
     /// Single inset level inside a card: code/command blocks, input fields, option
-    /// rows, table header (#ececf0 / #242426).
+    /// rows, table header (#ececf0 / #1e1e1e).
     static var piElevated: Color { PiPalette.elevated.color }
 
     /// Code block / monospaced output background (alias of the inset surface).
@@ -109,10 +109,10 @@ extension Color {
     /// Inline code wash (alias of the inset surface).
     static var piInlineCodeBackground: Color { PiPalette.inlineCodeBackground.color }
 
-    /// Hairline separator for quiet rules (#d1d1d6 / #38383a).
+    /// Hairline separator for quiet rules (#d1d1d6 / #3a3a3a).
     static var piSeparator: Color { PiPalette.separator.color }
 
-    /// Stronger horizontal rule for Markdown tables (#8e8e93 / #7c7c80).
+    /// Stronger horizontal rule for Markdown tables (#8e8e93 / #7a7a7a).
     static var piTableSeparator: Color { PiPalette.tableSeparator.color }
 }
 
@@ -158,12 +158,12 @@ enum PiContrast {
     }
 
     static func backgroundHex(dark: Bool, surface: Bool) -> UInt32 {
-        if dark { return surface ? 0x2C2C2E : 0x1C1C1E }
+        if dark { return surface ? 0x242424 : 0x161616 }
         return surface ? 0xF2F2F7 : 0xFFFFFF
     }
 
     static func elevatedHex(dark: Bool) -> UInt32 {
-        dark ? 0x242426 : 0xECECF0
+        dark ? 0x1E1E1E : 0xECECF0
     }
 
     static func minimumRatio(for pair: PiColorPair, dark: Bool) -> Double {

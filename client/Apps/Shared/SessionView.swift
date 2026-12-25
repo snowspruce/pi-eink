@@ -57,6 +57,7 @@ struct SessionView: View {
             #if os(iOS)
             .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
+            .edgeSwipeBack()
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     compactHeader

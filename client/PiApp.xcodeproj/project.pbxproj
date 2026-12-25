@@ -13,6 +13,7 @@
 		0D80C7DD46335B51B5C8989B /* MediaPlaceholder.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6AE6366AE5820E018181FA2 /* MediaPlaceholder.swift */; };
 		0F07CCCC8E4EC3926F15ECC9 /* ButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F783600B5E3117F7508EBB82 /* ButtonStyles.swift */; };
 		123C14294D5AE9F1A6B59948 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */; };
+		1480C1ED66902BCA4EBEE129 /* EdgeSwipeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D2D315CEBD6D8B2411CC55D /* EdgeSwipeBack.swift */; };
 		1904A3F604143FE05FB81B00 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23141DCDF2CA9D03308A3C98 /* ComposerView.swift */; };
 		191F9F07D2DF5AAAFAA64FD4 /* InputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83660BC8BA142759978E62DC /* InputField.swift */; };
 		1DC923936A70D6EEED98FAE3 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */; };
@@ -68,6 +69,7 @@
 		80490CB6685271DC80470F5C /* Card.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA376B2BE87491C052ED18F5 /* Card.swift */; };
 		826330B7F7FBB464AEE8257F /* ChatRoleHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C531C1208688C3E5FC72489F /* ChatRoleHeader.swift */; };
 		82FCEB4D026D393EB7D1E008 /* SheetScaffold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53F5D7E69C2048A80F664390 /* SheetScaffold.swift */; };
+		88690404D376BC6AC056C0CA /* EdgeSwipeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D2D315CEBD6D8B2411CC55D /* EdgeSwipeBack.swift */; };
 		8953868D07F875BC7E5A3095 /* MacDesktopLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E963F3D5EFE14170B4D2E06 /* MacDesktopLogic.swift */; };
 		89EC5576045D7FEDA4EDD145 /* CardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7199F8C54F158E5BC0D96CA7 /* CardsView.swift */; };
 		8D1C8CD1CC3E3B1370E2EFDA /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066F0A1530F0FFFDA41F6171 /* HomeView.swift */; };
@@ -135,6 +137,7 @@
 		3992DE073463D3F725C2C11F /* AppFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFormatting.swift; sourceTree = "<group>"; };
 		3A7C96602DD897EA7E4C21A7 /* Rows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rows.swift; sourceTree = "<group>"; };
 		3C31437D4615B4E8C43C6D2B /* MacHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacHomeView.swift; sourceTree = "<group>"; };
+		3D2D315CEBD6D8B2411CC55D /* EdgeSwipeBack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeSwipeBack.swift; sourceTree = "<group>"; };
 		3E59B37A540A5AA1C7C60BE0 /* MacDesktop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDesktop.swift; sourceTree = "<group>"; };
 		3E963F3D5EFE14170B4D2E06 /* MacDesktopLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDesktopLogic.swift; sourceTree = "<group>"; };
 		49B65E4A8138EE7A8386646D /* PairView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairView.swift; sourceTree = "<group>"; };
@@ -257,6 +260,7 @@
 				4C745DEBE1255952B2321785 /* AppSettings.swift */,
 				7199F8C54F158E5BC0D96CA7 /* CardsView.swift */,
 				23141DCDF2CA9D03308A3C98 /* ComposerView.swift */,
+				3D2D315CEBD6D8B2411CC55D /* EdgeSwipeBack.swift */,
 				96591177799C01F93D638776 /* Errors.swift */,
 				DF295085C94A361266716586 /* FullscreenImageView.swift */,
 				066F0A1530F0FFFDA41F6171 /* HomeView.swift */,
@@ -495,6 +499,7 @@
 				826330B7F7FBB464AEE8257F /* ChatRoleHeader.swift in Sources */,
 				C6DEEAE701823C2CEC094CEF /* Color+DS.swift in Sources */,
 				380E2B6BDC525E5E20795363 /* ComposerView.swift in Sources */,
+				88690404D376BC6AC056C0CA /* EdgeSwipeBack.swift in Sources */,
 				3DC07DFCAA223C5D8F8A6A47 /* Elevation.swift in Sources */,
 				B9AA1A87F3E6FCD6015057AD /* Errors.swift in Sources */,
 				65E4F7CD373D32988E38AB36 /* FullscreenImageView.swift in Sources */,
@@ -550,6 +555,7 @@
 				744365FB5934EE7EF5D65BED /* ChatRoleHeader.swift in Sources */,
 				C65760630C55BCB1D7928D40 /* Color+DS.swift in Sources */,
 				1904A3F604143FE05FB81B00 /* ComposerView.swift in Sources */,
+				1480C1ED66902BCA4EBEE129 /* EdgeSwipeBack.swift in Sources */,
 				07EC8C5F9B441A55DA1C6BB2 /* Elevation.swift in Sources */,
 				6A3FB17B057A90D2E01777A0 /* Errors.swift in Sources */,
 				4B61E723FD52578F8C209F5F /* FullscreenImageView.swift in Sources */,

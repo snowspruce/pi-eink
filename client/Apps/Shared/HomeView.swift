@@ -222,41 +222,38 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: DSSpacing.md) {
-                    if let error = vm.error {
-                        DSBanner(
-                            icon: .warning,
-                            text: APIErrorMessage.describe(error, settings: settings),
-                            color: .piWarning
+            List {
+                if let error = vm.error {
+                    DSBanner(
+                        icon: .warning,
+                        text: APIErrorMessage.describe(error, settings: settings),
+                        color: .piWarning
+                    )
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparator(.hidden)
+                }
+                ForEach(vm.projects, id: \.path) { project in
+                    NavigationLink(value: HomeRoute.project(project)) {
+                        ProjectRow(
+                            project: project,
+                            liveText: settings.t("home.live")
                         )
                     }
-                    ForEach(vm.projects, id: \.path) { project in
-                        NavigationLink(value: HomeRoute.project(project)) {
-                            ProjectRow(
-                                project: project,
-                                liveText: settings.t("home.live")
-                            )
-                            .padding(.horizontal, DSSpacing.lg)
-                            .padding(.vertical, DSSpacing.cardInset)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
-                    }
-                    if vm.hidden > 0 {
-                        moreProjectsRow
-                    }
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparatorTint(Color.piSeparator)
+                    .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
                 }
-                .padding(.horizontal, DSSpacing.gutter)
-                .padding(.top, DSSpacing.xs)
-                .padding(.bottom, DSSpacing.xxl)
-                .frame(maxWidth: PiLayout.regularMaxContentWidth)
-                .frame(maxWidth: .infinity)
+                if vm.hidden > 0 {
+                    moreProjectsRow
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparatorTint(Color.piSeparator)
+                }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .refreshable { await vm.load() }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: PiLayout.regularMaxContentWidth)
+            .frame(maxWidth: .infinity)
             .background(Color.piBackground.ignoresSafeArea())
         }
     }
@@ -312,8 +309,6 @@ struct ProjectRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
-            DSIconView(icon: .chevronRight, size: .tiny)
-                .foregroundStyle(Color.piTextSecondary)
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
@@ -376,11 +371,17 @@ struct ProjectSessionsView: View {
                     .padding(.top, DSSpacing.xxl)
                 }
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: DSSpacing.md) {
+                List {
+                    Section {
                         newSessionButton
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparatorTint(Color.piSeparator)
                         createErrorRow
-                        if project.live, let liveId = project.sessionId, !liveId.isEmpty {
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparator(.hidden)
+                    }
+                    if project.live, let liveId = project.sessionId, !liveId.isEmpty {
+                        Section {
                             NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
                                 HStack(spacing: DSSpacing.md) {
                                     DSIconView(icon: .live, size: .regular)
@@ -389,43 +390,33 @@ struct ProjectSessionsView: View {
                                         .font(piFont(15, weight: .medium, scale: scale))
                                         .foregroundStyle(Color.piTextPrimary)
                                     Spacer(minLength: 0)
-                                    DSIconView(icon: .chevronRight, size: .tiny)
-                                        .foregroundStyle(Color.piTextSecondary)
                                 }
-                                .padding(.horizontal, DSSpacing.lg)
-                                .padding(.vertical, DSSpacing.cardInset)
                                 .frame(minHeight: DSHitTarget.minimum)
-                                .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
                                 .accessibilityElement(children: .combine)
                             }
-                            .buttonStyle(.plain)
-                        }
-                        DSSectionHeader(title: "\(settings.t("project.title")) · \(sessions.count)")
-                            .padding(.top, DSSpacing.sm)
-                        ForEach(sessions) { session in
-                            NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
-                                HStack(spacing: DSSpacing.md) {
-                                    SessionRow(session: session, settings: settings)
-                                    Spacer(minLength: 0)
-                                    DSIconView(icon: .chevronRight, size: .tiny)
-                                        .foregroundStyle(Color.piTextSecondary)
-                                }
-                                .padding(.horizontal, DSSpacing.lg)
-                                .padding(.vertical, DSSpacing.cardInset)
-                                .frame(minHeight: DSHitTarget.minimum)
-                                .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("session.\(session.id)")
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparatorTint(Color.piSeparator)
                         }
                     }
-                    .padding(.horizontal, DSSpacing.gutter)
-                    .padding(.top, DSSpacing.xs)
-                    .padding(.bottom, DSSpacing.xxl)
-                    .frame(maxWidth: PiLayout.regularMaxContentWidth)
-                    .frame(maxWidth: .infinity)
+                    Section {
+                        ForEach(sessions) { session in
+                            NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
+                                SessionRow(session: session, settings: settings)
+                            }
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparatorTint(Color.piSeparator)
+                            .accessibilityIdentifier("session.\(session.id)")
+                        }
+                    } header: {
+                        DSSectionHeader(title: "\(settings.t("project.title")) · \(sessions.count)")
+                    }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .refreshable { await load() }
+                .frame(maxWidth: PiLayout.regularMaxContentWidth)
+                .frame(maxWidth: .infinity)
+                .background(Color.piBackground.ignoresSafeArea())
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { projectHeader }
@@ -434,6 +425,7 @@ struct ProjectSessionsView: View {
         #if os(iOS)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .edgeSwipeBack()
         #endif
         .task {
             if !hasLoaded { await load() }
@@ -491,10 +483,7 @@ struct ProjectSessionsView: View {
                     .foregroundStyle(Color.piTextPrimary)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, DSSpacing.lg)
-            .padding(.vertical, DSSpacing.cardInset)
-            .frame(maxWidth: .infinity, minHeight: DSHitTarget.minimum, alignment: .leading)
-            .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
+            .frame(minHeight: DSHitTarget.minimum)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
