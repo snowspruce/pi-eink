@@ -120,10 +120,6 @@ struct ComposerView: View {
         .padding(.vertical, 3)
         .background(Color.piSurface)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.piSeparator.opacity(0.65), lineWidth: 1)
-        )
     }
 
     /// One compact "+" menu replaces the row of separate history/photo/attach buttons,
@@ -212,9 +208,8 @@ struct ComposerView: View {
     private var dropOverlay: some View {
         if isDropTargeted {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(Color.accentColor.opacity(0.08))
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.piSurface)
                 Label(settings.t("composer.dropHint"), systemImage: "arrow.down.doc")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
@@ -252,14 +247,32 @@ struct ComposerView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// One button plays both roles (ChatGPT/Telegram pattern): while the agent is busy
+    /// and the composer is empty it is the Stop control; once the user types/attaches it
+    /// turns back into Send (queue) so the queue feature stays reachable without a
+    /// separate stop button.
+    private var stopMode: Bool {
+        vm.sessionInfo.busy && vm.sessionInfo.live && app.canWrite && !vm.sending
+            && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && imageData == nil && !isProcessingImage
+    }
+
     private var sendButton: some View {
         Button {
-            Task { await send() }
+            if stopMode {
+                PlatformHaptics.play(.medium, tag: "action.stop")
+                Task { await vm.performAction("stop") }
+            } else {
+                Task { await send() }
+            }
         } label: {
             Group {
                 if vm.sending {
                     ProgressView()
                         .controlSize(.small)
+                } else if stopMode {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 18 * scale, weight: .bold))
                 } else {
                     Image(systemName: sessionWillQueue ? "text.append" : "arrow.up.circle.fill")
                         .font(.system(size: 24 * scale))
@@ -269,11 +282,16 @@ struct ComposerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(canSend ? Color.accentColor : Color.piTextSecondary.opacity(0.45))
-        .disabled(!canSend || vm.sending || app.isReadOnly)
-        .accessibilityLabel(sessionWillQueue ? settings.t("composer.sendQueued") : settings.t("composer.send"))
-        .accessibilityHint(settings.t("a11y.composer.send.hint"))
-        .accessibilityIdentifier("composer.send")
+        .foregroundStyle(
+            stopMode ? Color.piDanger : (canSend ? Color.accentColor : Color.piTextSecondary.opacity(0.45))
+        )
+        .disabled(stopMode ? (vm.busyAction != nil || app.isReadOnly) : (!canSend || vm.sending || app.isReadOnly))
+        .accessibilityLabel(
+            stopMode ? settings.t("action.stop")
+                : (sessionWillQueue ? settings.t("composer.sendQueued") : settings.t("composer.send"))
+        )
+        .accessibilityHint(stopMode ? settings.t("a11y.action.stop.hint") : settings.t("a11y.composer.send.hint"))
+        .accessibilityIdentifier(stopMode ? "composer.stop" : "composer.send")
     }
 
     private var suggestionList: some View {
@@ -281,19 +299,12 @@ struct ComposerView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(suggestions.enumerated()), id: \.offset) { item in
                     suggestionRow(item.element)
-                    if item.offset < suggestions.count - 1 {
-                        Divider()
-                    }
                 }
             }
         }
         .frame(maxHeight: 176)
         .background(Color.piSurface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.piSeparator.opacity(0.6), lineWidth: 1)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("composer.suggestions"))
     }

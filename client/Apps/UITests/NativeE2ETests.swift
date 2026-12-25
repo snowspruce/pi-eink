@@ -171,8 +171,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
-        XCTAssertTrue(descendant(app, "action.stop").exists, "bottom action button missing")
-        XCTAssertEqual(descendant(app, "action.stop").label, "Stop", "bottom actions should expose text labels")
+        XCTAssertFalse(descendant(app, "action.stop").exists, "stop must be merged into the composer send button")
+        XCTAssertTrue(descendant(app, "action.continue").exists, "bottom action button missing")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
                        "redundant busy hint above composer must be removed")
 
@@ -186,6 +186,9 @@ final class NativeE2ETests: XCTestCase {
             XCTAssertEqual(headers.count, headersBefore,
                            "empty assistant messages must not render blank agent headers")
             setFixtureState(["idle": false])
+            XCTAssertTrue(waitUntil(timeout: 5) { descendant(app, "composer.stop").exists },
+                          "busy composer should turn the send button into Stop")
+            XCTAssertEqual(descendant(app, "composer.stop").label, "Stop")
             let activity = reveal(app, "activity.line", timeout: 10)
             XCTAssertTrue(activity.label.contains("bash ls"), "activity line: \(activity.label)")
             XCTAssertTrue(descendant(app, "activity.dots").exists, "running dot matrix missing")
@@ -195,6 +198,8 @@ final class NativeE2ETests: XCTestCase {
             setFixtureState(["idle": true])
             XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "activity.line").exists },
                           "activity line should clear when idle")
+            XCTAssertTrue(waitUntil(timeout: 5) { descendant(app, "composer.send").exists },
+                          "idle composer should restore the Send button")
             scrollTranscriptToBottom(app)
         }
 
@@ -863,7 +868,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
-        XCTAssertEqual(descendant(app, "action.stop").label, "Stop", "bottom actions should expose text labels")
+        XCTAssertFalse(descendant(app, "action.stop").exists, "stop must be merged into the composer send button")
+        XCTAssertTrue(descendant(app, "action.continue").exists, "bottom action button missing")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
                        "redundant busy hint above composer must be removed")
 

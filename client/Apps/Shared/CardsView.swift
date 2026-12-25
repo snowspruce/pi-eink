@@ -79,10 +79,6 @@ struct ApprovalCardView: View {
         .padding(12)
         .background(Color.piSurface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.piWarning.opacity(0.5), lineWidth: 1)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("approval.title"))
         .accessibilityHint(settings.t("a11y.approval.hint"))
@@ -195,10 +191,6 @@ struct AskCardView: View {
         .padding(12)
         .background(Color.piSurface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.piWarning.opacity(0.45), lineWidth: 1)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("ask.title"))
         .accessibilityHint(settings.t("a11y.ask.hint"))
@@ -414,10 +406,6 @@ struct InfoCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.piSurface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.piSeparator.opacity(0.4), lineWidth: 1)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(cardID)
     }

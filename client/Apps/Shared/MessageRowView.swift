@@ -653,10 +653,6 @@ struct AttachmentImageView: View {
                 .scaledToFit()
                 .frame(maxWidth: 280, maxHeight: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.piSeparator.opacity(0.6), lineWidth: 1)
-                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings.t("message.image.label"))

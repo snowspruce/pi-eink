@@ -374,7 +374,6 @@ struct SessionBottomBar: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            textAction("stop", title: settings.t("action.stop"), tint: .red)
             textAction("continue", title: settings.t("action.continue"), tint: .green)
             textAction("review", title: settings.t("action.review"), tint: .blue)
             textAction("execute", title: settings.t("action.execute"), tint: .orange)

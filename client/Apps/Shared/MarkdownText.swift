@@ -878,8 +878,6 @@ struct CodeBlockView: View {
             .padding(.trailing, 4)
             .padding(.top, 2)
 
-            Divider()
-
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(highlighted)
                     .font(.system(size: PiFontMetrics.fontSize(base: 13, scale: scale, design: .monospaced), design: .monospaced))
@@ -893,9 +891,5 @@ struct CodeBlockView: View {
         }
         .background(Color.piCodeBackground)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.piSeparator.opacity(0.6), lineWidth: 1)
-        )
     }
 }

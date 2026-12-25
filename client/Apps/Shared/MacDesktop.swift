@@ -197,6 +197,10 @@ enum MacProbe {
 
     @MainActor
     static func snapshot() -> [String: Any] {
+        // `open -n` can leave the isolated probe copy inactive (e.g. right after a
+        // headless gate run), which used to make NSApp.keyWindow nil and the sidebar
+        // checks see zero rows. Bring the main window forward before sampling.
+        focusProbeWindow()
         let menus = dumpMainMenu()
         let entries = flatten(menus)
         let audit: [String: Any] = [
@@ -219,6 +223,18 @@ enum MacProbe {
         payload["sidebarToggle"] = sidebarToggleProbe()
         payload["commandRouting"] = commandRoutingProbe()
         return payload
+    }
+
+    @MainActor
+    private static func focusProbeWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        let candidates = NSApp.windows.filter {
+            $0.isVisible && !($0 is NSPanel) && $0.contentViewController != nil
+        }
+        let window = candidates.first { $0.frame.width >= 600 } ?? candidates.first
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
     }
 
     private static var probeLanguage: String {

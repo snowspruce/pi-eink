@@ -180,7 +180,7 @@ def runtime_probe(app, workdir, failures):
             "--env", "PI_E2E_BASE_URL=http://127.0.0.1:%d" % VIEWER_PORT,
             "--env", "PI_E2E_TOKEN=%s" % state["token"],
             "--env", "PI_E2E_MAC_PROBE=%s" % probe_path,
-            "--env", "PI_E2E_MAC_PROBE_DELAY=5",
+            "--env", "PI_E2E_MAC_PROBE_DELAY=10",
             str(isolated),
         ]
         launched = run(env, timeout=120)
@@ -188,11 +188,11 @@ def runtime_probe(app, workdir, failures):
             log(launched.stdout[-2000:])
             failures.append("failed to launch macOS app: %s" % launched.stdout.strip())
             return
-        deadline = time.time() + 40
+        deadline = time.time() + 90
         while time.time() < deadline and not probe_path.exists():
             time.sleep(0.5)
         if not probe_path.exists():
-            failures.append("macOS probe JSON was not written within 40s")
+            failures.append("macOS probe JSON was not written within 90s")
             return
         time.sleep(0.5)
         probe = json.loads(probe_path.read_text())

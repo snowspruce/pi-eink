@@ -76,7 +76,7 @@ struct TranscriptScrollView: View {
             )
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
                         if vm.hasMoreHistory && !vm.messages.isEmpty {
                             loadOlderRow(proxy: proxy)
                         }

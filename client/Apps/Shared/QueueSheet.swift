@@ -160,10 +160,6 @@ struct QueueSheet: View {
                     .padding(6)
                     .background(Color.piSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(Color.piSeparator.opacity(0.7), lineWidth: 1)
-                    )
                     .accessibilityIdentifier("queue.edit.text")
                 HStack(spacing: 10) {
                     Button(settings.t("queue.edit.cancel")) {
@@ -243,10 +239,6 @@ struct QueueSheet: View {
                     .frame(minHeight: 44)
                     .background(Color.piSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(Color.piSeparator.opacity(0.7), lineWidth: 1)
-                    )
                     .accessibilityLabel(settings.t("queue.add.placeholder"))
                 Button {
                     let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)

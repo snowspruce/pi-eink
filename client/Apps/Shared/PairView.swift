@@ -107,10 +107,6 @@ struct PairView: View {
                 .frame(minHeight: 46)
                 .background(Color.piSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.piSeparator.opacity(0.7), lineWidth: 1)
-                )
         }
     }
 
