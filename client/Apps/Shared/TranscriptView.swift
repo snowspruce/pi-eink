@@ -80,10 +80,10 @@ struct TranscriptScrollView: View {
                         if vm.hasMoreHistory && !vm.messages.isEmpty {
                             loadOlderRow(proxy: proxy)
                         }
-                        if vm.messages.isEmpty {
+                        if visibleMessages.isEmpty {
                             emptyOrLoadingState
                         } else {
-                            ForEach(vm.messages) { message in
+                            ForEach(visibleMessages) { message in
                                 MessageRow(
                                     message: message,
                                     sessionId: vm.sessionId,
@@ -211,15 +211,20 @@ struct TranscriptScrollView: View {
 
     /// Web-mobile parity: only the current turn's latest assistant message carries the
     /// live activity line; earlier turns stay compact and tool/thinking blocks are hidden.
+    private var visibleMessages: [Message] {
+        vm.messages.filter { $0.hasVisibleContent }
+    }
+
     private var runningAssistantId: String? {
         guard vm.sessionInfo.busy else { return nil }
+        let messages = visibleMessages
         var lastUser = -1
-        for (index, message) in vm.messages.enumerated() where message.role == .user {
+        for (index, message) in messages.enumerated() where message.role == .user {
             lastUser = index
         }
-        for index in stride(from: vm.messages.count - 1, to: lastUser, by: -1)
-        where vm.messages[index].role == .assistant {
-            return vm.messages[index].id
+        for index in stride(from: messages.count - 1, to: lastUser, by: -1)
+        where messages[index].role == .assistant {
+            return messages[index].id
         }
         return nil
     }
@@ -306,23 +311,20 @@ struct TranscriptScrollView: View {
             setFollowing(true)
             proxy.scrollTo(bottomID, anchor: .bottom)
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.bold))
-                Text(unreadWhileAway ? settings.t("transcript.newMessages") : settings.t("transcript.jumpBottom"))
-                    .font(.caption.weight(.semibold))
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(.regularMaterial)
-            .clipShape(Capsule())
-            .shadow(color: Color.black.opacity(0.2), radius: 6, x: 0, y: 2)
-            .padding(.trailing, 12)
-            .padding(.bottom, 10)
+            Image(systemName: unreadWhileAway ? "arrow.down.circle.fill" : "chevron.down")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(unreadWhileAway ? Color.accentColor : Color.primary)
+                .frame(width: 44, height: 44)
+                .background(.regularMaterial)
+                .clipShape(Circle())
+                .shadow(color: Color.black.opacity(0.2), radius: 6, x: 0, y: 2)
+                .padding(.trailing, 12)
+                .padding(.bottom, 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(unreadWhileAway ? settings.t("transcript.newMessages") : settings.t("transcript.jumpBottom"))
         .accessibilityHint(settings.t("a11y.transcript.jumpBottom.hint"))
+        .accessibilityIdentifier("transcript.jumpBottom")
     }
 
     // MARK: - Follow logic
@@ -382,26 +384,68 @@ struct TranscriptScrollView: View {
 }
 
 
-/// 3x3 LED dot matrix next to the running agent badge, matching Web mobile `.wf-dots`
-/// / workflow card marks. Reduce Motion freezes it on a static frame.
+/// 4x3 LED dot matrix next to the running agent badge. Mirrors the Web mobile `.spin`
+/// (4 columns x 3 rows, 5px/4.5px pitch, 1.6s scan loop + 3.2s breathing glow);
+/// Reduce Motion freezes it on a static frame.
 struct AgentRunningDots: View {
     let identifier: String
     let scale: CGFloat
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.piReduceMotion) private var reduceMotion
 
+    private static let columns = 4
+    private static let rows = 3
+    private static let columnPitch: CGFloat = 5
+    private static let rowPitch: CGFloat = 4.5
+    private static let dotSize: CGFloat = 2.6
+    private static let scanPeriod: TimeInterval = 1.6
+    private static let glowPeriod: TimeInterval = 3.2
+
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: reduceMotion)) { context in
-            WorkflowDotMatrixMark(
-                label: settings.t("cards.running"),
-                identifier: identifier,
-                scale: scale
+            let scan = reduceMotion ? 0 : Self.scanPhase(context.date)
+            let glow = reduceMotion ? 1 : Self.glowLevel(context.date)
+            Canvas { canvas, _ in
+                let width = Double(Self.columns)
+                let center = scan * width
+                for row in 0..<Self.rows {
+                    for column in 0..<Self.columns {
+                        let raw = abs(Double(column) - center)
+                        let distance = min(raw, width - raw)
+                        let intensity = max(0.16, 1.0 - distance * 0.45)
+                        let x = CGFloat(column) * Self.columnPitch * scale
+                            + (Self.columnPitch - Self.dotSize) * scale / 2
+                        let y = CGFloat(row) * Self.rowPitch * scale
+                            + (Self.rowPitch - Self.dotSize) * scale / 2
+                        let rect = CGRect(
+                            x: x,
+                            y: y,
+                            width: Self.dotSize * scale,
+                            height: Self.dotSize * scale
+                        )
+                        canvas.fill(Path(ellipseIn: rect), with: .color(Color.accentColor.opacity(intensity)))
+                    }
+                }
+            }
+            .frame(
+                width: CGFloat(Self.columns) * Self.columnPitch * scale,
+                height: CGFloat(Self.rows) * Self.rowPitch * scale
             )
-            .environment(
-                \.workflowScanPhase,
-                reduceMotion ? 0 : WorkflowDotMatrixMark.scanPhase(context.date)
-            )
+            .opacity(glow)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(settings.t("cards.running")))
+        .accessibilityIdentifier(identifier)
+    }
+
+    private static func scanPhase(_ date: Date) -> Double {
+        let elapsed = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: scanPeriod)
+        return max(0, elapsed / scanPeriod)
+    }
+
+    private static func glowLevel(_ date: Date) -> Double {
+        let phase = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: glowPeriod) / glowPeriod
+        return 0.88 + 0.12 * (0.5 - 0.5 * cos(2 * .pi * phase))
     }
 }
 

@@ -168,16 +168,31 @@ final class NativeE2ETests: XCTestCase {
                        "detailed thinking blocks must be hidden")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tool output")).firstMatch.exists,
                        "tool result content must be hidden")
+        XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
+        XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
+                      "bottom action/status bar missing")
+        XCTAssertTrue(descendant(app, "action.stop").exists, "bottom action icon missing")
 
-        // Busy state: one activity line under the agent plus the 3x3 LED dot matrix.
+        // Busy state: one activity line under the agent plus the 4x3 LED dot matrix.
         if !isDeviceFixtureMode {
+            let headers = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "assistant.header."))
+            let headersBefore = headers.count
+            appendMessage(role: "assistant", text: "")
+            Thread.sleep(forTimeInterval: 2.0)
+            XCTAssertEqual(headers.count, headersBefore,
+                           "empty assistant messages must not render blank agent headers")
             setFixtureState(["idle": false])
             let activity = reveal(app, "activity.line", timeout: 10)
             XCTAssertTrue(activity.label.contains("bash ls"), "activity line: \(activity.label)")
             XCTAssertTrue(descendant(app, "activity.dots").exists, "running dot matrix missing")
+            let dots = descendant(app, "activity.dots")
+            XCTAssertGreaterThan(dots.frame.width / max(dots.frame.height, 1), 1.25,
+                                 "agent dot matrix should be 4x3 (wider than tall): \(dots.frame)")
             setFixtureState(["idle": true])
             XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "activity.line").exists },
                           "activity line should clear when idle")
+            scrollTranscriptToBottom(app)
         }
 
         // SSE update from /__control/append reaches the transcript.
@@ -200,6 +215,7 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: Fixture.sentText, timeout: 15)
 
         // Approval card -> approve -> action approve.
+        scrollTranscriptToBottom(app)
         setFixtureState([
             "approval": [
                 "command": "rm -rf /tmp/e2e",
@@ -433,7 +449,8 @@ final class NativeE2ETests: XCTestCase {
           {"id": "note-bg-1", "role": "note", "customType": "background-task-notification", "text": "<background-task-notification>\\n  <task-id>b1ce4c57e</task-id>\\n  <task-name>download pkg</task-name>\\n  <status>completed</status>\\n  <exit-code>0</exit-code>\\n  <output-file>.pi/tasks/x.output</output-file>\\n</background-task-notification>"},
           {"id": "note-bg-2", "role": "note", "customType": "background-task-notification", "text": "<background-task-notification>\\n  <task-id>bfail</task-id>\\n  <task-name>fail pkg</task-name>\\n  <status>failed</status>\\n  <error>boom &lt;x&gt;</error>\\n</background-task-notification>"},
           {"id": "note-sn-1", "role": "note", "customType": "subagent-notify", "text": "Background task completed: **reviewer**\\n\\nhuge result should stay hidden"},
-          {"id": "note-sn-2", "role": "note", "customType": "subagent-notify", "text": "Background task failed: **worker**\\n\\nboom <x>"}
+          {"id": "note-sn-2", "role": "note", "customType": "subagent-notify", "text": "Background task failed: **worker**\\n\\nboom <x>"},
+          {"id": "note-md", "role": "note", "customType": "other-note", "text": "## MdHeading\\n\\n- bullet-alpha\\n- bullet-beta\\n\\n| ColA | ColB |\\n| --- | --- |\\n| cellA | cellB |\\n\\n> quoted-line\\n\\n---\\n\\n~~old~~ **bolded** `inline_code`"}
         ]
         """
 
@@ -567,6 +584,15 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "bg.kill.bg-live-id").exists, "running bg kill button missing")
         let moreBg = reveal(app, "cards.bg.more", timeout: 10)
         XCTAssertEqual(moreBg.label, "… 2 more", "bg more row: \(moreBg.label)")
+
+        // Markdown block rendering matches Web mobile: headings, lists, tables, quotes,
+        // rules and inline formatting (no raw ## / - / | syntax).
+        XCTAssertTrue(revealStaticText(app, label: "MdHeading", timeout: 15), "markdown heading missing")
+        XCTAssertTrue(revealStaticText(app, label: "bullet-alpha", timeout: 10), "markdown bullet missing")
+        XCTAssertTrue(revealStaticText(app, label: "cellA", timeout: 10), "markdown table cell missing")
+        XCTAssertTrue(revealStaticText(app, label: "quoted-line", timeout: 10), "markdown quote missing")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "## MdHeading")).firstMatch.exists,
+                       "raw markdown heading leaked")
 
         // Composer attachment menu exposes Files (camera item only when hardware exists).
         let attach = waitForElement(app, "composer.attach", timeout: 10)
@@ -823,6 +849,9 @@ final class NativeE2ETests: XCTestCase {
                        "detailed thinking blocks must be hidden")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tool output")).firstMatch.exists,
                        "tool result content must be hidden")
+        XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
+        XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
+                      "bottom action/status bar missing")
 
         // Approval card was seeded by the fixture; approving must clear it via SSE.
         let approveButton = waitForElement(app, "approval.approve", timeout: 20)
@@ -888,6 +917,27 @@ final class NativeE2ETests: XCTestCase {
     // MARK: - UI helpers
 
     private func revealElement(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists { return true }
+            let scrollView = app.scrollViews.firstMatch
+            if scrollView.exists { scrollView.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return element.exists
+    }
+
+    private func scrollTranscriptToBottom(_ app: XCUIApplication) {
+        let jump = descendant(app, "transcript.jumpBottom")
+        if jump.waitForExistence(timeout: 2) {
+            tap(jump, in: app)
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    private func revealStaticText(_ app: XCUIApplication, label: String, timeout: TimeInterval) -> Bool {
+        let predicate = NSPredicate(format: "label == %@", label)
+        let element = app.staticTexts.matching(predicate).firstMatch
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if element.exists { return true }

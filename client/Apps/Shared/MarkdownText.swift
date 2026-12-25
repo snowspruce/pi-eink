@@ -1,62 +1,254 @@
 import SwiftUI
 import Foundation
 
-enum MarkdownSegment: Equatable {
-    case markdown(String)
+enum MarkdownBlock: Equatable {
+    case paragraph(String)
+    case heading(level: Int, text: String)
     case code(language: String, code: String)
+    case bulletList([String])
+    case numberedList([String])
+    case quote([String])
+    case rule
+    case table(headers: [String], rows: [[String]])
 }
 
-/// Lightweight markdown splitter: fenced code blocks become monospaced, horizontally
-/// scrollable views; everything else is rendered through AttributedString markdown.
+/// Web-mobile markdown subset (`viewer/server.py:md`): fenced code, tables, headings,
+/// lists, quotes, rules, bold/italic/strike/inline code/links. Keeping the block parser
+/// in Swift means headings/lists/tables no longer leak raw `##`/`-`/`|` into the phone UI.
 enum MarkdownParser {
-    static func parse(_ text: String) -> [MarkdownSegment] {
-        guard !text.isEmpty else { return [] }
-        var segments: [MarkdownSegment] = []
-        var buffer: [String] = []
-        var codeLines: [String] = []
-        var language = ""
-        var inCode = false
+    private static let ansi = try! NSRegularExpression(pattern: "\u{001B}\\[[0-9;?]*[ -/]*[@-~]")
+    private static let inlineFence = try! NSRegularExpression(pattern: "```([^`\\n]{1,400}?)```")
+    private static let heading = try! NSRegularExpression(pattern: #"^(#{1,6})[ \t]+(.+?)[ \t#]*$"#)
+    private static let listItem = try! NSRegularExpression(pattern: #"^[ \t]*([-*+]|\d+[.)])[ \t]+(.+)$"#)
+    private static let tableSep = try! NSRegularExpression(
+        pattern: #"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$"#
+    )
 
-        func flushMarkdown() {
-            let joined = buffer.joined(separator: "\n")
+    static func parse(_ text: String) -> [MarkdownBlock] {
+        let raw = stripANSI(text)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let prepared = replaceInlineFences(raw)
+        let lines = prepared.components(separatedBy: "\n")
+        var blocks: [MarkdownBlock] = []
+        var paragraph: [String] = []
+        var inCode = false
+        var codeLanguage = ""
+        var codeLines: [String] = []
+        var i = 0
+
+        func flushParagraph() {
+            guard !paragraph.isEmpty else { return }
+            let joined = paragraph.joined(separator: "\n")
             if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                segments.append(.markdown(joined))
+                blocks.append(.paragraph(joined))
             }
-            buffer.removeAll(keepingCapacity: true)
+            paragraph.removeAll(keepingCapacity: true)
         }
 
         func flushCode() {
-            segments.append(.code(language: language, code: codeLines.joined(separator: "\n")))
+            blocks.append(.code(language: codeLanguage, code: codeLines.joined(separator: "\n")))
             codeLines.removeAll(keepingCapacity: true)
-            language = ""
+            codeLanguage = ""
+            inCode = false
         }
 
-        for line in text.components(separatedBy: "\n") {
+        while i < lines.count {
+            let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
-                if inCode {
+
+            if inCode {
+                if trimmed.hasPrefix("```") {
                     flushCode()
-                    inCode = false
                 } else {
-                    flushMarkdown()
-                    inCode = true
-                    language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                    codeLines.append(line)
+                }
+                i += 1
+                continue
+            }
+
+            if trimmed.hasPrefix("```") {
+                flushParagraph()
+                inCode = true
+                codeLanguage = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                codeLines = []
+                i += 1
+                continue
+            }
+
+            if trimmed.isEmpty {
+                flushParagraph()
+                i += 1
+                continue
+            }
+
+            // table: header row followed by a |---| separator
+            if trimmed.hasPrefix("|"), i + 1 < lines.count,
+               matches(tableSep, lines[i + 1]) {
+                flushParagraph()
+                let start = i
+                let header = tableCells(line)
+                i += 2
+                var rows: [[String]] = []
+                while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("|") {
+                    rows.append(tableCells(lines[i]))
+                    i += 1
+                }
+                let ragged = rows.contains { $0.count != header.count }
+                    || !(1...6).contains(header.count)
+                if ragged {
+                    let rawBlock = lines[start..<i].joined(separator: "\n")
+                    blocks.append(.code(language: "", code: rawBlock))
+                } else {
+                    blocks.append(.table(headers: header, rows: rows))
                 }
                 continue
             }
-            if inCode {
-                codeLines.append(line)
-            } else {
-                buffer.append(line)
+
+            if let match = firstMatch(heading, in: trimmed) {
+                flushParagraph()
+                let hashes = group(match, 1, in: trimmed)
+                let title = group(match, 2, in: trimmed)
+                blocks.append(.heading(level: min(hashes.count, 3), text: title))
+                i += 1
+                continue
             }
+
+            if isRule(trimmed) {
+                flushParagraph()
+                blocks.append(.rule)
+                i += 1
+                continue
+            }
+
+            if trimmed.hasPrefix(">") {
+                flushParagraph()
+                var quote: [String] = []
+                while i < lines.count {
+                    let q = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard q.hasPrefix(">") else { break }
+                    let body = String(q.dropFirst()).drop(while: { $0 == " " || $0 == "\t" })
+                    quote.append(String(body))
+                    i += 1
+                }
+                blocks.append(.quote(quote))
+                continue
+            }
+
+            if let item = listItem(line) {
+                flushParagraph()
+                var items: [String] = []
+                let ordered = item.ordered
+                while i < lines.count, let next = listItem(lines[i]), next.ordered == ordered {
+                    items.append(next.text)
+                    i += 1
+                }
+                blocks.append(ordered ? .numberedList(items) : .bulletList(items))
+                continue
+            }
+
+            paragraph.append(line)
+            i += 1
         }
+
         if inCode {
             // Unterminated fence while streaming: still render as code for stability.
             flushCode()
         } else {
-            flushMarkdown()
+            flushParagraph()
         }
-        return segments
+        return blocks
+    }
+
+    private static func stripANSI(_ text: String) -> String {
+        let ns = text as NSString
+        return ansi.stringByReplacingMatches(
+            in: text,
+            range: NSRange(location: 0, length: ns.length),
+            withTemplate: ""
+        )
+    }
+
+    private static func replaceInlineFences(_ text: String) -> String {
+        let ns = text as NSString
+        return inlineFence.stringByReplacingMatches(
+            in: text,
+            range: NSRange(location: 0, length: ns.length),
+            withTemplate: "```\n$1\n```"
+        )
+    }
+
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+        firstMatch(regex, in: text) != nil
+    }
+
+    private static func firstMatch(_ regex: NSRegularExpression, in text: String) -> NSTextCheckingResult? {
+        let ns = text as NSString
+        return regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length))
+    }
+
+    private static func group(_ match: NSTextCheckingResult, _ index: Int, in text: String) -> String {
+        let ns = text as NSString
+        guard index < match.numberOfRanges else { return "" }
+        let range = match.range(at: index)
+        guard range.location != NSNotFound else { return "" }
+        return ns.substring(with: range)
+    }
+
+    private static func isRule(_ trimmed: String) -> Bool {
+        let compact = trimmed.filter { $0 != " " && $0 != "\t" }
+        guard compact.count >= 3, let first = compact.first, "-*_".contains(first) else {
+            return false
+        }
+        return compact.allSatisfy { $0 == first }
+    }
+
+    private static func listItem(_ line: String) -> (ordered: Bool, text: String)? {
+        guard let match = firstMatch(listItem, in: line) else { return nil }
+        let marker = group(match, 1, in: line)
+        let item = group(match, 2, in: line)
+        guard !item.isEmpty else { return nil }
+        let ordered = marker.first?.isNumber == true
+        return (ordered, item)
+    }
+
+    /// Split a table row on real pipes only: escaped `\|` and pipes inside code spans
+    /// stay part of the cell (same rule as the Web renderer).
+    static func tableCells(_ line: String) -> [String] {
+        let row = line.trimmingCharacters(in: .whitespaces)
+        var cells: [String] = []
+        var current = ""
+        var index = row.startIndex
+        var inCode = false
+        while index < row.endIndex {
+            let ch = row[index]
+            if ch == "\\" {
+                let next = row.index(after: index)
+                if next < row.endIndex, row[next] == "|" {
+                    current.append("|")
+                    index = row.index(after: next)
+                    continue
+                }
+            }
+            if ch == "`" {
+                inCode.toggle()
+            } else if ch == "|" && !inCode {
+                cells.append(current.trimmingCharacters(in: .whitespaces))
+                current = ""
+                index = row.index(after: index)
+                continue
+            }
+            current.append(ch)
+            index = row.index(after: index)
+        }
+        cells.append(current.trimmingCharacters(in: .whitespaces))
+        if let first = cells.first, first.trimmingCharacters(in: .whitespaces).isEmpty {
+            cells.removeFirst()
+        }
+        if let last = cells.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
+            cells.removeLast()
+        }
+        return cells
     }
 }
 
@@ -64,14 +256,14 @@ struct MarkdownTextView: View {
     let text: String
     let scale: CGFloat
 
-    private var segments: [MarkdownSegment] {
+    private var blocks: [MarkdownBlock] {
         MarkdownParser.parse(text)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { item in
-                segmentView(item.element)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { item in
+                blockView(item.element)
             }
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -86,22 +278,134 @@ struct MarkdownTextView: View {
         })
     }
 
+    private var bodyFont: Font {
+        .system(size: PiFontMetrics.fontSize(base: 15, scale: scale))
+    }
+
+    private func headingFont(level: Int) -> Font {
+        let base: CGFloat = level <= 1 ? 20 : (level == 2 ? 17 : 15)
+        return .system(size: PiFontMetrics.fontSize(base: base, scale: scale), weight: .bold)
+    }
+
     @ViewBuilder
-    private func segmentView(_ segment: MarkdownSegment) -> some View {
-        switch segment {
-        case .markdown(let markdown):
-            Text(Self.attributed(markdown))
-                .font(piFont(15, scale: scale))
+    private func blockView(_ block: MarkdownBlock) -> some View {
+        switch block {
+        case .paragraph(let markdown):
+            Text(Self.attributed(markdown, scale: scale))
+                .font(bodyFont)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+        case .heading(let level, let title):
+            Text(Self.attributed(title, scale: scale))
+                .font(headingFont(level: level))
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
         case .code(let language, let code):
             CodeBlockView(language: language, code: code, scale: scale)
+
+        case .bulletList(let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("•")
+                            .font(bodyFont)
+                            .foregroundStyle(Color.piTextSecondary)
+                            .frame(minWidth: 8 * scale, alignment: .leading)
+                        Text(Self.attributed(item.element, scale: scale))
+                            .font(bodyFont)
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+
+        case .numberedList(let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(item.offset + 1).")
+                            .font(.system(size: PiFontMetrics.fontSize(base: 14, scale: scale), design: .monospaced))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .frame(minWidth: 20 * scale, alignment: .trailing)
+                        Text(Self.attributed(item.element, scale: scale))
+                            .font(bodyFont)
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+
+        case .quote(let lines):
+            HStack(alignment: .top, spacing: 8) {
+                Rectangle()
+                    .fill(Color.piSeparator)
+                    .frame(width: 3)
+                Text(Self.attributed(lines.joined(separator: "\n"), scale: scale))
+                    .font(bodyFont)
+                    .foregroundStyle(Color.piTextSecondary)
+                    .textSelection(.enabled)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 2)
+
+        case .rule:
+            Rectangle()
+                .fill(Color.piSeparator.opacity(0.6))
+                .frame(height: 1)
+                .padding(.vertical, 4)
+
+        case .table(let headers, let rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    GridRow {
+                        ForEach(Array(headers.enumerated()), id: \.offset) { cell in
+                            tableCell(cell.element, header: true)
+                        }
+                    }
+                    ForEach(Array(rows.enumerated()), id: \.offset) { row in
+                        GridRow {
+                            ForEach(0..<headers.count, id: \.self) { col in
+                                tableCell(col < row.element.count ? row.element[col] : "", header: false)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
-    static func attributed(_ markdown: String) -> AttributedString {
+    private func tableCell(_ text: String, header: Bool) -> some View {
+        Text(Self.attributed(text, scale: scale))
+            .font(.system(
+                size: PiFontMetrics.fontSize(base: 13, scale: scale),
+                weight: header ? .semibold : .regular
+            ))
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(minWidth: 48 * scale, maxWidth: 160 * scale, alignment: .leading)
+            .background(header ? Color.piElevated : Color.clear)
+            .overlay(
+                Rectangle()
+                    .stroke(Color.piSeparator.opacity(0.5), lineWidth: 0.5)
+            )
+    }
+
+    static func attributed(_ markdown: String, scale: CGFloat = 1) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let parsed: AttributedString
         if let attributed = try? AttributedString(markdown: markdown, options: options) {
@@ -109,7 +413,21 @@ struct MarkdownTextView: View {
         } else {
             parsed = AttributedString(markdown)
         }
-        return linkifyBareURLs(parsed)
+        var output = linkifyBareURLs(parsed)
+        for run in Array(output.runs) {
+            let range = run.range
+            if run.inlinePresentationIntent?.contains(.code) == true {
+                output[range].font = .system(
+                    size: PiFontMetrics.fontSize(base: 14, scale: scale, design: .monospaced),
+                    design: .monospaced
+                )
+                output[range].backgroundColor = Color.piCodeBackground
+            }
+            if run.link != nil {
+                output[range].foregroundColor = Color.accentColor
+            }
+        }
+        return output
     }
 
     /// Turns bare `http(s)://` URLs inside plain runs into links so any URL opens in

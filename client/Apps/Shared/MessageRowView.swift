@@ -3,6 +3,38 @@ import PiKit
 
 /// One transcript row. Equatable so that unchanged messages are skipped when a new
 /// snapshot arrives (only rows whose message or display settings changed re-render).
+
+extension Message {
+    /// Whether a row has anything the Web-mobile transcript would show. Thinking,
+    /// tool-call blocks and tool results are intentionally hidden; an assistant message
+    /// with only those produces no row (avoiding repeated blank "agent" headers).
+    var hasVisibleContent: Bool {
+        switch role {
+        case .tool:
+            return false
+        case .compaction:
+            return true
+        case .user, .assistant, .note, .system, .other:
+            for block in blocks {
+                switch block {
+                case .text(let text):
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return true
+                    }
+                case .image:
+                    return true
+                case .thinking, .toolCall, .unknown:
+                    continue
+                }
+            }
+            if blocks.isEmpty {
+                return !(text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            return false
+        }
+    }
+}
+
 struct MessageRow: View, Equatable {
     let message: Message
     let sessionId: String
@@ -29,12 +61,16 @@ struct MessageRow: View, Equatable {
         case .user:
             UserMessageView(message: message, sessionId: sessionId, scale: scale)
         case .assistant:
-            AssistantMessageView(
-                message: message,
-                sessionId: sessionId,
-                scale: scale,
-                runningActivity: runningActivity
-            )
+            if message.hasVisibleContent {
+                AssistantMessageView(
+                    message: message,
+                    sessionId: sessionId,
+                    scale: scale,
+                    runningActivity: runningActivity
+                )
+            } else {
+                EmptyView()
+            }
         case .tool:
             // Web mobile parity: tool results are hidden; the live activity line under
             // the agent carries what is currently running.
@@ -90,6 +126,7 @@ struct AssistantMessageView: View {
                 Text(settings.t("role.assistant"))
                     .font(piFont(11, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("assistant.header.\(message.id)")
                 if runningActivity != nil {
                     AgentRunningDots(identifier: "activity.dots", scale: scale)
                 }

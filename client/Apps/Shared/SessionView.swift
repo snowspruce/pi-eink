@@ -202,18 +202,6 @@ struct SessionView: View {
                     .accessibilityIdentifier("session.share")
                 }
 
-                Menu {
-                    actionMenuItem("stop", icon: "stop.circle.fill", title: settings.t("action.stop"))
-                    actionMenuItem("continue", icon: "play.circle.fill", title: settings.t("action.continue"))
-                    actionMenuItem("review", icon: "eye.circle", title: settings.t("action.review"))
-                    actionMenuItem("execute", icon: "bolt.circle", title: settings.t("action.execute"))
-                    actionMenuItem("status", icon: "info.circle", title: settings.t("action.status"))
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel(settings.t("session.actions"))
-                .accessibilityIdentifier("session.actions")
-
                 Button {
                     showSettings = true
                 } label: {
@@ -222,19 +210,6 @@ struct SessionView: View {
                 .accessibilityLabel(settings.t("session.settings"))
             }
         }
-    }
-
-    private func actionMenuItem(_ action: String, icon: String, title: String) -> some View {
-        Button {
-            PlatformHaptics.play(.light, tag: "action.\(action)")
-            Task { await vm.performAction(action) }
-        } label: {
-            Label(title, systemImage: icon)
-        }
-        .disabled(vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly)
-        .accessibilityLabel(title)
-        .accessibilityHint(vm.sessionInfo.live ? settings.t("a11y.action.\(action).hint") : settings.t("action.offlineHint"))
-        .accessibilityIdentifier("action.\(action)")
     }
 
     @ViewBuilder
@@ -374,13 +349,126 @@ struct SessionView: View {
     private var bottomPanel: some View {
         VStack(spacing: 0) {
             Divider()
-            ComposerView(vm: vm)
-                .frame(maxWidth: PiLayout.bottomPanelMaxWidth(
-                    horizontalSizeClass: hSize,
-                    verticalSizeClass: vSize
-                ))
-                .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                SessionBottomBar(vm: vm)
+                ComposerView(vm: vm)
+            }
+            .frame(maxWidth: PiLayout.bottomPanelMaxWidth(
+                horizontalSizeClass: hSize,
+                verticalSizeClass: vSize
+            ))
+            .frame(maxWidth: .infinity)
         }
         .background(.bar)
+    }
+}
+
+/// Compact bottom bar: icon-only session actions (same behavior/identifiers as the old
+/// text ControlBar) plus the input status info (elapsed / model / context / usage /
+/// queued / pending). Keeps top navigation for queue/share/settings.
+struct SessionBottomBar: View {
+    @ObservedObject var vm: SessionViewModel
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        HStack(spacing: 0) {
+            iconAction("stop", icon: "stop.circle.fill", title: settings.t("action.stop"), tint: .red)
+            iconAction("continue", icon: "play.circle.fill", title: settings.t("action.continue"), tint: .green)
+            iconAction("review", icon: "eye.circle", title: settings.t("action.review"), tint: .blue)
+            iconAction("execute", icon: "bolt.circle", title: settings.t("action.execute"), tint: .orange)
+            iconAction("status", icon: "info.circle", title: settings.t("action.status"), tint: .secondary)
+            Spacer(minLength: 2)
+            statusSummary
+        }
+        .padding(.horizontal, 4)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("session.bottomBar")
+    }
+
+    private func iconAction(_ action: String, icon: String, title: String, tint: Color) -> some View {
+        let disabled = vm.busyAction != nil || !vm.sessionInfo.live || app.isReadOnly
+        return Button {
+            PlatformHaptics.play(.light, tag: "action.\(action)")
+            Task { await vm.performAction(action) }
+        } label: {
+            Group {
+                if vm.busyAction == action {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 17 * scale))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(tint)
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
+        .accessibilityLabel(title)
+        .accessibilityHint(vm.sessionInfo.live ? settings.t("a11y.action.\(action).hint") : settings.t("action.offlineHint"))
+        .accessibilityIdentifier("action.\(action)")
+    }
+
+    private var statusSummary: some View {
+        HStack(spacing: 4) {
+            if vm.sessionInfo.queued > 0 {
+                StatusBadge(
+                    text: String(format: settings.t("runtime.queued"), vm.sessionInfo.queued),
+                    color: .orange
+                )
+            }
+            if vm.sessionInfo.pending {
+                StatusBadge(text: settings.t("runtime.pending"), color: .blue)
+            }
+            statusText
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("runtime.status")
+    }
+
+    @ViewBuilder
+    private var statusText: some View {
+        if vm.sessionInfo.busy, let start = vm.busySinceMs {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                statusLabel(nowMs: Int(context.date.timeIntervalSince1970 * 1000))
+            }
+        } else {
+            statusLabel(nowMs: AppFormatting.nowMilliseconds())
+        }
+    }
+
+    private func statusLabel(nowMs: Int) -> some View {
+        Text(statusString(nowMs: nowMs))
+            .font(piFont(10.5, scale: scale))
+            .foregroundStyle(Color.piTextSecondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    private func statusString(nowMs: Int) -> String {
+        if !vm.sessionInfo.live { return settings.t("runtime.offline") }
+        var parts: [String] = []
+        if vm.sessionInfo.busy, let start = vm.busySinceMs {
+            let elapsed = TimeFormatting.runningElapsed(startMilliseconds: start, nowMilliseconds: nowMs)
+            parts.append(TimeFormatting.elapsed(milliseconds: elapsed))
+        }
+        let model = AppFormatting.modelShortName(vm.sessionInfo.model)
+        if !model.isEmpty { parts.append(model) }
+        if let context = vm.sessionInfo.context, context.window > 0 || context.tokens > 0 {
+            parts.append(UsageFormatting.context(context))
+        }
+        let usage = vm.sessionInfo.usage
+        if usage.input > 0 || usage.output > 0 {
+            parts.append(UsageFormatting.usage(usage))
+        }
+        return parts.isEmpty ? settings.t("runtime.idle") : parts.joined(separator: " · ")
     }
 }
