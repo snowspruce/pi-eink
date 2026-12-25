@@ -1,6 +1,70 @@
 # pi-eink project rules
 
-Global `~/.pi/agent/AGENTS.md` still applies. This file adds native-client UI rules.
+Global `~/.pi/agent/AGENTS.md` still applies. This file adds repo map, commands, and the
+native-client UI contract.
+
+## 项目是什么
+
+把 Kindle（或任何渲染能力很弱的浏览器）当作运行中 pi 会话的第二屏：只读看板 + 5 个动作按钮
+（停下/继续/审查/执行/状态）+ 输入框 + 队列；另有一套原生客户端（iOS/macOS）。
+
+- `viewer/server.py`（6150+ 行）：独立进程（launchd/systemd），只读会话 `.jsonl`、渲染 e-ink HTML、
+  HTTP 强制点与动作代理。`viewer/api.py`（1500+ 行）是 `/api/v1/*` 给原生客户端的 JSON API。
+- `extensions/eink-bridge.ts`（1900+ 行）：pi 扩展，**在每个 pi 进程内**执行动作
+  （`pi.sendUserMessage` / `abort` / `/new` / 队列 / 审批应答 / ask 应答），每会话一个端口（8010+hash），
+  注册到 `~/.pi/eink/bridges.json`。`extensions/queue-on-enter.ts` 是排队快捷键扩展。
+- `client/PiKit`：Swift Package（Models/APIClient/Auth/SSE/SessionCache/ImageCompression/DeepLink）。
+  `client/Apps/Shared`：iOS/macOS 共用 SwiftUI 代码；`client/Apps/{iOS,macOS,UITests}` 壳与用例。
+- `device/kiosk`、`device/screensaver`：Kindle 端 Android WebView 壳。
+- `scripts/`：`native_gate.sh`（G0–G8 机门口禁）、`native_device_gate.sh`（真机 G5a）、
+  `native_fixture.py`（确定性 fixture：真 viewer + fake bridge）、`gates/g1..g8 + mutate_check.py`。
+- 运行时状态全在 `~/.pi/eink/`（token/pin/allow_ips/trust.json/bridges.json/queue.json/pending.json/
+  answer.json/server.log/bridge.log），**永不入库**。
+
+架构图、为什么这样分层、以及真正花时间的坑，先读 `DEVELOPMENT.md`；门禁矩阵与断言清单读
+`docs/NATIVE_GATES.md`；API 契约读 `docs/NATIVE_API_V1.md` 与 `docs/api/native_api_v1.openapi.json`。
+
+## 命令（改完/推送前必跑对应层）
+
+```sh
+npm test                      # 扩展测试（node --test，桩化 pi API + 临时 HOME）
+npm run test:viewer           # viewer 单元 + HTTP 级强制点（约 25s）
+npm run test:regression       # = 上面两个，回归门禁
+ruff check viewer/            # Python 静态检查（规则见 ruff.toml，勿在源码里 ad hoc 关规则）
+cd client/PiKit && swift test # PiKit（无 PIKIT_E2E_* env 时 18 条集成 skip）
+scripts/native_gate.sh        # G0–G8 机门，含 G4 公网隧道（需能访问 eink.blueberry.cafe）
+scripts/native_device_gate.sh # G5a 真机自动化（物理 iPhone + 局域网 fixture）
+scripts/ui_snapshot.sh        # 截图到 /tmp/pi-ui-shots/<stamp>/
+python3 scripts/gates/mutate_check.py  # 突变验证：改坏必须变红
+```
+
+## 不变量（改代码前先确认不会碰坏）
+
+- **桥必须在 pi 进程内，viewer 必须是独立进程**：外部进程无法调 `pi.sendUserMessage`/`abort`；
+  viewer 只读 `.jsonl`，所以 pi 崩溃时页面仍能显示最后状态。
+- **身份与能力分开**：cookie/token/pin 回答「你是谁」，网络回答「你在这能干什么」
+  （`full`/`readonly`）。只读网络下 `/act/say` 必须 403，且 bridge 一次都不能被调用。
+- **每个会话一个端口 + `bridges.json` 注册表**：不能多会话共用一个端口。原子写 tmp 名必须带
+  `os.getpid()`，写后 `fsync` 再 `os.replace`（同进程线程 id 也会撞）。
+- **`pending.json`/`answer.json` 是 safety-gate 的握手协议**：viewer 只渲染 pid 归属当前会话的块，
+  bridge 拒绝应答非自己 pid 的块（409）。两边检查都必须在。
+- **凭证校验先于锁定判定**（正确凭证清掉该 IP 计数），同一 stale cookie 每分钟最多计一次。
+- **e-ink 页面仍是纯黑白 + 无 JS 可读**：1.2s（忙）/3s（空闲）轮询原地替换；不能破坏
+  `#wrap/#content/#acts/#bar/#status/#foottxt` 与 `/data` 字段 `v/html/status/foot/items/busy/spin`。
+  老引擎并排布局 `-webkit-box` 与 `flex` 双写、不用 `gap`、`box-sizing` 双写。
+- **`viewer/test_regression.py` 是契约集**：变红 = 契约被改，先确认是有意的，别顺手改绿。
+- 排查第一步永远是确认跑的是不是新代码：
+  `grep 'listening on' ~/.pi/eink/server.log | tail -1`（看 `rev:` 是否为 HEAD）；
+  扩展要 `/reload`，viewer 要 `launchctl kickstart -k`。
+
+## 改动的常见落点错配
+
+- 改字段/接口时两端一起搜：`viewer/api.py`（Python/serde 名）↔ `client/PiKit/Sources/PiKit/Models.swift`
+  ↔ `docs/api/native_api_v1.schemas.json` ↔ `docs/NATIVE_API_V1.md`。
+- 前端依赖的 DOM id 与 `/data` 字段在 `viewer/server.py` 的单文件 HTML/JS 里；只有 Python 侧，
+  没有打包步骤。
+- 两个样式必须互斥：手机 UA 与墨水屏 UA 各拿各的，互相污染会被契约测试抓住。
+- 新增可配置项要确认读取路径存在（写了不生效、无日志无报错 = 假控件）。
 
 ## Native client (iOS / macOS) UI work — read before editing `client/Apps/Shared`
 
