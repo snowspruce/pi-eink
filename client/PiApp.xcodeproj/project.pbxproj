@@ -75,6 +75,7 @@
 		B5EE4654523A1EEFD2DBD4F2 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
 		B9AA1A87F3E6FCD6015057AD /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96591177799C01F93D638776 /* Errors.swift */; };
 		B9D091FB77D50D3A9A465A0F /* MessageRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFAA00705DC68CF01961B66A /* MessageRowView.swift */; };
+		BB434C18D96BEAEC22EB1BA4 /* ModelPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E52EC6CF39BDBEF0A8153AA /* ModelPickerSheet.swift */; };
 		BCCCE8F97521A9FD8145011B /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70268296FD85178BA197975F /* MarkdownText.swift */; };
 		BCDC30D4D4306655E16973E5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A26F02DAA46A9B42DCB3EB8 /* Assets.xcassets */; };
 		C60B832CEDD1A0D33A195AE9 /* SessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */; };
@@ -85,6 +86,7 @@
 		D6A3B68406B3CE4C38DEE87B /* Buttons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C945C29D02A88B7C9B1592C0 /* Buttons.swift */; };
 		D888DB1C1A4C213C23828A0C /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873CD80991B77ACF80FD6BE6 /* AppModel.swift */; };
 		DEADDCC8E7CD9245811942E1 /* ImageProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C92A8786B28FA26FF2CA2B6 /* ImageProcessing.swift */; };
+		DEBEF3A7A16EB4251B990533 /* ModelPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E52EC6CF39BDBEF0A8153AA /* ModelPickerSheet.swift */; };
 		DF98B70B770509C0A06BCB53 /* ImageProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C92A8786B28FA26FF2CA2B6 /* ImageProcessing.swift */; };
 		E4A2C843A000B881844DBF16 /* ViewStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FA0CFD436EE5942B0960E63 /* ViewStyles.swift */; };
 		EB89A0698E4D01B9289819F9 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
@@ -112,6 +114,7 @@
 		23141DCDF2CA9D03308A3C98 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		258DF7E280C23190D8CCE3D1 /* PiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiApp.swift; sourceTree = "<group>"; };
 		2BE016A986447CAA5C2C7615 /* Spacing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spacing.swift; sourceTree = "<group>"; };
+		2E52EC6CF39BDBEF0A8153AA /* ModelPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPickerSheet.swift; sourceTree = "<group>"; };
 		2FA0CFD436EE5942B0960E63 /* ViewStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewStyles.swift; sourceTree = "<group>"; };
 		3992DE073463D3F725C2C11F /* AppFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFormatting.swift; sourceTree = "<group>"; };
 		3C31437D4615B4E8C43C6D2B /* MacHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacHomeView.swift; sourceTree = "<group>"; };
@@ -242,6 +245,7 @@
 				8DAFCDF2E7F724F51D337192 /* MacShell.swift */,
 				70268296FD85178BA197975F /* MarkdownText.swift */,
 				AFAA00705DC68CF01961B66A /* MessageRowView.swift */,
+				2E52EC6CF39BDBEF0A8153AA /* ModelPickerSheet.swift */,
 				49B65E4A8138EE7A8386646D /* PairView.swift */,
 				258DF7E280C23190D8CCE3D1 /* PiApp.swift */,
 				B43EC510BEA8D54B05826337 /* QueueSheet.swift */,
@@ -471,6 +475,7 @@
 				AAB1DDAB4FF3B8BB027B5684 /* MacShell.swift in Sources */,
 				AB2349F8CA402F1A4D9A869A /* MarkdownText.swift in Sources */,
 				547622B707C784AD9709245C /* MessageRowView.swift in Sources */,
+				DEBEF3A7A16EB4251B990533 /* ModelPickerSheet.swift in Sources */,
 				2CD3B49E9DE1262FF1F6C251 /* Motion.swift in Sources */,
 				9272CE14118B47E912F274D1 /* PairView.swift in Sources */,
 				3343D2AF5D0767F74B578970 /* PiApp.swift in Sources */,
@@ -517,6 +522,7 @@
 				6D2E3BA1426DAF0F96AA9C27 /* MacShell.swift in Sources */,
 				BCCCE8F97521A9FD8145011B /* MarkdownText.swift in Sources */,
 				B9D091FB77D50D3A9A465A0F /* MessageRowView.swift in Sources */,
+				BB434C18D96BEAEC22EB1BA4 /* ModelPickerSheet.swift in Sources */,
 				3720C74E92F88A3363B285D1 /* Motion.swift in Sources */,
 				7C20CD041DED1083ABDBED2A /* PairView.swift in Sources */,
 				22BD90992611EF993F7545D1 /* PiApp.swift in Sources */,

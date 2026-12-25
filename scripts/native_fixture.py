@@ -33,6 +33,8 @@ CHILD_ROOT_SID = "01a20000-0000-7000-8000-0000000000c1"
 CHILD_NESTED_SID = "01a20000-0000-7000-8000-0000000000c2"
 CHILD_DIRECT_SID = "01a20000-0000-7000-8000-0000000000c3"
 CHILD_SESSION_IDS = [CHILD_ROOT_SID, CHILD_NESTED_SID, CHILD_DIRECT_SID]
+HISTORY_SID = "01a20000-0000-7000-8000-0000000000f1"
+HISTORY_MESSAGES = 140
 TEMP_CWD = "/tmp/pi-native-gate-temp"
 # Pre-seeded paired devices for device-management/caps gate tests (no pair needed).
 DEVICE_OTHER_TOKEN = "b" * 43
@@ -46,8 +48,80 @@ DEVICE_BASELINE = [
     {"id": "fixture-readonly", "name": "Readonly Device", "token": DEVICE_READONLY_TOKEN,
      "caps": "readonly", "createdAt": 1700000002000},
 ]
-PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
-           "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+PNG_B64 = (
+    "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"
+)
 BASE_ROWS = [
     {"type": "session", "id": SID, "cwd": "PLACEHOLDER"},
     {"type": "message", "id": "m1", "timestamp": 1700000001000,
@@ -86,6 +160,7 @@ class Fixture:
         self.session_path.parent.mkdir(parents=True, exist_ok=True)
         self.session2_path = self.session_path.parent / (SID2 + ".jsonl")
         self.temp_session_path = self.session_path.parent / (TEMP_SID + ".jsonl")
+        self.history_session_path = self.session_path.parent / (HISTORY_SID + ".jsonl")
         self.lock = threading.Lock()
         self.actions = []
         self.queue = []
@@ -104,6 +179,25 @@ class Fixture:
             "context": {"tokens": 1200, "window": 100000, "percent": 1.2},
         }
 
+
+    def write_history_session(self):
+        """A main session with 140 messages so clients can exercise paging/auto-load."""
+        cwd = str(self.project_dir)
+        rows = [{"type": "session", "version": "3", "id": HISTORY_SID, "cwd": cwd}]
+        base = 1700000100000
+        count = HISTORY_MESSAGES
+        pairs = count // 2
+        for index in range(1, pairs + 1):
+            rows.append({
+                "type": "message", "id": "hist-u-%03d" % index, "timestamp": base + index * 2000,
+                "message": {"role": "user", "content": [{"type": "text", "text": "history message %03d" % index}]},
+            })
+            rows.append({
+                "type": "message", "id": "hist-a-%03d" % index, "timestamp": base + index * 2000 + 1000,
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "history reply %03d" % index}]},
+            })
+        self.history_session_path.write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
 
     def write_child_sessions(self):
         """Workflow/subagent child sessions that must never appear in main lists."""
@@ -192,6 +286,7 @@ class Fixture:
             target.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in extra_rows) + "\n")
         self.write_bridges()
         self.write_child_sessions()
+        self.write_history_session()
         if not first:
             time.sleep(0.02)
             os.utime(self.session_path, None)
@@ -276,8 +371,15 @@ class Fixture:
             return handler_reply(handler, 200, {"items": items, "pending": False, "armed": False})
         if path == "/suggest":
             query = (q.get("q") or [""])[0]
-            items = [{"text": "/model", "desc": "fixture model command", "current": False}]
-            if query.lower().startswith("/mo"):
+            low = query.lower()
+            if low.startswith("/model "):
+                items = [
+                    {"text": "/model fixture/model", "desc": "当前 · fixture", "current": True},
+                    {"text": "/model fixture/other-model", "desc": "fixture", "current": False},
+                ]
+                return handler_reply(handler, 200, {"items": items})
+            if low.startswith("/mo"):
+                items = [{"text": "/model", "desc": "fixture model command", "current": False}]
                 return handler_reply(handler, 200, {"items": items})
             return handler_reply(handler, 200, {"items": []})
         if path == "/bglog":
@@ -292,6 +394,11 @@ class Fixture:
             self.record_action(action, form, raw)
             if action == "say":
                 text = form.get("text", "")
+                if text.strip().startswith("/model "):
+                    model = text.strip()[len("/model "):].strip()
+                    with self.lock:
+                        self.state["model"] = model
+                    return handler_reply(handler, 200, {"ok": True, "msg": "已切换到 " + model})
                 if not text.strip():
                     text = "[image]"
                 self.append_message("user", text)
@@ -485,6 +592,7 @@ def main():
         "sessionId2": SID2,
         "tempSessionId": TEMP_SID,
         "childSessionIds": CHILD_SESSION_IDS,
+        "historySessionId": HISTORY_SID,
         "projectRoot": str(fixture.projects_root),
         "extraRoot": str(workdir / "extra-projects"),
         "projectDir": str(fixture.project_dir),

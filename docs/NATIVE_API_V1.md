@@ -65,7 +65,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```
    `role=note` 附带 `customType` 与 `text`（如 `subagent-notify`、`background-task-notification`、其它可见 custom_message）。
 - `GET /sessions/{sid}/images/{entryId}/{blockIndex}` → 原始图片字节 + 正确 `Content-Type`（鉴权 Bearer）。
-- `GET /sessions/{sid}/suggest?q=/mo` → `{"items":[{"text":"/model","desc":"...","current":false}]}`（透传 bridge `/suggest`）。
+- `GET /sessions/{sid}/suggest?q=/mo` → `{"items":[{"text":"/model","desc":"...","current":false}]}`（透传 bridge `/suggest`）；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型。
 - `GET /sessions/{sid}/history` → `{"items":["..."]}`（history_list / past_user_messages 合并）。
 
 ## 实时事件（SSE）

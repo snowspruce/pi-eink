@@ -100,6 +100,10 @@ final class AppModel: ObservableObject {
         let e2eToken = (env["PI_E2E_TOKEN"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let e2eDeepLink = (env["PI_E2E_DEEPLINK"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !e2eBase.isEmpty, !e2eToken.isEmpty, let e2eURL = AppModel.normalizeServerURL(e2eBase) {
+            // Fixture runs reuse constant session/image URLs while the served image can
+            // change; drop URLSession's persistent HTTP cache so screenshots/tests see
+            // the current fixture bytes instead of a prior run's response.
+            URLCache.shared.removeAllCachedResponses()
             let resolvedTokenStore: TokenStore = tokenStore ?? MemoryTokenStore(token: e2eToken)
             let e2eCache = cache ?? SessionCache(
                 directory: FileManager.default.temporaryDirectory

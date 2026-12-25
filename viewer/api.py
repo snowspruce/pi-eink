@@ -913,11 +913,18 @@ def _suggest_items(srv, sid: str, query: str) -> list:
     for raw in raw_items or []:
         if not isinstance(raw, dict):
             continue
+        insert = srv.as_text(raw.get("insert") or "").strip()
         text = raw.get("text")
         if not isinstance(text, str) or not text:
-            text = raw.get("label")
-        if not isinstance(text, str) or not text:
-            text = srv.as_text(raw.get("insert") or "").strip()
+            # Slash argument suggestions carry the full command in `insert`
+            # (e.g. `/model openai/gpt`); prefer it over the short display label so
+            # tapping a model row inserts the real command, not a bare model id.
+            if insert.startswith("/"):
+                text = insert
+            else:
+                text = raw.get("label")
+                if not isinstance(text, str) or not text:
+                    text = insert
         desc = srv.as_text(raw.get("desc") or raw.get("description") or "")
         current_raw = raw.get("current")
         if isinstance(current_raw, bool):

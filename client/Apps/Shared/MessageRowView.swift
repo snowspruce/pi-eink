@@ -650,6 +650,7 @@ struct AttachmentImageView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(settings.t("message.image.label"))
         .accessibilityHint(settings.t("a11y.message.image.hint"))
+        .accessibilityIdentifier("message.image.\(entryId).\(blockIndex)")
     }
 
     private var loadingPlaceholder: some View {
@@ -687,6 +688,7 @@ struct AttachmentImageView: View {
         .background(Color.piElevated)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityLabel(settings.t("message.image.failed"))
+        .accessibilityIdentifier("message.image.failed.\(entryId).\(blockIndex)")
     }
 
     private func load() async {

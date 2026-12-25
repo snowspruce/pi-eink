@@ -9,6 +9,14 @@ private struct ScrollBottomPreferenceKey: PreferenceKey {
     }
 }
 
+private struct ScrollTopPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = .greatestFiniteMagnitude
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
+    }
+}
+
 /// Applies scroll tracking on iOS 18 / macOS 15+, where scroll phase and geometry are
 /// available. On older systems the transcript falls back to preference-based tracking.
 private struct ScrollFollowModifier: ViewModifier {
@@ -52,6 +60,8 @@ struct TranscriptScrollView: View {
     @State private var isFollowing = true
     @State private var userScrolling = false
     @State private var distanceFromBottom: CGFloat = .greatestFiniteMagnitude
+    @State private var distanceFromTop: CGFloat = .greatestFiniteMagnitude
+    @State private var autoLoadingOlder = false
     @State private var unreadWhileAway = false
     @State private var lastSeenTailId: String?
     @State private var modernScrollAPI = false
@@ -107,6 +117,14 @@ struct TranscriptScrollView: View {
                     .padding(.bottom, 20)
                     .frame(maxWidth: contentMax, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .center)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: ScrollTopPreferenceKey.self,
+                                value: geo.frame(in: .named("pi.transcript")).minY
+                            )
+                        }
+                    )
                 }
                 .coordinateSpace(name: "pi.transcript")
                 .scrollDismissesKeyboard(.interactively)
@@ -131,6 +149,20 @@ struct TranscriptScrollView: View {
                 )
                 .onChange(of: distanceFromBottom) { _, newValue in
                     handleDistance(newValue, proxy: proxy)
+                }
+                .onPreferenceChange(ScrollTopPreferenceKey.self) { topY in
+                    guard topY.isFinite else { return }
+                    if abs(distanceFromTop - topY) > 1 {
+                        distanceFromTop = topY
+                    }
+                }
+                .onChange(of: distanceFromTop) { _, topY in
+                    maybeLoadOlder(proxy: proxy, topY: topY)
+                }
+                .onChange(of: userScrolling) { _, scrolling in
+                    if scrolling {
+                        maybeLoadOlder(proxy: proxy, topY: distanceFromTop)
+                    }
                 }
                 .onChange(of: userScrolling) { _, scrolling in
                     if !scrolling {
@@ -248,6 +280,26 @@ struct TranscriptScrollView: View {
             )
     }
 
+    /// Auto-load older history when the reader scrolls to the top. The old first message
+    /// stays anchored at the top after prepending so the viewport does not jump; the
+    /// button remains as a fallback / accessible action.
+    private func maybeLoadOlder(proxy: ScrollViewProxy, topY: CGFloat) {
+        guard vm.hasMoreHistory, !vm.isLoadingOlder, !autoLoadingOlder else { return }
+        guard topY.isFinite, topY > -24 else { return }
+        guard userScrolling || !isFollowing else { return }
+        guard let anchor = vm.messages.first?.id, !anchor.isEmpty else { return }
+        autoLoadingOlder = true
+        Task { @MainActor in
+            await vm.loadOlder()
+            // Only adjust if the reader is still near the top; scrolling down while a
+            // slow request is in flight must not yank them back up.
+            if distanceFromTop > -260 {
+                proxy.scrollTo(anchor, anchor: .top)
+            }
+            autoLoadingOlder = false
+        }
+    }
+
     private func loadOlderRow(proxy: ScrollViewProxy) -> some View {
         HStack {
             Spacer(minLength: 0)
@@ -260,14 +312,17 @@ struct TranscriptScrollView: View {
                         .foregroundStyle(Color.piTextSecondary)
                 }
                 .frame(minHeight: 44)
+                .accessibilityIdentifier("transcript.loadingOlder")
             } else {
                 Button {
                     let anchor = vm.messages.first?.id
-                    Task {
+                    autoLoadingOlder = true
+                    Task { @MainActor in
                         await vm.loadOlder()
                         if let anchor {
                             proxy.scrollTo(anchor, anchor: .top)
                         }
+                        autoLoadingOlder = false
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -282,6 +337,7 @@ struct TranscriptScrollView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(settings.t("transcript.loadOlder"))
+                .accessibilityIdentifier("transcript.loadOlder")
             }
             Spacer(minLength: 0)
         }

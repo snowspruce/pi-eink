@@ -17,7 +17,7 @@ enum ConnectionState: Equatable {
 
 @MainActor
 final class SessionViewModel: ObservableObject {
-    static let pageSize = 50
+    static let pageSize = 100
 
     private static let queueActions: Set<String> = ["qadd", "qedit", "qdel", "qmove", "qclear", "qrun"]
 
@@ -269,7 +269,21 @@ final class SessionViewModel: ObservableObject {
             busySinceMs = nil
         }
 
-        tailMessages = snap.messages
+        // The REST snapshot loads `pageSize` messages (100), while the SSE stream may
+        // carry a smaller tail window; keep earlier loaded messages so an SSE refresh
+        // never shrinks the visible transcript back to a shorter page.
+        let incoming = snap.messages
+        if incoming.isEmpty {
+            tailMessages = incoming
+        } else if let first = incoming.first,
+                  let overlap = tailMessages.firstIndex(where: { $0.id == first.id }) {
+            // Keep only the prefix strictly before the incoming tail; if the session was
+            // rewritten/truncated (no overlap), trust the fresh snapshot instead of
+            // resurrecting stale messages.
+            tailMessages = Array(tailMessages[..<overlap]) + incoming
+        } else {
+            tailMessages = incoming
+        }
         #if DEBUG
         if let notes = Self.debugNotesFixture {
             let existing = Set(tailMessages.map(\.id))
@@ -277,7 +291,7 @@ final class SessionViewModel: ObservableObject {
         }
         #endif
         rebuildMessages()
-        updateHistoryFlag(tailCount: snap.messages.count)
+        updateHistoryFlag(tailCount: tailMessages.count)
 
         if lastEventId == nil, !snap.cursor.isEmpty {
             lastEventId = snap.cursor
@@ -426,6 +440,37 @@ final class SessionViewModel: ObservableObject {
     }
 
     // MARK: - Actions
+
+    @discardableResult
+    func switchModel(_ model: String) async -> Bool {
+        let label = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty, !sending else { return false }
+        sending = true
+        defer { sending = false }
+        do {
+            let result = try await api.sendMessage(
+                sessionId: sessionId,
+                text: "/model \(label)",
+                imageBase64: nil,
+                mime: nil
+            )
+            if result.ok {
+                let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                showToast(msg.isEmpty ? String(format: settings.t("session.model.switched"),
+                                              AppFormatting.modelShortName(label)) : msg,
+                          style: .success)
+                await refreshSnapshot(silent: true)
+                return true
+            }
+            showToast(result.msg.isEmpty ? settings.t("session.model.switchFailed") : result.msg,
+                      style: .error)
+            return false
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
 
     func resumeSession() async {
         guard !isResuming else { return }

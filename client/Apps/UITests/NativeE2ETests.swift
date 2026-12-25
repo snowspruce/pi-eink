@@ -22,6 +22,7 @@ final class NativeE2ETests: XCTestCase {
         static let token = String(repeating: "a", count: 32)
         static let sessionId = "01a20000-0000-7000-8000-000000000001"
         static let tempSessionId = "01a20000-0000-7000-8000-000000000003"
+        static let historySessionId = "01a20000-0000-7000-8000-0000000000f1"
         static let askToolCallId = "ask-e2e"
         static let updateMarker = "SSE_UPDATE_MARKER"
         static let sentText = "from-ui-test"
@@ -170,6 +171,8 @@ final class NativeE2ETests: XCTestCase {
                        "tool result content must be hidden")
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
         XCTAssertTrue(descendant(app, "user.header.m1").exists, "user role header missing")
+        XCTAssertTrue(waitForElement(app, "message.image.m2.3", timeout: 15).exists,
+                      "conversation image thumbnail should load")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
                       "bottom action/status bar missing")
         XCTAssertFalse(descendant(app, "action.stop").exists, "stop must be merged into the composer send button")
@@ -703,7 +706,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(approvalCard.label.lowercased().contains("approval"),
                       "approval card label: \(approvalCard.label)")
         let approve = reveal(app, "approval.approve", timeout: 10)
-        XCTAssertGreaterThanOrEqual(approve.frame.height, 44)
+        // XCUITest reports sub-pixel frames (43.999999999999886 for an exact 44pt target).
+        XCTAssertGreaterThanOrEqual(approve.frame.height, 44 - 0.01)
 
         // Haptic feedback: send success + approve both reach the haptic probe.
         let editor = waitForElement(app, "composer.editor", timeout: 10)
@@ -805,6 +809,57 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(headMark.label, "Running")
         app.terminate()
         if !isDeviceFixtureMode { resetFixture() }
+    }
+
+    /// 140-message fixture: initial page loads 100 messages, then scrolling to the top
+    /// auto-loads the remaining older history without tapping any button.
+    func testNativeE2EAutoLoadsOlderHistoryAtTop() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("heavy top-scroll paging test runs on the simulator fixture")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.historySessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        waitForText(app, containing: "history reply 070", timeout: 30)
+        let oldest = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "history message 001")
+        ).firstMatch
+        XCTAssertFalse(oldest.exists, "oldest history should not be in the first 100 messages")
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline, !oldest.exists {
+            scroll.swipeDown()
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        XCTAssertTrue(oldest.exists, "scrolling to the top should auto-load older history")
+    }
+
+    /// Model name in the bottom bar opens a picker; choosing another model switches via
+    /// the bridge `/model <provider/id>` command and updates the status button.
+    func testNativeE2EModelPicker() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let modelButton = waitForElement(app, "session.model", timeout: 20)
+        XCTAssertTrue(modelButton.exists, "model name in the bottom bar should be tappable")
+        tap(modelButton, in: app)
+        let option = waitForElement(app, "model.option.fixture/other-model", timeout: 15)
+        XCTAssertTrue(option.exists, "model picker should list switchable models")
+        tap(option, in: app)
+        XCTAssertTrue(waitUntil(timeout: 12) {
+            descendant(app, "session.model").label.contains("other-model")
+        }, "model button should show the switched model: \(descendant(app, "session.model").label)")
     }
 
     /// Empty and error states: Home search no-match renders the accessible empty state;

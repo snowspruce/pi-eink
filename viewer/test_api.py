@@ -421,6 +421,7 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(status, 200)
         items = json.loads(data)["items"]
         self.assertEqual(items[0], {"text": "/model", "desc": "pick model", "current": False})
+        self.assertEqual(items[1]["text"], "/model openai/gpt")
         self.assertTrue(items[1]["current"])
         self.assertEqual(items[2], {"text": "/help", "desc": "help", "current": False})
 

@@ -147,6 +147,7 @@ def main():
     sid = state["sessionId"]
     sid2 = state.get("sessionId2", "")
     child_sids = state.get("childSessionIds", [])
+    history_sid = state.get("historySessionId", "")
     project = state["projectDir"]
     project_root = state.get("projectRoot", "")
     extra_root = state.get("extraRoot", "")
@@ -368,8 +369,8 @@ def main():
     listed_ids = {s.get("id") for s in rows}
     check("sessions list excludes workflow/subagent child sessions",
           not (listed_ids & set(child_sids)), (listed_ids, child_sids))
-    check("sessions list includes all main sessions only",
-          listed_ids == {sid, sid2} if sid2 else listed_ids == {sid}, listed_ids)
+    expected_ids = {sid} | ({sid2} if sid2 else set()) | ({history_sid} if history_sid else set())
+    check("sessions list includes all main sessions only", listed_ids == expected_ids, listed_ids)
     validate_contract("contract sessions schema", sessions, "SessionsResponse")
 
     # --- snapshot contract
@@ -418,6 +419,12 @@ def main():
     check("suggest proxy", status == 200
           and any(i.get("text") == "/model" for i in sug.get("items", [])), sug)
     validate_contract("contract suggest schema", sug, "SuggestResponse")
+    status, _h, _raw, sug_models = request(
+        base, "/api/v1/sessions/%s/suggest?q=%%2Fmodel%%20" % sid, token=device)
+    model_texts = [i.get("text") for i in sug_models.get("items", [])]
+    check("suggest model args keep full /model command",
+          status == 200 and any(str(t).startswith("/model fixture/") for t in model_texts),
+          sug_models)
     status, _h, _raw, hist = request(base, "/api/v1/sessions/%s/history" % sid, token=device)
     check("history proxy", status == 200 and isinstance(hist.get("items"), list)
           and any("Native E2E Session" in str(x) for x in hist["items"]), hist)

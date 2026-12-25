@@ -368,6 +368,7 @@ struct SessionBottomBar: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
+    @State private var showModelPicker = false
 
     var body: some View {
         HStack(spacing: DSSpacing.md) {
@@ -379,6 +380,12 @@ struct SessionBottomBar: View {
         .frame(minHeight: DSHitTarget.minimum)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session.bottomBar")
+        .sheet(isPresented: $showModelPicker) {
+            ModelPickerSheet(vm: vm)
+                .environmentObject(settings)
+                .environmentObject(app)
+                .sheetSizing(minWidth: 360, minHeight: 420)
+        }
     }
 
     private var actionGroup: some View {
@@ -407,67 +414,112 @@ struct SessionBottomBar: View {
         )
     }
 
+    private var modelShortName: String {
+        AppFormatting.modelShortName(vm.sessionInfo.model)
+    }
+
+    private var canSwitchModel: Bool {
+        vm.sessionInfo.live && !app.isReadOnly && !modelShortName.isEmpty
+    }
+
+    private var contextText: String? {
+        if let context = vm.sessionInfo.context, context.window > 0 || context.tokens > 0 {
+            // Compact context readout: bare percent instead of tokens/window/percent so
+            // the single line never truncates into a dangling "·…" on a phone.
+            return UsageFormatting.percent(context.percent)
+        }
+        let usage = vm.sessionInfo.usage
+        if usage.input > 0 || usage.output > 0 {
+            return UsageFormatting.usage(usage)
+        }
+        return nil
+    }
+
+    private var hasStatusDetail: Bool {
+        vm.sessionInfo.queued > 0
+            || vm.sessionInfo.pending
+            || (vm.sessionInfo.busy && vm.busySinceMs != nil)
+            || !modelShortName.isEmpty
+            || contextText != nil
+    }
+
     private var statusSummary: some View {
-        HStack(spacing: DSSpacing.md) {
-            if vm.sessionInfo.queued > 0 {
-                Text(String(format: settings.t("runtime.queued"), vm.sessionInfo.queued))
-                    .foregroundStyle(Color.piWarning)
+        Group {
+            if !vm.sessionInfo.live {
+                Text(settings.t("runtime.offline"))
+                    .foregroundStyle(Color.piTextSecondary)
+            } else {
+                HStack(spacing: 5) {
+                    if vm.sessionInfo.queued > 0 {
+                        Text(String(format: settings.t("runtime.queued"), vm.sessionInfo.queued))
+                            .foregroundStyle(Color.piWarning)
+                    }
+                    if vm.sessionInfo.pending {
+                        Text(settings.t("runtime.pending"))
+                            .foregroundStyle(Color.piInfo)
+                    }
+                    if vm.sessionInfo.busy, let start = vm.busySinceMs {
+                        TimelineView(.periodic(from: .now, by: 5)) { context in
+                            let nowMs = Int(context.date.timeIntervalSince1970 * 1000)
+                            let elapsed = TimeFormatting.runningElapsed(
+                                startMilliseconds: start,
+                                nowMilliseconds: nowMs
+                            )
+                            Text(TimeFormatting.elapsed(milliseconds: elapsed))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.piTextSecondary)
+                        }
+                    }
+                    if !modelShortName.isEmpty {
+                        modelControl
+                    }
+                    if let contextText {
+                        Text(contextText)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                    if !hasStatusDetail {
+                        Text(settings.t("runtime.idle"))
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                }
             }
-            if vm.sessionInfo.pending {
-                Text(settings.t("runtime.pending"))
-                    .foregroundStyle(Color.piInfo)
-            }
-            statusText
         }
         .font(piFont(11, scale: scale))
         .lineLimit(1)
         .truncationMode(.tail)
-        .minimumScaleFactor(0.85)
+        .minimumScaleFactor(0.8)
         .layoutPriority(0)
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("runtime.status")
     }
 
     @ViewBuilder
-    private var statusText: some View {
-        if vm.sessionInfo.busy, let start = vm.busySinceMs {
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                statusLabel(nowMs: Int(context.date.timeIntervalSince1970 * 1000))
+    private var modelControl: some View {
+        if canSwitchModel {
+            Button {
+                PlatformHaptics.play(.light, tag: "session.model")
+                showModelPicker = true
+            } label: {
+                HStack(spacing: 2) {
+                    Text(modelShortName)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8 * scale, weight: .semibold))
+                }
+                .foregroundStyle(Color.piTextSecondary)
+                .padding(.horizontal, 3)
+                .frame(minHeight: DSHitTarget.minimum)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(format: settings.t("session.model.label"), modelShortName))
+            .accessibilityHint(settings.t("session.model.hint"))
+            .accessibilityIdentifier("session.model")
         } else {
-            statusLabel(nowMs: AppFormatting.nowMilliseconds())
+            Text(modelShortName)
+                .foregroundStyle(Color.piTextSecondary)
         }
-    }
-
-    private func statusLabel(nowMs: Int) -> some View {
-        Text(statusString(nowMs: nowMs))
-            .font(piFont(11, scale: scale))
-            .monospacedDigit()
-            .foregroundStyle(Color.piTextSecondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-    }
-
-    private func statusString(nowMs: Int) -> String {
-        if !vm.sessionInfo.live { return settings.t("runtime.offline") }
-        var parts: [String] = []
-        if vm.sessionInfo.busy, let start = vm.busySinceMs {
-            let elapsed = TimeFormatting.runningElapsed(startMilliseconds: start, nowMilliseconds: nowMs)
-            parts.append(TimeFormatting.elapsed(milliseconds: elapsed))
-        }
-        let model = AppFormatting.modelShortName(vm.sessionInfo.model)
-        if !model.isEmpty { parts.append(model) }
-        if let context = vm.sessionInfo.context, context.window > 0 || context.tokens > 0 {
-            // Compact context readout: bare percent instead of tokens/window/percent so
-            // the single line never truncates into a dangling "·…" on a phone.
-            parts.append(UsageFormatting.percent(context.percent))
-        } else {
-            let usage = vm.sessionInfo.usage
-            if usage.input > 0 || usage.output > 0 {
-                parts.append(UsageFormatting.usage(usage))
-            }
-        }
-        return parts.isEmpty ? settings.t("runtime.idle") : parts.joined(separator: " · ")
     }
 }
