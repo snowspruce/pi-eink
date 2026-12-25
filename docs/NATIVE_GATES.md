@@ -67,7 +67,7 @@ scripts/native_device_gate.sh
 | G2 | PASS | 设置 `PIKIT_E2E_*` 后 `swift test`：`Executed 100 tests, with 0 failures`（18 条真实 HTTP/SSE 集成测试执行，不 skip） |
 | G3 | PASS | 模拟器 `NativeE2ETests` 7 tests 0 failures（169.322s）：`testNativeE2EAdaptiveA11y`、`testNativeE2ECardsMediaParity`、`testNativeE2EDeepLink`、`testNativeE2EDynamicTypeAndMotion`、`testNativeE2EEmptyAndErrorStates`、`testNativeE2EFlow`、`testNativeE2EWorkflowCard` |
 | G4 | PASS | `G4 OK: 10/10 checks passed`（公网 HTTPS health/me/projects/sessions/snapshot/SSE 首帧 + 旧 `/healthz`） |
-| G5a | PASS | 真机 7 tests 中 5 通过 / 2 skip（日志 `/tmp/pi-native-device-logs/20261225-144013`）：`testNativeE2EDeepLink passed (20.332s)`、`testNativeE2EDynamicTypeAndMotion passed (59.723s)`、`testNativeE2EFlow passed (35.774s)`、`testNativeE2EWorkflowCard passed (23.949s)`、`testNativeE2ECardsMediaParity` 通过；`AdaptiveA11y`/`EmptyAndErrorStates` 在设备模式 skip；`G5a OK: physical iPhone UI flow passed` |
+| G5a | PASS | 真机 7 tests 中 5 通过 / 2 skip（日志 `/tmp/pi-native-device-logs/20261225-162651`）：`testNativeE2EDeepLink passed (20.458s)`、`testNativeE2EDynamicTypeAndMotion passed (60.046s)`、`testNativeE2EFlow passed (37.280s)`、`testNativeE2EWorkflowCard passed (23.891s)`、`testNativeE2ECardsMediaParity` 通过；`AdaptiveA11y`/`EmptyAndErrorStates` 在设备模式 skip；`G5a OK: physical iPhone UI flow passed`（最新 `TextField(axis:.vertical)` / inline 标题 / 单行底部栏 / 表格无竖线版本已复跑） |
 | G6 | PASS | 真实 pi + real eink-bridge 端到端 `G6 OK: 29/29 checks passed` |
 | G7 | PASS | macOS 桌面壳 `G7 OK: macOS desktop shell checks passed`（45 项 `ok`：逻辑 harness `MAC DESKTOP LOGIC OK`、源码结构 3 项、macOS `BUILD SUCCEEDED`、真 app 探针菜单/快捷键/⌘1–9/⌘N/⌘K/⌘./NavigationSplitView/⌃⌘S 折叠恢复；独立 bundle id + 临时 HOME 隔离） |
 | G8 | **设计系统守卫**（DESIGN.md / 冻结 DesignSystem / 禁止新建样式） | `python3 scripts/gates/g8_design_system.py`（已纳入 `native_gate.sh`） | 35 项断言：DESIGN.md/AGENTS.md/DS Tokens/Styles/Components 文件存在；Token 定义只在对应 Tokens 文件；raw hex 只允许在 `Color+DS.swift`；`DSCard`/`DSChatBubble`/`DSActionButton`/`dsSurface`/`dsField` 定义并被 feature 使用；除 Markdown 表格/引用与 macOS 拖放高亮外无 `.stroke` 边框 | `g8_design_system.log` |
@@ -173,7 +173,7 @@ scripts/native_device_gate.sh
 - 表格：去掉竖线与外框/单元格矩形描边，仅保留表头/行间水平细分隔线（最后一行无底线），header 背景更淡；G8 `.stroke` 白名单收紧为仅 `MacHomeView.swift` 拖放高亮。
 - frontend-design skill 采用「refined minimalism」：单一视觉焦点（输入胶囊）、更多负空间、强排版层级、无装饰线/渐变/阴影。
 - 验证：`scripts/ui_snapshot.sh` 输出 `/tmp/pi-ui-shots/20261225-152000`（暗/亮截图人工核对：inline 标题、输入框文字垂直居中、底部单行、消息间距与头像排版）；`scripts/native_gate.sh` → **ALL GATES GREEN**（日志 `/tmp/pi-native-gate-logs/20261225-152022`：G8 35、G3 7 tests 169.322s、G7 OK）。
-- 真机 G5a：设备当前 `unavailable`（`devicectl list`），本轮 `native_device_gate.sh` 因无 destination 失败；上一轮代码（对话 header 版）真机日志 `/tmp/pi-native-device-logs/20261225-145930` 7 tests/2 skipped/0 failures 通过但 teardown 断开；本轮新改动待设备重新连接后复跑。
+- 真机 G5a：设备重新连接（wired/paired）后复跑通过，日志 `/tmp/pi-native-device-logs/20261225-162651`：`G5a OK`（5 passed / 2 skipped，`NativeE2ETests` 7 tests 0 failures）。
 
 ### 对话样式：Web 移动端 you/agent 头像+名字 + 下一行内容（2026-12-25）
 
