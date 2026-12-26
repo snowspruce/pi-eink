@@ -44,7 +44,7 @@
 
 | 任务 | 状态 | 现状 / 缺口 |
 |---|---|---|
-| 工程结构/CI/签名/TestFlight 通道 | ⚠️ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；**CI 未建**；TestFlight 上传暂缓 |
+| 工程结构/CI/签名/TestFlight 通道 | ⚠️ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；CI 已建（`.github/workflows/native.yml`）；ASC App 记录已建（`pi work`，SKU `pi-work-ios`，Apple ID `6852346010`），**TestFlight 上传待执行**（用 Transporter + 现成 ASC key，见 `dsh/iOS-打包上传指南.md`） |
 | 网络层（REST + SSE + 游标重连 + 幂等 + 场景切换） | ⚠️ | REST+SSE+指数退避重连已实现，G2 真实 HTTP/SSE 集成断言；幂等键未做 |
 | 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
 | 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 100 tests |
@@ -86,7 +86,7 @@
 | macOS 侧栏/多窗口/窗口恢复/工具栏 | ⚠️ | `MacHomeView.swift`（macOS 分支）：`NavigationSplitView(columnVisibility:)` 两列主从（侧栏 = 项目 + 临时会话 + 搜索，详情 = 项目会话或会话 transcript）、`MacProjectPane`、侧栏工具栏（刷新/新建会话）、详情 `SessionView` 工具栏新增「在新窗口打开」(`session.openWindow`)；多窗口：`WindowGroup(id:"session", for: String.self)` + `openWindow(id:value:)`（`MacSessionWindowView`），菜单/上下文/工具栏均可开独立窗口；窗口恢复：`@SceneStorage("mac.home.selection")` + `MacSelection` JSON codec（项目路径/会话 id+标题），会话窗口依赖 SwiftUI value-based scene restoration。`MacProjectPane` 经 `.id(MacDetailIdentity.project(path:))` 按项目路径重建（修复切换项目复用 State 导致显示上一个项目会话的 Blocker），⌘R/工具栏刷新通过 `refreshToken` 重跑 `.task(id: refreshToken)` 同时刷新侧栏与详情；G7 已断言真实 app 运行时 NSSplitView 2 列 + 侧栏 NSOutlineView、⌘1–9 启用数量与侧栏行一致、⌃⌘S 经 focusedSceneValue 折叠/恢复 key window 侧栏、G7 使用独立 bundle id + 临时 HOME 隔离默认域；**跨重启窗口/选中恢复与工具栏人工点击未验证** |
 | 菜单 Commands + 快捷键 + 设置窗口 + MenuBarExtra | ⚠️ | `MacCommands` 完整菜单：文件（新建会话 ⌘N / 新建窗口 ⇧⌘N / 打开网页版 ⇧⌘O）、显示（显示/隐藏侧栏 ⌃⌘S / 刷新 ⌘R / 聚焦搜索 ⌘K）、会话（停止 ⌘. / 继续 / 队列 / 复制会话链接 ⌥⌘C / 在新窗口打开 ⌥⌘O / 会话 1–9 ⌘1–⌘9）、帮助（打开 pi 网页版）+ 系统 编辑/窗口 菜单；快捷键常量集中在 `MacMenuSpec`，命令经 `focusedSceneValue`（`macWindowCommands`/`macSessionCommands`）只作用于 key window；`⌘,` 仅由系统 `Settings` scene 提供（无自定义重复）；`Settings` scene 与 `MenuBarExtra`（配对状态/设备/服务器/运行中会话（停止/继续/点击打开窗口）/最近会话可分窗打开/打开主窗口/刷新/设置/退出）。G7 断言真实 NSMenu 树：7 个顶级菜单、无重复快捷键、必需快捷键齐全、自定义菜单不占用系统保留键、⌘, 恰好 1 次且在 app 菜单、⌘K 触发后 key window first responder 落到侧栏搜索框。独立会话窗口也发布 `macWindowCommands`，⌘N/⌘K 经 `MacSceneCommandRouter` 唤起主窗口并路由（不再恒禁用）。**已实现：⌘↩ 发送（`ComposerView` 经 `macComposerCommands` focusedSceneValue 发布 `canSend`+`send()`，Session 菜单「发送 ⌘↩」取自 `MacMenuSpec.send`/`required`，只读/发送中/无 composer 焦点禁用，不改 `stopMode`）；MenuBarExtra 运行态（`SessionView` 向 `AppModel.runningSessions` 按窗口 token 登记去重，列表显示运行中会话，停止/继续复用 `vm.performAction`，只读 caps 或无 live 禁用，点击打开会话窗口）。未由机器证明：⌘↩ 有 composer 焦点时的实际发送/排队行为、MenuBarExtra 运行态列表与停止/继续的 GUI 点击（G7 仅断言 ⌘↩ 菜单项存在于真实 NSMenu、无重复且无 composer 焦点时禁用）** |
 | 拖放/剪贴板/硬件键盘/焦点/窗口状态 | ⚠️ | 窗口级 `.dropDestination(URL/String)` 解析 `piapp://session/<id>` 与 `<server>/?s=<id>`（`MacDropResolver`，字符集/长度/穿路径校验通过且 web 链接 host 必须等于当前 `app.serverURL.host`，其余忽略）+ 拖入高亮 `mac.drop.target`；侧栏临时会话行 `.draggable` 会话链接；右键菜单与菜单栏 ⌥⌘C 复制会话链接到 NSPasteboard（`PlatformPasteboard`）；⌘K 聚焦侧栏搜索（`@FocusState`）、⌘1–9 按 `MacSidebarOrder`（live 优先 → 名称/路径 → 临时会话）跳转、侧栏上下键依赖系统 `List(selection:)`；⌃⌘S 经 `focusedSceneValue` 切换 `columnVisibility`（`MacSidebarToggler` 保留 AppKit 回退）。G7 断言逻辑 harness（codec/顺序/快捷键审计/拖放解析含 host 过滤/最近会话/⌘K 焦点路由/项目 pane 身份）+ 真 app ⌃⌘S 折叠与恢复。**未做/未验证：真实拖放指针手势（外层 dropDestination 是否影响 ComposerView 图片 onDrop 需人工验证）、剪贴板图片粘贴（ComposerView 边界外）、硬件键盘 Tab 遍历与 VoiceOver 窗口导航、窗口位置/分栏宽度恢复由系统 autosave 未断言** |
-| Sparkle 2 自动更新 + 公证 DMG + 首启 | ❌ | 未实现（缺 appcast 托管与 EdDSA key、公证凭据） |
+| Sparkle 2 自动更新 + 公证 DMG + 首启 | ❌ | 未实现（凭据已就位：Developer ID Application 证书 + 公证 profile `pi-eink-notary` + EdDSA 公钥 `yKDDz8ETQoP8Fk705HOi0mgkmbW42aiM3yol0u3zVng=` 已入 keychain；仍缺：appcast 托管位置、Sparkle SPM 接入与 `SUFeedURL`/`SUPublicEDKey` 写入、公证脚本） |
 | Live Activities / 灵动岛（iOS） | ❌ | 未实现 |
 | Widgets（WidgetKit + App Group） | ❌ | 未实现 |
 | Share Extension / App Intents / 主屏快捷操作 | ❌ | 未实现（现有 ShareLink 只是系统 Share Sheet 的发起方） |
@@ -100,7 +100,7 @@
 | VoiceOver / Dynamic Type / 对比度 / Reduce Motion 审查 | ❌ | 有基础支持（Dynamic Type/Reduce Motion），未做无障碍全量审查 |
 | 安全审查（token/越权/只读/日志脱敏/推送/ATS） | ⚠️ | 只读 caps 强制/限流/设备文件权限有门禁断言；日志脱敏、ATS/证书审计未做 |
 | 崩溃/日志/诊断/Privacy Manifest/隐私政策/商店素材 | ❌ | 未做 |
-| TestFlight 内测两轮 + 修复缓冲 | ❌ | IPA 可导出（Apple Distribution 签名、`beta-reports-active=true`），**上传暂缓** |
+| TestFlight 内测两轮 + 修复缓冲 | ❌ | IPA 可导出（Apple Distribution 签名、`beta-reports-active=true`），App 记录与上传凭据已就位（2026-12-26），**上传与内测未开始** |
 | App Store 提交/审核问题响应 | ❌ | 未开始 |
 
 ### 尚未完成项（汇总，含 Web 移动端对齐与 UI 打磨）
@@ -122,7 +122,7 @@
 - **QA/发布剩余项**：
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
-  - TestFlight 内测两轮与 App Store 提交（**上传暂缓**，IPA 已导出，缺 App Store Connect 凭据）。
+  - TestFlight 内测两轮与 App Store 提交（凭据与 App 记录已就位 2026-12-26，上传通过 Transporter；内测未开始）。
 - **质量债/可选**：压测、CI 未覆盖 G1/G3/G4/G6/G7（`.github/workflows/native.yml` 只跑 viewer/ruff/G8/bridge/PiKit/双端构建）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
 
 ## 剩余工作分工与最优开发计划（2026-12-24）
@@ -143,7 +143,7 @@
 
 | 波次 | 并行内容 | 出口条件 |
 |---|---|---|
-| **W0（前置决策，0.5–1 周）** | 用户/负责人确认：APNs `.p8` + Push capability；App Group capability（Share Extension/Widgets）；TestFlight/App Store 凭据（或继续暂缓）；Sparkle appcast 托管/EdDSA key | 凭据/能力到位或明确砍掉对应项；API/能力契约冻结 |
+| **W0（前置决策，0.5–1 周）** | ~~用户/负责人确认：APNs `.p8` + Push capability；TestFlight/App Store 凭据；Sparkle EdDSA key~~ **已完成 2026-12-26**：ASC App 记录 `pi work`（SKU `pi-work-ios`，Apple ID `6852346010`，zh-Hans）已建；APNs key `GQ34W52455`（`~/.appstoreconnect/private_keys/AuthKey_GQ34W52455.p8`，Team `MT6W7TB9G7`）已建；`com.wangke.pi.app`（`BNCUWL3389`）已开 `PUSH_NOTIFICATIONS` capability；新 Store profile `PiWork Prod Store`（`66200eeb-a3fc-4ed3-b1bd-a8b34dec5377`，含 `aps-environment=production`）已装；notary keychain profile `pi-eink-notary` 已存并验证；Sparkle EdDSA 公钥 `yKDDz8ETQoP8Fk705HOi0mgkmbW42aiM3yol0u3zVng=` 已入 keychain（服务 `https://sparkle-project.org`）。仍待：appcast 托管位置；App Group capability（与 Share Extension/Widgets/Live Activities 一并待定） | 凭据/能力到位或明确砍掉对应项；API/能力契约冻结 |
 | **W1（2–3 周并行，无外部阻塞）** | I1 UI 对齐+润色（Workflow 富卡/语法高亮/自适应/触觉）；M macOS 侧栏+多窗口+菜单+拖放；B 先做 OpenAPI/CI/非 APNs 后端 + 设计 `/devices/push` 契约；I2 做 Share Extension/App Intents 骨架（App Group 到位后接线）；Q 同步补 G3/G5a parity/无障碍门禁 | Workflow 富卡/自适应/侧栏多窗口可演示；G3 新增断言转绿 |
 | **W2（2–3 周并行，系统集成）** | B+I2：APNs 服务端/客户端/通知动作/静默推送；I2：Live Activities/Widgets；M：Sparkle 公证 DMG + macOS 运行态 gate；Q：真机 IME/HEIC/弱网/长会话测试矩阵；I1：内测反馈修复 | 真机推送/通知动作可验证；Widgets/Live Activities 上机；macOS 自动更新链路通 |
 | **W3（1–2 周 + 暂缓项）** | Q：无障碍全审/安全审查/商店素材；TestFlight 上传与两轮内测（需凭据）；App Store 提交（需凭据）；B 质量债（ring buffer/幂等）视优先级 | 全门禁绿 + 真机验收通过；无 P0/P1；上架材料齐备 |
