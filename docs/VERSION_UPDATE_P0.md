@@ -32,3 +32,9 @@
 2. 写操作受 full caps 限制；旧 bridge 兼容判定 `legacy=true` 时允许用户显式 reload（依赖 `/reload` slash 映射）。
 3. 无源码自动更新、无假按钮：App 低于最低版本只显示警告；服务端 404/过旧显示提示。
 4. 单会话 reload 仍保留在 Session 设置与模型弹窗 legacy 提示。
+
+## 执行记录（2026-12-26）
+
+- `native_gate.sh` 全绿（日志 `/tmp/pi-native-gate-logs/20261226-143029`：viewer 442、G1 **293/293**、G2 **104**、G3 **16 tests**、G4 10/10、G6 29/29、G7 OK、G8 74）。
+- 真机 G5a 通过（日志 `/tmp/pi-native-device-logs/20261226-143731`：**16 tests / 7 skipped / 0 failures**；simulator-only 用例按设计跳过）。
+- 提交 `b232321` 已推送 main；生产 viewer 重启到该 rev，`/api/v1/version` 返回 `bridgeProtocol=2`。旧运行中会话在 App「设置 → 版本与更新」一键重载全部空闲会话；App 自身商店更新暂缓（仅 `minAppVersion` 兼容提示）。
