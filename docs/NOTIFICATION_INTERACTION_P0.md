@@ -50,6 +50,6 @@ workflow checkpoint / plan-mode / schedule-prompt / intercom / subagent 控制�
 
 - 单元/契约：bridge `npm test` **100/100**（新增 ui_prompt 用例）；viewer **439 tests**、ruff 通过；PiKit **103 tests**；G8 **74 checks**。
 - 首轮 `native_gate.sh`（日志 `/tmp/pi-native-gate-logs/20261226-124744`）：G0/G8/G1 **283/283**/G2 103/G4/G6/**G7 通过**；G3 因 Xcode 增量测试发现缓存只跑了 12 项，随后移走 derived data。
-- 干净全量（日志 `/tmp/pi-native-gate-logs/20261226-125337`）：G0/G8/G1 **283/283**/G2 103/**G3 13 tests 全部通过**（含 `testNativeE2EWaitingForUI` + 已知 customType 映射断言）/G4 10/10/G6 29/29；**G7 失败原因已确认是宿主机 macOS 锁屏**（`CGSSessionScreenIsLocked=true`，probe 报告 `isActive=false`、`keyWindow` 为空，8 项 focused-scene 断言失败；同一份代码在首轮未锁屏时 G7 通过）。解锁 Mac 后需单独复跑 `python3 scripts/gates/g7_macos_desktop.py` 或 `scripts/native_gate.sh` 取得单份全绿日志。
-- 真机 G5a：P0 改动后尚未重装（设备处于锁屏 unavailable）；此前 `4a9bc33` 版本真机 12 tests / 3 skipped 通过（日志 `/tmp/pi-native-device-logs/20261226-094017`）。解锁 iPhone 后跑 `scripts/native_device_gate.sh`。
+- 干净全量（日志 `/tmp/pi-native-gate-logs/20261226-125337`）：G0/G8/G1 **283/283**/G2 103/**G3 13 tests 全部通过**（含 `testNativeE2EWaitingForUI` + 已知 customType 映射断言）/G4 10/10/G6 29/29；G7 当时因宿主机 macOS 锁屏失败（`CGSSessionScreenIsLocked=true`，probe `isActive=false`、`keyWindow` 为空），**解锁后全量复跑通过**（日志 `/tmp/pi-native-gate-logs/20261226-134521`：G0/G8/G1 283/283/G2 103/G3 13 tests/G4 10/10/G6 29/29/G7 OK，**ALL GATES GREEN**）。
+- 真机 G5a：解锁后重装复测通过（日志 `/tmp/pi-native-device-logs/20261226-135626`：**13 tests / 4 skipped / 0 failures**；Simulator-only 的 `testNativeE2EWaitingForUI`/`testNativeE2EAutoLoadsA11y` 等按设计跳过；首次复跑在关闭 bglog sheet 后点 composer 出现一次真机键盘焦点时序 flake，重跑通过）。
 - 部署注意：`ui_prompt_start/end` 监听在 eink-bridge 中，**运行中的 pi 会话需 `/reload` 或重启**才会开始上报 `uiPrompt`；viewer 重启后即可读取。
