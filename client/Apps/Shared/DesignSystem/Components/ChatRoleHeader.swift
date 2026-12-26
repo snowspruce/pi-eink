@@ -16,8 +16,7 @@ struct DSChatRoleHeader: View {
     var nameIdentifier: String?
     var running: Bool = false
     var dotsIdentifier: String = "activity.dots"
-
-    @EnvironmentObject private var settings: AppSettings
+    var runningLabel: String = ""
 
     var body: some View {
         HStack(spacing: DSSpacing.sm) {
@@ -29,7 +28,7 @@ struct DSChatRoleHeader: View {
                     .foregroundStyle(textColor)
                     .accessibilityIdentifier(nameIdentifier ?? "")
                 if role == .agent && running {
-                    AgentRunningDots(identifier: dotsIdentifier, scale: scale)
+                    DSRunningDots(identifier: dotsIdentifier, scale: scale, accessibilityLabel: runningLabel)
                 }
             }
             .padding(.horizontal, 9)

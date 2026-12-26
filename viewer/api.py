@@ -588,6 +588,36 @@ def _note_details(srv, custom_type: str, raw):
                 run["durationMs"] = duration
             runs.append(run)
         return {"runs": runs} if runs else None
+    if custom_type == "intercom_message":
+        # pi-intercom custom_message details: keep only the fields the native note
+        # card renders; never pass attachment bytes / session internals through.
+        from_raw = raw.get("from") if isinstance(raw.get("from"), dict) else {}
+        msg_raw = raw.get("message") if isinstance(raw.get("message"), dict) else {}
+        out = {}
+        from_name = _detail_text(srv, from_raw.get("name")) or _detail_text(srv, from_raw.get("id"))
+        if from_name:
+            out["fromName"] = from_name
+        from_cwd = _detail_text(srv, from_raw.get("cwd"))
+        if from_cwd:
+            out["fromCwd"] = from_cwd
+        msg_id = _detail_text(srv, msg_raw.get("id"))
+        if msg_id:
+            out["messageId"] = msg_id
+        body = _detail_text(srv, raw.get("bodyText"))
+        if not body:
+            content = msg_raw.get("content")
+            if isinstance(content, dict):
+                body = _detail_text(srv, content.get("text"))
+            elif isinstance(content, str):
+                body = _detail_text(srv, content)
+        if body:
+            out["bodyText"] = body
+        reply = _detail_text(srv, raw.get("replyCommand"))
+        if reply:
+            out["replyCommand"] = reply
+        if isinstance(msg_raw.get("expectsReply"), bool):
+            out["expectsReply"] = bool(msg_raw.get("expectsReply"))
+        return out or None
     return None
 
 

@@ -74,7 +74,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
    {"type":"image","mime":"image/jpeg","url":"/api/v1/sessions/<sid>/images/<messageId>/<blockIndex>"}]}
 ```
    `role=note` 附带 `customType` 与 `text`（如 `subagent-notify`、`background-task-notification`、其它可见 custom_message）。
-   `background-task-notification` 与 `subagent-notify` 还可附带结构化 `details`（白名单字段，未知/空/非法值省略；其它 customType 不下发 `details`；老会话可能缺失，客户端必须容忍缺字段）：
+   `background-task-notification`、`subagent-notify` 与 `intercom_message` 还可附带结构化 `details`（白名单字段，未知/空/非法值省略；其它 customType 不下发 `details`；老会话可能缺失，客户端必须容忍缺字段）。`intercom_message` 的 `IntercomMessageDetails` 字段：`fromName` / `fromCwd` / `messageId` / `bodyText`（取自 `details.bodyText`，缺省回退 `message.content.text`）/ `replyCommand` / `expectsReply`（布尔）；App 用它渲染发送者、完整 Markdown 正文（含结构化问卷选项）与「等待回复」徽标，不再使用 280 字纯文本预览：
 ```json
 {"id":"n1","role":"note","timestamp":1700000004000,
  "customType":"background-task-notification","text":"completed download pkg",
@@ -85,13 +85,14 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```
    - `details`（background）：`status`/`name`/`id`/`outputPath`/`command`/`error`（非空字符串）、`exitCode`（整数，`0` 合法）、`startTime`/`endTime`（毫秒时间戳，正数才下发）、`durationMs`（≥0；源 details 无该字段时由 `endTime-startTime` 派生，负值/缺失省略）。
    - `details`（subagent）：`runs: [{agent, status, durationMs?}]`；`agent` 缺省 `"subagent"`、`status` 缺省 `"completed"`，`durationMs` 为 ≥0 时下发；`runId`/`sessionValue`/`childRuns` 等未声明字段不会透传。
+   - `details`（intercom）：`fromName`/`fromCwd`/`messageId`/`bodyText`/`replyCommand` 为非空字符串，`expectsReply` 为布尔；`from`/`message` 内 pid/model/attachments 等会话内部字段不会透传。
 ```json
 {"id":"n2","role":"note","timestamp":1700000005000,
  "customType":"subagent-notify","text":"Background task completed: **reviewer**",
  "blocks":[{"type":"text","text":"Background task completed: **reviewer**"}],
  "details":{"runs":[{"agent":"reviewer","status":"completed","durationMs":7300}]}}
 ```
-   字段 schema 见 `docs/api/native_api_v1.schemas.json` 的 `BackgroundTaskDetails` / `SubagentNotifyDetails` / `SubagentNotifyRunDetails`。
+   字段 schema 见 `docs/api/native_api_v1.schemas.json` 的 `BackgroundTaskDetails` / `SubagentNotifyDetails` / `SubagentNotifyRunDetails` / `IntercomMessageDetails`。
 - `GET /sessions/{sid}/images/{entryId}/{blockIndex}` → 原始图片字节 + 正确 `Content-Type`（鉴权 Bearer）。
 - `GET /sessions/{sid}/suggest?q=/mo&offset=0&limit=20` → `{"items":[{"text":"/model","desc":"...","current":false}],"total":25,"offset":0,"limit":20,"hasMore":true}`（透传 bridge `/suggest` 分页字段；旧 bridge 只有 `items` 时 `hasMore` 省略/视为 false）；`offset` 默认 0，`limit` 1–50 默认 20；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型；`/model ` 候选超过一页时客户端用 `offset` 继续加载（模型弹窗“加载更多”）。
 - `GET /sessions/{sid}/history` → `{"items":["..."]}`（history_list / past_user_messages 合并）。

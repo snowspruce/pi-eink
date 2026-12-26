@@ -14,6 +14,7 @@ struct DSInputField: View {
     var readOnly: Bool = false
     var identifier: String? = nil
     var accessibilityLabel: String? = nil
+    var clearAccessibilityLabel: String? = nil
     var submitLabel: SubmitLabel = .done
     var onSubmit: (() -> Void)? = nil
 
@@ -40,6 +41,8 @@ struct DSInputField: View {
                 .onSubmit { onSubmit?() }
                 .disabled(readOnly)
                 .accessibilityIdentifier(identifier ?? "")
+                .accessibilityLabel(Text(accessibilityLabelText))
+                .accessibilityHint(Text(error ?? ""))
                 if showsClear, !readOnly, !text.isEmpty {
                     Button {
                         text = ""
@@ -49,7 +52,7 @@ struct DSInputField: View {
                             .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(accessibilityLabelText)
+                    .accessibilityLabel(clearAccessibilityLabel ?? accessibilityLabelText)
                 }
             }
             .padding(.horizontal, DSSpacing.lg)

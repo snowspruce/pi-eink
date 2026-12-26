@@ -1183,7 +1183,7 @@ struct CodeBlockView: View {
                     }
                 } label: {
                     DSIconView(icon: copied ? .checkmark : .docOnDoc, size: .small, weight: .medium)
-                        .frame(width: 44, height: 44)
+                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

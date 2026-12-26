@@ -67,7 +67,8 @@ struct ModelPickerSheet: View {
                 placeholder: settings.t("session.model.search"),
                 icon: .search,
                 identifier: "model.search",
-                accessibilityLabel: settings.t("session.model.search")
+                accessibilityLabel: settings.t("session.model.search"),
+                clearAccessibilityLabel: settings.t("common.clear")
             )
             if !options.isEmpty && !isLoading && error == nil {
                 Text(countTitle)

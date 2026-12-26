@@ -242,6 +242,35 @@ class NoteDetailsApi(unittest.TestCase):
                  "details": {"status": "completed"}}]
         self.assertNotIn("details", self.messages(rows)[0])
 
+    def test_intercom_details_whitelist_and_body_fallback(self):
+        rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
+                 "customType": "intercom_message", "display": True,
+                 "content": "**From peer** (/repo)\n\nbody",
+                 "details": {
+                     "from": {"id": "fid", "name": "peer", "cwd": "/repo",
+                              "pid": 42, "model": "leak"},
+                     "message": {"id": "mid", "expectsReply": True,
+                                 "content": {"text": "**From peer**\n\nbody"},
+                                 "attachments": [{"data": "leak"}]},
+                     "replyCommand": "intercom({ action: \"reply\" })",
+                     "bodyText": "  Pick one  ",
+                     "unknownKey": "leak"}}]
+        details = self.messages(rows)[0]["details"]
+        self.assertEqual(details, {
+            "fromName": "peer", "fromCwd": "/repo", "messageId": "mid",
+            "bodyText": "Pick one", "replyCommand": "intercom({ action: \"reply\" })",
+            "expectsReply": True,
+        })
+        # bodyText missing: fall back to message.content.text; scalars only.
+        rows[0]["details"].pop("bodyText")
+        rows[0]["details"]["message"]["content"]["text"] = "  fallback body  "
+        details = self.messages(rows)[0]["details"]
+        self.assertEqual(details["bodyText"], "fallback body")
+        rows[0]["details"] = {"from": {"name": {"bad": 1}, "id": "fallback-id"}}
+        self.assertEqual(self.messages(rows)[0]["details"], {"fromName": "fallback-id"})
+        rows[0]["details"] = {}
+        self.assertNotIn("details", self.messages(rows)[0])
+
 
 class SessionApi(unittest.TestCase):
     SID = "11112222-3333-4444-5555-666677778888"

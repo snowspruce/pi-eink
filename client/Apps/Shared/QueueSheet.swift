@@ -225,7 +225,8 @@ struct QueueSheet: View {
                 DSInputField(
                     text: $newText,
                     placeholder: settings.t("queue.add.placeholder"),
-                    accessibilityLabel: settings.t("queue.add.placeholder")
+                    accessibilityLabel: settings.t("queue.add.placeholder"),
+                    clearAccessibilityLabel: settings.t("common.clear")
                 )
                 Button {
                     let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -95,7 +95,7 @@ struct HomeView: View {
                     .lineLimit(1)
                 Spacer(minLength: DSSpacing.sm)
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                    withAnimation(reduceMotion ? nil : DSMotion.standard) {
                         showSearch.toggle()
                         if showSearch {
                             searchFocused = true

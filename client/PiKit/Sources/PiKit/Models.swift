@@ -657,19 +657,66 @@ public struct SubagentNotifyDetails: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-/// Structured note `details`; the server only emits one of the two shapes and clients
-/// must tolerate it being absent (historical session rows).
-public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
-    case backgroundTask(BackgroundTaskDetails)
-    case subagentNotify(SubagentNotifyDetails)
+/// Whitelisted `details` of an `intercom_message` note (pi-intercom custom message).
+/// Missing/invalid fields become nil/false so historical rows and third-party variants
+/// never fail decoding.
+public struct IntercomMessageDetails: Codable, Sendable, Equatable, Hashable {
+    public var fromName: String?
+    public var fromCwd: String?
+    public var messageId: String?
+    public var bodyText: String?
+    public var replyCommand: String?
+    public var expectsReply: Bool
+
+    public init(
+        fromName: String? = nil,
+        fromCwd: String? = nil,
+        messageId: String? = nil,
+        bodyText: String? = nil,
+        replyCommand: String? = nil,
+        expectsReply: Bool = false
+    ) {
+        self.fromName = fromName
+        self.fromCwd = fromCwd
+        self.messageId = messageId
+        self.bodyText = bodyText
+        self.replyCommand = replyCommand
+        self.expectsReply = expectsReply
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case runs
+        case fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if container.hasValue(.runs) {
+        self.fromName = container.optionalString(.fromName)
+        self.fromCwd = container.optionalString(.fromCwd)
+        self.messageId = container.optionalString(.messageId)
+        self.bodyText = container.optionalString(.bodyText)
+        self.replyCommand = container.optionalString(.replyCommand)
+        self.expectsReply = container.bool(.expectsReply, default: false)
+    }
+}
+
+/// Structured note `details`; the server only emits one of the three shapes and clients
+/// must tolerate it being absent (historical session rows).
+public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
+    case backgroundTask(BackgroundTaskDetails)
+    case subagentNotify(SubagentNotifyDetails)
+    case intercom(IntercomMessageDetails)
+
+    private enum CodingKeys: String, CodingKey {
+        case runs, fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.hasValue(.fromName) || container.hasValue(.fromCwd)
+            || container.hasValue(.messageId) || container.hasValue(.bodyText)
+            || container.hasValue(.replyCommand) || container.hasValue(.expectsReply) {
+            self = .intercom(try IntercomMessageDetails(from: decoder))
+        } else if container.hasValue(.runs) {
             self = .subagentNotify(try SubagentNotifyDetails(from: decoder))
         } else {
             self = .backgroundTask(try BackgroundTaskDetails(from: decoder))
@@ -682,6 +729,8 @@ public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
         case .backgroundTask(let details):
             try container.encode(details)
         case .subagentNotify(let details):
+            try container.encode(details)
+        case .intercom(let details):
             try container.encode(details)
         }
     }

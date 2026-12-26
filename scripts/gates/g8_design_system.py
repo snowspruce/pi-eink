@@ -211,10 +211,10 @@ def main():
     # DesignSystem components must scale through piFont(appScale), not system semantic
     # text styles, or the in-app text-size setting would skip them.
     ds_system_font_bad = []
-    for path in (DS / "Components").glob("*.swift"):
+    for path in DS.rglob("*.swift"):
         if re.search(r"\.font\(\.(?:caption2?|subheadline|headline|body|footnote|callout|title[0-9]?)\b",
                      path.read_text(encoding="utf-8")):
-            ds_system_font_bad.append(path.name)
+            ds_system_font_bad.append(rel(path))
     check("DS components use piFont (not system semantic fonts)", not ds_system_font_bad, str(ds_system_font_bad))
     check("DSMediaPlaceholder used by MessageRowView.swift", "DSMediaPlaceholder" in (SHARED / "MessageRowView.swift").read_text(encoding="utf-8"))
     check("DSToastView used by Toast.swift", "DSToastView" in (SHARED / "Toast.swift").read_text(encoding="utf-8"))
@@ -225,6 +225,17 @@ def main():
     check("CountBadge defined", "struct CountBadge" in badge_def)
     check("CountBadge used by SessionView.swift",
           "CountBadge(" in (SHARED / "SessionView.swift").read_text(encoding="utf-8"))
+    dots_def = (DS / "Components/RunningDots.swift").read_text(encoding="utf-8")
+    check("DSRunningDots defined", "struct DSRunningDots" in dots_def)
+    check("DSRunningDots used by ChatRoleHeader.swift",
+          "DSRunningDots(" in (DS / "Components/ChatRoleHeader.swift").read_text(encoding="utf-8"))
+    # DesignSystem must not depend on feature-layer types (dependency points feature -> DS).
+    ds_feature_bad = []
+    feature_type_re = re.compile(r"\b(?:AppSettings|AgentRunningDots|TranscriptView|SessionView|SettingsView|HomeView)\b")
+    for path in DS.rglob("*.swift"):
+        if feature_type_re.search(path.read_text(encoding="utf-8")):
+            ds_feature_bad.append(rel(path))
+    check("DesignSystem has no feature-layer type dependencies", not ds_feature_bad, str(ds_feature_bad))
 
     system_text_bad = []
     opacity_surface_bad = []
@@ -334,8 +345,28 @@ def main():
     check("AGENTS.md dark background hex matches PiPalette (#%s)" % agents_bg,
           agents_bg.lower() in agents.lower())
 
+    # Documentation sync: spacing/radius tokens and Markdown style notes must not drift.
+    spacing_src = (DS / "Tokens/Spacing.swift").read_text(encoding="utf-8")
+    spacing_bad = []
+    for enum_name in ("DSSpacing", "DSRadius"):
+        m = re.search(r"enum %s \{(.*?)\n\}" % enum_name, spacing_src, re.S)
+        body = m.group(1) if m else ""
+        for name, value in re.findall(r"static let (\w+): CGFloat = ([0-9.]+)", body):
+            if not re.search(r"\b%s\s+%s\b" % (re.escape(name), re.escape(value)), design):
+                spacing_bad.append("%s.%s=%s" % (enum_name, name, value))
+    check("DESIGN.md documents DSSpacing/DSRadius values", not spacing_bad, str(spacing_bad))
+    check("DESIGN.md documents DSIconSize and DSButtonSize", "DSIconSize" in design and "DSButtonSize" in design)
+    check("DESIGN.md code block typography matches renderer", "| Code (block / inline) | 14 / 13.5 |" in design)
+    md_doc = ROOT / "docs" / "MARKDOWN_STYLE.md"
+    check("docs/MARKDOWN_STYLE.md exists", md_doc.exists())
+    if md_doc.exists():
+        md_text = md_doc.read_text(encoding="utf-8")
+        stale_hex = [h for h in ("#1c1c1e", "#2c2c2e", "#242426", "#f7f7fa") if h in md_text.lower()]
+        check("docs/MARKDOWN_STYLE.md uses current palette", not stale_hex and "#161616" in md_text.lower(), str(stale_hex))
+        check("docs/MARKDOWN_STYLE.md documents MarkdownTableLayout", "MarkdownTableLayout" in md_text)
+
     # WCAG AA (>= 4.5:1) recomputed from the real palette hex for both modes.
-    for name in ("secondaryText", "success", "warning", "danger", "info"):
+    for name in ("primaryText", "secondaryText", "accent", "success", "warning", "danger", "info"):
         if name not in palette:
             check("contrast %s defined" % name, False, "missing from PiPalette")
             continue

@@ -513,7 +513,8 @@ final class NativeE2ETests: XCTestCase {
           {"id": "note-sn-2", "role": "note", "customType": "subagent-notify", "text": "Background task failed: **worker**\\n\\nboom <x>"},
           {"id": "note-md", "role": "note", "customType": "other-note", "text": "## MdHeading\\n\\n- bullet-alpha\\n- bullet-beta\\n\\n| ColA | ColB |\\n| --- | --- |\\n| cellA | cellB |\\n\\n> quoted-line\\n\\n---\\n\\n~~old~~ **bolded** `inline_code`"},
           {"id": "note-workflow", "role": "note", "customType": "workflow", "text": "Workflow finished: demo"},
-          {"id": "note-intercom", "role": "note", "customType": "intercom_message", "text": "**From peer**\\n\\nhello"},
+          {"id": "note-intercom", "role": "note", "customType": "intercom_message", "text": "**From peer** (/repo/peer)\\n\\n_id 1111 \\u00b7 seq 1\\n\\nOLD_PREVIEW_BODY", "details": {"fromName": "peer", "fromCwd": "/repo/peer", "bodyText": "INTERCOM_BODY_MARKER\\n\\n- Option A\\n- Option B", "expectsReply": true}},
+          {"id": "note-intercom-legacy", "role": "note", "customType": "intercom_message", "text": "**From legacy** (/repo/legacy)\\n\\nTo reply, use the intercom tool: intercom({ action: \\"reply\\", message: \\"...\\" })\\n\\n_id 2222 \\u00b7 seq 1\\n\\nLEGACY_BODY_MARKER\\n\\n- Legacy Option"},
           {"id": "note-control", "role": "note", "customType": "subagent_control_notice", "text": "Subagent needs attention: worker"}
         ]
         """
@@ -669,6 +670,24 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(wfTitle.label, "Workflow", "workflow note title: \(wfTitle.label)")
         let intercomTitle = reveal(app, "note.title.note-intercom", timeout: 10)
         XCTAssertEqual(intercomTitle.label, "Intercom message", "intercom note title: \(intercomTitle.label)")
+        XCTAssertTrue(revealStaticText(app, label: "INTERCOM_BODY_MARKER", timeout: 10),
+                      "structured intercom body should render immediately")
+        XCTAssertTrue(revealStaticText(app, label: "Option A", timeout: 10),
+                      "intercom body options should be visible without a plain-text preview clipping them")
+        XCTAssertTrue(descendant(app, "note.intercom.reply.note-intercom").exists,
+                      "reply-requested badge missing")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "**From peer**")).firstMatch.exists,
+                       "intercom raw markdown envelope leaked into the card")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "OLD_PREVIEW_BODY")).firstMatch.exists,
+                       "structured intercom details must take precedence over the legacy text preview")
+        let legacyTitle = reveal(app, "note.title.note-intercom-legacy", timeout: 10)
+        XCTAssertEqual(legacyTitle.label, "Intercom message", "legacy intercom note title: \(legacyTitle.label)")
+        XCTAssertTrue(revealStaticText(app, label: "LEGACY_BODY_MARKER", timeout: 10),
+                      "legacy intercom envelope should fall back to a clean body")
+        XCTAssertTrue(revealStaticText(app, label: "Legacy Option", timeout: 10),
+                      "legacy intercom options should be visible")
+        XCTAssertTrue(descendant(app, "note.intercom.reply.note-intercom-legacy").exists,
+                      "legacy reply instruction should mark the note reply-requested")
         let controlTitle = reveal(app, "note.title.note-control", timeout: 10)
         XCTAssertEqual(controlTitle.label, "Subagent attention", "control note title: \(controlTitle.label)")
         let fallbackTitle = reveal(app, "note.title.note-link", timeout: 10)
@@ -872,7 +891,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(descendant(app, "a11y.bg.surfaceDark").label, "242424")
         XCTAssertEqual(descendant(app, "a11y.bg.elevatedLight").label, "ECECF0")
         XCTAssertEqual(descendant(app, "a11y.bg.elevatedDark").label, "1E1E1E")
-        for token in ["secondary", "success", "warning", "danger", "info"] {
+        for token in ["primary", "secondary", "accent", "success", "warning", "danger", "info"] {
             for scheme in ["light", "dark"] {
                 let label = descendant(app, "a11y.contrast.\(token).\(scheme)").label
                 let ratio = Double(label) ?? 0

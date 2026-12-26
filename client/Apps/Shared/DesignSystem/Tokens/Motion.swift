@@ -13,8 +13,13 @@ extension EnvironmentValues {
     }
 }
 
+/// Shared motion durations/curves (DESIGN.md default is 0.15s easeInOut).
+enum DSMotion {
+    static let standard = Animation.easeInOut(duration: 0.15)
+}
+
 /// Runs a state change with animation unless Reduce Motion is enabled.
-func piWithAnimation(_ reduceMotion: Bool, _ animation: Animation = .easeInOut(duration: 0.15), _ body: () -> Void) {
+func piWithAnimation(_ reduceMotion: Bool, _ animation: Animation = DSMotion.standard, _ body: () -> Void) {
     if reduceMotion {
         body()
     } else {

@@ -310,7 +310,8 @@
         "details": {
           "anyOf": [
             {"$ref": "#/$defs/BackgroundTaskDetails"},
-            {"$ref": "#/$defs/SubagentNotifyDetails"}
+            {"$ref": "#/$defs/SubagentNotifyDetails"},
+            {"$ref": "#/$defs/IntercomMessageDetails"}
           ]
         }
       },
@@ -347,6 +348,18 @@
       "required": ["runs"],
       "properties": {
         "runs": {"type": "array", "items": {"$ref": "#/$defs/SubagentNotifyRunDetails"}}
+      },
+      "additionalProperties": false
+    },
+    "IntercomMessageDetails": {
+      "type": "object",
+      "properties": {
+        "fromName": {"type": "string"},
+        "fromCwd": {"type": "string"},
+        "messageId": {"type": "string"},
+        "bodyText": {"type": "string"},
+        "replyCommand": {"type": "string"},
+        "expectsReply": {"type": "boolean"}
       },
       "additionalProperties": false
     },

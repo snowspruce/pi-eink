@@ -63,7 +63,9 @@ enum PiPalette {
     static let info = PiColorPair(light: 0x0B57D0, dark: 0x64B5F6)
 
     static let contrastTokens: [(name: String, pair: PiColorPair)] = [
+        ("primary", primaryText),
         ("secondary", secondaryText),
+        ("accent", accent),
         ("success", success),
         ("warning", warning),
         ("danger", danger),

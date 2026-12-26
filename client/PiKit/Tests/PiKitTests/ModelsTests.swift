@@ -258,6 +258,26 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(subDetails.runs[1].agent, "x")
         XCTAssertNil(subDetails.runs[1].durationMs)
 
+        let intercom = try decode(Message.self, #"""
+        {"id":"n3b","role":"note","customType":"intercom_message","text":"raw",
+         "details":{"fromName":"peer","fromCwd":"/repo","messageId":"mid",
+                    "bodyText":"Pick one\n\n- A\n- B","replyCommand":"intercom({ action: \"reply\" })",
+                    "expectsReply":true,"unknownKey":"leak"}}
+        """#)
+        guard case .intercom(let intercomDetails)? = intercom.details else {
+            return XCTFail("expected intercom details")
+        }
+        XCTAssertEqual(intercomDetails.fromName, "peer")
+        XCTAssertEqual(intercomDetails.fromCwd, "/repo")
+        XCTAssertEqual(intercomDetails.messageId, "mid")
+        XCTAssertEqual(intercomDetails.bodyText, "Pick one\n\n- A\n- B")
+        XCTAssertEqual(intercomDetails.replyCommand, "intercom({ action: \"reply\" })")
+        XCTAssertTrue(intercomDetails.expectsReply)
+        let intercomRoundtrip = try JSONDecoder().decode(
+            Message.self, from: try JSONEncoder().encode(intercom)
+        )
+        XCTAssertEqual(intercomRoundtrip, intercom)
+
         // Absent / null / malformed details must never fail Message decoding.
         let missing = try decode(Message.self, #"{"id":"n4","role":"note","text":"plain"}"#)
         XCTAssertNil(missing.details)

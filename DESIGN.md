@@ -55,8 +55,8 @@ Rules:
 | Heading 1/2/3 (Markdown) | 26 / 22 / 19 | Bold, tighter line spacing, tracking 0.3 |
 | Role header | 12.5 semibold | Compact role pill (`DSChatRoleHeader`, 9×5 padding): avatar icon + name (user accent fill/onAccent; agent elevated pill; running agent includes the 4×3 dot matrix inside the pill), content follows on next line |
 | Labels / buttons | 11–13 | `piFont(...)`; secondary color |
-| Code (block / inline) | 13 / 13.5 | Monospaced, max 20pt |
-| Status micro | 10.5 | Secondary color |
+| Code (block / inline) | 14 / 13.5 | Monospaced, max 20pt |
+| Status micro | 10–11 | Secondary color; `CountBadge` 10 bold, badges/captions 11 |
 
 Rules:
 - Always use `piFont(:weight:design:scale:)` or `PiFontMetrics`; no fixed `.font(.system(size:...))` in feature views except specialized Markdown/card internals already owned by DesignSystem/Markdown.
@@ -67,7 +67,8 @@ Rules:
 
 - `DSSpacing`: `xxs 2`, `xs 4`, `sm 6`, `md 8`, `cardInset 10`, `lg 12`, `gutter 16`, `xl 18`, `xxl 24`.
 - Message rhythm: transcript row gap `32` (airy editorial spacing; role header/content gap 8); transcript horizontal margin 16, bottom panel horizontal margin 16.
-- `DSRadius`: `sm 8`, `field 10`, `code 10`, `cardCompact 12`, `card 14`, `sheet 16`, `pill 24`.
+- `DSRadius`: `hairline 1.5`, `sm 8` (inline/compact buttons, role pills), `field 10` (inputs, regular buttons), `code 10`, `cardCompact 12`, `card 14`, `sheet 16`, `pill 24`. `DSButtonSize` visual heights 28 inline / 32 compact / 40 regular, transparent hit padding keeps 44pt.
+- `DSIconSize`: `micro 9` (clamped to 11 by `PiFontMetrics.minSize`), `tiny 11`, `small 13`, `regular 15`, `control 17`, `large 18`, `title 24`, `hero 32`; all scale through `piFont`.
 - `DSHitTarget.minimum = 44` for every tappable control.
 - Reading column: `PiLayout.regularMaxContentWidth 820`, `compactLandscapeMaxContentWidth 640`; editor max height `120` regular / `72` compact.
 - Bottom bar: one compact row (icons/text actions) + unified pill composer (`+`, editor, send/stop).
@@ -103,7 +104,8 @@ Rules:
 | `DSChatRoleHeader` | `DesignSystem/Components/ChatRoleHeader.swift` | Frozen chat header: avatar + role name (user/agent) + running dots; content follows below |
 | `DSActionButton` | `DesignSystem/Components/Buttons.swift` | Frozen bottom-bar text action button (`action.*` ids) |
 | `DSIcon`, `DSIconView`, `DSLabel` | `DesignSystem/Components/Icon.swift` | Frozen SF Symbol catalog + icon/label renderer; only approved icon path |
-| `DSSheetScaffold` | `DesignSystem/Components/SheetScaffold.swift` | Frozen sheet chrome (NavigationStack/title/cancel/done/trailing/background) |
+| `DSRunningDots` | `DesignSystem/Components/RunningDots.swift` | Frozen 4×3 LED running mark; accessibility label injected by caller so DS does not depend on feature/localization types |
+| `DSSheetScaffold` | `DesignSystem/Components/SheetScaffold.swift` | Frozen sheet chrome (custom header/title/cancel/done/trailing/background; 0.5pt header hairline) |
 | `DSListRow`, `DSFormRow`, `DSMenuRow`, `DSSectionHeader` | `DesignSystem/Components/Rows.swift` | Frozen list/form/menu row and section header primitives (`DSListRow` supports `titleColor` for destructive rows; `DSMenuRow` = label + accent value + chevron picker row) |
 | `DSBanner` | `DesignSystem/Components/Banner.swift` | Frozen connection/readonly/error banner |
 | `DSInputField` | `DesignSystem/Components/InputField.swift` | Frozen single-line input (placeholder/clear/readonly/error) |

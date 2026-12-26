@@ -138,7 +138,7 @@ struct DSLabel: View {
     let title: String
     let icon: DSIcon
     var size: DSIconSize? = nil
-    var spacing: CGFloat = 6
+    var spacing: CGFloat = DSSpacing.sm
 
     var body: some View {
         HStack(spacing: spacing) {

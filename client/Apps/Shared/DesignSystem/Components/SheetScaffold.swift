@@ -30,6 +30,7 @@ struct DSSheetScaffold<Content: View>: View {
                     .font(piFont(17, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .padding(.leading, cancelTitle == nil ? DSSpacing.gutter : 0)
                     .accessibilityIdentifier("sheet.title")
                 Spacer(minLength: DSSpacing.sm)

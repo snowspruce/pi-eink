@@ -20,7 +20,7 @@ struct DSToastView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, DSSpacing.lg)
-        .padding(.vertical, 10)
+        .padding(.vertical, DSSpacing.cardInset)
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: DSRadius.cardCompact, style: .continuous))
         .dsShadow(DSShadow.floating)

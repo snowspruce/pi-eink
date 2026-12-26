@@ -176,7 +176,7 @@ struct ComposerView: View {
                     DSIconView(icon: .plus, size: .large, weight: .semibold)
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -276,7 +276,7 @@ struct ComposerView: View {
                     DSIconView(icon: sessionWillQueue ? .textAppend : .arrowUpCircleFill, size: .title)
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -353,7 +353,7 @@ struct ComposerView: View {
             } label: {
                 DSIconView(icon: .closeCircleFill, size: .title)
                     .foregroundStyle(Color.piTextSecondary)
-                    .frame(width: 44, height: 44)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

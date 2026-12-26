@@ -70,6 +70,7 @@ EXPECTED_SCHEMAS = {
     "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
     "SessionsResponse", "Message", "MessageBlock", "MessagePage", "PostMessageRequest",
     "BackgroundTaskDetails", "SubagentNotifyDetails", "SubagentNotifyRunDetails",
+    "IntercomMessageDetails",
     "Snapshot", "SessionState", "Runtime", "Cards", "AskItem", "ApprovalCard",
     "QueueItem", "TodoItem", "BgTask", "Workflow", "SubagentRun", "Usage", "Context",
     "SuggestItem", "SuggestResponse", "HistoryResponse", "QueueResponse",
@@ -346,6 +347,16 @@ class ValidatorSelfTest(unittest.TestCase):
         # Missing optional fields inside details are fine.
         sparse = dict(base_message, details={"runs": [{"agent": "worker", "status": "failed"}]})
         self.assertEqual(self.validator.validate(sparse, "Message"), [])
+        intercom = dict(base_message, details={
+            "fromName": "peer", "fromCwd": "/repo", "messageId": "mid",
+            "bodyText": "Pick one\n\n- A\n- B",
+            "replyCommand": "intercom({ action: \"reply\" })", "expectsReply": True,
+        })
+        self.assertEqual(self.validator.validate(intercom, "Message"), [])
+        intercom_leak = dict(base_message, details={"fromName": "peer", "pid": 42})
+        self.assertTrue(self.validator.validate(intercom_leak, "Message"))
+        intercom_type = dict(base_message, details={"fromName": "peer", "expectsReply": "yes"})
+        self.assertTrue(self.validator.validate(intercom_type, "Message"))
         # Whitelist: undeclared details/run fields and wrong types are rejected.
         leaky = dict(base_message, details={"status": "completed", "sessionValue": "leak"})
         self.assertTrue(self.validator.validate(leaky, "Message"))

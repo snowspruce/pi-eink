@@ -19,6 +19,7 @@
 		1904A3F604143FE05FB81B00 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23141DCDF2CA9D03308A3C98 /* ComposerView.swift */; };
 		191F9F07D2DF5AAAFAA64FD4 /* InputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83660BC8BA142759978E62DC /* InputField.swift */; };
 		1DC923936A70D6EEED98FAE3 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */; };
+		220A9D8AD18812AE056B741A /* PlatformHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E32A82EB36A69962229BA2E /* PlatformHaptics.swift */; };
 		22BD90992611EF993F7545D1 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 258DF7E280C23190D8CCE3D1 /* PiApp.swift */; };
 		2534DB0139B2E4EC406847CB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C745DEBE1255952B2321785 /* AppSettings.swift */; };
 		291CDD696561222A6C9DDA66 /* MacDesktop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E59B37A540A5AA1C7C60BE0 /* MacDesktop.swift */; };
@@ -67,6 +68,7 @@
 		6D2E3BA1426DAF0F96AA9C27 /* MacShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAFCDF2E7F724F51D337192 /* MacShell.swift */; };
 		703EDCAC0F703F023C60AF83 /* SheetScaffold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53F5D7E69C2048A80F664390 /* SheetScaffold.swift */; };
 		744365FB5934EE7EF5D65BED /* ChatRoleHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C531C1208688C3E5FC72489F /* ChatRoleHeader.swift */; };
+		753A8FFD01CB7DDB3F5B2657 /* RunningDots.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9BDF05B0B9B7FF35DFF4CE7 /* RunningDots.swift */; };
 		77152593434605261C07A798 /* MacDesktopLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E963F3D5EFE14170B4D2E06 /* MacDesktopLogic.swift */; };
 		79A3B870951A2FF6DB0C6F76 /* MacUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F79702D6FCB4E47D57891BF /* MacUpdater.swift */; };
 		7ABC5D3A648161210002D189 /* Badges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C472EDFA80F93F07B2E24D1 /* Badges.swift */; };
@@ -82,6 +84,7 @@
 		8E2CDDF18B04D69CE84A3A7E /* Buttons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C945C29D02A88B7C9B1592C0 /* Buttons.swift */; };
 		9272CE14118B47E912F274D1 /* PairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49B65E4A8138EE7A8386646D /* PairView.swift */; };
 		93FB2DF5FD1541E8944DABA8 /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1509F4777C475529CDC0DC3B /* SessionView.swift */; };
+		98A2F1C6ECEFD580AD8F7A02 /* PlatformHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E32A82EB36A69962229BA2E /* PlatformHaptics.swift */; };
 		9FDC6059F531437EC659F74E /* TranscriptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 705EFB912831D94C7CEBC325 /* TranscriptView.swift */; };
 		A3FFEE43277DF4A245A93817 /* ToastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FACAC9A9FAED19E504393F8 /* ToastView.swift */; };
 		A4E9B0C91DC8950598CD2354 /* TranscriptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 705EFB912831D94C7CEBC325 /* TranscriptView.swift */; };
@@ -105,6 +108,7 @@
 		C65760630C55BCB1D7928D40 /* Color+DS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1DE1FE25DA820F23E8FF6D /* Color+DS.swift */; };
 		C6DEEAE701823C2CEC094CEF /* Color+DS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1DE1FE25DA820F23E8FF6D /* Color+DS.swift */; };
 		C770434E6A59C4E41963DAA7 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63CE64D11C26553444558F3 /* Theme.swift */; };
+		D5F91A730E573C55B91A0DC7 /* RunningDots.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9BDF05B0B9B7FF35DFF4CE7 /* RunningDots.swift */; };
 		D6A3B68406B3CE4C38DEE87B /* Buttons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C945C29D02A88B7C9B1592C0 /* Buttons.swift */; };
 		D888DB1C1A4C213C23828A0C /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873CD80991B77ACF80FD6BE6 /* AppModel.swift */; };
 		DEADDCC8E7CD9245811942E1 /* ImageProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C92A8786B28FA26FF2CA2B6 /* ImageProcessing.swift */; };
@@ -140,6 +144,7 @@
 		23141DCDF2CA9D03308A3C98 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		258DF7E280C23190D8CCE3D1 /* PiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiApp.swift; sourceTree = "<group>"; };
 		2BE016A986447CAA5C2C7615 /* Spacing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spacing.swift; sourceTree = "<group>"; };
+		2E32A82EB36A69962229BA2E /* PlatformHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformHaptics.swift; sourceTree = "<group>"; };
 		2E52EC6CF39BDBEF0A8153AA /* ModelPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPickerSheet.swift; sourceTree = "<group>"; };
 		2FA0CFD436EE5942B0960E63 /* ViewStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewStyles.swift; sourceTree = "<group>"; };
 		3992DE073463D3F725C2C11F /* AppFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFormatting.swift; sourceTree = "<group>"; };
@@ -182,6 +187,7 @@
 		C6B3760808D10594FD2D0CCA /* PiAppUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PiAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C945C29D02A88B7C9B1592C0 /* Buttons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Buttons.swift; sourceTree = "<group>"; };
 		D83C9082EB2A8466A32FBEA7 /* Typography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Typography.swift; sourceTree = "<group>"; };
+		D9BDF05B0B9B7FF35DFF4CE7 /* RunningDots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunningDots.swift; sourceTree = "<group>"; };
 		DBB15239CA2A08F935319C47 /* Icon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Icon.swift; sourceTree = "<group>"; };
 		DEC3EE495771B9F039448D51 /* Toast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Toast.swift; sourceTree = "<group>"; };
 		DF295085C94A361266716586 /* FullscreenImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullscreenImageView.swift; sourceTree = "<group>"; };
@@ -314,6 +320,7 @@
 				83660BC8BA142759978E62DC /* InputField.swift */,
 				E6AE6366AE5820E018181FA2 /* MediaPlaceholder.swift */,
 				3A7C96602DD897EA7E4C21A7 /* Rows.swift */,
+				D9BDF05B0B9B7FF35DFF4CE7 /* RunningDots.swift */,
 				53F5D7E69C2048A80F664390 /* SheetScaffold.swift */,
 				04DC527E90A865387A01FF3C /* StateViews.swift */,
 				5FACAC9A9FAED19E504393F8 /* ToastView.swift */,
@@ -344,6 +351,7 @@
 				AB68648CFCF3E0ED1AD186F0 /* Components */,
 				08568AC56871CCADFA7F587D /* Styles */,
 				167E68F6085C0D0B7A533C3A /* Tokens */,
+				2E32A82EB36A69962229BA2E /* PlatformHaptics.swift */,
 			);
 			path = DesignSystem;
 			sourceTree = "<group>";
@@ -540,9 +548,11 @@
 				2CD3B49E9DE1262FF1F6C251 /* Motion.swift in Sources */,
 				9272CE14118B47E912F274D1 /* PairView.swift in Sources */,
 				3343D2AF5D0767F74B578970 /* PiApp.swift in Sources */,
+				220A9D8AD18812AE056B741A /* PlatformHaptics.swift in Sources */,
 				16E687591BA94585C43781CD /* PushNotifications.swift in Sources */,
 				53805D5355E35E5C32403187 /* QueueSheet.swift in Sources */,
 				C067EEBCB76C1C255E11CAF1 /* Rows.swift in Sources */,
+				753A8FFD01CB7DDB3F5B2657 /* RunningDots.swift in Sources */,
 				5850963FB40E4125AA630C36 /* SessionView.swift in Sources */,
 				A665D0EB3235CCD3B25CF699 /* SessionViewModel.swift in Sources */,
 				5AA2C837A0EC66317D22C6FB /* SettingsView.swift in Sources */,
@@ -598,9 +608,11 @@
 				3720C74E92F88A3363B285D1 /* Motion.swift in Sources */,
 				7C20CD041DED1083ABDBED2A /* PairView.swift in Sources */,
 				22BD90992611EF993F7545D1 /* PiApp.swift in Sources */,
+				98A2F1C6ECEFD580AD8F7A02 /* PlatformHaptics.swift in Sources */,
 				B12D646C1BED6ADE78E5C91E /* PushNotifications.swift in Sources */,
 				50E67FE6CEB310FACC977462 /* QueueSheet.swift in Sources */,
 				E8057A6260B88E58A26492F3 /* Rows.swift in Sources */,
+				D5F91A730E573C55B91A0DC7 /* RunningDots.swift in Sources */,
 				93FB2DF5FD1541E8944DABA8 /* SessionView.swift in Sources */,
 				C60B832CEDD1A0D33A195AE9 /* SessionViewModel.swift in Sources */,
 				F2136345ECB0BD36A54E3E23 /* SettingsView.swift in Sources */,

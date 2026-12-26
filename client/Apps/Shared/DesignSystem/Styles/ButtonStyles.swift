@@ -37,17 +37,17 @@ enum DSButtonSize {
 
     var hitPadding: CGFloat {
         switch self {
-        case .inline: return 8
-        case .compact: return 6
-        case .regular: return 2
+        case .inline: return DSSpacing.md
+        case .compact: return DSSpacing.sm
+        case .regular: return DSSpacing.xxs
         }
     }
 
     var horizontalPadding: CGFloat {
         switch self {
-        case .inline: return 8
-        case .compact: return 12
-        case .regular: return 16
+        case .inline: return DSSpacing.md
+        case .compact: return DSSpacing.lg
+        case .regular: return DSSpacing.gutter
         }
     }
 
@@ -61,8 +61,7 @@ enum DSButtonSize {
 
     var cornerRadius: CGFloat {
         switch self {
-        case .inline: return 7
-        case .compact: return 9
+        case .inline, .compact: return DSRadius.sm
         case .regular: return DSRadius.field
         }
     }
@@ -130,7 +129,7 @@ struct DSQuietButtonStyle: ButtonStyle {
         configuration.label
             .font(piFont(size.fontSize, weight: .medium, scale: scale))
             .lineLimit(1)
-            .foregroundStyle(tint.opacity(configuration.isPressed ? 0.6 : 1))
+            .foregroundStyle(tint.opacity(configuration.isPressed ? 0.72 : 1))
             .padding(.horizontal, size.horizontalPadding)
             .frame(height: size.visualHeight)
             .padding(.vertical, size.hitPadding)

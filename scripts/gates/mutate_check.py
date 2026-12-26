@@ -79,6 +79,8 @@ def main():
         "cards": ROOT / "client" / "Apps" / "Shared" / "CardsView.swift",
         "markdown": ROOT / "client" / "Apps" / "Shared" / "MarkdownText.swift",
         "composer": ROOT / "client" / "Apps" / "Shared" / "ComposerView.swift",
+        "color": ROOT / "client" / "Apps" / "Shared" / "DesignSystem" / "Tokens" / "Color+DS.swift",
+        "pair": ROOT / "client" / "Apps" / "Shared" / "PairView.swift",
     }
     originals = {k: p.read_bytes() for k, p in files.items()}
     results = []
@@ -206,6 +208,23 @@ def main():
                       env={"PI_GATE_TUNNEL_TOKEN": "wrong-token-gate-mutation"},
                       timeout=120)
         results.append(("G4", "wrong tunnel bearer token", rc != 0, rc, out))
+
+        # --- G8: palette drift from DESIGN.md -> design-system guard must fail
+        mutated = originals["color"].decode().replace(
+            "static let background = PiColorPair(light: 0xFFFFFF, dark: 0x161616)",
+            "static let background = PiColorPair(light: 0xFFFFFF, dark: 0x171717)", 1)
+        assert mutated != originals["color"].decode()
+        files["color"].write_text(mutated)
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g8_design_system.py")], timeout=60)
+        files["color"].write_bytes(originals["color"])
+        results.append(("G8-palette", "dark background hex drifted from DESIGN.md", rc != 0, rc, out))
+
+        # --- G8: raw hex literal in a feature view -> design-system guard must fail
+        mutated = originals["pair"].decode() + "\nprivate let dsMutationHex = 0xABCDEF\n"
+        files["pair"].write_text(mutated)
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g8_design_system.py")], timeout=60)
+        files["pair"].write_bytes(originals["pair"])
+        results.append(("G8-hex", "raw hex literal added to PairView", rc != 0, rc, out))
 
     finally:
         stop_fixture(fixture)

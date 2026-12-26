@@ -519,7 +519,7 @@
       "get": {
         "operationId": "listMessages",
         "summary": "Message page (tail by default, before=<messageId> for older pages)",
-        "description": "Message is defined in native_api_v1.schemas.json (#/$defs/Message). role=note items for customType background-task-notification / subagent-notify may carry a whitelisted structured `details` object: BackgroundTaskDetails (status/name/id/exitCode/startTime/endTime/durationMs/outputPath/command/error, durationMs derived from endTime-startTime when absent) or SubagentNotifyDetails (runs[] with agent/status/durationMs). Clients must tolerate `details` being absent.",
+        "description": "Message is defined in native_api_v1.schemas.json (#/$defs/Message). role=note items for customType background-task-notification / subagent-notify / intercom_message may carry a whitelisted structured `details` object: BackgroundTaskDetails (status/name/id/exitCode/startTime/endTime/durationMs/outputPath/command/error, durationMs derived from endTime-startTime when absent), SubagentNotifyDetails (runs[] with agent/status/durationMs), or IntercomMessageDetails (fromName/fromCwd/messageId/bodyText/replyCommand/expectsReply). Clients must tolerate `details` being absent.",
         "parameters": [
           {"$ref": "#/components/parameters/sid"},
           {"$ref": "#/components/parameters/limit50"},

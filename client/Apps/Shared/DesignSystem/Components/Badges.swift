@@ -8,8 +8,8 @@ struct StatusBadge: View {
     var body: some View {
         Text(text)
             .font(piFont(11, weight: .semibold, scale: scale))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, DSSpacing.sm)
+            .padding(.vertical, DSSpacing.xxs)
             .foregroundStyle(color)
             .background(color.opacity(0.14))
             .clipShape(Capsule())
@@ -21,7 +21,7 @@ struct LiveBadge: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DSSpacing.xs) {
             Circle()
                 .fill(Color.piSuccess)
                 .frame(width: 6, height: 6)
@@ -29,8 +29,8 @@ struct LiveBadge: View {
                 .font(piFont(11, weight: .bold, scale: scale))
                 .foregroundStyle(Color.piSuccess)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
+        .padding(.horizontal, DSSpacing.sm)
+        .padding(.vertical, DSSpacing.xxs)
         .background(Color.piSuccess.opacity(0.14))
         .clipShape(Capsule())
     }

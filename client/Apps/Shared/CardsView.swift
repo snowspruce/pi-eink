@@ -275,7 +275,8 @@ struct AskQuestionView: View {
                     background: .piElevated,
                     readOnly: app.isReadOnly,
                     identifier: "ask.text.\(questionIndex)",
-                    accessibilityLabel: settings.t("ask.custom.placeholder")
+                    accessibilityLabel: settings.t("ask.custom.placeholder"),
+                    clearAccessibilityLabel: settings.t("common.clear")
                 )
             }
         }

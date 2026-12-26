@@ -141,7 +141,8 @@ struct AssistantMessageView: View {
                 scale: scale,
                 nameIdentifier: "assistant.header.\(message.id)",
                 running: runningActivity != nil,
-                dotsIdentifier: "activity.dots"
+                dotsIdentifier: "activity.dots",
+                runningLabel: settings.t("cards.running")
             )
             BlocksView(message: message, sessionId: sessionId, scale: scale)
             if let runningActivity {
@@ -578,6 +579,126 @@ private struct PluginNoteStyle {
     }
 }
 
+/// Normalized pi-intercom incoming message. Uses the whitelisted API `details`
+/// (`fromName/fromCwd/bodyText/replyCommand/expectsReply`) when available, and parses
+/// the legacy markdown envelope (`**From ...**`, `_id ..._`, reply instruction) when
+/// historical rows predate structured details.
+struct IntercomMessageNote: Equatable {
+    let fromName: String
+    let fromCwd: String
+    let bodyText: String
+    let replyCommand: String
+    let expectsReply: Bool
+
+    static func from(details: IntercomMessageDetails?, text: String) -> IntercomMessageNote {
+        if let details {
+            let structuredBody = (details.bodyText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallback = parsedLegacy(text)
+            return IntercomMessageNote(
+                fromName: details.fromName ?? fallback.fromName,
+                fromCwd: details.fromCwd ?? fallback.fromCwd,
+                bodyText: structuredBody.isEmpty ? (fallback.bodyText.isEmpty ? text : fallback.bodyText) : structuredBody,
+                replyCommand: details.replyCommand ?? fallback.replyCommand,
+                expectsReply: details.expectsReply || !(details.replyCommand ?? "").isEmpty || fallback.expectsReply
+            )
+        }
+        return parsedLegacy(text)
+    }
+
+    private static func parsedLegacy(_ text: String) -> IntercomMessageNote {
+        let chunks = text.components(separatedBy: "\n\n")
+        var fromName = ""
+        var fromCwd = ""
+        var replyCommand = ""
+        var bodyParts: [String] = []
+        for (index, raw) in chunks.enumerated() {
+            let chunk = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if chunk.isEmpty { continue }
+            if index == 0, chunk.hasPrefix("**From ") {
+                var rest = String(chunk.dropFirst("**From ".count))
+                if let close = rest.range(of: "**") {
+                    fromName = String(rest[..<close.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let tail = String(rest[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if tail.hasPrefix("("), tail.hasSuffix(")") {
+                        fromCwd = String(tail.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                }
+                continue
+            }
+            if chunk.hasPrefix("To reply, use the intercom tool") {
+                if let colon = chunk.range(of: "intercom tool:") {
+                    replyCommand = String(chunk[colon.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                continue
+            }
+            if chunk.hasPrefix("_id ") || (chunk.hasPrefix("_") && chunk.hasSuffix("_") && chunk.contains(" · ")) {
+                continue
+            }
+            bodyParts.append(chunk)
+        }
+        let body = bodyParts.joined(separator: "\n\n")
+        return IntercomMessageNote(
+            fromName: fromName,
+            fromCwd: fromCwd,
+            bodyText: body,
+            replyCommand: replyCommand,
+            expectsReply: !replyCommand.isEmpty
+        )
+    }
+}
+
+/// Dedicated intercom note card: sender/meta in a quiet header, the full message body
+/// rendered as Markdown (structured interview questions/options are visible without a
+/// 280-char plain-text preview that used to hide them), and a reply-requested badge.
+private struct IntercomMessageNoteCard: View {
+    let note: IntercomMessageNote
+    let messageId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+
+    private var metaText: String {
+        [note.fromName, note.fromCwd]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(spacing: DSSpacing.xs) {
+                DSIconView(icon: .bubbleLeftRight, size: .tiny)
+                    .foregroundStyle(Color.piInfo)
+                Text(settings.t("note.plugin.intercom"))
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("note.title.\(messageId)")
+                if note.expectsReply {
+                    StatusBadge(text: settings.t("note.intercom.replyExpected"), color: .piWarning)
+                        .accessibilityIdentifier("note.intercom.reply.\(messageId)")
+                }
+                Spacer(minLength: 0)
+            }
+            if !metaText.isEmpty {
+                Text(metaText)
+                    .font(piFont(11, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityIdentifier("note.intercom.meta.\(messageId)")
+            }
+            if !note.bodyText.isEmpty {
+                MarkdownTextView(text: note.bodyText, scale: scale)
+                    .accessibilityIdentifier("note.intercom.body.\(messageId)")
+            }
+        }
+        .padding(DSSpacing.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+    }
+}
+
 struct NoteMessageView: View {
     let message: Message
     let sessionId: String
@@ -595,7 +716,11 @@ struct NoteMessageView: View {
     }
 
     var body: some View {
-        if let note = backgroundNote {
+        if let note = intercomNote {
+            IntercomMessageNoteCard(note: note, messageId: message.id, scale: scale)
+                .padding(.vertical, DSSpacing.xxs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let note = backgroundNote {
             BackgroundTaskNoteCard(note: note, messageId: message.id, scale: scale)
                 .padding(.vertical, DSSpacing.xxs)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -621,6 +746,13 @@ struct NoteMessageView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
         }
+    }
+
+    private var intercomNote: IntercomMessageNote? {
+        guard noteType == "intercom_message" else { return nil }
+        var details: IntercomMessageDetails?
+        if case .intercom(let value)? = message.details { details = value }
+        return IntercomMessageNote.from(details: details, text: message.plainText)
     }
 
     private var backgroundNote: BackgroundTaskNote? {

@@ -45,7 +45,7 @@ private struct ToastOverlayModifier: ViewModifier {
                     .id(current.id)
                 }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: toast?.id)
+            .animation(reduceMotion ? nil : DSMotion.standard, value: toast?.id)
             .task(id: toast?.id) {
                 guard let current = toast else { return }
                 try? await Task.sleep(nanoseconds: 2_800_000_000)

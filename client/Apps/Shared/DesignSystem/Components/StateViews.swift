@@ -5,7 +5,7 @@ struct LoadingStateView: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: DSSpacing.cardInset) {
             ProgressView()
                 .controlSize(.regular)
                 .tint(Color.piAccent)
@@ -16,7 +16,7 @@ struct LoadingStateView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
+        .padding(DSSpacing.xxl)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityAddTraits(.updatesFrequently)
@@ -31,7 +31,7 @@ struct ErrorStateView: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: DSSpacing.lg) {
             DSIconView(icon: .warning, size: .title)
                 .foregroundStyle(Color.piWarning)
             Text(message)
@@ -50,7 +50,7 @@ struct ErrorStateView: View {
             .accessibilityIdentifier("state.retry")
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
+        .padding(DSSpacing.xxl)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("state.error")
     }
@@ -63,7 +63,7 @@ struct EmptyStateView: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: DSSpacing.md) {
             DSIconView(icon: icon, size: .hero)
                 .foregroundStyle(Color.piTextSecondary)
             Text(title)
@@ -78,7 +78,7 @@ struct EmptyStateView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
+        .padding(DSSpacing.xxl)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message.isEmpty ? title : "\(title). \(message)")
         .accessibilityIdentifier("state.empty")
