@@ -1,0 +1,367 @@
+{
+  "checks": {
+    "edge lengths are integer multiples of u": {
+      "ok": true,
+      "detail": {
+        "slab left edge": 3.0,
+        "slab top edge": 1.0,
+        "stem right edge": 4.0,
+        "slab bottom edge": 1.0,
+        "bowl top edge": 2.0,
+        "bowl right edge": 1.0,
+        "bowl lower edge": 2.0,
+        "inner crease": 2.0
+      }
+    },
+    "angles restricted to vertical / 30° / 150°": {
+      "ok": true,
+      "detail": [
+        30.0,
+        90.0,
+        150.0
+      ]
+    },
+    "lower counter is equilateral triangle side 2u": {
+      "ok": true,
+      "detail": [
+        2.0,
+        2.0,
+        2.0
+      ]
+    },
+    "node sits at centroid of work triangle": {
+      "ok": true,
+      "detail": [
+        1.4434,
+        2.0
+      ]
+    },
+    "node stays inside triangle with positive clearance": {
+      "ok": true,
+      "detail": {
+        "inradius": 0.5774,
+        "node_r": 0.3,
+        "stroke_half": 0.12,
+        "clearance_u": 0.1574
+      }
+    },
+    "masters: pure filled vector (no text/raster/filter/stroke), title + viewBox present": {
+      "ok": true,
+      "detail": {
+        "pi-work-symbol.svg": 1968,
+        "pi-work-symbol-white.svg": 1968,
+        "pi-work-symbol-small.svg": 1844,
+        "pi-work-symbol-small-white.svg": 1844,
+        "pi-work-wordmark.svg": 1637,
+        "pi-work-wordmark-white.svg": 1637,
+        "pi-work-wordmark-zh.svg": 3251,
+        "pi-work-wordmark-zh-white.svg": 3251,
+        "pi-work-lockup.svg": 3606,
+        "pi-work-lockup-white.svg": 3606,
+        "pi-work-lockup-bilingual.svg": 6811,
+        "pi-work-lockup-bilingual-white.svg": 6811,
+        "pi-work-icon.svg": 2087,
+        "pi-work-icon-paper.svg": 2089,
+        "pi-work-icon-blue.svg": 2088,
+        "pi-work-icon-mac.svg": 2118
+      }
+    },
+    "symbol centered with clear space >= 0.5u": {
+      "ok": true,
+      "detail": {
+        "margins_px@1024": {
+          "left": 239,
+          "right": 239,
+          "top": 104,
+          "bottom": 104
+        },
+        "ink_px": [
+          546,
+          816
+        ],
+        "u_px": 192.45,
+        "margin_u": 0.54
+      }
+    },
+    "symbol master has 2 islands (P + node)": {
+      "ok": true,
+      "detail": {
+        "components": 2,
+        "areas": [
+          135845,
+          10461
+        ]
+      }
+    },
+    "measured node clearance > 0.15u": {
+      "ok": true,
+      "detail": {
+        "gap_px@1024": 30.53,
+        "gap_u": 0.159,
+        "gap_px@24px_high": 0.9
+      }
+    },
+    "full symbol 1× clean from 32 px (node separate)": {
+      "ok": true,
+      "detail": {
+        "first_clean_px": 32
+      }
+    },
+    "small cut 1× clean from 24 px": {
+      "ok": true,
+      "detail": {
+        "first_clean_px": 24
+      }
+    },
+    "app icon 2 islands from 32 px, clean at 60 px": {
+      "ok": true,
+      "detail": {
+        "32": 2,
+        "40": 2,
+        "48": 2,
+        "60": 2,
+        "120": 2
+      }
+    },
+    "Ink/Paper contrast >= 15:1": {
+      "ok": true,
+      "detail": {
+        "Ink on Paper": 17.01,
+        "Paper on Ink": 17.01,
+        "Ink on Surface #F2F2F7": 15.25,
+        "Accent #0066CC on Paper": 5.57,
+        "Accent #0066CC on Ink": 3.06
+      }
+    },
+    "Accent on Paper >= 4.5:1; Accent on Ink < 4.5:1 (so accent is UI-only on paper/light)": {
+      "ok": true,
+      "detail": {
+        "Ink on Paper": 17.01,
+        "Paper on Ink": 17.01,
+        "Ink on Surface #F2F2F7": 15.25,
+        "Accent #0066CC on Paper": 5.57,
+        "Accent #0066CC on Ink": 3.06
+      }
+    },
+    "lockup padding >= 0.5u clear space": {
+      "ok": true,
+      "detail": {
+        "symbol_ink_h": 204.0,
+        "module_u_master": 48.113,
+        "wordmark_cap_px": 81.79,
+        "symbol_to_cap_ratio": 2.494,
+        "symbol_wordmark_gap_px": 43.78,
+        "gap_u": 0.91,
+        "canvas_padding_px": 26.0,
+        "padding_u": 0.54,
+        "viewBox_horiz": [
+          0,
+          0,
+          617.44,
+          256.0
+        ],
+        "viewBox_bilingual": [
+          0,
+          0,
+          617.44,
+          256.0
+        ],
+        "wm_latin_bbox": [
+          9.86,
+          -1.27,
+          480.7,
+          121.13
+        ],
+        "wm_zh_bbox": [
+          4.23,
+          -15.42,
+          272.03,
+          112.55
+        ],
+        "lockup_min_height_px": 50.1,
+        "bilingual_min_height_px": 59.0
+      }
+    },
+    "horizontal and bilingual lockup share height 256": {
+      "ok": true,
+      "detail": {
+        "symbol_ink_h": 204.0,
+        "module_u_master": 48.113,
+        "wordmark_cap_px": 81.79,
+        "symbol_to_cap_ratio": 2.494,
+        "symbol_wordmark_gap_px": 43.78,
+        "gap_u": 0.91,
+        "canvas_padding_px": 26.0,
+        "padding_u": 0.54,
+        "viewBox_horiz": [
+          0,
+          0,
+          617.44,
+          256.0
+        ],
+        "viewBox_bilingual": [
+          0,
+          0,
+          617.44,
+          256.0
+        ],
+        "wm_latin_bbox": [
+          9.86,
+          -1.27,
+          480.7,
+          121.13
+        ],
+        "wm_zh_bbox": [
+          4.23,
+          -15.42,
+          272.03,
+          112.55
+        ],
+        "lockup_min_height_px": 50.1,
+        "bilingual_min_height_px": 59.0
+      }
+    },
+    "lockup min height derived from wordmark cap (>=16px), not symbol min": {
+      "ok": true,
+      "detail": {
+        "symbol_ink_h": 204.0,
+        "module_u_master": 48.113,
+        "wordmark_cap_px": 81.79,
+        "symbol_to_cap_ratio": 2.494,
+        "symbol_wordmark_gap_px": 43.78,
+        "gap_u": 0.91,
+        "canvas_padding_px": 26.0,
+        "padding_u": 0.54,
+        "viewBox_horiz": [
+          0,
+          0,
+          617.44,
+          256.0
+        ],
+        "viewBox_bilingual": [
+          0,
+          0,
+          617.44,
+          256.0
+        ],
+        "wm_latin_bbox": [
+          9.86,
+          -1.27,
+          480.7,
+          121.13
+        ],
+        "wm_zh_bbox": [
+          4.23,
+          -15.42,
+          272.03,
+          112.55
+        ],
+        "lockup_min_height_px": 50.1,
+        "bilingual_min_height_px": 59.0
+      }
+    },
+    "iOS AppIcon (1024) + macOS AppIcon (10 slots) installed": {
+      "ok": true,
+      "detail": {
+        "ios": true,
+        "mac_slots": 10
+      }
+    }
+  },
+  "findings": [
+    "FIXED: lockup canvas padding was 16 px (0.33u) < clear space 0.5u; raised to 26 px (0.54u).",
+    "FIXED: lockup geometry uses u = mark_h/4 instead of real module u = mark_h/4.24; corrected to u=48.11 px at 204 mark height (cap 1.70u, gap 0.91u).",
+    "FIXED: small cut stroke raised 0.26u -> 0.30u; 1x pixel test clean from 24 px (0.26u fragmented at 24 px).",
+    "FULL SYMBOL: 1x raster clean from 32 px; at 24 px (2x screens) stroke=1.36 px, node gap=0.89 px, node diameter=3.39 px — usable but at limit; below 24 px use small cut.",
+    "NODE CLEARANCE: 0.157u (3.7% of ink height); this is the limiting small-size feature.",
+    "LOCKUP: symbol / cap ratio = 2.49x (taller than the 1.3–2x common range) because the isometric P is tall; verified optically centered.",
+    "FIXED: README listed lockup min height 24 px (symbol-led). Real calculation: cap 16 px -> horizontal lockup min 50.1 px high (~121 px wide); bilingual (派活 ink >= 12 px) min 59 px high (~142 px wide).",
+    "WORDMARK: Geist SemiBold + Noto Sans SC 600 are font outlines; svg_audit near-miss-angle and tangent-jump warnings come from intentional glyph corners (Geist/Noto), not jitter; no smoothing applied.",
+    "TRADEMARK: geometric P built from user-provided reference direction (isometric P); no trademark clearance performed — run a search before App Store submission.",
+    "PRINT: only RGB/HEX values defined; CMYK/Pantone not specified — proof with printer profile before print.",
+    "APP ICON: ink tile with white mark is primary; paper and blue variants exist but are not wired to AppIcon; iOS icon is single 1024 universal."
+  ],
+  "fail": [],
+  "metrics": {
+    "edges_u": {
+      "slab left edge": 3.0,
+      "slab top edge": 1.0,
+      "stem right edge": 4.0,
+      "slab bottom edge": 1.0,
+      "bowl top edge": 2.0,
+      "bowl right edge": 1.0,
+      "bowl lower edge": 2.0,
+      "inner crease": 2.0
+    },
+    "angles_deg": [
+      30.0,
+      90.0,
+      150.0
+    ],
+    "contrast": {
+      "Ink on Paper": 17.01,
+      "Paper on Ink": 17.01,
+      "Ink on Surface #F2F2F7": 15.25,
+      "Accent #0066CC on Paper": 5.57,
+      "Accent #0066CC on Ink": 3.06
+    },
+    "lockup": {
+      "symbol_ink_h": 204.0,
+      "module_u_master": 48.113,
+      "wordmark_cap_px": 81.79,
+      "symbol_to_cap_ratio": 2.494,
+      "symbol_wordmark_gap_px": 43.78,
+      "gap_u": 0.91,
+      "canvas_padding_px": 26.0,
+      "padding_u": 0.54,
+      "viewBox_horiz": [
+        0,
+        0,
+        617.44,
+        256.0
+      ],
+      "viewBox_bilingual": [
+        0,
+        0,
+        617.44,
+        256.0
+      ],
+      "wm_latin_bbox": [
+        9.86,
+        -1.27,
+        480.7,
+        121.13
+      ],
+      "wm_zh_bbox": [
+        4.23,
+        -15.42,
+        272.03,
+        112.55
+      ],
+      "lockup_min_height_px": 50.1,
+      "bilingual_min_height_px": 59.0
+    },
+    "symbol_u_master": 48.113,
+    "node_clearance_u": 0.1574,
+    "full_symbol_px": {
+      "first_clean_px": 32
+    },
+    "small_cut_px": {
+      "first_clean_px": 24
+    },
+    "icon_components": {
+      "32": 2,
+      "40": 2,
+      "48": 2,
+      "60": 2,
+      "120": 2
+    },
+    "margins_1024": {
+      "left": 239,
+      "right": 239,
+      "top": 104,
+      "bottom": 104
+    },
+    "svg_masters": 16
+  }
+}

@@ -128,7 +128,9 @@ def make_symbol(w=0.24, dot=True, dot_r=0.30, dot_color=None):
 
 
 SYM_D = _path_to_d(make_symbol())
-SYM_SMALL_D = _path_to_d(make_symbol(w=0.26, dot=False))
+SYM_SMALL_D = _path_to_d(make_symbol(w=0.30, dot=False))
+SYM_D_NODOT = _path_to_d(make_symbol(dot=False))
+SYM_D_THICK = _path_to_d(make_symbol(w=0.40))
 # ink bbox in symbol canvas (for layout): x 59.725..196.275, y 26..230
 SYM_BBOX = (59.7255, 26.0, 196.2745, 230.0)
 
@@ -212,9 +214,9 @@ def wordmark_svg(which, color=INK):
                    f'<path fill="{color}" d="{d}"/>', title)
 
 
-def lockup_geometry(color=INK, bilingual=False, mark_h=204.0, cap_ratio=1.6, gap_ratio=0.86, pad=16.0):
-    """Return (viewBox, body) for a horizontal/bilingual lockup in a height-236 canvas."""
-    u = mark_h / 4.0
+def lockup_geometry(color=INK, bilingual=False, mark_h=204.0, cap_ratio=1.70, gap_ratio=0.91, pad=26.0):
+    """Return (viewBox, body) for a horizontal/bilingual lockup. u = module of the 204-high symbol (= 204 / 4.24)."""
+    u = mark_h / (4.0 + 0.24)
     cap_px = u * cap_ratio
     s = cap_px / 100.0
     wbb = WM_BBOX
@@ -374,7 +376,7 @@ def build_preview():
     # bilingual lockup
     vb2, body2 = lockup_geometry(INK, bilingual=True)
     lock2_scale = 600.0 / vb2[2]
-    parts.append(f'<g transform="translate(540 420) scale({lock2_scale:.4f})">{body2}</g>')
+    parts.append(f'<g transform="translate(540 435) scale({lock2_scale:.4f})">{body2}</g>')
     # app icon (ink tile with iOS-like rounding preview)
     ix, iy, isz = 1290, 140, 240
     parts.append(f'<clipPath id="r"><rect x="{ix}" y="{iy}" width="{isz}" height="{isz}" rx="{isz*0.2237:.1f}"/></clipPath>')

@@ -17,7 +17,7 @@ Built from the pi-eink project's reference geometry: an isometric letter **P** d
 - **Agent node** — the filled circle (r = 0.30u) at the centroid of the equilateral triangle: the Agent sits
   at the centre of the loop and controls/dispatches it. This is the one ownable detail added to the reference.
 - **Stroke** — 0.24u, round caps and joins; the master is a filled outline (no live strokes).
-- **Small cut** — `pi-work-symbol-small.svg` drops the node and uses 0.26u stroke for 16–24 px.
+- **Small cut** — `pi-work-symbol-small.svg` drops the node and uses 0.30u stroke for 16–24 px.
 
 ## Tokens
 
@@ -29,11 +29,12 @@ Built from the pi-eink project's reference geometry: an isometric letter **P** d
 
 ## Clear space & minimum sizes
 
-- **Clear space** = `0.5u` on all sides (≈ 12.5 % of mark height; the 256 master already includes 26 px padding).
-- **Symbol (with node)**: min **24 px** high.
-- **Small cut (no node)**: min **16 px** high.
-- **Wordmark**: min cap height **16 px** (full lockup min height **24 px**).
-- **App icon**: 1024 px master; content height 70 % of the tile.
+- **Clear space** = `0.5u` on all sides (≈ 11.8 % of ink height; the 256 master already includes 26 px padding = 0.54u).
+- **Symbol (with node)**: min **24 px** high on ≥ 2× screens / **32 px** at 1× (stroke 1.36 px & node gap 0.89 px at 24 px; 1× raster breaks below 32 px — see `AUDIT.md`).
+- **Small cut (no node)**: min **16 px** high on ≥ 2× screens / **24 px** at 1× (0.30u stroke).
+- **Wordmark**: min cap height **16 px**.
+- **Lockup**: min **50 px** high (≈121 px wide) so the wordmark cap stays ≥ 16 px; **bilingual lockup** min **59 px** high (≈142 px wide, so 派活 ink height stays ≥ 12 px). Below that, use the symbol alone.
+- **App icon**: 1024 px master; content height 70 % of the tile (716.8 px); iOS/macOS AppIcon sets installed in `client/Apps/`.
 
 ## Files
 
@@ -49,8 +50,12 @@ Built from the pi-eink project's reference geometry: an isometric letter **P** d
 | `pi-work-icon-mac.svg` | macOS rounded tile master (transparent corners) |
 | `icons/pi-work-icon*-1024.png` | raster masters of the icon variants |
 | `preview.svg` / `preview.png` | one-page brand sheet |
+| `guidelines/pi-work-vi.pdf` / `.html` | 16-page visual identity manual (1920×1080 pages; `guidelines/pages/01..16.png`, diagram assets in `guidelines/assets/`) |
+| `AUDIT.md` / `audit.json` | real, measured audit (geometry, pixel tests, contrast, findings/actions) |
 | `fonts/` | Geist SemiBold + Noto Sans SC 600 subset (both OFL; used to rebuild wordmarks) |
 | `tools/build_brand.py` | regenerates every SVG/PNG and both AppIcon sets |
+| `tools/audit_brand.py` | runs the measured audit → `audit.json` |
+| `tools/build_vi.py` · `render_vi.sh` | rebuild the VI HTML/diagrams → page PNGs + PDF |
 
 App icons are installed in `client/Apps/iOS/Assets.xcassets/AppIcon.appiconset` and
 `client/Apps/macOS/Assets.xcassets/AppIcon.appiconset`.
@@ -67,8 +72,10 @@ App icons are installed in `client/Apps/iOS/Assets.xcassets/AppIcon.appiconset` 
 
 ```sh
 uv run --no-project --with fonttools --with uharfbuzz --with skia-pathops python brand/tools/build_brand.py
+uv run --no-project --with fonttools --with uharfbuzz --with skia-pathops --with pillow --with numpy --with scipy \
+  python brand/tools/audit_brand.py > brand/audit.json
+uv run --no-project --with fonttools --with uharfbuzz --with skia-pathops python brand/tools/build_vi.py
+bash brand/tools/render_vi.sh        # pages PNG + pi-work-vi.pdf (1920×1080, 16 pages)
 ```
 
-Needs `rsvg-convert` (librsvg) for PNG exports. The script also rewrites both Xcode `AppIcon.appiconset`
-catalogs (`Contents.json` + PNGs). App display name is set in `client/project.yml` (`CFBundleDisplayName: pi work`,
-zh-Hans `派活`).
+Needs `rsvg-convert` (librsvg) for PNG exports and Chromium/Chrome for `render_vi.sh`. The build script also rewrites both Xcode `AppIcon.appiconset` catalogs (`Contents.json` + PNGs). App display name is set in `client/project.yml` (`CFBundleDisplayName: pi work`, zh-Hans `派活`). See `AUDIT.md` for the measured audit and the real fixes applied to the logo rules.
