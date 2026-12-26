@@ -879,6 +879,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// themselves a week later - they stay listed on the page until the reader taps
 	// 开始投递 or queues something new.
 	let armed = false;
+	// Queue items whose delivery permanently failed (e.g. an image rejected by a model
+	// without vision). Automatic triggers (settle / 1 s pump / restore / the 400 ms
+	// retry) must skip them: retrying a hard error every second was an endless loop and
+	// log spam. They stay queued until the reader retries deliberately (qrun) or edits
+	// the item. Not persisted: a fresh session gets one attempt again.
+	const failedQueueIds = new Set<number>();
 
 	const sessionId = () => ctx?.sessionManager.getSessionId() ?? "";
 
@@ -973,11 +979,16 @@ export default function einkBridge(pi: ExtensionAPI) {
 	 *  message and no run starts (otherwise the queue would stall for ever).
 	 *  `expandPromptTemplates` matches what an immediate send from the page does: a
 	 *  queued `/skill:foo` or prompt template must not silently become chat text. */
-	const deliverNext = async () => {
+	const deliverNext = async (manual = false) => {
 		if (!armed || delivering || !ctx || queue.length === 0 || !ctx.isIdle()) return;
+		const head = queue[0];
+		if (failedQueueIds.has(head.i)) {
+			if (!manual) return;
+			failedQueueIds.delete(head.i);
+		}
 		delivering = true;
 		runStarted = false;
-		const item = queue[0];
+		const item = head;
 		const text = item.image ? item.text : slashMapped(item.text);
 		const payload = contentFor(text, item.image);
 		let permanent = false;
@@ -1001,11 +1012,16 @@ export default function einkBridge(pi: ExtensionAPI) {
 					throw err2;
 				}
 			}
+			failedQueueIds.delete(item.i);
 			queue = queue.filter((q) => q.i !== item.i);
 			saveQueue();
 		} catch {
-			// still queued: the next settle (or 开始投递) tries again
-			if (permanent) logBridge(`queue deliver failed id=${item.i}: ${item.image ? "image" : "text"}`);
+			// still queued: a deliberate retry (开始投递 / edit) tries again; automatic
+			// pumps skip it so a permanent rejection does not loop forever.
+			if (permanent) {
+				failedQueueIds.add(item.i);
+				logBridge(`queue deliver failed id=${item.i}: ${item.image ? "image" : "text"}`);
+			}
 		} finally {
 			delivering = false;
 		}
@@ -1240,6 +1256,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// "stop" would immediately start the next run. Reported, never silent.
 				const dropped = queue.length;
 				queue = [];
+				failedQueueIds.clear();
 				saveQueue();
 				ctx.abort();
 				reply(res, "stop", tt(lang, wasBusy ? "aborted" : "nothing_running")
@@ -1269,7 +1286,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// session): 开始/恢复投递 is an explicit act, never a side effect.
 				armed = true;
 				reply(res, "qrun", tt(lang, "queue_started"), req);
-				void deliverNext();
+				void deliverNext(true);
 				return;
 			}
 			if (action === "qedit") {
@@ -1284,6 +1301,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					return;
 				}
 				queue[idx].text = clipped;
+				failedQueueIds.delete(queue[idx].i);
 				saveQueue();
 				reply(res, "qedit", tt(lang, "queue_edited", idx + 1), req);
 				return;
@@ -1294,6 +1312,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					reply(res, "qdel", tt(lang, "queue_missing"), req, 404);
 					return;
 				}
+				failedQueueIds.delete(queue[idx].i);
 				queue.splice(idx, 1);
 				saveQueue();
 				reply(res, "qdel", tt(lang, "queue_deleted", idx + 1), req);
@@ -1316,6 +1335,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 			if (action === "qclear") {
 				const dropped = queue.length;
 				queue = [];
+				failedQueueIds.clear();
 				saveQueue();
 				reply(res, "qclear", tt(lang, "queue_cleared", dropped), req);
 				return;
@@ -1913,6 +1933,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		// page instead of running them: three messages queued before a crash must not
 		// execute by themselves a week later.
 		armed = event?.reason === "reload";
+		failedQueueIds.clear();
 		const restored = loadQueue();
 		if (restored > 0 && armed) void deliverNext();
 		if (server) {

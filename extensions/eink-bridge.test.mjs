@@ -1099,10 +1099,17 @@ describe("eink bridge", () => {
 		pi.sendUserMessage = async () => { calls += 1; throw new Error("model has no vision"); };
 		try {
 			await handlers.agent_settled({ aborted: false }, ctx);
-			await new Promise((r) => setTimeout(r, 800));
-			// 第一次直发 + 一次 steer 重试；两次都失败后不再每 400ms 自动重试
+			// Wait past the 1 s queue pump so an automatic retry would have fired.
+			await new Promise((r) => setTimeout(r, 1400));
+			// 第一次直发 + 一次 steer 重试；两次都失败后既不再 400ms 重试，1s pump 也不再碰它
 			assert.equal(calls, 2);
 			assert.equal((await queued()).length, 1, "the item stays queued for a deliberate retry");
+
+			// 显式「开始投递」才会再试一次（仍然失败也继续留在队列里）
+			assert.equal((await post("/act/qrun")).status, 200);
+			await new Promise((r) => setTimeout(r, 200));
+			assert.equal(calls, 4, "qrun retries the blocked item once");
+			assert.equal((await queued()).length, 1, "still queued after the deliberate retry fails");
 		} finally {
 			pi.sendUserMessage = original;
 			await post("/act/qclear");
