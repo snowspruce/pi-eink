@@ -410,7 +410,7 @@ struct SessionView: View {
             DSIconView(icon: .play, size: .regular)
                 .foregroundStyle(Color.piAccent)
             Text(settings.t("session.resume.hint"))
-                .font(.caption)
+                .font(piFont(12, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .lineLimit(2)
             Spacer(minLength: 0)

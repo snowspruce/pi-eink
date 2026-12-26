@@ -25,6 +25,7 @@ struct FullscreenImageView: View {
     let image: PlatformImage?
 
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
     @Environment(\.dismiss) private var dismiss
     @State private var zoom: CGFloat = 1
     @State private var baseZoom: CGFloat = 1
@@ -73,7 +74,7 @@ struct FullscreenImageView: View {
             VStack {
                 Spacer()
                 Text(settings.t("imageViewer.zoomHint"))
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(.white.opacity(0.6))
                     .padding(.bottom, 16)
             }

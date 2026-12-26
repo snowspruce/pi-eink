@@ -23,7 +23,7 @@ struct ApprovalCardView: View {
                 Spacer(minLength: 0)
                 if let timeout = card.timeoutMs, timeout > 0 {
                     Text(String(format: settings.t("approval.timeout"), timeout / 1000))
-                        .font(.caption2)
+                        .font(piFont(11, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
             }
@@ -147,7 +147,7 @@ struct AskCardView: View {
 
             if showValidation && !isComplete {
                 Text(settings.t("ask.validation"))
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piDanger)
                     .accessibilityIdentifier("ask.validation")
             }
@@ -259,7 +259,7 @@ struct AskQuestionView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if question.multiSelect {
                 Text(settings.t("ask.multiHint"))
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
             ForEach(Array(question.options.enumerated()), id: \.offset) { item in
@@ -267,7 +267,7 @@ struct AskQuestionView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(settings.t("ask.custom"))
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                 DSInputField(
                     text: $customText,
@@ -297,7 +297,7 @@ struct AskQuestionView: View {
                         .multilineTextAlignment(.leading)
                     if !option.description.isEmpty {
                         Text(option.description)
-                            .font(.caption)
+                            .font(piFont(12, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                             .multilineTextAlignment(.leading)
                     }
@@ -362,6 +362,7 @@ struct InfoCard<Content: View>: View {
     let trailingText: String
     let titleID: String
     let cardID: String
+    @Environment(\.appScale) private var scale
     private let content: Content
 
     init(
@@ -390,7 +391,7 @@ struct InfoCard<Content: View>: View {
                     Spacer(minLength: 0)
                     if !trailingText.isEmpty {
                         Text(trailingText)
-                            .font(.caption2)
+                            .font(piFont(11, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                     }
                 }
@@ -405,11 +406,11 @@ struct InfoCard<Content: View>: View {
     private var titleText: some View {
         if titleID.isEmpty {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(piFont(12, weight: .semibold, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
         } else {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(piFont(12, weight: .semibold, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .accessibilityIdentifier(titleID)
         }
@@ -479,7 +480,7 @@ struct TodosCardView: View {
                     }
                     if items.count > 12 {
                         Text(String(format: settings.t("common.more"), items.count - 12))
-                            .font(.caption2)
+                            .font(piFont(11, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                     }
                 }
@@ -499,13 +500,13 @@ struct TodosCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let blocked = todo.blockedBy.first {
                     Text(String(format: settings.t("cards.blockedBy"), blocked))
-                        .font(.caption2)
+                        .font(piFont(11, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
             }
             Spacer(minLength: 0)
             Text(String(format: settings.t("cards.id"), todo.id))
-                .font(.caption2.monospacedDigit())
+                .font(piFont(11, scale: scale).monospacedDigit())
                 .foregroundStyle(Color.piTextSecondary)
         }
         .frame(minHeight: 28)
@@ -1282,7 +1283,7 @@ struct SubagentsCardView: View {
                 }
                 if presentation.hidden > 0 {
                     Text(String(format: settings.t("cards.more"), presentation.hidden))
-                        .font(.caption2)
+                        .font(piFont(11, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .accessibilityIdentifier("cards.subagents.more")
                 }
@@ -1313,7 +1314,7 @@ struct SubagentsCardView: View {
             }
             if !meta.isEmpty {
                 Text(meta.joined(separator: " · "))
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(2)
                     .accessibilityIdentifier("subagent.\(index).meta")
@@ -1324,7 +1325,7 @@ struct SubagentsCardView: View {
                     Text(run.lastTool)
                         .lineLimit(1)
                 }
-                .font(.caption2.monospaced())
+                .font(piFont(11, design: .monospaced, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("subagent.\(index).tool")
@@ -1402,7 +1403,7 @@ struct BackgroundCardView: View {
                 }
                 if presentation.hidden > 0 {
                     Text(String(format: settings.t("cards.more"), presentation.hidden))
-                        .font(.caption2)
+                        .font(piFont(11, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .accessibilityIdentifier("cards.bg.more")
                 }
@@ -1431,7 +1432,7 @@ struct BackgroundCardView: View {
                 }
                 if let exit = task.exitCode {
                     Text(String(format: settings.t("cards.exit"), exit))
-                        .font(.caption2)
+                        .font(piFont(11, scale: scale))
                         .foregroundStyle(exit == 0 ? Color.piTextSecondary : Color.piDanger)
                         .accessibilityIdentifier("bg.task.\(index).exit")
                 }
@@ -1470,14 +1471,14 @@ struct BackgroundCardView: View {
             }
             if !task.error.isEmpty {
                 Text(task.error)
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piDanger)
                     .lineLimit(2)
                     .accessibilityIdentifier("bg.task.\(index).error")
             }
             if !task.outputPath.isEmpty {
                 Text(task.outputPath)
-                    .font(.caption2.monospaced())
+                    .font(piFont(11, design: .monospaced, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -1545,7 +1546,7 @@ struct BgLogSheet: View {
                     .lineLimit(1)
                 if !logTask.outputPath.isEmpty {
                     Text(logTask.outputPath)
-                        .font(.caption2.monospaced())
+                        .font(piFont(11, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)

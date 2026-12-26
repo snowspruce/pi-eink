@@ -324,7 +324,7 @@ struct TranscriptScrollView: View {
                     ProgressView()
                         .controlSize(.small)
                     Text(settings.t("transcript.loadingOlder"))
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
                 .frame(minHeight: 44)
@@ -344,7 +344,7 @@ struct TranscriptScrollView: View {
                     HStack(spacing: 5) {
                         DSIconView(icon: .arrowUpCircle, size: .small)
                         Text(settings.t("transcript.loadOlder"))
-                            .font(.footnote.weight(.medium))
+                            .font(piFont(13, weight: .medium, scale: scale))
                     }
                     .foregroundStyle(Color.piTextSecondary)
                     .frame(minHeight: 44)

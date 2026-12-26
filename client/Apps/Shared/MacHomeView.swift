@@ -10,6 +10,7 @@ import PiKit
 struct MacHomeView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
     @Environment(\.openWindow) private var openWindow
     @StateObject private var vm: HomeViewModel
     @ObservedObject private var recent = MacRecentSessionsStore.shared
@@ -148,7 +149,7 @@ struct MacHomeView: View {
             DSIconView(icon: .warning, size: .small)
                 .foregroundStyle(Color.piWarning)
             Text(message)
-                .font(.footnote)
+                .font(piFont(13, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -191,7 +192,7 @@ struct MacHomeView: View {
                     if vm.projects.isEmpty {
                         if !vm.query.isEmpty {
                             Text(settings.t("home.search.empty"))
-                                .font(.subheadline)
+                                .font(piFont(15, scale: scale))
                                 .foregroundStyle(Color.piTextSecondary)
                                 .accessibilityIdentifier("home.search.empty")
                         }
@@ -229,7 +230,7 @@ struct MacHomeView: View {
     private var moreProjectsRow: some View {
         HStack(spacing: 8) {
             Text(String(format: settings.t("home.moreProjects"), vm.hidden))
-                .font(.footnote)
+                .font(piFont(13, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
             Spacer(minLength: 0)
             Button(vm.isLoadingMore ? settings.t("home.loadingMore") : settings.t("home.loadMore")) {
@@ -469,6 +470,7 @@ struct MacProjectPane: View {
 
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var app: AppModel
+    @Environment(\.appScale) private var scale
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = false
     @State private var loadGeneration = 0
@@ -496,7 +498,7 @@ struct MacProjectPane: View {
                                 DSIconView(icon: .warning, size: .small)
                                     .foregroundStyle(Color.piWarning)
                                 Text(createError)
-                                    .font(.footnote)
+                                    .font(piFont(13, scale: scale))
                                     .foregroundStyle(Color.piTextSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -511,7 +513,7 @@ struct MacProjectPane: View {
                     Section {
                         if sessions.isEmpty && !isLoading {
                             Text(settings.mt("mac.project.empty"))
-                                .font(.subheadline)
+                                .font(piFont(15, scale: scale))
                                 .foregroundStyle(Color.piTextSecondary)
                                 .accessibilityIdentifier("mac.project.empty")
                         }
@@ -560,7 +562,7 @@ struct MacProjectPane: View {
                         .foregroundStyle(Color.piAccent)
                 }
                 Text(creating ? settings.t("project.newSession.creating") : settings.mt("mac.project.newSession"))
-                    .font(.subheadline.weight(.medium))
+                    .font(piFont(15, weight: .medium, scale: scale))
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
@@ -581,10 +583,10 @@ struct MacProjectPane: View {
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title.isEmpty ? settings.t("project.untitled") : title)
-                        .font(.body.weight(.medium))
+                        .font(piFont(15, weight: .medium, scale: scale))
                     if let subtitle {
                         Text(subtitle)
-                            .font(.caption)
+                            .font(piFont(12, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                     }
                 }

@@ -417,7 +417,7 @@ private struct BackgroundTaskNoteCard: View {
             }
             if !metaLine.isEmpty {
                 Text(metaLine)
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)
@@ -426,7 +426,7 @@ private struct BackgroundTaskNoteCard: View {
             let errorText = note.displayError
             if note.isFailure, !errorText.isEmpty {
                 Text(noteClip(errorText, 160) + (errorText.count > 160 ? "…" : ""))
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piDanger)
                     .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)
@@ -477,7 +477,7 @@ private struct SubagentNotifyNoteCard: View {
                             title: expanded ? settings.t("note.collapse") : settings.t("note.expand"),
                             icon: expanded ? .chevronUp : .chevronDown
                         )
-                        .font(.caption.weight(.medium))
+                        .font(piFont(12, weight: .medium, scale: scale))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -505,12 +505,12 @@ private struct SubagentNotifyNoteCard: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("note.subagent.agent.\(messageId).\(index)")
             Text(AppFormatting.statusLabel(run.state, settings: settings))
-                .font(.caption)
+                .font(piFont(12, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .accessibilityIdentifier("note.subagent.state.\(messageId).\(index)")
             if let durationMs = run.durationMs, durationMs > 0 {
                 Text(TimeFormatting.elapsed(milliseconds: durationMs))
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .accessibilityIdentifier("note.subagent.duration.\(messageId).\(index)")
             }
@@ -651,7 +651,7 @@ struct NoteMessageView: View {
                     expanded = true
                 } label: {
                     DSLabel(title: settings.t("note.expand"), icon: .chevronDown)
-                        .font(.caption.weight(.medium))
+                        .font(piFont(12, weight: .medium, scale: scale))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }

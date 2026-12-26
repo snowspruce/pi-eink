@@ -4,17 +4,17 @@
     "CardsView.swift": {
       "padding": 10,
       "spacing": 28,
-      "semantic_font": 19
+      "semantic_font": 0
     },
     "ComposerView.swift": {
       "padding": 15,
       "spacing": 9,
-      "semantic_font": 7
+      "semantic_font": 0
     },
     "FullscreenImageView.swift": {
       "padding": 3,
       "spacing": 1,
-      "semantic_font": 1
+      "semantic_font": 0
     },
     "HomeView.swift": {
       "padding": 0,
@@ -24,7 +24,7 @@
     "MacHomeView.swift": {
       "padding": 8,
       "spacing": 7,
-      "semantic_font": 8
+      "semantic_font": 0
     },
     "MarkdownText.swift": {
       "padding": 9,
@@ -34,7 +34,7 @@
     "MessageRowView.swift": {
       "padding": 5,
       "spacing": 9,
-      "semantic_font": 6
+      "semantic_font": 0
     },
     "ModelPickerSheet.swift": {
       "padding": 0,
@@ -59,7 +59,7 @@
     "SessionView.swift": {
       "padding": 3,
       "spacing": 13,
-      "semantic_font": 1
+      "semantic_font": 0
     },
     "SettingsView.swift": {
       "padding": 2,
@@ -69,7 +69,7 @@
     "TranscriptView.swift": {
       "padding": 11,
       "spacing": 6,
-      "semantic_font": 2
+      "semantic_font": 0
     }
   }
 }

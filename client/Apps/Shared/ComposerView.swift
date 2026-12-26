@@ -46,7 +46,7 @@ struct ComposerView: View {
                     ProgressView()
                         .controlSize(.mini)
                     Text(settings.t("composer.image.processing"))
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                     Spacer(minLength: 0)
                 }
@@ -59,7 +59,7 @@ struct ComposerView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                .font(.caption)
+                .font(piFont(12, scale: scale))
                 .foregroundStyle(Color.piDanger)
                 .padding(.horizontal, 12)
                 .accessibilityElement(children: .combine)
@@ -68,7 +68,7 @@ struct ComposerView: View {
                 HStack(spacing: 6) {
                     DSIconView(icon: .lock, size: .small)
                     Text(settings.t("composer.readonly"))
-                        .font(.caption2)
+                        .font(piFont(11, scale: scale))
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Color.piWarning)
@@ -218,7 +218,7 @@ struct ComposerView: View {
                 RoundedRectangle(cornerRadius: DSRadius.sheet, style: .continuous)
                     .fill(Color.piSurface)
                 DSMenuLabel(title: settings.t("composer.dropHint"), icon: .arrowDownDoc)
-                    .font(.caption.weight(.semibold))
+                    .font(piFont(12, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piAccent)
             }
             .padding(4)
@@ -318,7 +318,7 @@ struct ComposerView: View {
                 }
                 if !suggestion.desc.isEmpty {
                     Text(suggestion.desc)
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
                 }
@@ -342,9 +342,9 @@ struct ComposerView: View {
                 .accessibilityLabel(settings.t("composer.image.preview"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(settings.t("composer.image.preview"))
-                    .font(.caption.weight(.medium))
+                    .font(piFont(12, weight: .medium, scale: scale))
                 Text(imageInfo)
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
             Spacer(minLength: 0)
