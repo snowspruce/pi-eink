@@ -55,6 +55,9 @@ struct SettingsView: View {
                     }
                     projectRootsSection
                     devicesSection
+                    #if os(iOS)
+                    notificationsSection
+                    #endif
                     accountSection
                     aboutSection
                     logoutSection
@@ -68,6 +71,9 @@ struct SettingsView: View {
                 await loadRootsIfNeeded()
                 await loadDevicesIfNeeded()
                 await loadVersionIfNeeded()
+                #if os(iOS)
+                await app.refreshPushStatus()
+                #endif
             }
             .alert(
                 settings.t("settings.devices.revokeConfirm"),
@@ -418,6 +424,61 @@ struct SettingsView: View {
                 .foregroundStyle(Color.piTextSecondary)
         }
     }
+
+    #if os(iOS)
+    private var notificationsSection: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t("settings.push.title"))
+            DSFormRow(label: settings.t("settings.push.status")) {
+                Text(pushStatusText)
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(pushStatusColor)
+                    .accessibilityIdentifier("settings.push.status")
+            }
+            Button {
+                app.requestPushAuthorization()
+            } label: {
+                DSLabel(title: settings.t("settings.push.request"), icon: .bellBadge)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+            .disabled(!app.isPaired || app.isReadOnly)
+            .accessibilityLabel(settings.t("settings.push.request"))
+            .accessibilityIdentifier("settings.push.request")
+            Button {
+                app.disablePush()
+            } label: {
+                DSLabel(title: settings.t("settings.push.disable"), icon: .close)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .compact))
+            .disabled(app.pushStatus == .disabled)
+            .accessibilityLabel(settings.t("settings.push.disable"))
+            .accessibilityIdentifier("settings.push.disable")
+        }
+    }
+
+    private var pushStatusText: String {
+        if app.isReadOnly { return settings.t("settings.push.status.readonly") }
+        switch app.pushStatus {
+        case .unknown: return settings.t("settings.push.status.unknown")
+        case .notDetermined: return settings.t("settings.push.status.notDetermined")
+        case .denied: return settings.t("settings.push.status.denied")
+        case .authorized: return settings.t("settings.push.status.authorized")
+        case .registered: return settings.t("settings.push.status.registered")
+        case .failed: return settings.t("settings.push.status.failed")
+        case .disabled: return settings.t("settings.push.status.disabled")
+        }
+    }
+
+    private var pushStatusColor: Color {
+        switch app.pushStatus {
+        case .denied, .failed: return .piDanger
+        case .registered: return .piSuccess
+        default: return .piTextSecondary
+        }
+    }
+    #endif
 
     private var devicesSection: some View {
         VStack(alignment: .leading, spacing: DSSpacing.sm) {

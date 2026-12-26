@@ -951,25 +951,29 @@ public struct DeviceInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var caps: String
     public var createdAt: Int?
     public var current: Bool
+    /// Whether this device has a stored APNs token (nil when the server omits it).
+    public var pushEnabled: Bool?
 
     public init(
         id: String = "",
         name: String = "",
         caps: String = "",
         createdAt: Int? = nil,
-        current: Bool = false
+        current: Bool = false,
+        pushEnabled: Bool? = nil
     ) {
         self.id = id
         self.name = name
         self.caps = caps
         self.createdAt = createdAt
         self.current = current
+        self.pushEnabled = pushEnabled
     }
 
     public var canWrite: Bool { caps == "full" }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, caps, createdAt, current
+        case id, name, caps, createdAt, current, pushEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -981,6 +985,7 @@ public struct DeviceInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
         self.caps = container.string(.caps)
         self.createdAt = container.optionalInt(.createdAt)
         self.current = container.bool(.current, default: false)
+        self.pushEnabled = container.optionalBool(.pushEnabled)
     }
 }
 

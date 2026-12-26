@@ -15,6 +15,7 @@
 		123C14294D5AE9F1A6B59948 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */; };
 		1331C33A4892F0E3A21E1E8C /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 2493FBDC3639D35D20EA0033 /* Sparkle */; };
 		1480C1ED66902BCA4EBEE129 /* EdgeSwipeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D2D315CEBD6D8B2411CC55D /* EdgeSwipeBack.swift */; };
+		16E687591BA94585C43781CD /* PushNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */; };
 		1904A3F604143FE05FB81B00 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23141DCDF2CA9D03308A3C98 /* ComposerView.swift */; };
 		191F9F07D2DF5AAAFAA64FD4 /* InputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83660BC8BA142759978E62DC /* InputField.swift */; };
 		1DC923936A70D6EEED98FAE3 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */; };
@@ -89,6 +90,7 @@
 		AAB1DDAB4FF3B8BB027B5684 /* MacShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAFCDF2E7F724F51D337192 /* MacShell.swift */; };
 		AB2349F8CA402F1A4D9A869A /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70268296FD85178BA197975F /* MarkdownText.swift */; };
 		AC54FEA3ED1460B608E34D8C /* ButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F783600B5E3117F7508EBB82 /* ButtonStyles.swift */; };
+		B12D646C1BED6ADE78E5C91E /* PushNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */; };
 		B4B2588BEAE287EC77148790 /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83C9082EB2A8466A32FBEA7 /* Typography.swift */; };
 		B5EE4654523A1EEFD2DBD4F2 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
 		B879BFC6ADF6DAB64C8A9541 /* MediaPlaceholder.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6AE6366AE5820E018181FA2 /* MediaPlaceholder.swift */; };
@@ -154,6 +156,7 @@
 		4F79702D6FCB4E47D57891BF /* MacUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdater.swift; sourceTree = "<group>"; };
 		53F5D7E69C2048A80F664390 /* SheetScaffold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetScaffold.swift; sourceTree = "<group>"; };
 		5A26F02DAA46A9B42DCB3EB8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotifications.swift; sourceTree = "<group>"; };
 		5F5BB542B3BBB1AB4230D74D /* AppBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBackground.swift; sourceTree = "<group>"; };
 		5FACAC9A9FAED19E504393F8 /* ToastView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastView.swift; sourceTree = "<group>"; };
 		61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionViewModel.swift; sourceTree = "<group>"; };
@@ -287,6 +290,7 @@
 				2E52EC6CF39BDBEF0A8153AA /* ModelPickerSheet.swift */,
 				49B65E4A8138EE7A8386646D /* PairView.swift */,
 				258DF7E280C23190D8CCE3D1 /* PiApp.swift */,
+				5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */,
 				B43EC510BEA8D54B05826337 /* QueueSheet.swift */,
 				1509F4777C475529CDC0DC3B /* SessionView.swift */,
 				61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */,
@@ -536,6 +540,7 @@
 				2CD3B49E9DE1262FF1F6C251 /* Motion.swift in Sources */,
 				9272CE14118B47E912F274D1 /* PairView.swift in Sources */,
 				3343D2AF5D0767F74B578970 /* PiApp.swift in Sources */,
+				16E687591BA94585C43781CD /* PushNotifications.swift in Sources */,
 				53805D5355E35E5C32403187 /* QueueSheet.swift in Sources */,
 				C067EEBCB76C1C255E11CAF1 /* Rows.swift in Sources */,
 				5850963FB40E4125AA630C36 /* SessionView.swift in Sources */,
@@ -593,6 +598,7 @@
 				3720C74E92F88A3363B285D1 /* Motion.swift in Sources */,
 				7C20CD041DED1083ABDBED2A /* PairView.swift in Sources */,
 				22BD90992611EF993F7545D1 /* PiApp.swift in Sources */,
+				B12D646C1BED6ADE78E5C91E /* PushNotifications.swift in Sources */,
 				50E67FE6CEB310FACC977462 /* QueueSheet.swift in Sources */,
 				E8057A6260B88E58A26492F3 /* Rows.swift in Sources */,
 				93FB2DF5FD1541E8944DABA8 /* SessionView.swift in Sources */,
@@ -749,6 +755,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Apps/iOS/PiApp.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = MT6W7TB9G7;
@@ -861,6 +868,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Apps/iOS/PiApp.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = MT6W7TB9G7;

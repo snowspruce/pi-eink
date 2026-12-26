@@ -26,21 +26,11 @@ public enum DeepLink: Equatable, Sendable {
             rawId = nil
         }
         guard let rawId,
-              let decoded = rawId.removingPercentEncoding
+              let decoded = rawId.removingPercentEncoding,
+              let id = SessionID.validated(decoded)
         else {
             return nil
         }
-        let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
-        let allowed = CharacterSet(
-            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
-        )
-        guard !trimmed.isEmpty, trimmed.count <= 128,
-              trimmed == decoded,
-              trimmed != ".", trimmed != "..",
-              trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) })
-        else {
-            return nil
-        }
-        return .session(id: trimmed)
+        return .session(id: id)
     }
 }

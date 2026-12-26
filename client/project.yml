@@ -32,6 +32,8 @@ targets:
       - path: Apps/Shared
       - path: Apps/iOS/Assets.xcassets
         buildPhase: resources
+    entitlements:
+      path: Apps/iOS/PiApp.entitlements
     info:
       path: Apps/iOS/Info.plist
       properties:
@@ -60,6 +62,7 @@ targets:
               - piapp
         UIBackgroundModes:
           - fetch
+          - remote-notification
         BGTaskSchedulerPermittedIdentifiers:
           - com.wangke.pi.app.refresh
     settings:

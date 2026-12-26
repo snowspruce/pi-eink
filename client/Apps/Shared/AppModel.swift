@@ -3,6 +3,7 @@ import SwiftUI
 import PiKit
 #if os(iOS)
 import BackgroundTasks
+import UIKit
 #endif
 
 /// Keychain-backed token store with a file fallback for environments where Keychain
@@ -126,6 +127,9 @@ final class AppModel: ObservableObject {
             self.lastSessionId = nil
             self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore)
             AppModel.current = self
+            #if os(iOS)
+            PushNotifications.registerCategories(settings: settings)
+            #endif
             return
         }
         #endif
@@ -156,6 +160,9 @@ final class AppModel: ObservableObject {
         self.lastSessionId = trimmedLastSession.isEmpty ? nil : trimmedLastSession
         self.api = APIClient(baseURL: resolvedURL, tokenStore: resolvedTokenStore)
         AppModel.current = self
+        #if os(iOS)
+        PushNotifications.registerCategories(settings: settings)
+        #endif
     }
 
     // MARK: - Deep links
@@ -349,7 +356,149 @@ final class AppModel: ObservableObject {
         api = APIClient(baseURL: serverURL, tokenStore: tokenStore)
         isPaired = false
         sessionGeneration += 1
+        #if os(iOS)
+        pushStatus = .unknown
+        #endif
     }
+
+    // MARK: - Push notifications (iOS APNs)
+
+    #if os(iOS)
+    @Published private(set) var pushStatus: PushStatus = .unknown
+
+    /// Requests authorization (only after pairing and never under `PI_E2E_BASE_URL`) and
+    /// registers for remote notifications. Existing authorization is reused without a prompt.
+    func syncPushRegistration(requestIfNeeded: Bool = true) {
+        guard isPaired, !isReadOnly, !PushNotifications.isUITest else { return }
+        if PushNotifications.isOptedOut {
+            pushStatus = .disabled
+            return
+        }
+        let previous = pushStatus
+        Task { @MainActor in
+            let resolved = await PushNotifications.syncAuthorization(
+                settings: settings,
+                requestIfNeeded: requestIfNeeded
+            )
+            // Keep a completed/failed registration result until the next APNs callback.
+            if resolved == .authorized, previous == .registered || previous == .failed { return }
+            pushStatus = resolved
+        }
+    }
+
+    /// Refreshes the displayed status from the system settings without prompting.
+    func refreshPushStatus() async {
+        // Same gate as `syncPushRegistration`: a read-only device cannot register
+        // (POST /devices/push is a write), so it must not display an "authorized" state
+        // that will never become registered. SettingsView shows the read-only text instead.
+        guard isPaired, !isReadOnly else { return }
+        PushNotifications.registerCategories(settings: settings)
+        if PushNotifications.isOptedOut {
+            pushStatus = .disabled
+            return
+        }
+        let system = await PushNotifications.authorizationStatus()
+        switch system {
+        case .denied:
+            pushStatus = .denied
+        case .notDetermined:
+            if pushStatus != .registered && pushStatus != .failed { pushStatus = .notDetermined }
+        case .authorized, .provisional, .ephemeral:
+            if pushStatus != .registered && pushStatus != .failed { pushStatus = .authorized }
+        @unknown default:
+            break
+        }
+    }
+
+    /// Settings action: clear the in-app opt-out and re-request authorization/registration.
+    func requestPushAuthorization() {
+        PushNotifications.setOptedOut(false)
+        if pushStatus == .disabled { pushStatus = .notDetermined }
+        Task { @MainActor in
+            let system = await PushNotifications.authorizationStatus()
+            if system == .denied {
+                await PushNotifications.openSystemSettings()
+                pushStatus = .denied
+                return
+            }
+            syncPushRegistration(requestIfNeeded: true)
+        }
+    }
+
+    /// Settings action: unregister on the server (`DELETE /devices/push`) and locally.
+    func disablePush() {
+        PushNotifications.setOptedOut(true)
+        UIApplication.shared.unregisterForRemoteNotifications()
+        pushStatus = .disabled
+        let api = self.api
+        Task {
+            do {
+                _ = try await api.unregisterPushToken()
+            } catch {
+                #if DEBUG
+                print("Push unregister failed: \(error.localizedDescription)")
+                #endif
+            }
+        }
+    }
+
+    /// APNs device token received: upload as lowercase hex; failures never block the UI.
+    func reportPushToken(_ token: String) async {
+        guard isPaired, canWrite, !token.isEmpty else { return }
+        do {
+            let device = try await api.registerPushToken(token: token, platform: "ios")
+            pushStatus = device.pushEnabled == false ? .failed : .registered
+        } catch {
+            pushStatus = .failed
+            #if DEBUG
+            if let apiError = error as? APIError {
+                print("Push token registration failed: \(apiError.kind.rawValue) status=\(apiError.statusCode ?? 0)")
+            } else {
+                print("Push token registration failed: \(error.localizedDescription)")
+            }
+            #endif
+        }
+    }
+
+    func markPushRegistrationFailed() {
+        pushStatus = .failed
+    }
+
+    /// Notification action: approve/deny the pending approval (skipped on read-only caps).
+    func handlePushApproval(payload: PushPayload, approve: Bool) async {
+        guard isPaired, canWrite, let sessionId = payload.sessionId else { return }
+        guard payload.kind == .approval || payload.action?.type == "approval" else { return }
+        do {
+            _ = try await api.action(sessionId: sessionId, action: approve ? "approve" : "deny")
+        } catch {
+            #if DEBUG
+            print("Push action failed: \(error.localizedDescription)")
+            #endif
+        }
+    }
+
+    /// Opening the notification routes through the existing `pendingSessionId` deep-link path.
+    /// A notification without a valid session id (e.g. a background-task notice) only
+    /// brings the app to the foreground; there is no session to navigate to.
+    func handlePushOpen(payload: PushPayload) {
+        guard let sessionId = payload.sessionId else { return }
+        pendingSessionId = sessionId
+    }
+
+    /// Background/silent push: refresh the cached session then report the fetch result.
+    func handleRemoteNotification(
+        payload: PushPayload?,
+        completion: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard isPaired else {
+            completion(.noData)
+            return
+        }
+        performBackgroundRefresh { success in
+            completion(success ? .newData : .noData)
+        }
+    }
+    #endif
 
     // MARK: - Running sessions (macOS MenuBarExtra)
 

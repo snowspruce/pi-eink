@@ -2,6 +2,7 @@
 import Foundation
 import UIKit
 import BackgroundTasks
+import PiKit
 
 /// UIKit app delegate wiring for `BGAppRefreshTask`. Registration happens before
 /// launch completes so a cold background launch can be delivered to the scheduler.
@@ -11,12 +12,51 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         AppBackground.register()
+        PushNotifications.installDelegate(self)
         return true
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         Task { @MainActor in
             AppModel.current?.scheduleBackgroundRefresh()
+        }
+    }
+
+    // MARK: - APNs
+
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        // Lowercase hex; the token is passed straight to PiKit and never logged.
+        let token = PushNotifications.hexString(from: deviceToken)
+        Task { @MainActor in
+            await AppModel.current?.reportPushToken(token)
+        }
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        print("APNs registration failed: \(error.localizedDescription)")
+        Task { @MainActor in
+            AppModel.current?.markPushRegistrationFailed()
+        }
+    }
+
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        let payload = PushPayload.parse(userInfo: userInfo)
+        Task { @MainActor in
+            guard let app = AppModel.current else {
+                completionHandler(.noData)
+                return
+            }
+            app.handleRemoteNotification(payload: payload, completion: completionHandler)
         }
     }
 }

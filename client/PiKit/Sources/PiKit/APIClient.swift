@@ -152,6 +152,33 @@ public final class APIClient: @unchecked Sendable {
         return device
     }
 
+    /// Registers this paired device's APNs token (`POST /devices/push`). The server never
+    /// echoes the token back.
+    public func registerPushToken(token: String, platform: String = "ios") async throws -> DeviceInfo {
+        let body = try encodeBody(PushRegisterRequest(token: token, platform: platform))
+        let request = try makeRequest(
+            method: "POST",
+            path: "devices/push",
+            body: body,
+            contentType: "application/json"
+        )
+        let response = try await perform(request, as: DeviceCapsResponse.self)
+        guard let device = response.device else {
+            throw APIError(kind: .decoding, message: "Push registration response is missing device")
+        }
+        return device
+    }
+
+    /// Unregisters this paired device's APNs token (`DELETE /devices/push`; idempotent).
+    public func unregisterPushToken() async throws -> DeviceInfo {
+        let request = try makeRequest(method: "DELETE", path: "devices/push")
+        let response = try await perform(request, as: DeviceCapsResponse.self)
+        guard let device = response.device else {
+            throw APIError(kind: .decoding, message: "Push registration response is missing device")
+        }
+        return device
+    }
+
     // MARK: - Projects / sessions
 
     public func projects() async throws -> [Project] {
@@ -803,6 +830,11 @@ private struct PairRequest: Encodable {
 
 private struct SetDeviceCapsRequest: Encodable {
     let caps: String
+}
+
+private struct PushRegisterRequest: Encodable {
+    let token: String
+    let platform: String
 }
 
 private struct SendMessageRequest: Encodable {

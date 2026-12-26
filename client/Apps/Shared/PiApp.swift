@@ -137,6 +137,9 @@ struct RootView: View {
             if app.isPaired {
                 app.scheduleBackgroundRefresh()
                 await app.refreshMe()
+                #if os(iOS)
+                app.syncPushRegistration()
+                #endif
             }
         }
         .task {
