@@ -57,6 +57,14 @@ python3 scripts/gates/mutate_check.py  # 突变验证：改坏必须变红
   `grep 'listening on' ~/.pi/eink/server.log | tail -1`（看 `rev:` 是否为 HEAD）；
   扩展要 `/reload`，viewer 要 `launchctl kickstart -k`。
 
+## 版本与发布同步
+
+- 代码交付：对应仓库 `commit + push` 后，更新 `~/Documents/Program/pi-config/manifest.json` 的 `repos.<name>.commit`，并运行 `pi-config/scripts/doctor.sh`（只接受已知 warning；工作树必须干净）。
+- 版本事实源：pi / Node / bridgeProtocol / 第三方插件精确版本 / 四仓库 commit 都看 `pi-config/manifest.json`；插件禁止 `@latest` 或范围版本。
+- viewer 部署：重启后必须确认 `healthz=200` 且 `grep 'listening on' ~/.pi/eink/server.log | tail -1` 的 `rev:` 等于 HEAD；App/扩展改动需在 App「设置 → 版本与更新」或单会话重载空闲会话后生效。
+- 门禁证据：G0–G8 看 `scripts/native_gate.sh` 日志，G5a 看 `scripts/native_device_gate.sh` 日志；真机锁屏/不可达导致的失败不得声称通过。已知环境问题（如 fixture 端口冲突）修复后必须重跑取单份全绿日志。
+- 配置/插件/pi 升级/新机安装规则见全局 `AGENTS.md` 的「仓库与 pi 环境版本管理」与 `pi-config/README.md`；凭据、sessions、`~/.pi/eink`、APNs 私钥永不入库。
+
 ## 改动的常见落点错配
 
 - 改字段/接口时两端一起搜：`viewer/api.py`（Python/serde 名）↔ `client/PiKit/Sources/PiKit/Models.swift`
