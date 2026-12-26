@@ -6,6 +6,24 @@ final class ModelsTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    func testVersionInfoDecodesProtocolAndSessions() throws {
+        let json = #"{"apiVersion":"1","viewerRev":"abc123","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id":"s1","title":"Demo","cwd":"/tmp/demo","live":true,"busy":false,"protocol":2,"features":["reload","suggestPaging"],"legacy":false,"canReload":true},{"id":"s2","title":"Old","cwd":"/tmp/old","live":true,"busy":true,"protocol":null,"features":[],"legacy":true,"canReload":false}]}"#
+        let info = try decode(VersionInfo.self, json)
+        XCTAssertEqual(info.apiVersion, "1")
+        XCTAssertEqual(info.bridgeProtocol, 2)
+        XCTAssertEqual(info.minAppVersion, "0.1.0")
+        XCTAssertEqual(info.sessions.count, 2)
+        XCTAssertEqual(info.sessions[0].protocolVersion, 2)
+        XCTAssertFalse(info.sessions[0].legacy)
+        XCTAssertTrue(info.sessions[0].canReload)
+        XCTAssertNil(info.sessions[1].protocolVersion)
+        XCTAssertTrue(info.sessions[1].legacy)
+
+        let reload = try decode(ReloadSessionsResponse.self, #"{"ok":true,"reloaded":["s1"],"skipped":[{"id":"s2","reason":"busy"}],"failed":[]}"#)
+        XCTAssertEqual(reload.reloaded, ["s1"])
+        XCTAssertEqual(reload.skipped.first?.reason, "busy")
+    }
+
     func testWaitingForUserDecodesAndDefaultsToNil() throws {
         let prompt = try decode(WaitingForUser.self, #"{"kind":"select","title":"Allow?"}"#)
         XCTAssertTrue(prompt.active)

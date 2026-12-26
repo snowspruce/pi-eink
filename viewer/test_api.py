@@ -597,6 +597,73 @@ class LiveActions(unittest.TestCase):
             "POST", token=TOKEN, body={})
         self.assertEqual(status, 404)
 
+    def test_version_overview_marks_legacy_bridge_and_reloads_idle(self):
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["idle"] = True
+        ApiBridge.routes["/state"] = patched
+        ApiBridge.seen = []
+        try:
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]):
+                status, data, _h = api_request(self.viewer.port, "/api/v1/version", token=TOKEN)
+            self.assertEqual(status, 200, data[:300])
+            overview = json.loads(data)
+            self.assertEqual(overview["apiVersion"], "1")
+            self.assertEqual(overview["bridgeProtocol"], 2)
+            self.assertTrue(overview["minAppVersion"])
+            row = next(item for item in overview["sessions"] if item["id"] == self.SID)
+            self.assertTrue(row["legacy"])
+            self.assertIsNone(row["protocol"])
+            self.assertFalse(row["busy"])
+            self.assertTrue(row["canReload"])
+
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]):
+                status, data, _h = api_request(
+                    self.viewer.port, "/api/v1/maintenance/reload-sessions", "POST",
+                    token=TOKEN, body={})
+            self.assertEqual(status, 200, data[:300])
+            result = json.loads(data)
+            self.assertTrue(result["ok"])
+            self.assertIn(self.SID, result["reloaded"])
+            self.assertEqual(ApiBridge.seen[-1]["path"], "/act/say")
+            form = urllib.parse.parse_qs(ApiBridge.seen[-1]["body"])
+            self.assertEqual(form["text"], ["/reload"])
+        finally:
+            ApiBridge.routes["/state"] = original
+
+    def test_version_overview_detects_busy_and_new_protocol(self):
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["idle"] = True
+        patched["protocol"] = 2
+        patched["features"] = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue"]
+        ApiBridge.routes["/state"] = patched
+        try:
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]):
+                status, data, _h = api_request(self.viewer.port, "/api/v1/version", token=TOKEN)
+            row = next(item for item in json.loads(data)["sessions"] if item["id"] == self.SID)
+            self.assertFalse(row["legacy"])
+            self.assertEqual(row["protocol"], 2)
+            self.assertTrue(row["canReload"])
+            patched["idle"] = False
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]):
+                status, data, _h = api_request(self.viewer.port, "/api/v1/version", token=TOKEN)
+            row = next(item for item in json.loads(data)["sessions"] if item["id"] == self.SID)
+            self.assertTrue(row["busy"])
+            self.assertFalse(row["canReload"])
+            ApiBridge.seen = []
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]):
+                status, data, _h = api_request(
+                    self.viewer.port, "/api/v1/maintenance/reload-sessions", "POST",
+                    token=TOKEN, body={"ids": [self.SID]})
+            result = json.loads(data)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["reloaded"], [])
+            self.assertEqual(result["skipped"][0]["reason"], "busy")
+            self.assertFalse(any(req["path"].startswith("/act/") for req in ApiBridge.seen))
+        finally:
+            ApiBridge.routes["/state"] = original
+
     def test_waiting_for_user_normalizes_invalid_kind_and_drops_empty_at(self):
         original = ApiBridge.routes["/state"]
         patched = dict(original)

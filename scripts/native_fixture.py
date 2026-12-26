@@ -191,7 +191,8 @@ class Fixture:
         return {
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
             "spawn": True, "image": True, "armed": 0, "uiPrompt": None,
-            "legacySuggest": False,
+            "protocol": 2, "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue"],
+            "legacyBridge": False, "legacySuggest": False,
             "model": "fixture/model", "thinking": "medium",
             "context": {"tokens": 1200, "window": 100000, "percent": 1.2},
         }
@@ -358,7 +359,7 @@ class Fixture:
     def set_state(self, patch: dict):
         with self.lock:
             for key in ("idle", "pending", "queued", "model", "thinking", "spawn", "image",
-                        "armed", "context", "legacySuggest"):
+                        "armed", "context", "legacySuggest", "legacyBridge"):
                 if key in patch:
                     self.state[key] = patch[key]
             if "ask" in patch:
@@ -413,6 +414,9 @@ class Fixture:
             with self.lock:
                 body = dict(self.state)
                 body["queued"] = len(self.queue) if self.queue else body.get("queued", 0)
+                if body.get("legacyBridge"):
+                    body.pop("protocol", None)
+                    body.pop("features", None)
             return handler_reply(handler, 200, body)
         if path == "/queue":
             with self.lock:
@@ -503,6 +507,7 @@ class Fixture:
                 if text.strip() == "/reload":
                     with self.lock:
                         self.state["legacySuggest"] = False
+                        self.state["legacyBridge"] = False
                     return handler_reply(handler, 200, {"ok": True, "msg": "正在重载扩展与配置"})
                 if text.strip().startswith("/model "):
                     model = text.strip()[len("/model "):].strip()

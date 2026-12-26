@@ -33,6 +33,12 @@ struct SettingsView: View {
     @State private var revokeTarget: DeviceInfo?
     @State private var showRevokeConfirm = false
     @State private var toast: ToastMessage?
+    @State private var versionInfo: VersionInfo?
+    @State private var versionError: String?
+    @State private var versionMessage: String?
+    @State private var isLoadingVersion = false
+    @State private var isReloadingIdle = false
+    @State private var hasLoadedVersion = false
 
     var body: some View {
         DSSheetScaffold(
@@ -43,6 +49,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.xl) {
                     appearanceSection
+                    versionSection
                     if let sessionMaintenance {
                         sessionSection(sessionMaintenance)
                     }
@@ -60,6 +67,7 @@ struct SettingsView: View {
             .task {
                 await loadRootsIfNeeded()
                 await loadDevicesIfNeeded()
+                await loadVersionIfNeeded()
             }
             .alert(
                 settings.t("settings.devices.revokeConfirm"),
@@ -162,6 +170,177 @@ struct SettingsView: View {
             }
             .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
             .accessibilityLabel(settings.t("settings.changeServer"))
+        }
+    }
+
+    private var versionSection: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t("settings.version.title"))
+            DSFormRow(label: settings.t("settings.version.app")) {
+                Text(verbatim: appVersion)
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("settings.version.app")
+            }
+            if isLoadingVersion && versionInfo == nil {
+                HStack(spacing: DSSpacing.sm) {
+                    ProgressView().controlSize(.small)
+                    Text(settings.t("common.loading"))
+                        .font(.caption)
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+            } else if let info = versionInfo {
+                DSFormRow(label: settings.t("settings.version.viewer")) {
+                    Text(verbatim: info.viewerRev.isEmpty ? "API v\(info.apiVersion)" : info.viewerRev)
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .accessibilityIdentifier("settings.version.viewer")
+                }
+                DSFormRow(label: settings.t("settings.version.bridgeProtocol")) {
+                    Text(verbatim: "v\(info.bridgeProtocol)")
+                        .font(piFont(13, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityIdentifier("settings.version.bridgeProtocol")
+                }
+                if appVersionOutdated(minimum: info.minAppVersion) {
+                    DSBanner(
+                        icon: .warning,
+                        text: String(format: settings.t("settings.version.app.outdated"), info.minAppVersion),
+                        color: .piWarning,
+                        identifier: "settings.version.appOutdated"
+                    )
+                }
+                let stale = info.sessions.filter(\.legacy)
+                let busy = stale.filter(\.busy)
+                let reloadable = stale.filter { !$0.busy && $0.canReload }
+                if stale.isEmpty {
+                    Text(String(format: settings.t("settings.version.sessionsOk"), info.sessions.count))
+                        .font(.caption)
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityIdentifier("settings.version.sessionsOk")
+                } else {
+                    Text(String(format: settings.t("settings.version.sessionsStale"), stale.count))
+                        .font(.caption)
+                        .foregroundStyle(Color.piWarning)
+                        .accessibilityIdentifier("settings.version.sessionsStale")
+                    Button {
+                        Task { await reloadIdleSessions() }
+                    } label: {
+                        HStack(spacing: DSSpacing.sm) {
+                            if isReloadingIdle {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                DSIconView(icon: .refresh, size: .small)
+                            }
+                            Text(isReloadingIdle
+                                 ? settings.t("settings.version.reloading")
+                                 : settings.t("settings.version.reloadIdle"))
+                                .font(piFont(13, weight: .semibold, scale: scale))
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(Color.piAccent)
+                        .frame(minHeight: DSHitTarget.minimum)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isReloadingIdle || reloadable.isEmpty || app.isReadOnly)
+                    .accessibilityIdentifier("settings.version.reloadIdle")
+                    if !busy.isEmpty {
+                        Text(String(format: settings.t("settings.version.busySkips"), busy.count))
+                            .font(.caption)
+                            .foregroundStyle(Color.piTextSecondary)
+                            .accessibilityIdentifier("settings.version.busySkips")
+                    }
+                }
+                if let versionMessage {
+                    Text(versionMessage)
+                        .font(.caption)
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityIdentifier("settings.version.message")
+                }
+            } else if let versionError {
+                Text(versionError)
+                    .font(.caption)
+                    .foregroundStyle(Color.piDanger)
+                    .accessibilityIdentifier("settings.version.error")
+            }
+            Button {
+                Task { await loadVersionInfo() }
+            } label: {
+                DSLabel(title: settings.t("settings.version.refresh"), icon: .refresh)
+            }
+            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+            .disabled(isLoadingVersion)
+            .accessibilityIdentifier("settings.version.refresh")
+        }
+    }
+
+    private func appVersionOutdated(minimum: String) -> Bool {
+        let current = versionParts(appShortVersion)
+        let required = versionParts(minimum)
+        guard !required.isEmpty, !current.isEmpty else { return false }
+        for index in 0..<max(current.count, required.count) {
+            let lhs = index < current.count ? current[index] : 0
+            let rhs = index < required.count ? required[index] : 0
+            if lhs != rhs { return lhs < rhs }
+        }
+        return false
+    }
+
+    private func versionParts(_ raw: String) -> [Int] {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return [] }
+        return cleaned.split(separator: ".").map { part in
+            Int(part.prefix { $0.isNumber }) ?? 0
+        }
+    }
+
+    private var appShortVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    }
+
+    private func loadVersionIfNeeded() async {
+        guard !hasLoadedVersion, !isLoadingVersion else { return }
+        await loadVersionInfo()
+    }
+
+    private func loadVersionInfo() async {
+        guard !isLoadingVersion else { return }
+        isLoadingVersion = true
+        versionError = nil
+        defer { isLoadingVersion = false }
+        do {
+            versionInfo = try await app.api.versionInfo()
+            hasLoadedVersion = true
+        } catch let error as APIError where error.statusCode == 404 {
+            versionError = settings.t("settings.version.serverOld")
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            versionError = APIErrorMessage.describe(error, settings: settings)
+        }
+    }
+
+    private func reloadIdleSessions() async {
+        guard !isReloadingIdle else { return }
+        isReloadingIdle = true
+        versionMessage = nil
+        defer { isReloadingIdle = false }
+        do {
+            let result = try await app.api.reloadIdleSessions()
+            versionMessage = String(
+                format: settings.t("settings.version.reloadResult"),
+                result.reloaded.count, result.skipped.count, result.failed.count
+            )
+            toast = ToastMessage(text: versionMessage ?? "", style: result.failed.isEmpty ? .success : .error)
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await loadVersionInfo()
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            let message = APIErrorMessage.describe(error, settings: settings)
+            versionError = message
+            toast = ToastMessage(text: message, style: .error)
         }
     }
 
@@ -379,11 +558,6 @@ struct SettingsView: View {
             if let cacheMessage {
                 Text(cacheMessage)
                     .font(.caption)
-                    .foregroundStyle(Color.piTextSecondary)
-            }
-            DSFormRow(label: settings.t("settings.version")) {
-                Text(verbatim: appVersion)
-                    .font(piFont(13, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
         }

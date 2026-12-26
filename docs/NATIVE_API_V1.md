@@ -39,6 +39,8 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   - `limit` 默认 40、最大 200；`offset` 分页；`q` 对 name/path/shortPath 大小写不敏感子串搜索；`hidden = max(0, total - offset - len(projects))`，`hasMore = hidden > 0`；
   - 每个项目的 `sessionIds` 列出该 cwd 下全部 live session（按 updatedAt 倒序），`sessionId` 是第一个（兼容旧字段）。
 - `POST /projects/roots` body `{"roots":["/abs/dir", ...]}` → 200 `{"ok":true,"roots":[...]}`；校验绝对路径/存在且为目录/最多 20 个/至少一个，写入 `~/.pi/eink/project-roots.json`（0600），覆盖 `EINK_PROJECT_ROOTS` 默认值；错误 `{"ok":false,"error":"..."}` 400，只读 caps 403。
+- `GET /version` → `{"apiVersion":"1","viewerRev":"<git rev>","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id","title","cwd","live":true,"busy":false,"protocol":2|null,"features":[...],"legacy":false,"canReload":true}]}`：列出运行中的主会话 bridge 协议/能力；旧 bridge 无 `protocol/features` 时 `legacy=true`；`canReload` 仅在非 busy 且支持 reload 时为 true。
+- `POST /maintenance/reload-sessions`（full caps；body `{}` 或 `{"ids":[...]}`）→ `{"ok":true,"reloaded":[ids],"skipped":[{"id","reason":"busy|unsupported|offline"}],"failed":[{"id","msg"}]}`；默认只重载 `legacy && !busy` 的主会话，逐个转发 bridge `/act/say` `text=/reload`；busy 不调用 bridge。
 - `GET /sessions?project=/abs` → `{"sessions":[{"id","project","cwd","title","live":bool,"port":int|null,"updatedAt":"...","messageCount":int}]}`（live 优先，最近 50）
 - `GET /sessions/{sid}/snapshot?limit=50` →
 ```json

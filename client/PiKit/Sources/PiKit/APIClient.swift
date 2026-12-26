@@ -85,6 +85,21 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: HealthResponse.self)
     }
 
+    public func versionInfo() async throws -> VersionInfo {
+        let request = try makeRequest(method: "GET", path: "version")
+        return try await perform(request, as: VersionInfo.self)
+    }
+
+    public func reloadIdleSessions() async throws -> ReloadSessionsResponse {
+        let request = try makeRequest(
+            method: "POST",
+            path: "maintenance/reload-sessions",
+            body: Data("{}".utf8),
+            contentType: "application/json"
+        )
+        return try await perform(request, as: ReloadSessionsResponse.self)
+    }
+
     public func pair(token: String, name: String, readonly: Bool = false) async throws -> PairResponse {
         let body = try encodeBody(
             PairRequest(token: token, name: name, readonly: readonly ? true : nil)

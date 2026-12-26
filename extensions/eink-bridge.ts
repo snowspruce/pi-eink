@@ -43,6 +43,10 @@ const PORT = Number(process.env.EINK_BRIDGE_PORT ?? 0);
 export const BIND_ADDRESS = process.env.EINK_BRIDGE_BIND ?? "127.0.0.1";
 const BIND = BIND_ADDRESS;
 const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
+// Bump when the /state contract changes in a way clients must detect (protocol 2:
+// uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
+export const BRIDGE_PROTOCOL = 2;
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi
@@ -1621,6 +1625,8 @@ export default function einkBridge(pi: ExtensionAPI) {
 					thinking: ctx?.thinkingLevel ?? null,
 					context: usage ? { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } : null,
 					uiPrompt: uiPrompt ? { active: true, ...uiPrompt } : null,
+					protocol: BRIDGE_PROTOCOL,
+					features: BRIDGE_FEATURES,
 				});
 				res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
 				res.end(body);

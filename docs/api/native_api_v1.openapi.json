@@ -373,6 +373,33 @@
         }
       }
     },
+    "/version": {
+      "get": {
+        "operationId": "getVersion",
+        "summary": "Component versions and per-session bridge protocol/capability status",
+        "responses": {
+          "200": {
+            "description": "Version overview",
+            "content": {"application/json": {"schema": {"$ref": "./native_api_v1.schemas.json#/$defs/VersionResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/maintenance/reload-sessions": {
+      "post": {
+        "operationId": "reloadIdleSessions",
+        "summary": "Reload stale/idle session bridges (or explicit ids); busy sessions are skipped",
+        "responses": {
+          "200": {
+            "description": "Reload results",
+            "content": {"application/json": {"schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ReloadSessionsResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Readonly"}
+        }
+      }
+    },
     "/projects/enter": {
       "post": {
         "operationId": "enterProject",

@@ -27,6 +27,9 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 API_PREFIX = "/api/v1"
 VERSION = "1"
+EXPECTED_BRIDGE_PROTOCOL = 2
+MIN_APP_VERSION = "0.1.0"
+_BRIDGE_REQUIRED_FEATURES = ("reload", "suggestPaging", "uiPrompt")
 _IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _MAX_IMAGE_B64 = 1_300_000
 _ACTION_BODY_MAX = 131_072
@@ -1200,6 +1203,85 @@ def _stream_events(handler, srv, sid: str, limit: int, caps: str) -> None:
         pass
 
 
+def _bridge_protocol_status(srv, sid: str, info: dict) -> dict:
+    port = _int(info.get("port"))
+    state = srv.agent_state(port) if port else None
+    if not isinstance(state, dict):
+        return {
+            "port": port or None, "busy": False, "protocol": None,
+            "features": [], "legacy": True, "canReload": False,
+        }
+    protocol = _int(state.get("protocol"))
+    raw_features = state.get("features")
+    features = [str(f) for f in raw_features if isinstance(f, str)] if isinstance(raw_features, list) else []
+    legacy = protocol < EXPECTED_BRIDGE_PROTOCOL or any(
+        feature not in features for feature in _BRIDGE_REQUIRED_FEATURES
+    )
+    busy = state.get("idle") is False
+    # Old bridges predate protocol/features but have supported /reload since the
+    # slash-command mapping was added; explicit ids are still skipped while busy.
+    reload_supported = "reload" in features if protocol >= EXPECTED_BRIDGE_PROTOCOL else True
+    return {
+        "port": port or None,
+        "busy": busy,
+        "protocol": protocol if protocol > 0 else None,
+        "features": features,
+        "legacy": legacy,
+        "canReload": (not busy) and reload_supported,
+    }
+
+
+def _version_sessions(srv) -> list:
+    roots = srv.project_roots()
+    live = srv.live_bridges()
+    items = []
+    for sid_raw, info in live.items():
+        if not isinstance(info, dict) or not srv.live_bridge_is_main(info):
+            continue
+        sid = srv.as_text(sid_raw)
+        path = _resolve_path(srv, sid)
+        meta = srv.session_meta(path) if path is not None else {}
+        cwd = srv.as_text(info.get("cwd") or meta.get("cwd") or "")
+        if not srv.is_main_workdir(cwd, roots):
+            continue
+        if path is not None and not srv.session_is_main(path):
+            continue
+        status = _bridge_protocol_status(srv, sid, info)
+        if not status.get("port"):
+            continue
+        title = srv.as_text(meta.get("first") or "")
+        if path is not None:
+            title = srv.session_last_user(path) or title
+        items.append({
+            "id": sid,
+            "title": title,
+            "cwd": cwd,
+            "live": True,
+            "busy": bool(status["busy"]),
+            "protocol": status["protocol"],
+            "features": status["features"],
+            "legacy": bool(status["legacy"]),
+            "canReload": bool(status["canReload"]),
+        })
+    order = {sid: str((live.get(sid) or {}).get("updatedAt") or "") for sid in live}
+    items.sort(key=lambda item: order.get(item["id"], ""), reverse=True)
+    return items
+
+
+def _version_overview(srv) -> dict:
+    try:
+        rev = srv.git_head()
+    except Exception:
+        rev = ""
+    return {
+        "apiVersion": VERSION,
+        "viewerRev": srv.as_text(rev),
+        "bridgeProtocol": EXPECTED_BRIDGE_PROTOCOL,
+        "minAppVersion": MIN_APP_VERSION,
+        "sessions": _version_sessions(srv),
+    }
+
+
 def _handle_get(handler, srv, parts, q, ident) -> None:
     caps = "full" if ident.get("caps") == "full" else "readonly"
     if parts == ["me"]:
@@ -1209,6 +1291,9 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
             "caps": caps,
             "version": VERSION,
         })
+        return
+    if parts == ["version"]:
+        _send_json(handler, 200, _version_overview(srv))
         return
     if parts == ["devices"]:
         with _DEVICES_LOCK:
@@ -1661,8 +1746,61 @@ def _post_resume(handler, srv, sid: str, lang: str) -> None:
     _send_json(handler, 200, {"ok": True, "sessionId": sid})
 
 
+def _post_reload_sessions(handler, srv, lang: str) -> None:
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _error(handler, 413, srv.tr("body_too_big", lang), ok=False)
+        return
+    if err:
+        _error(handler, 400, "invalid json", ok=False)
+        return
+    requested = body.get("ids") if isinstance(body, dict) else None
+    wanted = {srv.as_text(i) for i in requested if srv.as_text(i)} if isinstance(requested, list) else None
+    session_ids = [item["id"] for item in _version_sessions(srv)]
+    if wanted is not None:
+        session_ids = [sid for sid in session_ids if sid in wanted]
+    live = srv.live_bridges()
+    reloaded, skipped, failed = [], [], []
+    for sid in session_ids:
+        info = live.get(sid)
+        if not isinstance(info, dict):
+            skipped.append({"id": sid, "reason": "offline"})
+            continue
+        status = _bridge_protocol_status(srv, sid, info)
+        if wanted is None and not status["legacy"]:
+            continue
+        if status["busy"]:
+            skipped.append({"id": sid, "reason": "busy"})
+            continue
+        if not status["canReload"]:
+            skipped.append({"id": sid, "reason": "unsupported"})
+            continue
+        data = urlencode([("text", "/reload")]).encode("utf-8")
+        code, raw, _headers = _bridge_request(
+            srv, status["port"], "POST", "/act/say", data=data, lang=lang)
+        payload = None
+        try:
+            if raw:
+                payload = json.loads(raw.decode("utf-8"))
+        except Exception:
+            payload = None
+        if code < 400 and not (isinstance(payload, dict) and payload.get("ok") is False):
+            reloaded.append(sid)
+        else:
+            msg = ""
+            if isinstance(payload, dict):
+                msg = srv.as_text(payload.get("msg") or payload.get("error") or "")
+            failed.append({"id": sid, "msg": msg or "reload failed"})
+    _send_json(handler, 200, {
+        "ok": True, "reloaded": reloaded, "skipped": skipped, "failed": failed,
+    })
+
+
 def _handle_post(handler, srv, parts, q, ident) -> None:
     lang = _lang(handler, srv)
+    if parts == ["maintenance", "reload-sessions"]:
+        _post_reload_sessions(handler, srv, lang)
+        return
     if parts == ["pair"]:
         _post_pair(handler, srv)
         return

@@ -188,6 +188,48 @@ def main():
     check("me via device token", status == 200 and me.get("name") == "gate-phone"
           and me.get("caps") == "full" and me.get("version") == "1", me)
     validate_contract("contract me schema", me, "MeResponse")
+    status, _h, _raw, version = request(base, "/api/v1/version", token=device)
+    check("version overview exposes protocol metadata",
+          status == 200 and version.get("apiVersion") == "1"
+          and version.get("bridgeProtocol") == 2 and version.get("minAppVersion")
+          and isinstance(version.get("sessions"), list), version)
+    validate_contract("contract version schema", version, "VersionResponse")
+    version_row = next((s for s in version.get("sessions", []) if s.get("id") == sid), {})
+    check("version overview lists current main session as current bridge",
+          version_row.get("legacy") is False and version_row.get("protocol") == 2
+          and "reload" in version_row.get("features", []), version_row)
+    control(control_url, "/__control/set", "POST", {"legacyBridge": True})
+    status, _h, _raw, stale = request(base, "/api/v1/version", token=device)
+    stale_row = next((s for s in stale.get("sessions", []) if s.get("id") == sid), {})
+    check("version overview marks legacy bridge",
+          status == 200 and stale_row.get("legacy") is True
+          and stale_row.get("protocol") is None and stale_row.get("canReload") is True,
+          stale_row)
+    control(control_url, "/__control/actions", "DELETE")
+    status, _h, _raw, reloaded = request(
+        base, "/api/v1/maintenance/reload-sessions", "POST", token=device, body={})
+    check("bulk reload reloads stale idle session",
+          status == 200 and reloaded.get("ok") is True and sid in reloaded.get("reloaded", []),
+          reloaded)
+    validate_contract("contract reload sessions schema", reloaded, "ReloadSessionsResponse")
+    acts = control(control_url, "/__control/actions")["actions"]
+    check("bulk reload sends /reload slash via bridge",
+          len(acts) >= 1 and all(a["action"] == "say" and a["fields"].get("text") == "/reload"
+                                 for a in acts),
+          acts)
+    status, _h, _raw, fresh = request(base, "/api/v1/version", token=device)
+    fresh_row = next((s for s in fresh.get("sessions", []) if s.get("id") == sid), {})
+    check("bulk reload upgrades legacy session status",
+          status == 200 and fresh_row.get("legacy") is False and fresh_row.get("protocol") == 2,
+          fresh_row)
+    control(control_url, "/__control/set", "POST", {"idle": False, "legacyBridge": True})
+    status, _h, _raw, busy_reload = request(
+        base, "/api/v1/maintenance/reload-sessions", "POST", token=device, body={})
+    check("bulk reload skips busy stale session",
+          status == 200 and any(s.get("id") == sid and s.get("reason") == "busy"
+                                for s in busy_reload.get("skipped", [])), busy_reload)
+    control(control_url, "/__control/set", "POST", {"idle": True, "legacyBridge": False})
+
     devices_path = workdir / ".pi" / "eink" / "devices.json"
     check("devices.json written", devices_path.exists())
     mode = stat.S_IMODE(devices_path.stat().st_mode)

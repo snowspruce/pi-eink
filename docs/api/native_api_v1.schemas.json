@@ -368,6 +368,53 @@
       },
       "additionalProperties": false
     },
+    "VersionSession": {
+      "type": "object",
+      "required": ["id", "title", "cwd", "live", "busy", "protocol", "features", "legacy", "canReload"],
+      "properties": {
+        "id": {"type": "string"},
+        "title": {"type": "string"},
+        "cwd": {"type": "string"},
+        "live": {"type": "boolean"},
+        "busy": {"type": "boolean"},
+        "protocol": {"type": ["integer", "null"]},
+        "features": {"type": "array", "items": {"type": "string"}},
+        "legacy": {"type": "boolean"},
+        "canReload": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "VersionResponse": {
+      "type": "object",
+      "required": ["apiVersion", "viewerRev", "bridgeProtocol", "minAppVersion", "sessions"],
+      "properties": {
+        "apiVersion": {"type": "string"},
+        "viewerRev": {"type": "string"},
+        "bridgeProtocol": {"type": "integer", "minimum": 1},
+        "minAppVersion": {"type": "string"},
+        "sessions": {"type": "array", "items": {"$ref": "#/$defs/VersionSession"}}
+      },
+      "additionalProperties": false
+    },
+    "ReloadSessionsResponse": {
+      "type": "object",
+      "required": ["ok", "reloaded", "skipped", "failed"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "reloaded": {"type": "array", "items": {"type": "string"}},
+        "skipped": {"type": "array", "items": {
+          "type": "object", "required": ["id", "reason"],
+          "properties": {"id": {"type": "string"}, "reason": {"type": "string"}},
+          "additionalProperties": false
+        }},
+        "failed": {"type": "array", "items": {
+          "type": "object", "required": ["id", "msg"],
+          "properties": {"id": {"type": "string"}, "msg": {"type": "string"}},
+          "additionalProperties": false
+        }}
+      },
+      "additionalProperties": false
+    },
     "WaitingForUser": {
       "type": "object",
       "required": ["active", "kind", "title"],

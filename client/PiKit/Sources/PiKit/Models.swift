@@ -1021,6 +1021,105 @@ public struct DeviceCapsResponse: Codable, Sendable, Equatable {
     }
 }
 
+public struct VersionSession: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var title: String
+    public var cwd: String
+    public var live: Bool
+    public var busy: Bool
+    public var protocolVersion: Int?
+    public var features: [String]
+    public var legacy: Bool
+    public var canReload: Bool
+
+    public init(
+        id: String = "", title: String = "", cwd: String = "",
+        live: Bool = true, busy: Bool = false, protocolVersion: Int? = nil,
+        features: [String] = [], legacy: Bool = false, canReload: Bool = false
+    ) {
+        self.id = id; self.title = title; self.cwd = cwd
+        self.live = live; self.busy = busy; self.protocolVersion = protocolVersion
+        self.features = features; self.legacy = legacy; self.canReload = canReload
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, cwd, live, busy, features, legacy, canReload
+        case protocolVersion = "protocol"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.string(.id)
+        self.title = c.string(.title)
+        self.cwd = c.string(.cwd)
+        self.live = c.bool(.live, default: true)
+        self.busy = c.bool(.busy, default: false)
+        self.protocolVersion = c.optionalInt(.protocolVersion)
+        self.features = c.stringArray(.features)
+        self.legacy = c.bool(.legacy, default: false)
+        self.canReload = c.bool(.canReload, default: false)
+    }
+}
+
+public struct ReloadSkip: Codable, Sendable, Equatable, Hashable {
+    public var id: String
+    public var reason: String
+}
+
+public struct ReloadFailure: Codable, Sendable, Equatable, Hashable {
+    public var id: String
+    public var msg: String
+}
+
+public struct ReloadSessionsResponse: Codable, Sendable, Equatable, Hashable {
+    public var ok: Bool
+    public var reloaded: [String]
+    public var skipped: [ReloadSkip]
+    public var failed: [ReloadFailure]
+
+    public init(ok: Bool = false, reloaded: [String] = [], skipped: [ReloadSkip] = [], failed: [ReloadFailure] = []) {
+        self.ok = ok; self.reloaded = reloaded; self.skipped = skipped; self.failed = failed
+    }
+
+    private enum CodingKeys: String, CodingKey { case ok, reloaded, skipped, failed }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = c.bool(.ok, default: false)
+        self.reloaded = c.stringArray(.reloaded)
+        self.skipped = c.lossyArray(ReloadSkip.self, forKey: .skipped)
+        self.failed = c.lossyArray(ReloadFailure.self, forKey: .failed)
+    }
+}
+
+public struct VersionInfo: Codable, Sendable, Equatable, Hashable {
+    public var apiVersion: String
+    public var viewerRev: String
+    public var bridgeProtocol: Int
+    public var minAppVersion: String
+    public var sessions: [VersionSession]
+
+    public init(
+        apiVersion: String = "", viewerRev: String = "", bridgeProtocol: Int = 0,
+        minAppVersion: String = "", sessions: [VersionSession] = []
+    ) {
+        self.apiVersion = apiVersion; self.viewerRev = viewerRev
+        self.bridgeProtocol = bridgeProtocol; self.minAppVersion = minAppVersion
+        self.sessions = sessions
+    }
+
+    private enum CodingKeys: String, CodingKey { case apiVersion, viewerRev, bridgeProtocol, minAppVersion, sessions }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.apiVersion = c.string(.apiVersion)
+        self.viewerRev = c.string(.viewerRev)
+        self.bridgeProtocol = c.int(.bridgeProtocol, default: 0)
+        self.minAppVersion = c.string(.minAppVersion)
+        self.sessions = c.lossyArray(VersionSession.self, forKey: .sessions)
+    }
+}
+
 public struct HealthResponse: Codable, Sendable, Equatable, Hashable {
     public var ok: Bool
     public var version: String

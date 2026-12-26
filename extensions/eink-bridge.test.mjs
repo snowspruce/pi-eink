@@ -204,6 +204,10 @@ describe("eink bridge", () => {
 		assert.equal(body.context.window, 1000);
 		assert.equal(body.image, true, "advertises image upload support");
 		assert.equal(body.uiPrompt, null);
+		assert.equal(body.protocol, 2);
+		assert.ok(body.features.includes("reload"));
+		assert.ok(body.features.includes("suggestPaging"));
+		assert.ok(body.features.includes("uiPrompt"));
 	});
 
 	it("exposes blocking ctx.ui prompts as observe-only waiting state", async () => {

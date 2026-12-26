@@ -716,6 +716,34 @@ final class NativeE2ETests: XCTestCase {
         }, "legacy bridge hint should disappear after reload returns paging metadata")
     }
 
+    func testNativeE2EVersionUpdate() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("version update probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        setFixtureState(["legacyBridge": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "home.settings", timeout: 30).exists)
+        tap(waitForElement(app, "home.settings", timeout: 15), in: app)
+        let appVersion = waitForElement(app, "settings.version.app", timeout: 15)
+        XCTAssertTrue(appVersion.exists)
+        let stale = waitForElement(app, "settings.version.sessionsStale", timeout: 15)
+        XCTAssertTrue(stale.label.contains("2"), "expected two stale live sessions: \(stale.label)")
+        let reloadIdle = waitForElement(app, "settings.version.reloadIdle", timeout: 10)
+        tap(reloadIdle, in: app)
+        let action = waitForAction(timeout: 15) {
+            $0["action"] as? String == "say"
+                && (($0["fields"] as? [String: Any])?["text"] as? String) == "/reload"
+        }
+        XCTAssertNotNil(action, "bulk reload should send /reload through a bridge")
+        XCTAssertTrue(waitUntil(timeout: 20) { descendant(app, "settings.version.sessionsOk").exists },
+                      "stale sessions status should refresh to ok after reload")
+    }
+
     func testNativeE2ESessionReloadAction() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("session reload probe drives the simulator fixture control plane")
