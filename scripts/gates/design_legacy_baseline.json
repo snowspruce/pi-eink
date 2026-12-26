@@ -19,7 +19,7 @@
     "HomeView.swift": {
       "padding": 0,
       "spacing": 10,
-      "semantic_font": 7
+      "semantic_font": 0
     },
     "MacHomeView.swift": {
       "padding": 8,
@@ -39,12 +39,12 @@
     "ModelPickerSheet.swift": {
       "padding": 0,
       "spacing": 1,
-      "semantic_font": 4
+      "semantic_font": 0
     },
     "PairView.swift": {
       "padding": 2,
       "spacing": 5,
-      "semantic_font": 3
+      "semantic_font": 0
     },
     "PiApp.swift": {
       "padding": 0,
@@ -54,7 +54,7 @@
     "QueueSheet.swift": {
       "padding": 5,
       "spacing": 12,
-      "semantic_font": 4
+      "semantic_font": 0
     },
     "SessionView.swift": {
       "padding": 3,
@@ -64,7 +64,7 @@
     "SettingsView.swift": {
       "padding": 2,
       "spacing": 2,
-      "semantic_font": 20
+      "semantic_font": 0
     },
     "TranscriptView.swift": {
       "padding": 11,

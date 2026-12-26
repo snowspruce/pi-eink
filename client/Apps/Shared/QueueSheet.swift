@@ -69,7 +69,7 @@ struct QueueSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 6) {
                 Text("#\(item.i)")
-                    .font(.caption2.monospacedDigit())
+                    .font(piFont(11, scale: scale).monospacedDigit())
                     .foregroundStyle(Color.piTextSecondary)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
@@ -79,12 +79,12 @@ struct QueueSheet: View {
                     HStack(spacing: 8) {
                         if item.image {
                             DSLabel(title: settings.t("queue.image"), icon: .photo)
-                                .font(.caption2)
+                                .font(piFont(11, scale: scale))
                                 .foregroundStyle(Color.piTextSecondary)
                         }
                         if item.at > 0 {
                             Text(AppFormatting.sessionTime(String(Int(item.at)), language: settings.effectiveLanguage))
-                                .font(.caption2)
+                                .font(piFont(11, scale: scale))
                                 .foregroundStyle(Color.piTextSecondary)
                         }
                     }
@@ -281,7 +281,7 @@ struct QueueSheet: View {
             }
             if !vm.sessionInfo.live {
                 Text(settings.t("action.offlineHint"))
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
         }

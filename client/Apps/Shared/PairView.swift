@@ -64,7 +64,7 @@ struct PairView: View {
                 }
                 submitButton
                 Text(settings.t("pair.hint"))
-                    .font(.footnote)
+                    .font(piFont(13, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
             .padding(20)
@@ -85,7 +85,7 @@ struct PairView: View {
                     .font(piFont(24, weight: .bold, scale: scale))
             }
             Text(settings.t("pair.subtitle"))
-                .font(.subheadline)
+                .font(piFont(15, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
         }
         .padding(.top, 12)
@@ -98,7 +98,7 @@ struct PairView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             DSLabel(title: title, icon: icon, size: .small)
-                .font(.subheadline.weight(.medium))
+                .font(piFont(15, weight: .medium, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
             content()
                 .font(piFont(15, scale: scale))

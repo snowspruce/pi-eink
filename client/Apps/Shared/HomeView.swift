@@ -262,7 +262,7 @@ struct HomeView: View {
     private var moreProjectsRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(String(format: settings.t("home.moreProjects"), vm.hidden))
-                .font(.footnote)
+                .font(piFont(13, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
             Button {
                 Task { await vm.loadMore() }
@@ -273,7 +273,7 @@ struct HomeView: View {
                             .controlSize(.small)
                     }
                     Text(vm.isLoadingMore ? settings.t("home.loadingMore") : settings.t("home.loadMore"))
-                        .font(.subheadline.weight(.medium))
+                        .font(piFont(15, weight: .medium, scale: scale))
                 }
                 .frame(minHeight: 44)
             }
@@ -303,7 +303,7 @@ struct ProjectRow: View {
                     }
                 }
                 Text(project.shortPath.isEmpty ? project.path : project.shortPath)
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -568,23 +568,23 @@ struct SessionRow: View {
                 let timeText = AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
                 if !timeText.isEmpty {
                     Text(timeText)
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
                 if session.messageCount > 0 {
                     Text(String(format: settings.t("project.messages"), session.messageCount))
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
                 if let port = session.port {
                     Text(":\(port)")
-                        .font(.caption.monospacedDigit())
+                        .font(piFont(12, scale: scale).monospacedDigit())
                         .foregroundStyle(Color.piTextSecondary)
                 }
             }
             if !session.id.isEmpty {
                 Text(String(session.id.prefix(24)))
-                    .font(.caption2.monospaced())
+                    .font(piFont(11, design: .monospaced, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)

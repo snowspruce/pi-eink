@@ -149,7 +149,7 @@ struct SettingsView: View {
             DSSectionHeader(title: settings.t("settings.account"))
             DSFormRow(label: settings.t("settings.server")) {
                 Text(app.serverURL.absoluteString)
-                    .font(.footnote.monospaced())
+                    .font(piFont(13, design: .monospaced, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -162,7 +162,7 @@ struct SettingsView: View {
             if let deviceId = app.deviceId, !deviceId.isEmpty {
                 DSFormRow(label: settings.t("settings.deviceId")) {
                     Text(deviceId)
-                        .font(.footnote.monospaced())
+                        .font(piFont(13, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
             }
@@ -190,13 +190,13 @@ struct SettingsView: View {
                 HStack(spacing: DSSpacing.sm) {
                     ProgressView().controlSize(.small)
                     Text(settings.t("common.loading"))
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
             } else if let info = versionInfo {
                 DSFormRow(label: settings.t("settings.version.viewer")) {
                     Text(verbatim: info.viewerRev.isEmpty ? "API v\(info.apiVersion)" : info.viewerRev)
-                        .font(.footnote.monospaced())
+                        .font(piFont(13, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -221,12 +221,12 @@ struct SettingsView: View {
                 let reloadable = stale.filter { !$0.busy && $0.canReload }
                 if stale.isEmpty {
                     Text(String(format: settings.t("settings.version.sessionsOk"), info.sessions.count))
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .accessibilityIdentifier("settings.version.sessionsOk")
                 } else {
                     Text(String(format: settings.t("settings.version.sessionsStale"), stale.count))
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piWarning)
                         .accessibilityIdentifier("settings.version.sessionsStale")
                     Button {
@@ -253,20 +253,20 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.version.reloadIdle")
                     if !busy.isEmpty {
                         Text(String(format: settings.t("settings.version.busySkips"), busy.count))
-                            .font(.caption)
+                            .font(piFont(12, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                             .accessibilityIdentifier("settings.version.busySkips")
                     }
                 }
                 if let versionMessage {
                     Text(versionMessage)
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .accessibilityIdentifier("settings.version.message")
                 }
             } else if let versionError {
                 Text(versionError)
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piDanger)
                     .accessibilityIdentifier("settings.version.error")
             }
@@ -389,7 +389,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: DSSpacing.sm) {
             DSSectionHeader(title: settings.t("settings.roots.title"))
             TextEditor(text: $rootsText)
-                .font(.footnote.monospaced())
+                .font(piFont(13, design: .monospaced, scale: scale))
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 96)
                 .dsField(minHeight: 96, horizontalPadding: DSSpacing.md, background: .piSurface)
@@ -398,7 +398,7 @@ struct SettingsView: View {
                 .overlay(alignment: .topLeading) {
                     if rootsText.isEmpty {
                         Text(settings.t("settings.roots.placeholder"))
-                            .font(.footnote.monospaced())
+                            .font(piFont(13, design: .monospaced, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                             .padding(.top, 8)
                             .padding(.leading, 5)
@@ -407,7 +407,7 @@ struct SettingsView: View {
                 }
             if let rootsMessage {
                 Text(rootsMessage)
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(rootsMessageIsError ? Color.piDanger : Color.piTextSecondary)
                     .accessibilityIdentifier("settings.roots.message")
             }
@@ -428,7 +428,7 @@ struct SettingsView: View {
             .disabled(isSavingRoots || app.isReadOnly)
             .accessibilityIdentifier("settings.roots.save")
             Text(settings.t("settings.roots.hint"))
-                .font(.caption)
+                .font(piFont(12, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
         }
     }
@@ -503,7 +503,7 @@ struct SettingsView: View {
                     .frame(minHeight: DSHitTarget.minimum)
                 } else if devicesMessage == nil {
                     Text(settings.t("settings.devices.empty"))
-                        .font(.footnote)
+                        .font(piFont(13, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .accessibilityIdentifier("settings.devices.empty")
                 }
@@ -516,7 +516,7 @@ struct SettingsView: View {
             }
             if let devicesMessage {
                 Text(devicesMessage)
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(devicesMessageIsError ? Color.piDanger : Color.piTextSecondary)
                     .accessibilityIdentifier("settings.devices.message")
             }
@@ -547,7 +547,7 @@ struct SettingsView: View {
                     .foregroundStyle(Color.piTextPrimary)
                 if device.current {
                     Text(settings.t("settings.devices.current"))
-                        .font(.caption2.weight(.semibold))
+                        .font(piFont(11, weight: .semibold, scale: scale))
                         .foregroundStyle(Color.piAccent)
                         .padding(.horizontal, DSSpacing.sm)
                         .padding(.vertical, DSSpacing.xxs)
@@ -559,13 +559,13 @@ struct SettingsView: View {
             }
             HStack(spacing: DSSpacing.sm) {
                 Text(shortDeviceId(device.id))
-                    .font(.caption.monospaced())
+                    .font(piFont(12, design: .monospaced, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                 Text(verbatim: "·")
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                 Text(device.canWrite ? settings.t("settings.devices.capsFull") : settings.t("settings.devices.capsReadonly"))
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .accessibilityIdentifier("settings.device.capsLabel.\(device.id)")
                 Spacer(minLength: 0)
@@ -626,7 +626,7 @@ struct SettingsView: View {
             .disabled(isClearingCache)
             if let cacheMessage {
                 Text(cacheMessage)
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
         }

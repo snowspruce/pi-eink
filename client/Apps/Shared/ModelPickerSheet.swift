@@ -71,7 +71,7 @@ struct ModelPickerSheet: View {
             )
             if !options.isEmpty && !isLoading && error == nil {
                 Text(countTitle)
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .padding(.horizontal, DSSpacing.xs)
                     .accessibilityIdentifier("model.count")
@@ -127,7 +127,7 @@ struct ModelPickerSheet: View {
                 Section {
                     VStack(alignment: .leading, spacing: DSSpacing.xs) {
                         Text(settings.t("session.model.legacyHint"))
-                            .font(.caption)
+                            .font(piFont(12, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("model.legacyHint")
@@ -173,7 +173,7 @@ struct ModelPickerSheet: View {
                 ProgressView()
                     .controlSize(.small)
                 Text(settings.t("common.loading"))
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                 Spacer(minLength: 0)
             }
@@ -200,7 +200,7 @@ struct ModelPickerSheet: View {
                 .accessibilityIdentifier("model.loadMore")
                 if let loadMoreError {
                     Text(loadMoreError)
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piDanger)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
