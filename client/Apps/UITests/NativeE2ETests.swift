@@ -796,7 +796,26 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(identifier: "session.waiting").firstMatch.exists,
                        "observe-only waiting banner must not render an action button")
 
-        setFixtureState(["uiPrompt": NSNull()])
+        // An actionable ask card can be answered in-app; the generic desktop-waiting
+        // banner (triggered by ask-user-question's ctx.ui.custom) must not compete with it.
+        let ask: [[String: Any]] = [[
+            "toolCallId": "ask-wait",
+            "questions": [[
+                "question": "Pick one",
+                "header": "Q",
+                "multiSelect": false,
+                "options": [["label": "Option A", "description": "first"]],
+            ]],
+        ]]
+        setFixtureState([
+            "ask": ask,
+            "uiPrompt": ["active": true, "kind": "custom", "title": "Pick one", "at": 1700000000000],
+        ])
+        XCTAssertTrue(waitUntil(timeout: 15) { descendant(app, "ask.option.0.0").exists },
+                      "actionable ask card should be shown")
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "session.waiting").exists },
+                      "waiting banner should yield to an actionable ask card")
+        setFixtureState(["uiPrompt": NSNull(), "ask": []])
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "session.waiting").exists },
                       "waiting banner should clear when ui_prompt_end arrives")
     }

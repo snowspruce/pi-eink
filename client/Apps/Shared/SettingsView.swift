@@ -67,14 +67,12 @@ struct SettingsView: View {
                 .padding(.bottom, DSSpacing.xxl)
             }
             .toastOverlay($toast)
-            .task {
-                await loadRootsIfNeeded()
-                await loadDevicesIfNeeded()
-                await loadVersionIfNeeded()
-                #if os(iOS)
-                await app.refreshPushStatus()
-                #endif
-            }
+            .task { await loadRootsIfNeeded() }
+            .task { await loadDevicesIfNeeded() }
+            .task { await loadVersionIfNeeded() }
+            #if os(iOS)
+            .task { await app.refreshPushStatus() }
+            #endif
             .alert(
                 settings.t("settings.devices.revokeConfirm"),
                 isPresented: $showRevokeConfirm,
@@ -340,8 +338,18 @@ struct SettingsView: View {
                 result.reloaded.count, result.skipped.count, result.failed.count
             )
             toast = ToastMessage(text: versionMessage ?? "", style: result.failed.isEmpty ? .success : .error)
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            await loadVersionInfo()
+            if !result.reloaded.isEmpty {
+                // The bridge schedules its reload after replying; poll until the
+                // reloaded sessions report the new protocol (or give up quickly).
+                for _ in 0..<8 {
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    await loadVersionInfo()
+                    if let info = versionInfo,
+                       info.sessions.filter({ result.reloaded.contains($0.id) && $0.legacy }).isEmpty {
+                        break
+                    }
+                }
+            }
         } catch {
             if APIErrorMessage.isCancellation(error) { return }
             let message = APIErrorMessage.describe(error, settings: settings)

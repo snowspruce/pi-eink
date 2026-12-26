@@ -448,6 +448,7 @@ class LiveActions(unittest.TestCase):
                 {"label": "/model", "desc": "pick model", "insert": "/model "},
                 {"label": "gpt", "desc": "当前 \u00b7 openai", "insert": "/model openai/gpt "},
                 {"text": "/help", "desc": "help", "current": False},
+                {"text": "/reload", "desc": "reload", "current": False},
             ]},
             "/bglog": {"ok": True, "id": "b1", "text": "line one\nline two"},
         }
@@ -630,6 +631,33 @@ class LiveActions(unittest.TestCase):
             self.assertEqual(form["text"], ["/reload"])
         finally:
             ApiBridge.routes["/state"] = original
+
+    def test_version_overview_does_not_assume_legacy_reload_support(self):
+        original_state = ApiBridge.routes["/state"]
+        original_suggest = ApiBridge.routes["/suggest"]
+        patched = dict(original_state)
+        patched["idle"] = True
+        ApiBridge.routes["/state"] = patched
+        ApiBridge.routes["/suggest"] = {"items": [{"text": "/model", "desc": "model", "current": False}]}
+        try:
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]):
+                status, data, _h = api_request(self.viewer.port, "/api/v1/version", token=TOKEN)
+            row = next(item for item in json.loads(data)["sessions"] if item["id"] == self.SID)
+            self.assertTrue(row["legacy"])
+            self.assertFalse(row["canReload"])
+            ApiBridge.seen = []
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]):
+                status, data, _h = api_request(
+                    self.viewer.port, "/api/v1/maintenance/reload-sessions", "POST",
+                    token=TOKEN, body={})
+            result = json.loads(data)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["reloaded"], [])
+            self.assertEqual(result["skipped"][0]["reason"], "unsupported")
+            self.assertFalse(any(req["path"].startswith("/act/") for req in ApiBridge.seen))
+        finally:
+            ApiBridge.routes["/state"] = original_state
+            ApiBridge.routes["/suggest"] = original_suggest
 
     def test_version_overview_detects_busy_and_new_protocol(self):
         original = ApiBridge.routes["/state"]

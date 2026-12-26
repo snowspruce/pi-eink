@@ -23,7 +23,7 @@
 | A2 | API 快照统一输出等待态 | `session` 无 `waitingForUser` | `viewer` unittest + G1 black-box + schema 校验 | 有 `uiPrompt` 时 `session.waitingForUser.active=true` 且 kind/title 匹配；无提示/无 bridge 时为 `null`；对象只含 `active/kind/title/at`，不含任何写操作接口 |
 | A3 | App 显示等待横幅且不可误操作 | App 无任何等待提示 | G3 模拟器 `testNativeE2EWaitingForUI`；fixture `/__control/set` | 设置 `uiPrompt` 后 `session.waiting` 出现且 label 含本地化等待文案 + 标题；清除后 10s 内消失；横幅内无按钮、无动作请求 |
 | A4 | 已知 customType 归一化 | 全部显示 `通知 · customType` + 统一 bell | G3 `testNativeE2ECardsMediaParity` 新增 fixture notes；代码审查 | `workflow`→"Workflow"、`intercom_message`→"Intercom message"、`scheduled_prompt`→"Scheduled prompt"、`subagent_control_notice`→"Subagent attention"（warning 样式）；`other-note` 仍为 `Note · other-note` 通用兜底；所有消息仍可见 |
-| A5 | 既有交互不回归 | ask/approval/bg/queue 可用 | `native_gate.sh` G3 Flow + G1 + G6 | 现有 ask/approval/background 卡片与动作全绿；G3 13 tests（device 13 tests / 4 skipped） |
+| A5 | 既有交互不回归 | ask/approval/bg/queue 可用 | `native_gate.sh` G3 Flow + G1 + G6 | 现有 ask/approval/background 卡片与动作全绿；G3 16 tests（历史 P0 时 13 tests；后续 reload/version 更新增至 16 tests，device 16 tests / 7 skipped） |
 | A6 | 静态与契约门禁 | — | `ruff check viewer/`、`npm test`、`swift test`、`native_gate.sh` | 全绿；G8 design guard ≥74 checks；viewer tests ≥437；PiKit ≥102 |
 | A7 | 文档/契约同步 | — | diff 检查 | `docs/NATIVE_API_V1.md`、`schemas.json`、`CHANGELOG.md`、`DESIGN.md` 更新；PiKit `waitingForUser` 宽松解码（旧 server 无字段不失败） |
 

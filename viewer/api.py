@@ -339,6 +339,7 @@ def _real(path: str) -> str:
 
 
 _SESSION_PATH_CACHE: dict = {}
+_SESSION_PATH_CACHE_MAX = 1024
 _SESSION_SUMMARY_CACHE: dict = {}
 
 
@@ -368,21 +369,33 @@ def _session_summary(srv, path, sid: str, meta: dict) -> tuple:
 
 
 def _remember_session_path(srv, sid: str, path) -> None:
-    if sid and path is not None:
-        _SESSION_PATH_CACHE[(str(srv.SESSIONS), sid)] = str(path)
+    if not sid or path is None:
+        return
+    candidate = Path(path)
+    try:
+        st = candidate.stat()
+    except OSError:
+        return
+    key = (str(srv.SESSIONS), sid)
+    if key not in _SESSION_PATH_CACHE and len(_SESSION_PATH_CACHE) >= _SESSION_PATH_CACHE_MAX:
+        _SESSION_PATH_CACHE.pop(next(iter(_SESSION_PATH_CACHE)), None)
+    _SESSION_PATH_CACHE[key] = (str(candidate), (st.st_mtime_ns, st.st_size))
 
 
 def _cached_session_path(srv, sid: str):
-    raw = _SESSION_PATH_CACHE.get((str(srv.SESSIONS), sid))
-    if not raw:
+    key = (str(srv.SESSIONS), sid)
+    entry = _SESSION_PATH_CACHE.get(key)
+    if not entry:
         return None
+    raw, stamp = entry
     candidate = Path(raw)
     try:
-        if candidate.is_file():
+        st = candidate.stat()
+        if candidate.is_file() and (st.st_mtime_ns, st.st_size) == stamp:
             return candidate
     except OSError:
         pass
-    _SESSION_PATH_CACHE.pop((str(srv.SESSIONS), sid), None)
+    _SESSION_PATH_CACHE.pop(key, None)
     return None
 
 
@@ -1092,7 +1105,10 @@ def _sessions(srv, project: str) -> dict:
     candidates = None
     if want:
         candidates = _project_session_files(srv, want)
-    if candidates is None:
+    if not candidates:
+        # Missing/empty slug directory can also mean an old/renamed path or a copied
+        # session file stored elsewhere; fall back to the global index rather than
+        # silently hiding every session of the project.
         candidates = list(srv.session_index().values())
     for path in candidates:
         if not srv.session_is_main(path):
@@ -1262,6 +1278,25 @@ def _stream_events(handler, srv, sid: str, limit: int, caps: str) -> None:
         pass
 
 
+def _legacy_bridge_supports_reload(srv, port: int) -> bool:
+    """Old bridges have no feature list; only allow /reload when its own /suggest
+    command table actually knows the /reload slash command."""
+    if not port:
+        return False
+    try:
+        items = srv.bridge_suggest(port, "/reload") or []
+    except Exception:
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw = srv.as_text(item.get("text") or item.get("label") or item.get("insert") or "").strip()
+        first = raw.split(" ", 1)[0].lower() if raw else ""
+        if first == "/reload":
+            return True
+    return False
+
+
 def _bridge_protocol_status(srv, sid: str, info: dict) -> dict:
     port = _int(info.get("port"))
     state = srv.agent_state(port) if port else None
@@ -1277,9 +1312,13 @@ def _bridge_protocol_status(srv, sid: str, info: dict) -> dict:
         feature not in features for feature in _BRIDGE_REQUIRED_FEATURES
     )
     busy = state.get("idle") is False
-    # Old bridges predate protocol/features but have supported /reload since the
-    # slash-command mapping was added; explicit ids are still skipped while busy.
-    reload_supported = "reload" in features if protocol >= EXPECTED_BRIDGE_PROTOCOL else True
+    if protocol >= EXPECTED_BRIDGE_PROTOCOL:
+        reload_supported = "reload" in features
+    elif not busy:
+        # Never assume an unknown old bridge understands /reload; probe its command table.
+        reload_supported = _legacy_bridge_supports_reload(srv, port)
+    else:
+        reload_supported = False
     return {
         "port": port or None,
         "busy": busy,
@@ -1290,10 +1329,12 @@ def _bridge_protocol_status(srv, sid: str, info: dict) -> dict:
     }
 
 
-def _version_sessions(srv) -> list:
+def _version_entries(srv) -> list:
+    """(public item, info, protocol status) for live main sessions; state is fetched
+    once per session and reused by the bulk reload route."""
     roots = srv.project_roots()
     live = srv.live_bridges()
-    items = []
+    entries = []
     for sid_raw, info in live.items():
         if not isinstance(info, dict) or not srv.live_bridge_is_main(info):
             continue
@@ -1311,7 +1352,7 @@ def _version_sessions(srv) -> list:
         title = srv.as_text(meta.get("first") or "")
         if path is not None:
             title = srv.session_last_user(path) or title
-        items.append({
+        item = {
             "id": sid,
             "title": title,
             "cwd": cwd,
@@ -1321,10 +1362,15 @@ def _version_sessions(srv) -> list:
             "features": status["features"],
             "legacy": bool(status["legacy"]),
             "canReload": bool(status["canReload"]),
-        })
+        }
+        entries.append((item, info, status))
     order = {sid: str((live.get(sid) or {}).get("updatedAt") or "") for sid in live}
-    items.sort(key=lambda item: order.get(item["id"], ""), reverse=True)
-    return items
+    entries.sort(key=lambda entry: order.get(entry[0]["id"], ""), reverse=True)
+    return entries
+
+
+def _version_sessions(srv) -> list:
+    return [entry[0] for entry in _version_entries(srv)]
 
 
 def _version_overview(srv) -> dict:
@@ -1893,17 +1939,13 @@ def _post_reload_sessions(handler, srv, lang: str) -> None:
         return
     requested = body.get("ids") if isinstance(body, dict) else None
     wanted = {srv.as_text(i) for i in requested if srv.as_text(i)} if isinstance(requested, list) else None
-    session_ids = [item["id"] for item in _version_sessions(srv)]
+    entries = {item["id"]: (item, info, status) for item, info, status in _version_entries(srv)}
+    session_ids = list(entries.keys())
     if wanted is not None:
         session_ids = [sid for sid in session_ids if sid in wanted]
-    live = srv.live_bridges()
     reloaded, skipped, failed = [], [], []
     for sid in session_ids:
-        info = live.get(sid)
-        if not isinstance(info, dict):
-            skipped.append({"id": sid, "reason": "offline"})
-            continue
-        status = _bridge_protocol_status(srv, sid, info)
+        item, info, status = entries[sid]
         if wanted is None and not status["legacy"]:
             continue
         if status["busy"]:

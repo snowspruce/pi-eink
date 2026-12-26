@@ -326,7 +326,7 @@ struct SessionView: View {
     @ViewBuilder
     private var topBanner: some View {
         VStack(spacing: 0) {
-            if let waiting = vm.sessionInfo.waitingForUser, waiting.active {
+            if shouldShowWaitingForUser, let waiting = vm.sessionInfo.waitingForUser {
                 DSBanner(
                     icon: .questionBubbleFill,
                     text: waitingForUserText(waiting),
@@ -347,6 +347,14 @@ struct SessionView: View {
             }
             connectionBanner
         }
+    }
+
+    /// An actionable ask/approval card can be answered right here; do not also claim
+    /// the dialog is waiting for desktop input (ask-user-question uses ctx.ui.custom,
+    /// which triggers ui_prompt_start too).
+    private var shouldShowWaitingForUser: Bool {
+        guard let waiting = vm.sessionInfo.waitingForUser, waiting.active else { return false }
+        return vm.cards.ask.isEmpty && vm.cards.approval == nil
     }
 
     private func waitingForUserText(_ waiting: WaitingForUser) -> String {

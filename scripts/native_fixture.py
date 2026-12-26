@@ -495,6 +495,9 @@ class Fixture:
                     "items": items, "total": total, "offset": start,
                     "limit": limit, "hasMore": has_more,
                 })
+            if low.startswith("/reload"):
+                items = [{"text": "/reload", "desc": "reload extensions", "current": False}]
+                return handler_reply(handler, 200, {"items": items})
             if low.startswith("/mo"):
                 items = [{"text": "/model", "desc": "fixture model command", "current": False}]
                 return handler_reply(handler, 200, {"items": items})
@@ -788,7 +791,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--viewer-port", type=int, default=8137)
     parser.add_argument("--bridge-port", type=int, default=8138)
-    parser.add_argument("--apns-port", type=int, default=8141)
+    parser.add_argument("--apns-port", type=int, default=0,
+                        help="0 = viewer_port + 4 (keeps multi-fixture gates on distinct ports)")
     parser.add_argument("--state-file", default="/tmp/pi-native-gate-state.json")
     parser.add_argument("--workdir", default="")
     parser.add_argument("--bind", default="127.0.0.1")
@@ -822,7 +826,7 @@ def main():
         "readonlyDeviceToken": DEVICE_READONLY_TOKEN,
         "workdir": str(workdir),
         "apnsEnabled": bool(shutil.which("openssl")),
-        "apnsPort": args.apns_port,
+        "apnsPort": fixture.apns_port,
     }
     Path(args.state_file).write_text(json.dumps(state, ensure_ascii=False, indent=2))
     if args.device_baseline:
