@@ -454,6 +454,7 @@ enum MacStrings {
         "mac.menu.newSession": "新建会话",
         "mac.menu.newWindow": "新建窗口",
         "mac.menu.openWeb": "打开网页版",
+        "mac.menu.checkForUpdates": "检查更新…",
         "mac.menu.openInNewWindow": "在新窗口打开",
         "mac.menu.toggleSidebar": "显示/隐藏侧栏",
         "mac.menu.refresh": "刷新",
@@ -490,6 +491,7 @@ enum MacStrings {
         "mac.menu.newSession": "New Session",
         "mac.menu.newWindow": "New Window",
         "mac.menu.openWeb": "Open Web Version",
+        "mac.menu.checkForUpdates": "Check for Updates…",
         "mac.menu.openInNewWindow": "Open in New Window",
         "mac.menu.toggleSidebar": "Toggle Sidebar",
         "mac.menu.refresh": "Refresh",
@@ -600,6 +602,9 @@ enum MacLogicSelfCheck {
         expect(MacMenuSpec.required.contains { $0.actionId == "session.send" }, "send is a required menu shortcut")
         expect(MacMenuSpec.jump(8).normalized == "⌘9", "jump 9 shortcut is ⌘9")
         expect(MacMenuSpec.jump(0).normalized != MacMenuSpec.newSession.normalized, "⌘1 does not collide with ⌘N")
+        expect(MacStrings.values("mac.menu.checkForUpdates").count == 2, "check-for-updates label localized in zh/en")
+        expect(MacMenuSpec.required.allSatisfy { $0.titleKey != "mac.menu.checkForUpdates" },
+               "check-for-updates menu item carries no custom shortcut")
 
         // Audit catches real conflicts.
         let duplicated = [

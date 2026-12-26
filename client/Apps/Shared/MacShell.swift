@@ -26,6 +26,12 @@ struct MacCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button(t("mac.menu.checkForUpdates")) {
+                MacUpdater.shared.checkForUpdates()
+            }
+        }
+
         CommandGroup(replacing: .newItem) {
             Button(t("mac.menu.newSession")) {
                 windowCommands?.newSession()

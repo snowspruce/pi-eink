@@ -12,6 +12,9 @@ options:
 packages:
   PiKit:
     path: PiKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.11.1"
 
 settings:
   base:
@@ -109,8 +112,8 @@ targets:
       properties:
         CFBundleDisplayName: pi work
         CFBundleName: Pi
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSMinimumSystemVersion: "14.0"
         LSApplicationCategoryType: public.app-category.developer-tools
         NSPrincipalClass: NSApplication
@@ -121,6 +124,11 @@ targets:
           - CFBundleURLName: com.wangke.pi.app.mac
             CFBundleURLSchemes:
               - piapp
+        SUFeedURL: https://eink.blueberry.cafe/appcast.xml
+        SUPublicEDKey: yKDDz8ETQoP8Fk705HOi0mgkmbW42aiM3yol0u3zVng=
+        SUEnableAutomaticChecks: true
+        SUScheduledCheckInterval: 86400
+        SUAllowsAutomaticUpdates: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangke.pi.app.mac
@@ -135,6 +143,8 @@ targets:
     dependencies:
       - package: PiKit
         product: PiKit
+      - package: Sparkle
+        product: Sparkle
 
 schemes:
   PiApp-iOS:

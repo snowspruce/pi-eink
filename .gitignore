@@ -36,6 +36,7 @@ install-meta
 *.log.[0-9]
 
 # ---- local artifacts --------------------------------------------------------
+build/
 __pycache__/
 *.pyc
 .DS_Store

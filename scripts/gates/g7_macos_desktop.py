@@ -86,6 +86,20 @@ def source_contract(failures):
     drop_src = (ROOT / "client/Apps/Shared/MacDesktopLogic.swift").read_text()
     check("allowedHosts" in drop_src,
           "dropped web session links are restricted to the configured server host", failures)
+    shell_src = (ROOT / "client/Apps/Shared/MacShell.swift").read_text()
+    check("MacUpdater.shared.checkForUpdates()" in shell_src
+          and "CommandGroup(after: .appInfo)" in shell_src,
+          "app menu exposes Check for Updates via Sparkle", failures)
+    updater_path = ROOT / "client/Apps/Shared/MacUpdater.swift"
+    updater_src = updater_path.read_text() if updater_path.exists() else ""
+    check("#if os(macOS)" in updater_src and "import Sparkle" in updater_src
+          and "SPUStandardUpdaterController" in updater_src,
+          "Sparkle updater is macOS-only and uses SPUStandardUpdaterController", failures)
+    project_yml = (ROOT / "client/project.yml").read_text()
+    check("github.com/sparkle-project/Sparkle" in project_yml
+          and "SUFeedURL" in project_yml and "SUPublicEDKey" in project_yml
+          and "SUEnableAutomaticChecks" in project_yml,
+          "project.yml wires the Sparkle package and Info.plist keys", failures)
 
 
 def isolated_app(app, workdir):

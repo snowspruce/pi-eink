@@ -17,6 +17,11 @@ struct PiApp: App {
         let settings = AppSettings()
         _settings = StateObject(wrappedValue: settings)
         _app = StateObject(wrappedValue: AppModel(settings: settings))
+        #if os(macOS)
+        // Touch the shared Sparkle updater at launch so automatic checks start even
+        // before the user opens the app menu.
+        _ = MacUpdater.shared
+        #endif
     }
 
     var body: some Scene {

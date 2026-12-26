@@ -547,8 +547,11 @@ deleting the entry/file.
 
 Phase 2 adds device management/revocation & readonly caps (Settings → Devices),
 queue-item editing, pair rate limiting, and a macOS menu-bar shell (Pi menu /
-MenuBarExtra / Settings scene; Sparkle auto-update and multi-window remain future
-work). Completed and machine-gated (2026-12-24): pairing/Keychain on device, projects/
+MenuBarExtra / Settings scene, multi-window). The macOS app also integrates Sparkle 2
+auto-update (EdDSA-signed appcast `https://eink.blueberry.cafe/appcast.xml`);
+`scripts/mac_release.sh` validates the build by default and with `--release`
+archives, exports Developer ID, builds the DMG, notarizes/staples, and regenerates the
+appcast (`--upload` publishes it to the VPS). Completed and machine-gated (2026-12-24): pairing/Keychain on device, projects/
 sessions, SSE transcript, composer/images/slash/history, queue edit, ask/approval,
 read-only UI gating, deep links `piapp://session/<sid>`, message/code/image/session
 ShareLink, `BGAppRefreshTask` + offline cache. Gates: viewer 417, PiKit 100 (18
@@ -586,7 +589,7 @@ integration, macOS desktop, QA/release) with waves and effort estimates is docum
 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划.
 
 MVP gaps (tracked in `docs/NATIVE_CLIENT_PLAN.md`): APNs push / Live Activities /
-Widgets / Share Extension (sharing *into* the app), Sparkle auto-update,
+Widgets / Share Extension (sharing *into* the app),
 macOS sidebar/multi-window/complete menu shortcuts, full accessibility audit,
 real-device Chinese IME / HEIC picker / background-refresh / stress checks, and
 TestFlight upload (the signed IPA exports, it is just not uploaded). Running pi

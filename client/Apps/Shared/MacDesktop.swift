@@ -424,6 +424,7 @@ enum MacProbe {
             "mac.menu.openInNewWindow", "mac.menu.toggleSidebar", "mac.menu.refresh",
             "mac.menu.focusSearch", "mac.menu.stop", "mac.menu.continue", "mac.menu.queue",
             "mac.menu.send", "mac.menu.copyLink", "mac.menu.helpOpenWeb",
+            "mac.menu.checkForUpdates",
         ] {
             titles.formUnion(MacStrings.values(key))
         }
