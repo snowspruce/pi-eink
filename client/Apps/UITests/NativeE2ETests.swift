@@ -157,6 +157,10 @@ final class NativeE2ETests: XCTestCase {
         let newSessionButton = waitForElement(app, "project.newSession", timeout: 20)
         XCTAssertTrue(newSessionButton.exists)
         let sessionRow = waitForElement(app, "session.\(Fixture.sessionId)", timeout: 20)
+        XCTAssertTrue(sessionRow.label.contains("Live"),
+                      "live session should show an inline status after its title: \(sessionRow.label)")
+        XCTAssertFalse(app.staticTexts["Live now · tap to open"].exists,
+                       "separate live-now row must be removed")
         tap(sessionRow, in: app)
 
         // Transcript renders the fixture assistant text.
@@ -1634,6 +1638,60 @@ final class NativeE2ETests: XCTestCase {
         }
         XCTAssertTrue(enforced.isEmpty, "accessibility audit findings:\n" + enforced.joined(separator: "\n"))
         print("A11Y_AUDIT enforced=\(enforced.count) ignored_documented=\(ignored.count)")
+        resetFixture()
+    }
+
+    /// Settings page: structural accessibility audit (same documented whitelist as
+    /// `testNativeE2EAccessibilityAudit`) plus the controls the style cleanup keeps in
+    /// place (done button, roots editor, device/version refresh rows). The screenshot
+    /// attachment is kept for visual review.
+    func testNativeE2ESettingsPageAudit() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("settings audit drives the simulator fixture control plane")
+        }
+        guard #available(iOS 17.0, *) else { throw XCTSkip("performAccessibilityAudit needs iOS 17") }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "home.settings", timeout: 30).exists)
+        tap(waitForElement(app, "home.settings", timeout: 10), in: app)
+        let done = waitForElement(app, "settings.done", timeout: 15)
+        XCTAssertEqual(done.label, "Done")
+        XCTAssertTrue(waitForElement(app, "settings.roots.editor", timeout: 15).exists)
+        XCTAssertTrue(descendant(app, "settings.devices.refresh").exists, "devices refresh row missing")
+        XCTAssertTrue(descendant(app, "settings.version.refresh").exists, "version refresh row missing")
+        XCTAssertTrue(descendant(app, "settings.logout").exists, "logout row missing in account section")
+        XCTAssertTrue(descendant(app, "settings.changeServer").exists, "change-server row missing")
+
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "settings-page"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        var enforced: [String] = []
+        var ignored: [String] = []
+        try app.performAccessibilityAudit(for: .all) { issue in
+            let element = issue.element
+            let frame = element?.frame ?? .zero
+            let detail = "\(issue.compactDescription) | id=\(element?.identifier ?? "") | label=\(element?.label ?? "") | frame=\(Int(frame.width))x\(Int(frame.height))"
+            let type = issue.auditType
+            let isStaticText = element?.elementType == .staticText
+            if type.contains(.dynamicType)
+                || type.contains(.textClipped)
+                || type.contains(.contrast)
+                || (type.contains(.hitRegion) && isStaticText) {
+                ignored.append(detail)
+                return true
+            }
+            enforced.append(detail)
+            return true
+        }
+        XCTAssertTrue(enforced.isEmpty, "settings accessibility audit findings:\n" + enforced.joined(separator: "\n"))
+        print("SETTINGS_A11Y enforced=\(enforced.count) ignored_documented=\(ignored.count)")
+        tap(done, in: app)
         resetFixture()
     }
 
