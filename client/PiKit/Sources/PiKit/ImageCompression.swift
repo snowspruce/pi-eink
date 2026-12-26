@@ -69,6 +69,37 @@ public enum ImageCompression {
         return nil
     }
 
+    /// Decode a thumbnail for transcript display without inflating the full bitmap.
+    ///
+    /// Photos in a transcript are drawn into at most ~280pt boxes, so decoding a
+    /// 12 MP JPEG at full size just to scale it down wastes memory and main-thread
+    /// time. `CGImageSourceCreateThumbnailAtIndex` decodes directly at the target
+    /// size (honoring EXIF orientation). Safe to call off the main thread.
+    public static func decodeThumbnail(data: Data, maxPixelSize: Int) -> CGImage? {
+        guard !data.isEmpty, maxPixelSize > 0,
+              let source = CGImageSourceCreateWithData(data as CFData, nil)
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// Decode the full-resolution bitmap for the fullscreen viewer. Safe to call off
+    /// the main thread.
+    public static func decodeFull(data: Data) -> CGImage? {
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, nil)
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    }
+
     private static func resized(_ image: CGImage, maxDimension: CGFloat) -> CGImage? {
         let width = CGFloat(image.width)
         let height = CGFloat(image.height)

@@ -782,6 +782,7 @@ struct AttachmentImageView: View {
     @EnvironmentObject private var settings: AppSettings
 
     @State private var image: PlatformImage?
+    @State private var fullImage: PlatformImage?
     @State private var phase: LoadPhase = .idle
     @State private var showFullscreen = false
 
@@ -815,7 +816,7 @@ struct AttachmentImageView: View {
         .modifier(
             FullscreenImagePresentation(
                 isPresented: $showFullscreen,
-                image: image,
+                image: fullImage ?? image,
                 settings: settings
             )
         )
@@ -824,6 +825,14 @@ struct AttachmentImageView: View {
     private func thumbnailButton(_ image: PlatformImage) -> some View {
         Button {
             showFullscreen = true
+            let loader = imageLoader
+            let entry = entryId
+            let index = blockIndex
+            Task {
+                if let full = await loader.loadFull(entryId: entry, blockIndex: index) {
+                    fullImage = full
+                }
+            }
         } label: {
             Image(platformImage: image)
                 .resizable()

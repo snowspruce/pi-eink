@@ -61,4 +61,36 @@ final class ImageCompressionTests: XCTestCase {
         XCTAssertNil(ImageCompression.compress(data: Data()))
         XCTAssertNil(ImageCompression.compress(data: Data("not an image".utf8)))
     }
+
+    func testDecodeThumbnailDownsamplesAndKeepsAspect() throws {
+        let raw = makeTestJPEG(width: 1600, height: 1200)
+        let thumb = try XCTUnwrap(ImageCompression.decodeThumbnail(data: raw, maxPixelSize: 400))
+        XCTAssertLessThanOrEqual(max(thumb.width, thumb.height), 400)
+        XCTAssertGreaterThan(max(thumb.width, thumb.height), 200)
+        // 1600x1200 (4:3) stays landscape after downsampling.
+        XCTAssertGreaterThan(thumb.width, thumb.height)
+        let ratio = Double(thumb.width) / Double(thumb.height)
+        XCTAssertEqual(ratio, 4.0 / 3.0, accuracy: 0.05)
+    }
+
+    func testDecodeThumbnailDoesNotUpscaleSmallImages() throws {
+        let raw = makeTestJPEG(width: 200, height: 150)
+        let thumb = try XCTUnwrap(ImageCompression.decodeThumbnail(data: raw, maxPixelSize: 900))
+        XCTAssertEqual(max(thumb.width, thumb.height), 200)
+    }
+
+    func testDecodeFullKeepsOriginalDimensions() throws {
+        let raw = makeTestJPEG(width: 640, height: 480)
+        let full = try XCTUnwrap(ImageCompression.decodeFull(data: raw))
+        XCTAssertEqual(full.width, 640)
+        XCTAssertEqual(full.height, 480)
+    }
+
+    func testDecodeThumbnailRejectsInvalidInput() {
+        XCTAssertNil(ImageCompression.decodeThumbnail(data: Data(), maxPixelSize: 400))
+        XCTAssertNil(ImageCompression.decodeThumbnail(data: Data("not-an-image".utf8), maxPixelSize: 400))
+        XCTAssertNil(ImageCompression.decodeThumbnail(data: Data("not-an-image".utf8), maxPixelSize: 0))
+        XCTAssertNil(ImageCompression.decodeFull(data: Data()))
+        XCTAssertNil(ImageCompression.decodeFull(data: Data("not-an-image".utf8)))
+    }
 }
