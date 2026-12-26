@@ -25,6 +25,7 @@
 
 - **App 端只读使用 device caps**：`GET /api/v1/me` 返回 `caps`（`full|readonly`，设备记录缺字段时 fail-closed 按 readonly），App 依它显示只读横幅并禁用写操作；`403 readonly` 映射为本地化错误。
 - **旧 Web/e-ink 的「只读网络 + PIN unlock」不迁移到原生 App**，继续只服务 Web 手机页与墨水屏端（原生 App 没有网络信任/PIN unlock 流程，`/api/v1` 动作白名单也不含 `unlock`/`readonly`）。
+- **非目标（2026-12-26 决定）**：Widgets、Live Activities / 灵动岛、Share Extension / App Intents、App Group capability —— App Group identifier 无法用 ASC API 创建（`/v1/appGroups` 404，只能网页建）且工作量最大收益最低，与上述四项一并移出未完成清单，需要时再立项。App Store Connect 上 `com.wangke.pi.app` 目前只开了 `IN_APP_PURCHASE` + `PUSH_NOTIFICATIONS` 两个 capability。
 
 ### Phase 0 — 服务端协议与推送基础
 
@@ -86,11 +87,11 @@
 | macOS 侧栏/多窗口/窗口恢复/工具栏 | ⚠️ | `MacHomeView.swift`（macOS 分支）：`NavigationSplitView(columnVisibility:)` 两列主从（侧栏 = 项目 + 临时会话 + 搜索，详情 = 项目会话或会话 transcript）、`MacProjectPane`、侧栏工具栏（刷新/新建会话）、详情 `SessionView` 工具栏新增「在新窗口打开」(`session.openWindow`)；多窗口：`WindowGroup(id:"session", for: String.self)` + `openWindow(id:value:)`（`MacSessionWindowView`），菜单/上下文/工具栏均可开独立窗口；窗口恢复：`@SceneStorage("mac.home.selection")` + `MacSelection` JSON codec（项目路径/会话 id+标题），会话窗口依赖 SwiftUI value-based scene restoration。`MacProjectPane` 经 `.id(MacDetailIdentity.project(path:))` 按项目路径重建（修复切换项目复用 State 导致显示上一个项目会话的 Blocker），⌘R/工具栏刷新通过 `refreshToken` 重跑 `.task(id: refreshToken)` 同时刷新侧栏与详情；G7 已断言真实 app 运行时 NSSplitView 2 列 + 侧栏 NSOutlineView、⌘1–9 启用数量与侧栏行一致、⌃⌘S 经 focusedSceneValue 折叠/恢复 key window 侧栏、G7 使用独立 bundle id + 临时 HOME 隔离默认域；**跨重启窗口/选中恢复与工具栏人工点击未验证** |
 | 菜单 Commands + 快捷键 + 设置窗口 + MenuBarExtra | ⚠️ | `MacCommands` 完整菜单：文件（新建会话 ⌘N / 新建窗口 ⇧⌘N / 打开网页版 ⇧⌘O）、显示（显示/隐藏侧栏 ⌃⌘S / 刷新 ⌘R / 聚焦搜索 ⌘K）、会话（停止 ⌘. / 继续 / 队列 / 复制会话链接 ⌥⌘C / 在新窗口打开 ⌥⌘O / 会话 1–9 ⌘1–⌘9）、帮助（打开 pi 网页版）+ 系统 编辑/窗口 菜单；快捷键常量集中在 `MacMenuSpec`，命令经 `focusedSceneValue`（`macWindowCommands`/`macSessionCommands`）只作用于 key window；`⌘,` 仅由系统 `Settings` scene 提供（无自定义重复）；`Settings` scene 与 `MenuBarExtra`（配对状态/设备/服务器/运行中会话（停止/继续/点击打开窗口）/最近会话可分窗打开/打开主窗口/刷新/设置/退出）。G7 断言真实 NSMenu 树：7 个顶级菜单、无重复快捷键、必需快捷键齐全、自定义菜单不占用系统保留键、⌘, 恰好 1 次且在 app 菜单、⌘K 触发后 key window first responder 落到侧栏搜索框。独立会话窗口也发布 `macWindowCommands`，⌘N/⌘K 经 `MacSceneCommandRouter` 唤起主窗口并路由（不再恒禁用）。**已实现：⌘↩ 发送（`ComposerView` 经 `macComposerCommands` focusedSceneValue 发布 `canSend`+`send()`，Session 菜单「发送 ⌘↩」取自 `MacMenuSpec.send`/`required`，只读/发送中/无 composer 焦点禁用，不改 `stopMode`）；MenuBarExtra 运行态（`SessionView` 向 `AppModel.runningSessions` 按窗口 token 登记去重，列表显示运行中会话，停止/继续复用 `vm.performAction`，只读 caps 或无 live 禁用，点击打开会话窗口）。未由机器证明：⌘↩ 有 composer 焦点时的实际发送/排队行为、MenuBarExtra 运行态列表与停止/继续的 GUI 点击（G7 仅断言 ⌘↩ 菜单项存在于真实 NSMenu、无重复且无 composer 焦点时禁用）** |
 | 拖放/剪贴板/硬件键盘/焦点/窗口状态 | ⚠️ | 窗口级 `.dropDestination(URL/String)` 解析 `piapp://session/<id>` 与 `<server>/?s=<id>`（`MacDropResolver`，字符集/长度/穿路径校验通过且 web 链接 host 必须等于当前 `app.serverURL.host`，其余忽略）+ 拖入高亮 `mac.drop.target`；侧栏临时会话行 `.draggable` 会话链接；右键菜单与菜单栏 ⌥⌘C 复制会话链接到 NSPasteboard（`PlatformPasteboard`）；⌘K 聚焦侧栏搜索（`@FocusState`）、⌘1–9 按 `MacSidebarOrder`（live 优先 → 名称/路径 → 临时会话）跳转、侧栏上下键依赖系统 `List(selection:)`；⌃⌘S 经 `focusedSceneValue` 切换 `columnVisibility`（`MacSidebarToggler` 保留 AppKit 回退）。G7 断言逻辑 harness（codec/顺序/快捷键审计/拖放解析含 host 过滤/最近会话/⌘K 焦点路由/项目 pane 身份）+ 真 app ⌃⌘S 折叠与恢复。**未做/未验证：真实拖放指针手势（外层 dropDestination 是否影响 ComposerView 图片 onDrop 需人工验证）、剪贴板图片粘贴（ComposerView 边界外）、硬件键盘 Tab 遍历与 VoiceOver 窗口导航、窗口位置/分栏宽度恢复由系统 autosave 未断言** |
-| Sparkle 2 自动更新 + 公证 DMG + 首启 | ❌ | 未实现（凭据已就位：Developer ID Application 证书 + 公证 profile `pi-eink-notary` + EdDSA 公钥 `yKDDz8ETQoP8Fk705HOi0mgkmbW42aiM3yol0u3zVng=` 已入 keychain；仍缺：appcast 托管位置、Sparkle SPM 接入与 `SUFeedURL`/`SUPublicEDKey` 写入、公证脚本） |
-| Live Activities / 灵动岛（iOS） | ❌ | 未实现 |
-| Widgets（WidgetKit + App Group） | ❌ | 未实现 |
-| Share Extension / App Intents / 主屏快捷操作 | ❌ | 未实现（现有 ShareLink 只是系统 Share Sheet 的发起方） |
-| macOS/iOS 通知动作（通知栏直接 approve/deny/stop） | ❌ | 未实现（无 APNs / 无通知分类） |
+| Sparkle 2 自动更新 + 公证 DMG + 首启 | 🚧 | 凭据与托管均已就位（Developer ID Application 证书、公证 profile `pi-eink-notary`、EdDSA 公钥 `yKDDz8ETQoP8Fk705HOi0mgkmbW42aiM3yol0u3zVng=`、VPS 静态 feed `https://eink.blueberry.cafe/appcast.xml` + `/downloads/`）；未做：Sparkle SPM 接入、`SUFeedURL`/`SUPublicEDKey`、公证打包脚本、首个 appcast |
+| Live Activities / 灵动岛（iOS） | ➖ 非目标 | 2026-12-26 移出未完成清单（需 App Group capability） |
+| Widgets（WidgetKit + App Group） | ➖ 非目标 | 2026-12-26 移出未完成清单（需 App Group capability） |
+| Share Extension / App Intents / 主屏快捷操作 | ➖ 非目标 | 2026-12-26 移出未完成清单（需 App Group capability；现有 ShareLink 保留） |
+| macOS/iOS 通知动作（通知栏直接 approve/deny/stop） | 🚧 | 凭据就位（APNs key `GQ34W52455`、Push capability、含 `aps-environment=production` 的 profile）；未做：`/devices/push` 服务端、客户端注册/通知分类 |
 
 ### Phase 4 — QA、无障碍、性能与上架
 
