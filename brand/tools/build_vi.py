@@ -388,7 +388,7 @@ def page(n, section, body, title_small=''):
     return (f'<section class="page" id="p{n:02d}">'
             f'<div class="meta"><span>PI WORK · 派活</span><span class="c">{section}</span><span>BASIC VISUAL IDENTITY · V1.0</span></div>'
             f'{body}'
-            f'<div class="foot"><span>PI WORK · 基本视觉识别规范</span><span>{"用 Agent 来控制和管理所有工作" if not title_small else title_small}</span><span>{n:02d} / 16</span></div>'
+            f'<div class="foot"><span>PI WORK · 基本视觉识别规范</span><span>{"用 Agent 管理所有工作" if not title_small else title_small}</span><span>{n:02d} / 16</span></div>'
             f'</section>')
 
 
@@ -422,7 +422,7 @@ p01 = f'''
   <div class="tag">基本视觉识别规范 · BASIC VISUAL IDENTITY</div>
   <div style="font-size:122px;font-weight:700;letter-spacing:-.055em;line-height:.92;margin-top:30px">pi work</div>
   <div style="font-size:104px;font-weight:500;letter-spacing:-.04em;line-height:1.02;margin-top:6px;color:#1C1C1E">派活</div>
-  <div style="margin-top:42px;font-size:27px;line-height:1.5;color:#3A3A3C;max-width:760px">用 Agent 来控制和管理所有工作</div>
+  <div style="margin-top:42px;font-size:27px;line-height:1.5;color:#3A3A3C;max-width:760px">用 Agent 管理所有工作</div>
   <div style="margin-top:56px;display:flex;gap:14px;align-items:center">
     <span class="mono" style="font-size:12px;letter-spacing:.14em;color:#6E6E73">v1.0 · 2026-12-26 · 16 PAGES</span>
   </div>
@@ -451,7 +451,7 @@ p02 = f'''
     </div>
     <div class="card">
       <div class="num">02 / POSITION</div>
-      <div style="font-size:24px;line-height:1.45;font-weight:600;letter-spacing:-.015em;margin-top:14px">用 Agent 来控制和管理所有工作</div>
+      <div style="font-size:24px;line-height:1.45;font-weight:600;letter-spacing:-.015em;margin-top:14px">用 Agent 管理所有工作</div>
       <div class="small" style="margin-top:12px">Agent 位于工作中心：任务被派发、执行并在同一闭环里收口；标记把这一点几何化。</div>
     </div>
     <div class="card">
@@ -873,7 +873,7 @@ og = f'''
   <div style="position:relative">{lock_inline(PAPER, bilingual=True, height=62)}</div>
   <div style="position:relative">
     <div class="tag" style="color:#8E8E93">PI WORK · 派活</div>
-    <div style="font-size:34px;font-weight:700;letter-spacing:-.03em;line-height:1.15;color:#fff;margin-top:10px;max-width:480px">用 Agent 来控制<br>和管理所有工作</div>
+    <div style="font-size:34px;font-weight:700;letter-spacing:-.03em;line-height:1.15;color:#fff;margin-top:10px;max-width:480px">用 Agent 管理<br>所有工作</div>
   </div>
 </div>'''
 p13 = f'''
@@ -918,7 +918,7 @@ p13 = f'''
         <img src="../icons/pi-work-icon-1024.png" style="width:48px;height:48px;border-radius:11px;display:block" alt="icon">
         <div>
           <div style="font-size:14px;font-weight:600">pi work · 派活</div>
-          <div style="font-size:12px;color:#6E6E73;margin-top:4px">用 Agent 来控制和管理所有工作</div>
+          <div style="font-size:12px;color:#6E6E73;margin-top:4px">用 Agent 管理所有工作</div>
         </div>
       </div>
       <div class="cap" style="margin-top:8px">署名只用小图标 + 名称 + 定位语；不放未提供的联系方式 / 假数据。</div>
@@ -970,7 +970,7 @@ p14 = f'''
       <div>{sym_inline(INK, size=92)}</div>
       <div>
         <div style="font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1.1">pi work<br>派活</div>
-        <div class="cap" style="margin-top:10px">用 Agent 来控制和管理所有工作</div>
+        <div class="cap" style="margin-top:10px">用 Agent 管理所有工作</div>
       </div>
     </div>
   </div>

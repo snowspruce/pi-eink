@@ -1,6 +1,6 @@
 # pi work · 派活 — Brand Assets
 
-App identity for **pi work**（中文名 **派活**）— *用 Agent 来控制和管理所有工作*.
+App identity for **pi work**（中文名 **派活**）— *用 Agent 管理所有工作*.
 Built from the pi-eink project's reference geometry: a thin isometric folded-paper **P** drawn with equal-length line strokes (0.13u thin lines, rounded folds, one 1u inner fold).
 
 ![pi work brand preview](preview.png)
