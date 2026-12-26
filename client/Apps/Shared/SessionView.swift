@@ -304,7 +304,7 @@ struct SessionView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 queueToolbarButton
 
                 #if os(macOS)
@@ -406,7 +406,7 @@ struct SessionView: View {
     }
 
     private var resumeBanner: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DSSpacing.md) {
             DSIconView(icon: .play, size: .regular)
                 .foregroundStyle(Color.piAccent)
             Text(settings.t("session.resume.hint"))
@@ -418,7 +418,7 @@ struct SessionView: View {
                 PlatformHaptics.play(.medium, tag: "session.resume")
                 Task { await vm.resumeSession() }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.sm) {
                     if vm.isResuming {
                         ProgressView()
                             .controlSize(.small)
@@ -432,7 +432,7 @@ struct SessionView: View {
             .accessibilityHint(settings.t("session.resume.hint"))
             .accessibilityIdentifier("session.resume")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, DSSpacing.lg)
         .frame(minHeight: 44)
         .frame(maxWidth: .infinity)
         .background(Color.piAccent.opacity(0.08))
@@ -473,7 +473,7 @@ struct SessionBottomBar: View {
             Spacer(minLength: 0)
             statusSummary
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DSSpacing.gutter)
         .frame(minHeight: DSHitTarget.minimum)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session.bottomBar")
@@ -602,7 +602,7 @@ struct SessionBottomBar: View {
                 PlatformHaptics.play(.light, tag: "session.model")
                 showModelPicker = true
             } label: {
-                HStack(spacing: 2) {
+                HStack(spacing: DSSpacing.xxs) {
                     Text(modelShortName)
                         .lineLimit(1)
                     DSIconView(icon: .chevronDown, size: .micro, weight: .semibold)

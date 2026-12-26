@@ -116,7 +116,7 @@ struct MacHomeView: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: DSSpacing.sm) {
             DSIconView(icon: .search, size: .small)
                 .foregroundStyle(Color.piTextSecondary)
             TextField(settings.mt("mac.sidebar.searchPlaceholder"), text: $searchText)
@@ -135,17 +135,17 @@ struct MacHomeView: View {
                 .accessibilityLabel(settings.t("common.cancel"))
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, DSSpacing.md)
+        .padding(.vertical, DSSpacing.sm)
         .background(Color.piSurface)
         .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.horizontal, DSSpacing.md)
+        .padding(.top, DSSpacing.sm)
+        .padding(.bottom, DSSpacing.xs)
     }
 
     private func errorRow(_ message: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
             DSIconView(icon: .warning, size: .small)
                 .foregroundStyle(Color.piWarning)
             Text(message)
@@ -154,8 +154,8 @@ struct MacHomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
+        .padding(.horizontal, DSSpacing.cardInset)
+        .padding(.vertical, DSSpacing.xs)
         .accessibilityIdentifier("mac.sidebar.error")
     }
 
@@ -228,7 +228,7 @@ struct MacHomeView: View {
     }
 
     private var moreProjectsRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DSSpacing.md) {
             Text(String(format: settings.t("home.moreProjects"), vm.hidden))
                 .font(piFont(13, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
@@ -295,7 +295,7 @@ struct MacHomeView: View {
     private var dropHighlight: some View {
         RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous)
             .stroke(Color.piAccent, lineWidth: 3)
-            .padding(4)
+            .padding(DSSpacing.xs)
             .opacity(isDropTargeted ? 1 : 0)
             .allowsHitTesting(false)
             .accessibilityIdentifier("mac.drop.target")
@@ -494,7 +494,7 @@ struct MacProjectPane: View {
                     Section {
                         newSessionButton
                         if let createError {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
                                 DSIconView(icon: .warning, size: .small)
                                     .foregroundStyle(Color.piWarning)
                                 Text(createError)
@@ -553,7 +553,7 @@ struct MacProjectPane: View {
         Button {
             Task { await createSession() }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 if creating {
                     ProgressView()
                         .controlSize(.small)
@@ -581,7 +581,7 @@ struct MacProjectPane: View {
             if let summary {
                 SessionRow(session: summary, settings: settings)
             } else {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                     Text(title.isEmpty ? settings.t("project.untitled") : title)
                         .font(piFont(15, weight: .medium, scale: scale))
                     if let subtitle {

@@ -39,7 +39,7 @@ struct FullscreenImageView: View {
                     .resizable()
                     .scaledToFit()
                     .scaleEffect(zoom)
-                    .padding(16)
+                    .padding(DSSpacing.gutter)
                     .gesture(
                         MagnifyGesture()
                             .onChanged { value in
@@ -57,7 +57,7 @@ struct FullscreenImageView: View {
                     .foregroundStyle(.white.opacity(0.7))
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: DSSpacing.xs) {
                 Button {
                     dismiss()
                 } label: {
@@ -69,14 +69,14 @@ struct FullscreenImageView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(settings.t("common.close"))
             }
-            .padding(12)
+            .padding(DSSpacing.lg)
 
             VStack {
                 Spacer()
                 Text(settings.t("imageViewer.zoomHint"))
                     .font(piFont(12, scale: scale))
                     .foregroundStyle(.white.opacity(0.6))
-                    .padding(.bottom, 16)
+                    .padding(.bottom, DSSpacing.gutter)
             }
         }
         .background(Color.black)

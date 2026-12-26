@@ -119,7 +119,7 @@ struct TranscriptScrollView: View {
                         approvalCardSection
                         bottomAnchor
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, DSSpacing.gutter)
                     .padding(.top, 14)
                     .padding(.bottom, 20)
                     .frame(maxWidth: contentMax, alignment: .leading)
@@ -223,7 +223,7 @@ struct TranscriptScrollView: View {
     @ViewBuilder
     private var askCardsSection: some View {
         if !vm.cards.ask.isEmpty {
-            VStack(spacing: 8) {
+            VStack(spacing: DSSpacing.md) {
                 ForEach(vm.cards.ask) { card in
                     AskCardView(
                         card: card,
@@ -320,7 +320,7 @@ struct TranscriptScrollView: View {
         HStack {
             Spacer(minLength: 0)
             if vm.isLoadingOlder {
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.sm) {
                     ProgressView()
                         .controlSize(.small)
                     Text(settings.t("transcript.loadingOlder"))
@@ -348,7 +348,7 @@ struct TranscriptScrollView: View {
                     }
                     .foregroundStyle(Color.piTextSecondary)
                     .frame(minHeight: 44)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, DSSpacing.lg)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -394,8 +394,8 @@ struct TranscriptScrollView: View {
                 .background(.regularMaterial)
                 .clipShape(Circle())
                 .dsShadow(DSShadow.floating)
-                .padding(.trailing, 12)
-                .padding(.bottom, 10)
+                .padding(.trailing, DSSpacing.lg)
+                .padding(.bottom, DSSpacing.cardInset)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(unreadWhileAway ? settings.t("transcript.newMessages") : settings.t("transcript.jumpBottom"))

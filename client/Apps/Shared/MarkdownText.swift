@@ -458,7 +458,7 @@ struct MarkdownTextView: View {
         case .bulletList(let items):
             VStack(alignment: .leading, spacing: metrics.listGap) {
                 ForEach(Array(items.enumerated()), id: \.offset) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
                         Text("•")
                             .font(bodyFont)
                             .foregroundStyle(Color.piTextSecondary)
@@ -474,12 +474,12 @@ struct MarkdownTextView: View {
                     }
                 }
             }
-            .padding(.leading, 2)
+            .padding(.leading, DSSpacing.xxs)
 
         case .numberedList(let items):
             VStack(alignment: .leading, spacing: metrics.listGap) {
                 ForEach(Array(items.enumerated()), id: \.offset) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
                         Text("\(item.offset + 1).")
                             .font(.system(size: PiFontMetrics.fontSize(base: 13.5, scale: scale, design: .monospaced), design: .monospaced))
                             .foregroundStyle(Color.piTextSecondary)
@@ -495,10 +495,10 @@ struct MarkdownTextView: View {
                     }
                 }
             }
-            .padding(.leading, 2)
+            .padding(.leading, DSSpacing.xxs)
 
         case .quote(let lines):
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: DSSpacing.cardInset) {
                 RoundedRectangle(cornerRadius: DSRadius.hairline, style: .continuous)
                     .fill(Color.piSeparator)
                     .frame(width: 3)
@@ -512,13 +512,13 @@ struct MarkdownTextView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, metrics.body * 0.25)
-            .padding(.trailing, 4)
+            .padding(.trailing, DSSpacing.xs)
 
         case .rule:
             Rectangle()
                 .fill(Color.piSeparator)
                 .frame(height: 1)
-                .padding(.vertical, 6)
+                .padding(.vertical, DSSpacing.sm)
 
         case .table(let headers, let rows):
             MarkdownTableView(headers: headers, rows: rows, scale: scale)
@@ -1154,7 +1154,7 @@ struct CodeBlockView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 Text(language.isEmpty ? "code" : language)
                     .font(.system(
                         size: PiFontMetrics.fontSize(base: 11, scale: scale, design: .monospaced),
@@ -1191,9 +1191,9 @@ struct CodeBlockView: View {
                 .accessibilityLabel(copied ? settings.t("common.copied") : settings.t("common.copy"))
 
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 4)
-            .padding(.top, 2)
+            .padding(.leading, DSSpacing.cardInset)
+            .padding(.trailing, DSSpacing.xs)
+            .padding(.top, DSSpacing.xxs)
 
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(highlighted)
@@ -1202,7 +1202,7 @@ struct CodeBlockView: View {
                     .lineSpacing(max(3, PiFontMetrics.fontSize(base: 14, scale: scale, design: .monospaced) * 0.3))
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, DSSpacing.lg)
                     .fixedSize(horizontal: true, vertical: false)
             }
         }

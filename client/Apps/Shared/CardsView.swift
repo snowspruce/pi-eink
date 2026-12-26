@@ -14,8 +14,8 @@ struct ApprovalCardView: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.md) {
+            HStack(spacing: DSSpacing.sm) {
                 DSIconView(icon: .shieldFill, size: .regular)
                     .foregroundStyle(Color.piWarning)
                 Text(settings.t("approval.title"))
@@ -39,7 +39,7 @@ struct ApprovalCardView: View {
                         .font(piFont(12.5, design: .monospaced, scale: scale))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(8)
+                        .padding(DSSpacing.md)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.piCodeBackground)
@@ -113,8 +113,8 @@ struct AskCardView: View {
     @State private var showValidation = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.cardInset) {
+            HStack(spacing: DSSpacing.sm) {
                 DSIconView(icon: .questionBubbleFill, size: .regular)
                     .foregroundStyle(Color.piWarning)
                 Text(settings.t("ask.title"))
@@ -248,7 +248,7 @@ struct AskQuestionView: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
             if !question.header.isEmpty {
                 Text(question.header)
                     .font(piFont(11, weight: .semibold, scale: scale))
@@ -265,7 +265,7 @@ struct AskQuestionView: View {
             ForEach(Array(question.options.enumerated()), id: \.offset) { item in
                 optionRow(optionIndex: item.offset, option: item.element)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: DSSpacing.xs) {
                 Text(settings.t("ask.custom"))
                     .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
@@ -279,7 +279,7 @@ struct AskQuestionView: View {
                 )
             }
         }
-        .padding(10)
+        .padding(DSSpacing.cardInset)
     }
 
     private func optionRow(optionIndex: Int, option: AskOption) -> some View {
@@ -287,10 +287,10 @@ struct AskQuestionView: View {
         return Button {
             toggle(optionIndex)
         } label: {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: DSSpacing.md) {
                 DSIconView(icon: iconName(selected: selected), size: .regular)
                     .foregroundStyle(selected ? Color.piAccent : Color.piTextSecondary)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                     Text(option.label.isEmpty ? "—" : option.label)
                         .font(piFont(14, scale: scale))
                         .foregroundStyle(Color.piTextPrimary)
@@ -304,8 +304,8 @@ struct AskQuestionView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, DSSpacing.md)
+            .padding(.vertical, DSSpacing.xs)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(selected ? Color.piAccent.opacity(0.12) : Color.piElevated)
             .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
@@ -383,8 +383,8 @@ struct InfoCard<Content: View>: View {
 
     var body: some View {
         DSCard(padding: 10, cornerRadius: DSRadius.cardCompact) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: DSSpacing.md) {
+                HStack(spacing: DSSpacing.sm) {
                     DSIconView(icon: icon, size: .small)
                         .foregroundStyle(Color.piAccent)
                     titleText
@@ -427,7 +427,7 @@ struct RuntimeCardsSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: DSSpacing.cardInset) {
             if !vm.cards.todos.isEmpty {
                 TodosCardView(todos: vm.cards.todos)
             }
@@ -474,7 +474,7 @@ struct TodosCardView: View {
                 trailingText: "\(items.filter { $0.isCompleted }.count)/\(items.count)",
                 cardID: "card.todos"
             ) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: DSSpacing.xs) {
                     ForEach(Array(items.prefix(12).enumerated()), id: \.offset) { item in
                         todoRow(item.element)
                     }
@@ -489,7 +489,7 @@ struct TodosCardView: View {
     }
 
     private func todoRow(_ todo: TodoItem) -> some View {
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .top, spacing: DSSpacing.sm) {
             DSIconView(icon: todoIcon(todo.status), size: .small)
                 .foregroundStyle(todoColor(todo.status))
             VStack(alignment: .leading, spacing: 1) {
@@ -779,7 +779,7 @@ struct WorkflowsCardView: View {
     }
 
     private func content(phase: Double) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: DSSpacing.cardInset) {
             ForEach(Array(workflows.enumerated()), id: \.offset) { item in
                 WorkflowTreeView(workflow: item.element, index: item.offset)
             }
@@ -798,7 +798,7 @@ private struct WorkflowTreeView: View {
 
     var body: some View {
         let tree = WorkflowTree(workflow: workflow)
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             WorkflowTreeRow(
                 identifier: "workflow.\(index).head",
                 indent: 0,
@@ -835,7 +835,7 @@ private struct WorkflowTreeView: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, DSSpacing.xxs)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workflow.\(index)")
     }
@@ -860,7 +860,7 @@ private struct WorkflowTreeRow: View {
 
     var body: some View {
         let kind = WorkflowMarkKind(state: markState)
-        HStack(alignment: .center, spacing: 4) {
+        HStack(alignment: .center, spacing: DSSpacing.xs) {
             WorkflowMarkView(
                 kind: kind,
                 label: settings.t(kind.localizationKey),
@@ -898,7 +898,7 @@ private struct WorkflowMoreRow: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(alignment: .center, spacing: 4) {
+        HStack(alignment: .center, spacing: DSSpacing.xs) {
             Text(text)
                 .font(piFont(11, design: .monospaced, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
@@ -1277,7 +1277,7 @@ struct SubagentsCardView: View {
             titleID: "cards.subagents.header",
             cardID: "card.subagents"
         ) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: DSSpacing.md) {
                 ForEach(Array(presentation.shown.enumerated()), id: \.offset) { item in
                     subagentRow(item.element, index: item.offset, nowMs: nowMs)
                 }
@@ -1296,8 +1296,8 @@ struct SubagentsCardView: View {
         let mark = run.active ? CardRowMark.running : CardRowMark.subagent(run.state)
         let meta = SubagentsPresentation.metaBits(run, nowMs: nowMs, settings: settings)
         let agentName = run.agent.isEmpty ? (run.id ?? settings.t("cards.subagents")) : run.agent
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+            HStack(spacing: DSSpacing.sm) {
                 CardMarkView(mark: mark, identifier: "subagent.\(index)", scale: scale)
                 Text(agentName)
                     .font(piFont(13, weight: .semibold, scale: scale))
@@ -1331,7 +1331,7 @@ struct SubagentsCardView: View {
                 .accessibilityIdentifier("subagent.\(index).tool")
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, DSSpacing.xxs)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("subagent.row.\(index)")
     }
@@ -1397,7 +1397,7 @@ struct BackgroundCardView: View {
             titleID: "cards.bg.header",
             cardID: "card.bg"
         ) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: DSSpacing.md) {
                 ForEach(Array(presentation.shown.enumerated()), id: \.offset) { item in
                     taskRow(item.element, index: item.offset, nowMs: nowMs)
                 }
@@ -1416,8 +1416,8 @@ struct BackgroundCardView: View {
         let mark = task.isRunning ? CardRowMark.running : CardRowMark.background(task.status)
         let duration = BackgroundTasksPresentation.durationText(task, nowMs: nowMs)
         let title = BackgroundTasksPresentation.title(task)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+            HStack(spacing: DSSpacing.sm) {
                 CardMarkView(mark: mark, identifier: "bg.task.\(index)", scale: scale)
                 Text(title)
                     .font(piFont(13, weight: .semibold, scale: scale))
@@ -1485,7 +1485,7 @@ struct BackgroundCardView: View {
                     .accessibilityIdentifier("bg.task.\(index).output")
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, DSSpacing.xxs)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bg.task.row.\(index)")
     }
@@ -1537,10 +1537,10 @@ struct BgLogSheet: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DSSpacing.md) {
             DSIconView(icon: .docText, size: .regular)
                 .foregroundStyle(Color.piAccent)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(logTask.name.isEmpty ? logTask.id : logTask.name)
                     .font(piFont(14, weight: .semibold, scale: scale))
                     .lineLimit(1)
@@ -1558,8 +1558,8 @@ struct BgLogSheet: View {
                     .controlSize(.small)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, DSSpacing.lg)
+        .padding(.vertical, DSSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -1582,7 +1582,7 @@ struct BgLogSheet: View {
                     .font(piFont(12, design: .monospaced, scale: scale))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: true, vertical: false)
-                    .padding(12)
+                    .padding(DSSpacing.lg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("bglog.text")
             }

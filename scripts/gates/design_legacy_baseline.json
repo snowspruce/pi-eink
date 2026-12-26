@@ -2,38 +2,38 @@
   "note": "G8 legacy style ratchet baseline: raw numeric padding/spacing and semantic system fonts outside DesignSystem. Counts may only decrease; edit this file only to lower numbers or after deleting a file.",
   "files": {
     "CardsView.swift": {
-      "padding": 10,
-      "spacing": 28,
+      "padding": 0,
+      "spacing": 3,
       "semantic_font": 0
     },
     "ComposerView.swift": {
-      "padding": 15,
-      "spacing": 9,
+      "padding": 2,
+      "spacing": 1,
       "semantic_font": 0
     },
     "FullscreenImageView.swift": {
-      "padding": 3,
-      "spacing": 1,
+      "padding": 0,
+      "spacing": 0,
       "semantic_font": 0
     },
     "HomeView.swift": {
       "padding": 0,
-      "spacing": 10,
+      "spacing": 3,
       "semantic_font": 0
     },
     "MacHomeView.swift": {
-      "padding": 8,
-      "spacing": 7,
+      "padding": 0,
+      "spacing": 1,
       "semantic_font": 0
     },
     "MarkdownText.swift": {
-      "padding": 9,
-      "spacing": 5,
+      "padding": 1,
+      "spacing": 1,
       "semantic_font": 0
     },
     "MessageRowView.swift": {
-      "padding": 5,
-      "spacing": 9,
+      "padding": 0,
+      "spacing": 2,
       "semantic_font": 0
     },
     "ModelPickerSheet.swift": {
@@ -42,8 +42,8 @@
       "semantic_font": 0
     },
     "PairView.swift": {
-      "padding": 2,
-      "spacing": 5,
+      "padding": 1,
+      "spacing": 0,
       "semantic_font": 0
     },
     "PiApp.swift": {
@@ -52,23 +52,23 @@
       "semantic_font": 0
     },
     "QueueSheet.swift": {
-      "padding": 5,
-      "spacing": 12,
+      "padding": 0,
+      "spacing": 2,
       "semantic_font": 0
     },
     "SessionView.swift": {
-      "padding": 3,
-      "spacing": 13,
+      "padding": 1,
+      "spacing": 9,
       "semantic_font": 0
     },
     "SettingsView.swift": {
-      "padding": 2,
+      "padding": 1,
       "spacing": 2,
       "semantic_font": 0
     },
     "TranscriptView.swift": {
-      "padding": 11,
-      "spacing": 6,
+      "padding": 7,
+      "spacing": 4,
       "semantic_font": 0
     }
   }

@@ -21,7 +21,7 @@ struct PairView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: DSSpacing.xl) {
                 header
                 field(
                     title: settings.t("pair.server"),
@@ -77,8 +77,8 @@ struct PairView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(spacing: DSSpacing.cardInset) {
                 DSIconView(icon: .terminalFill, size: .title)
                     .foregroundStyle(Color.piAccent)
                 Text(settings.t("pair.title"))
@@ -88,7 +88,7 @@ struct PairView: View {
                 .font(piFont(15, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
         }
-        .padding(.top, 12)
+        .padding(.top, DSSpacing.lg)
     }
 
     private func field<Content: View>(
@@ -96,7 +96,7 @@ struct PairView: View {
         icon: DSIcon,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
             DSLabel(title: title, icon: icon, size: .small)
                 .font(piFont(15, weight: .medium, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
@@ -115,7 +115,7 @@ struct PairView: View {
         Button {
             submit()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 if isSubmitting {
                     ProgressView()
                         .controlSize(.small)

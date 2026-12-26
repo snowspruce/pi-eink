@@ -396,8 +396,8 @@ private struct BackgroundTaskNoteCard: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+            HStack(spacing: DSSpacing.sm) {
                 HStack(spacing: DSSpacing.xs) {
                     DSIconView(icon: note.icon, size: .tiny, weight: .semibold)
                     Text(note.statusLabel(settings))
@@ -456,7 +456,7 @@ private struct SubagentNotifyNoteCard: View {
     @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
             ForEach(Array(note.runs.enumerated()), id: \.offset) { item in
                 runRow(item.element, index: item.offset)
             }
@@ -491,7 +491,7 @@ private struct SubagentNotifyNoteCard: View {
 
     private func runRow(_ run: SubagentNotifyRun, index: Int) -> some View {
         let style = stateStyle(run.state)
-        return HStack(spacing: 6) {
+        return HStack(spacing: DSSpacing.sm) {
             DSIconView(
                 icon: style.icon,
                 size: .tiny,
@@ -597,11 +597,11 @@ struct NoteMessageView: View {
     var body: some View {
         if let note = backgroundNote {
             BackgroundTaskNoteCard(note: note, messageId: message.id, scale: scale)
-                .padding(.vertical, 2)
+                .padding(.vertical, DSSpacing.xxs)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if let note = subagentNote {
             SubagentNotifyNoteCard(note: note, messageId: message.id, scale: scale)
-                .padding(.vertical, 2)
+                .padding(.vertical, DSSpacing.xxs)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 5) {
@@ -617,7 +617,7 @@ struct NoteMessageView: View {
                 }
                 noteBody
             }
-            .padding(10)
+            .padding(DSSpacing.cardInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
         }
@@ -640,7 +640,7 @@ struct NoteMessageView: View {
     @ViewBuilder
     private var noteBody: some View {
         if message.plainText.count > 280 && !expanded {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
                 Text(String(message.plainText.prefix(280)) + "…")
                     .font(piFont(15, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
@@ -686,7 +686,7 @@ struct CompactionMessageView: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DSSpacing.md) {
             line
             DSLabel(title: settings.t("message.compaction.body"), icon: .compact)
                 .font(piFont(11, weight: .medium, scale: scale))
@@ -694,7 +694,7 @@ struct CompactionMessageView: View {
                 .fixedSize()
             line
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, DSSpacing.xs)
         .accessibilityElement(children: .combine)
     }
 
@@ -712,7 +712,7 @@ struct SystemMessageView: View {
 
     var body: some View {
         BlocksView(message: message, sessionId: sessionId, scale: scale)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, DSSpacing.xs)
     }
 }
 
@@ -728,7 +728,7 @@ struct BlocksView: View {
         if blocks.isEmpty {
             fallbackText
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: DSSpacing.md) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { item in
                     blockView(item.element, index: item.offset)
                 }

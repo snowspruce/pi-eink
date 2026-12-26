@@ -66,17 +66,17 @@ struct QueueSheet: View {
     }
 
     private func queueRow(_ item: QueueItem, listIndex: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            HStack(alignment: .top, spacing: DSSpacing.sm) {
                 Text("#\(item.i)")
                     .font(piFont(11, scale: scale).monospacedDigit())
                     .foregroundStyle(Color.piTextSecondary)
-                    .padding(.top, 2)
+                    .padding(.top, DSSpacing.xxs)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.text.isEmpty ? settings.t("queue.emptyText") : item.text)
                         .font(piFont(14, scale: scale))
                         .lineLimit(4)
-                    HStack(spacing: 8) {
+                    HStack(spacing: DSSpacing.md) {
                         if item.image {
                             DSLabel(title: settings.t("queue.image"), icon: .photo)
                                 .font(piFont(11, scale: scale))
@@ -91,7 +91,7 @@ struct QueueSheet: View {
                 }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 4) {
+            HStack(spacing: DSSpacing.xs) {
                 Button {
                     Task { await vm.moveQueueItem(index: item.i, delta: -1) }
                 } label: {
@@ -132,7 +132,7 @@ struct QueueSheet: View {
                 .accessibilityLabel(settings.t("queue.delete"))
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, DSSpacing.xxs)
     }
 
     private var editOverlay: some View {
@@ -140,7 +140,7 @@ struct QueueSheet: View {
             DSOverlay.scrim
                 .ignoresSafeArea()
                 .onTapGesture { cancelEdit() }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: DSSpacing.lg) {
                 Text(settings.t("queue.edit.title"))
                     .font(piFont(16, weight: .semibold, scale: scale))
                 TextEditor(text: $editText)
@@ -148,7 +148,7 @@ struct QueueSheet: View {
                     .frame(minHeight: 110)
                     .dsField(minHeight: 110, horizontalPadding: 6)
                     .accessibilityIdentifier("queue.edit.text")
-                HStack(spacing: 10) {
+                HStack(spacing: DSSpacing.cardInset) {
                     Button(settings.t("queue.edit.cancel")) {
                         cancelEdit()
                     }
@@ -162,7 +162,7 @@ struct QueueSheet: View {
                     Button {
                         Task { await saveEdit() }
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: DSSpacing.sm) {
                             if isSavingEdit {
                                 ProgressView()
                                     .controlSize(.small)
@@ -187,12 +187,12 @@ struct QueueSheet: View {
                     .accessibilityIdentifier("queue.edit.save")
                 }
             }
-            .padding(16)
+            .padding(DSSpacing.gutter)
             .frame(maxWidth: 420)
             .background(Color.piBackground)
             .clipShape(RoundedRectangle(cornerRadius: DSRadius.sheet, style: .continuous))
             .dsShadow(DSShadow.modal)
-            .padding(24)
+            .padding(DSSpacing.xxl)
         }
     }
 
@@ -220,8 +220,8 @@ struct QueueSheet: View {
     }
 
     private var footerBar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(spacing: DSSpacing.md) {
+            HStack(spacing: DSSpacing.md) {
                 DSInputField(
                     text: $newText,
                     placeholder: settings.t("queue.add.placeholder"),
@@ -249,7 +249,7 @@ struct QueueSheet: View {
                         || !vm.sessionInfo.live
                 )
             }
-            HStack(spacing: 10) {
+            HStack(spacing: DSSpacing.cardInset) {
                 Button {
                     Task { await vm.runQueue() }
                 } label: {
@@ -285,7 +285,7 @@ struct QueueSheet: View {
                     .foregroundStyle(Color.piTextSecondary)
             }
         }
-        .padding(12)
+        .padding(DSSpacing.lg)
         .background(Color.piBackground)
     }
 }

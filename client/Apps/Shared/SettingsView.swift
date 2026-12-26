@@ -400,7 +400,7 @@ struct SettingsView: View {
                         Text(settings.t("settings.roots.placeholder"))
                             .font(piFont(13, design: .monospaced, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
-                            .padding(.top, 8)
+                            .padding(.top, DSSpacing.md)
                             .padding(.leading, 5)
                             .allowsHitTesting(false)
                     }

@@ -34,7 +34,7 @@ struct ComposerView: View {
     @FocusState private var editorFocused: Bool
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: DSSpacing.sm) {
             if !suggestions.isEmpty {
                 suggestionList
             }
@@ -42,7 +42,7 @@ struct ComposerView: View {
                 attachmentChip(preview: preview)
             }
             if isProcessingImage {
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.sm) {
                     ProgressView()
                         .controlSize(.mini)
                     Text(settings.t("composer.image.processing"))
@@ -50,10 +50,10 @@ struct ComposerView: View {
                         .foregroundStyle(Color.piTextSecondary)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, DSSpacing.lg)
             }
             if let imageError {
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.sm) {
                     DSIconView(icon: .warningFill, size: .small)
                     Text(imageError)
                         .fixedSize(horizontal: false, vertical: true)
@@ -61,25 +61,25 @@ struct ComposerView: View {
                 }
                 .font(piFont(12, scale: scale))
                 .foregroundStyle(Color.piDanger)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, DSSpacing.lg)
                 .accessibilityElement(children: .combine)
             }
             if app.isReadOnly {
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.sm) {
                     DSIconView(icon: .lock, size: .small)
                     Text(settings.t("composer.readonly"))
                         .font(piFont(11, scale: scale))
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Color.piWarning)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, DSSpacing.lg)
                 .accessibilityIdentifier("composer.readonly")
             }
             inputRow
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.horizontal, DSSpacing.gutter)
+        .padding(.top, DSSpacing.xs)
+        .padding(.bottom, DSSpacing.md)
         .onChange(of: text) { _, newValue in
             scheduleSuggestions(for: newValue)
         }
@@ -118,7 +118,7 @@ struct ComposerView: View {
     /// menu, text editor and send button share one light input surface instead of a row
     /// of separate controls — keeps the bottom area minimal.
     private var inputRow: some View {
-        HStack(alignment: .bottom, spacing: 2) {
+        HStack(alignment: .bottom, spacing: DSSpacing.xxs) {
             moreMenu
             editor
             sendButton
@@ -221,7 +221,7 @@ struct ComposerView: View {
                     .font(piFont(12, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piAccent)
             }
-            .padding(4)
+            .padding(DSSpacing.xs)
             .allowsHitTesting(false)
             .accessibilityIdentifier("composer.dropHint")
         }
@@ -233,8 +233,8 @@ struct ComposerView: View {
             .textFieldStyle(.plain)
             .lineLimit(editorLineLimit)
             .focused($editorFocused)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 10)
+            .padding(.horizontal, DSSpacing.xs)
+            .padding(.vertical, DSSpacing.cardInset)
             .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
             .disabled(app.isReadOnly)
             .accessibilityLabel(settings.t("composer.placeholder"))
@@ -310,7 +310,7 @@ struct ComposerView: View {
         Button {
             applySuggestion(suggestion)
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 Text(suggestion.text)
                     .font(piFont(13, weight: .semibold, design: .monospaced, scale: scale))
                 if suggestion.current {
@@ -324,7 +324,7 @@ struct ComposerView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, DSSpacing.cardInset)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -333,14 +333,14 @@ struct ComposerView: View {
     }
 
     private func attachmentChip(preview: PlatformImage) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: DSSpacing.cardInset) {
             Image(platformImage: preview)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 56, height: 56)
                 .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
                 .accessibilityLabel(settings.t("composer.image.preview"))
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(settings.t("composer.image.preview"))
                     .font(piFont(12, weight: .medium, scale: scale))
                 Text(imageInfo)
@@ -359,9 +359,9 @@ struct ComposerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(settings.t("composer.image.remove"))
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
+        .padding(.leading, DSSpacing.cardInset)
+        .padding(.trailing, DSSpacing.xs)
+        .padding(.vertical, DSSpacing.xs)
         .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
     }
 

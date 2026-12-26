@@ -260,14 +260,14 @@ struct HomeView: View {
 
     @ViewBuilder
     private var moreProjectsRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
             Text(String(format: settings.t("home.moreProjects"), vm.hidden))
                 .font(piFont(13, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
             Button {
                 Task { await vm.loadMore() }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.sm) {
                     if vm.isLoadingMore {
                         ProgressView()
                             .controlSize(.small)
@@ -289,12 +289,12 @@ struct ProjectRow: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: DSSpacing.cardInset) {
             DSIconView(icon: project.live ? .folderFill : .folder, size: .control)
                 .foregroundStyle(project.live ? Color.piSuccess : Color.piAccent)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.sm) {
                     Text(project.name.isEmpty ? project.path : project.name)
                         .font(piFont(15, weight: .semibold, scale: scale))
                         .lineLimit(1)
@@ -550,8 +550,8 @@ struct SessionRow: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            HStack(spacing: DSSpacing.sm) {
                 if session.live {
                     Circle()
                         .fill(Color.piSuccess)
@@ -564,7 +564,7 @@ struct SessionRow: View {
                     LiveBadge(text: settings.t("home.live"))
                 }
             }
-            HStack(spacing: 8) {
+            HStack(spacing: DSSpacing.md) {
                 let timeText = AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
                 if !timeText.isEmpty {
                     Text(timeText)
