@@ -203,6 +203,19 @@ def main():
     check("DSListRow used by ModelPickerSheet.swift", "DSListRow" in (SHARED / "ModelPickerSheet.swift").read_text(encoding="utf-8"))
     check("DSSectionHeader used by QueueSheet.swift", "DSSectionHeader" in (SHARED / "QueueSheet.swift").read_text(encoding="utf-8"))
     check("DSFormRow used by SettingsView.swift", "DSFormRow" in (SHARED / "SettingsView.swift").read_text(encoding="utf-8"))
+    rows_def = (DS / "Components/Rows.swift").read_text(encoding="utf-8")
+    settings_src = (SHARED / "SettingsView.swift").read_text(encoding="utf-8")
+    check("DSMenuRow defined", "struct DSMenuRow" in rows_def)
+    check("DSMenuRow used by SettingsView.swift", "DSMenuRow(" in settings_src)
+    check("DSListRow used by SettingsView.swift", "DSListRow(" in settings_src)
+    # DesignSystem components must scale through piFont(appScale), not system semantic
+    # text styles, or the in-app text-size setting would skip them.
+    ds_system_font_bad = []
+    for path in (DS / "Components").glob("*.swift"):
+        if re.search(r"\.font\(\.(?:caption2?|subheadline|headline|body|footnote|callout|title[0-9]?)\b",
+                     path.read_text(encoding="utf-8")):
+            ds_system_font_bad.append(path.name)
+    check("DS components use piFont (not system semantic fonts)", not ds_system_font_bad, str(ds_system_font_bad))
     check("DSMediaPlaceholder used by MessageRowView.swift", "DSMediaPlaceholder" in (SHARED / "MessageRowView.swift").read_text(encoding="utf-8"))
     check("DSToastView used by Toast.swift", "DSToastView" in (SHARED / "Toast.swift").read_text(encoding="utf-8"))
     check("DSInputField used by CardsView/QueueSheet",

@@ -20,6 +20,8 @@ struct DSListRow<Trailing: View>: View {
     var subtitle: String? = nil
     var icon: DSIcon? = nil
     var iconColor: Color = .piTextSecondary
+    /// Destructive/danger rows pass `.piDanger`; everything else stays primary text.
+    var titleColor: Color = .piTextPrimary
     var showsChevron: Bool = false
     @Environment(\.appScale) private var scale
     @ViewBuilder let trailing: () -> Trailing
@@ -29,6 +31,7 @@ struct DSListRow<Trailing: View>: View {
         subtitle: String? = nil,
         icon: DSIcon? = nil,
         iconColor: Color = .piTextSecondary,
+        titleColor: Color = .piTextPrimary,
         showsChevron: Bool = false,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
@@ -36,6 +39,7 @@ struct DSListRow<Trailing: View>: View {
         self.subtitle = subtitle
         self.icon = icon
         self.iconColor = iconColor
+        self.titleColor = titleColor
         self.showsChevron = showsChevron
         self.trailing = trailing
     }
@@ -49,11 +53,11 @@ struct DSListRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(title)
                     .font(piFont(15, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
+                    .foregroundStyle(titleColor)
                     .lineLimit(2)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.caption)
+                        .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
                 }
@@ -76,6 +80,7 @@ extension DSListRow where Trailing == EmptyView {
         subtitle: String? = nil,
         icon: DSIcon? = nil,
         iconColor: Color = .piTextSecondary,
+        titleColor: Color = .piTextPrimary,
         showsChevron: Bool = false
     ) {
         self.init(
@@ -83,9 +88,45 @@ extension DSListRow where Trailing == EmptyView {
             subtitle: subtitle,
             icon: icon,
             iconColor: iconColor,
+            titleColor: titleColor,
             showsChevron: showsChevron,
             trailing: { EmptyView() }
         )
+    }
+}
+
+/// Menu-backed form row (Settings): label + accent value + chevron, 44pt target.
+/// Replaces hand-built `Menu { } label: { DSFormRow... }` blocks so every picker row
+/// has the same typography and affordance.
+struct DSMenuRow<MenuContent: View>: View {
+    let title: String
+    let value: String
+    @ViewBuilder let menu: () -> MenuContent
+    @Environment(\.appScale) private var scale
+
+    init(title: String, value: String, @ViewBuilder menu: @escaping () -> MenuContent) {
+        self.title = title
+        self.value = value
+        self.menu = menu
+    }
+
+    var body: some View {
+        Menu {
+            menu()
+        } label: {
+            DSFormRow(label: title) {
+                HStack(spacing: DSSpacing.xs) {
+                    Text(value)
+                        .font(piFont(13, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piAccent)
+                        .lineLimit(1)
+                    DSIconView(icon: .chevronUpDown, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

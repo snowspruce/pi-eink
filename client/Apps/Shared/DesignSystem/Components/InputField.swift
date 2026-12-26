@@ -57,7 +57,7 @@ struct DSInputField: View {
             .dsSurface(background, cornerRadius: DSRadius.field)
             if let error, !error.isEmpty {
                 Text(error)
-                    .font(.caption)
+                    .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piDanger)
             }
         }

@@ -23,29 +23,37 @@ struct DSSheetScaffold<Content: View>: View {
                 if let cancelTitle {
                     Button(cancelTitle) { dismiss() }
                         .buttonStyle(DSQuietButtonStyle(tint: .piTextSecondary, scale: scale, size: .compact))
+                        .padding(.leading, DSSpacing.xs)
                         .accessibilityIdentifier(cancelIdentifier)
                 }
                 Text(title)
                     .font(piFont(17, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .lineLimit(1)
-                    .padding(.leading, cancelTitle == nil ? DSSpacing.lg : 0)
+                    .padding(.leading, cancelTitle == nil ? DSSpacing.gutter : 0)
                     .accessibilityIdentifier("sheet.title")
                 Spacer(minLength: DSSpacing.sm)
                 if let trailing {
                     trailing
                 }
                 if let doneTitle {
+                    // Primary dismissal reads at body-strong weight, same tier as the
+                    // title, instead of a weak 13pt link.
                     Button(doneTitle) {
                         if let onDone { onDone() } else { dismiss() }
                     }
-                    .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+                    .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .regular))
                     .accessibilityIdentifier(doneIdentifier)
                 }
             }
-            .padding(.horizontal, DSSpacing.xs)
             .padding(.top, DSSpacing.xs)
             .frame(minHeight: DSHitTarget.minimum)
+            // Required layout divider: scrolled sheet content would otherwise slide
+            // directly under the title, reading as one merged block.
+            Rectangle()
+                .fill(Color.piSeparator)
+                .frame(height: 0.5)
+                .accessibilityHidden(true)
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

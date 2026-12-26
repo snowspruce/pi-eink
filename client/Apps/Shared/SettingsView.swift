@@ -60,10 +60,9 @@ struct SettingsView: View {
                     #endif
                     accountSection
                     aboutSection
-                    logoutSection
                 }
                 .padding(.horizontal, DSSpacing.gutter)
-                .padding(.top, DSSpacing.xs)
+                .padding(.top, DSSpacing.sm)
                 .padding(.bottom, DSSpacing.xxl)
             }
             .toastOverlay($toast)
@@ -101,20 +100,78 @@ struct SettingsView: View {
         }
     }
 
-    private var appearanceSection: some View {
+    /// Consistent settings section: caption header with a small gap, then 44pt rows
+    /// stacked without ad-hoc spacing so every section shares one rhythm.
+    private func settingsSection<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            DSSectionHeader(title: settings.t("settings.appearance"))
-            menuRow(title: settings.t("settings.theme"), value: settings.themeTitle(settings.theme)) {
+            DSSectionHeader(title: title)
+                .padding(.bottom, DSSpacing.xs)
+            content()
+        }
+    }
+
+    /// Read-only value column for `DSFormRow` (13pt secondary; long values truncate).
+    private func formValue(_ text: String, monospaced: Bool = false, color: Color = .piTextSecondary) -> some View {
+        Text(text)
+            .font(piFont(13, design: monospaced ? .monospaced : .default, scale: scale))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+
+    /// Inline status/hint line inside a section (keeps the gutter and row rhythm).
+    private func messageText(_ text: String, color: Color = .piTextSecondary) -> some View {
+        Text(text)
+            .font(piFont(12, scale: scale))
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, DSSpacing.xs)
+    }
+
+    /// Full-row action: `DSListRow` (icon + title + optional spinner) inside a plain
+    /// Button so actions left-align with form rows (16pt gutter) and keep 44pt targets.
+    private func actionRow(
+        _ title: String,
+        icon: DSIcon,
+        tint: Color = .piAccent,
+        titleColor: Color = .piTextPrimary,
+        busy: Bool = false,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            DSListRow(
+                title: title,
+                icon: icon,
+                iconColor: tint,
+                titleColor: titleColor
+            ) {
+                if busy {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    private var appearanceSection: some View {
+        settingsSection(settings.t("settings.appearance")) {
+            DSMenuRow(title: settings.t("settings.theme"), value: settings.themeTitle(settings.theme)) {
                 ForEach(AppTheme.allCases) { theme in
                     Button(settings.themeTitle(theme)) { settings.theme = theme }
                 }
             }
-            menuRow(title: settings.t("settings.language"), value: settings.languageTitle(settings.language)) {
+            DSMenuRow(title: settings.t("settings.language"), value: settings.languageTitle(settings.language)) {
                 ForEach(AppLanguage.allCases) { language in
                     Button(settings.languageTitle(language)) { settings.language = language }
                 }
             }
-            menuRow(title: settings.t("settings.fontScale"), value: settings.fontScaleTitle(settings.fontScale)) {
+            DSMenuRow(title: settings.t("settings.fontScale"), value: settings.fontScaleTitle(settings.fontScale)) {
                 ForEach(AppSettings.fontScaleOptions, id: \.self) { value in
                     Button(settings.fontScaleTitle(value)) { settings.fontScale = value }
                 }
@@ -122,68 +179,43 @@ struct SettingsView: View {
         }
     }
 
-    private func menuRow<MenuContent: View>(
-        title: String,
-        value: String,
-        @ViewBuilder menu: () -> MenuContent
-    ) -> some View {
-        Menu {
-            menu()
-        } label: {
-            DSFormRow(label: title) {
-                HStack(spacing: DSSpacing.xs) {
-                    Text(value)
-                        .font(piFont(13, weight: .medium, scale: scale))
-                        .foregroundStyle(Color.piAccent)
-                    DSIconView(icon: .chevronUpDown, size: .tiny)
-                        .foregroundStyle(Color.piTextSecondary)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
     private var accountSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DSSectionHeader(title: settings.t("settings.account"))
+        settingsSection(settings.t("settings.account")) {
             DSFormRow(label: settings.t("settings.server")) {
-                Text(app.serverURL.absoluteString)
-                    .font(piFont(13, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                formValue(app.serverURL.absoluteString, monospaced: true)
             }
             DSFormRow(label: settings.t("settings.deviceName")) {
-                Text(app.deviceName)
-                    .font(piFont(13, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
+                formValue(app.deviceName)
             }
             if let deviceId = app.deviceId, !deviceId.isEmpty {
                 DSFormRow(label: settings.t("settings.deviceId")) {
-                    Text(deviceId)
-                        .font(piFont(13, design: .monospaced, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
+                    formValue(deviceId, monospaced: true)
                 }
             }
-            Button {
-                showLogoutConfirm = true
-            } label: {
-                DSLabel(title: settings.t("settings.changeServer"), icon: .arrowTriangleSwap)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
-            .accessibilityLabel(settings.t("settings.changeServer"))
+            actionRow(
+                settings.t("settings.changeServer"),
+                icon: .arrowTriangleSwap,
+                action: { showLogoutConfirm = true }
+            )
+            .accessibilityIdentifier("settings.changeServer")
+            actionRow(
+                settings.t("settings.logout"),
+                icon: .logout,
+                tint: .piDanger,
+                titleColor: .piDanger,
+                action: {
+                    app.logout()
+                    dismiss()
+                }
+            )
+            .accessibilityIdentifier("settings.logout")
         }
     }
 
     private var versionSection: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-            DSSectionHeader(title: settings.t("settings.version.title"))
+        settingsSection(settings.t("settings.version.title")) {
             DSFormRow(label: settings.t("settings.version.app")) {
-                Text(verbatim: appVersion)
-                    .font(piFont(13, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
+                formValue(appVersion)
                     .accessibilityIdentifier("settings.version.app")
             }
             if isLoadingVersion && versionInfo == nil {
@@ -192,20 +224,16 @@ struct SettingsView: View {
                     Text(settings.t("common.loading"))
                         .font(piFont(12, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
+                    Spacer(minLength: 0)
                 }
+                .frame(minHeight: DSHitTarget.minimum)
             } else if let info = versionInfo {
                 DSFormRow(label: settings.t("settings.version.viewer")) {
-                    Text(verbatim: info.viewerRev.isEmpty ? "API v\(info.apiVersion)" : info.viewerRev)
-                        .font(piFont(13, design: .monospaced, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    formValue(info.viewerRev.isEmpty ? "API v\(info.apiVersion)" : info.viewerRev, monospaced: true)
                         .accessibilityIdentifier("settings.version.viewer")
                 }
                 DSFormRow(label: settings.t("settings.version.bridgeProtocol")) {
-                    Text(verbatim: "v\(info.bridgeProtocol)")
-                        .font(piFont(13, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
+                    formValue("v\(info.bridgeProtocol)")
                         .accessibilityIdentifier("settings.version.bridgeProtocol")
                 }
                 if appVersionOutdated(minimum: info.minAppVersion) {
@@ -215,68 +243,47 @@ struct SettingsView: View {
                         color: .piWarning,
                         identifier: "settings.version.appOutdated"
                     )
+                    .padding(.vertical, DSSpacing.xs)
                 }
                 let stale = info.sessions.filter(\.legacy)
                 let busy = stale.filter(\.busy)
                 let reloadable = stale.filter { !$0.busy && $0.canReload }
                 if stale.isEmpty {
-                    Text(String(format: settings.t("settings.version.sessionsOk"), info.sessions.count))
-                        .font(piFont(12, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
+                    messageText(String(format: settings.t("settings.version.sessionsOk"), info.sessions.count))
                         .accessibilityIdentifier("settings.version.sessionsOk")
                 } else {
-                    Text(String(format: settings.t("settings.version.sessionsStale"), stale.count))
-                        .font(piFont(12, scale: scale))
-                        .foregroundStyle(Color.piWarning)
+                    messageText(String(format: settings.t("settings.version.sessionsStale"), stale.count), color: .piWarning)
                         .accessibilityIdentifier("settings.version.sessionsStale")
-                    Button {
-                        Task { await reloadIdleSessions() }
-                    } label: {
-                        HStack(spacing: DSSpacing.sm) {
-                            if isReloadingIdle {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                DSIconView(icon: .refresh, size: .small)
-                            }
-                            Text(isReloadingIdle
-                                 ? settings.t("settings.version.reloading")
-                                 : settings.t("settings.version.reloadIdle"))
-                                .font(piFont(13, weight: .semibold, scale: scale))
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(Color.piAccent)
-                        .frame(minHeight: DSHitTarget.minimum)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isReloadingIdle || reloadable.isEmpty || app.isReadOnly)
+                    actionRow(
+                        isReloadingIdle
+                            ? settings.t("settings.version.reloading")
+                            : settings.t("settings.version.reloadIdle"),
+                        icon: .refresh,
+                        busy: isReloadingIdle,
+                        disabled: isReloadingIdle || reloadable.isEmpty || app.isReadOnly,
+                        action: { Task { await reloadIdleSessions() } }
+                    )
                     .accessibilityIdentifier("settings.version.reloadIdle")
                     if !busy.isEmpty {
-                        Text(String(format: settings.t("settings.version.busySkips"), busy.count))
-                            .font(piFont(12, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
+                        messageText(String(format: settings.t("settings.version.busySkips"), busy.count))
                             .accessibilityIdentifier("settings.version.busySkips")
                     }
                 }
                 if let versionMessage {
-                    Text(versionMessage)
-                        .font(piFont(12, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
+                    messageText(versionMessage)
                         .accessibilityIdentifier("settings.version.message")
                 }
             } else if let versionError {
-                Text(versionError)
-                    .font(piFont(12, scale: scale))
-                    .foregroundStyle(Color.piDanger)
+                messageText(versionError, color: .piDanger)
                     .accessibilityIdentifier("settings.version.error")
             }
-            Button {
-                Task { await loadVersionInfo() }
-            } label: {
-                DSLabel(title: settings.t("settings.version.refresh"), icon: .refresh)
-            }
-            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
-            .disabled(isLoadingVersion)
+            actionRow(
+                settings.t("settings.version.refresh"),
+                icon: .refresh,
+                busy: isLoadingVersion,
+                disabled: isLoadingVersion,
+                action: { Task { await loadVersionInfo() } }
+            )
             .accessibilityIdentifier("settings.version.refresh")
         }
     }
@@ -359,8 +366,7 @@ struct SettingsView: View {
     }
 
     private func sessionSection(_ maintenance: SessionMaintenance) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            DSSectionHeader(title: settings.t("settings.session"))
+        settingsSection(settings.t("settings.session")) {
             Button {
                 maintenance.onReload()
             } label: {
@@ -386,12 +392,10 @@ struct SettingsView: View {
     }
 
     private var projectRootsSection: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-            DSSectionHeader(title: settings.t("settings.roots.title"))
+        settingsSection(settings.t("settings.roots.title")) {
             TextEditor(text: $rootsText)
                 .font(piFont(13, design: .monospaced, scale: scale))
                 .scrollContentBackground(.hidden)
-                .frame(minHeight: 96)
                 .dsField(minHeight: 96, horizontalPadding: DSSpacing.md, background: .piSurface)
                 .disabled(app.isReadOnly)
                 .accessibilityIdentifier("settings.roots.editor")
@@ -405,63 +409,45 @@ struct SettingsView: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .padding(.vertical, DSSpacing.xs)
             if let rootsMessage {
-                Text(rootsMessage)
-                    .font(piFont(12, scale: scale))
-                    .foregroundStyle(rootsMessageIsError ? Color.piDanger : Color.piTextSecondary)
+                messageText(rootsMessage, color: rootsMessageIsError ? .piDanger : .piTextSecondary)
                     .accessibilityIdentifier("settings.roots.message")
             }
-            Button {
-                Task { await saveRoots() }
-            } label: {
-                HStack(spacing: DSSpacing.sm) {
-                    DSLabel(title: settings.t("settings.roots.save"), icon: .checkmarkCircle)
-                    if isSavingRoots {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
-            .disabled(isSavingRoots || app.isReadOnly)
+            actionRow(
+                settings.t("settings.roots.save"),
+                icon: .checkmarkCircle,
+                busy: isSavingRoots,
+                disabled: isSavingRoots || app.isReadOnly,
+                action: { Task { await saveRoots() } }
+            )
             .accessibilityIdentifier("settings.roots.save")
-            Text(settings.t("settings.roots.hint"))
-                .font(piFont(12, scale: scale))
-                .foregroundStyle(Color.piTextSecondary)
+            messageText(settings.t("settings.roots.hint"))
         }
     }
 
     #if os(iOS)
     private var notificationsSection: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-            DSSectionHeader(title: settings.t("settings.push.title"))
+        settingsSection(settings.t("settings.push.title")) {
             DSFormRow(label: settings.t("settings.push.status")) {
-                Text(pushStatusText)
-                    .font(piFont(13, scale: scale))
-                    .foregroundStyle(pushStatusColor)
+                formValue(pushStatusText, color: pushStatusColor)
                     .accessibilityIdentifier("settings.push.status")
             }
-            Button {
-                app.requestPushAuthorization()
-            } label: {
-                DSLabel(title: settings.t("settings.push.request"), icon: .bellBadge)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
-            .disabled(!app.isPaired || app.isReadOnly)
-            .accessibilityLabel(settings.t("settings.push.request"))
+            actionRow(
+                settings.t("settings.push.request"),
+                icon: .bellBadge,
+                disabled: !app.isPaired || app.isReadOnly,
+                action: { app.requestPushAuthorization() }
+            )
             .accessibilityIdentifier("settings.push.request")
-            Button {
-                app.disablePush()
-            } label: {
-                DSLabel(title: settings.t("settings.push.disable"), icon: .close)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .compact))
-            .disabled(app.pushStatus == .disabled)
-            .accessibilityLabel(settings.t("settings.push.disable"))
+            actionRow(
+                settings.t("settings.push.disable"),
+                icon: .close,
+                tint: .piDanger,
+                titleColor: .piDanger,
+                disabled: app.pushStatus == .disabled,
+                action: { app.disablePush() }
+            )
             .accessibilityIdentifier("settings.push.disable")
         }
     }
@@ -489,8 +475,7 @@ struct SettingsView: View {
     #endif
 
     private var devicesSection: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-            DSSectionHeader(title: settings.t("settings.devices.title"))
+        settingsSection(settings.t("settings.devices.title")) {
             if devices.isEmpty {
                 if isLoadingDevices {
                     HStack(spacing: DSSpacing.md) {
@@ -499,12 +484,11 @@ struct SettingsView: View {
                         Text(settings.t("common.loading"))
                             .font(piFont(13, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
+                        Spacer(minLength: 0)
                     }
                     .frame(minHeight: DSHitTarget.minimum)
                 } else if devicesMessage == nil {
-                    Text(settings.t("settings.devices.empty"))
-                        .font(piFont(13, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
+                    messageText(settings.t("settings.devices.empty"))
                         .accessibilityIdentifier("settings.devices.empty")
                 }
             } else {
@@ -515,44 +499,29 @@ struct SettingsView: View {
                 }
             }
             if let devicesMessage {
-                Text(devicesMessage)
-                    .font(piFont(12, scale: scale))
-                    .foregroundStyle(devicesMessageIsError ? Color.piDanger : Color.piTextSecondary)
+                messageText(devicesMessage, color: devicesMessageIsError ? .piDanger : .piTextSecondary)
                     .accessibilityIdentifier("settings.devices.message")
             }
-            Button {
-                Task { await loadDevices() }
-            } label: {
-                HStack(spacing: DSSpacing.sm) {
-                    DSLabel(title: settings.t("settings.devices.refresh"), icon: .refresh)
-                    if isLoadingDevices {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
-            .disabled(isLoadingDevices || busyDeviceId != nil)
+            actionRow(
+                settings.t("settings.devices.refresh"),
+                icon: .refresh,
+                busy: isLoadingDevices,
+                disabled: isLoadingDevices || busyDeviceId != nil,
+                action: { Task { await loadDevices() } }
+            )
             .accessibilityIdentifier("settings.devices.refresh")
         }
     }
 
     private func deviceRow(_ device: DeviceInfo) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
                 Text(device.name.isEmpty ? shortDeviceId(device.id) : device.name)
                     .font(piFont(15, weight: .medium, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
                 if device.current {
-                    Text(settings.t("settings.devices.current"))
-                        .font(piFont(11, weight: .semibold, scale: scale))
-                        .foregroundStyle(Color.piAccent)
-                        .padding(.horizontal, DSSpacing.sm)
-                        .padding(.vertical, DSSpacing.xxs)
-                        .background(Color.piAccent.opacity(0.12))
-                        .clipShape(Capsule())
+                    StatusBadge(text: settings.t("settings.devices.current"), color: .piInfo)
                         .accessibilityIdentifier("settings.device.current.\(device.id)")
                 }
                 Spacer(minLength: 0)
@@ -570,8 +539,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.device.capsLabel.\(device.id)")
                 Spacer(minLength: 0)
             }
-            HStack(spacing: DSSpacing.md) {
-                if !device.current {
+            if !device.current {
+                HStack(spacing: DSSpacing.sm) {
                     Button {
                         Task { await toggleCaps(device) }
                     } label: {
@@ -587,9 +556,7 @@ struct SettingsView: View {
                     .disabled(busyDeviceId != nil || isLoadingDevices || app.isReadOnly)
                     .accessibilityLabel(settings.t("settings.devices.capsToggle"))
                     .accessibilityIdentifier("settings.device.caps.\(device.id)")
-                }
-                Spacer(minLength: 0)
-                if !device.current {
+                    Spacer(minLength: 0)
                     Button(role: .destructive) {
                         revokeTarget = device
                         showRevokeConfirm = true
@@ -601,47 +568,29 @@ struct SettingsView: View {
                     .accessibilityLabel(settings.t("settings.devices.revoke"))
                     .accessibilityIdentifier("settings.device.revoke.\(device.id)")
                 }
+                // Pull the quiet buttons' built-in horizontal padding out so their text
+                // aligns with the device name/meta at the section gutter.
+                .padding(.horizontal, -DSButtonSize.inline.horizontalPadding)
             }
         }
+        .frame(minHeight: DSHitTarget.minimum)
         .padding(.vertical, DSSpacing.xs)
     }
 
     private var aboutSection: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-            DSSectionHeader(title: settings.t("settings.about"))
-            Button {
-                Task { await clearCache() }
-            } label: {
-                HStack(spacing: DSSpacing.sm) {
-                    DSLabel(title: settings.t("settings.clearCache"), icon: .trash)
-                    if isClearingCache {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
-            .disabled(isClearingCache)
+        settingsSection(settings.t("settings.about")) {
+            actionRow(
+                settings.t("settings.clearCache"),
+                icon: .trash,
+                busy: isClearingCache,
+                disabled: isClearingCache,
+                action: { Task { await clearCache() } }
+            )
+            .accessibilityIdentifier("settings.clearCache")
             if let cacheMessage {
-                Text(cacheMessage)
-                    .font(piFont(12, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
+                messageText(cacheMessage)
             }
         }
-    }
-
-    private var logoutSection: some View {
-        Button(role: .destructive) {
-            app.logout()
-            dismiss()
-        } label: {
-            DSLabel(title: settings.t("settings.logout"), icon: .logout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(DSQuietButtonStyle(tint: .piDanger, scale: scale, size: .compact))
-        .accessibilityLabel(settings.t("settings.logout"))
     }
 
     private var appVersion: String {

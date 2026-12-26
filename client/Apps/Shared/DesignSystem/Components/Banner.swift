@@ -12,6 +12,7 @@ struct DSBanner: View {
     var onRetry: (() -> Void)? = nil
     var identifier: String? = nil
     var accessibilityLabel: String? = nil
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         HStack(spacing: DSSpacing.md) {
@@ -23,7 +24,7 @@ struct DSBanner: View {
                     .foregroundStyle(color)
             }
             Text(text)
-                .font(.caption)
+                .font(piFont(12, scale: scale))
                 .foregroundStyle(color)
                 .lineLimit(2)
             Spacer(minLength: 0)
@@ -33,7 +34,7 @@ struct DSBanner: View {
                     onRetry()
                 } label: {
                     Text(retryTitle)
-                        .font(.caption.weight(.semibold))
+                        .font(piFont(12, weight: .semibold, scale: scale))
                         .frame(minHeight: DSHitTarget.minimum)
                         .padding(.horizontal, DSSpacing.sm)
                 }

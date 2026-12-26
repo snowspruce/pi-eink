@@ -6,13 +6,14 @@ struct DSToastView: View {
     let text: String
     let icon: DSIcon
     let color: Color
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
             DSIconView(icon: icon, size: .regular)
                 .foregroundStyle(color)
             Text(text)
-                .font(.subheadline)
+                .font(piFont(15, scale: scale))
                 .foregroundStyle(Color.piTextPrimary)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)

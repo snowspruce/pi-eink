@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LoadingStateView: View {
     let text: String
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         VStack(spacing: 10) {
@@ -10,7 +11,7 @@ struct LoadingStateView: View {
                 .tint(Color.piAccent)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.subheadline)
+                .font(piFont(15, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .multilineTextAlignment(.center)
         }
@@ -34,7 +35,7 @@ struct ErrorStateView: View {
             DSIconView(icon: .warning, size: .title)
                 .foregroundStyle(Color.piWarning)
             Text(message)
-                .font(.subheadline)
+                .font(piFont(15, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -59,17 +60,18 @@ struct EmptyStateView: View {
     let icon: DSIcon
     let title: String
     let message: String
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         VStack(spacing: 8) {
             DSIconView(icon: icon, size: .hero)
                 .foregroundStyle(Color.piTextSecondary)
             Text(title)
-                .font(.headline)
+                .font(piFont(17, weight: .semibold, scale: scale))
                 .multilineTextAlignment(.center)
             if !message.isEmpty {
                 Text(message)
-                    .font(.subheadline)
+                    .font(piFont(15, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

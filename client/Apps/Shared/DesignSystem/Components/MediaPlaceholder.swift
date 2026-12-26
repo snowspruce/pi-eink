@@ -9,6 +9,7 @@ struct DSMediaPlaceholder: View {
     var action: (() -> Void)? = nil
     var accessibilityLabel: String? = nil
     var identifier: String? = nil
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         Group {
@@ -32,11 +33,11 @@ struct DSMediaPlaceholder: View {
                 DSIconView(icon: icon, size: .title)
             }
             Text(text)
-                .font(.caption)
+                .font(piFont(12, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
             if let detail, !detail.isEmpty {
                 Text(detail)
-                    .font(.caption2)
+                    .font(piFont(11, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
             }
         }

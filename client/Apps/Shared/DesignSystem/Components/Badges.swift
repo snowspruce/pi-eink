@@ -3,10 +3,11 @@ import SwiftUI
 struct StatusBadge: View {
     let text: String
     let color: Color
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.semibold))
+            .font(piFont(11, weight: .semibold, scale: scale))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .foregroundStyle(color)
@@ -17,6 +18,7 @@ struct StatusBadge: View {
 
 struct LiveBadge: View {
     let text: String
+    @Environment(\.appScale) private var scale
 
     var body: some View {
         HStack(spacing: 4) {
@@ -24,7 +26,7 @@ struct LiveBadge: View {
                 .fill(Color.piSuccess)
                 .frame(width: 6, height: 6)
             Text(text)
-                .font(.caption2.weight(.bold))
+                .font(piFont(11, weight: .bold, scale: scale))
                 .foregroundStyle(Color.piSuccess)
         }
         .padding(.horizontal, 6)
