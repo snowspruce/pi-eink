@@ -55,7 +55,7 @@
 | Transcript 虚拟列表 + 流式增量 + 分页 | ✅ | `TranscriptView` + SSE 增量 + 向上分页；G3/G5a 断言 |
 | 消息/工具/图片渲染集成 | ✅ | user/assistant/tool/note/system/image；G3/G5a + 真机截图确认 |
 | 输入区/IME/键盘/旋转/发送/图片选择上传 | ⚠️ | 输入/发送/PhotosPicker 压缩（PiKit `ImageCompression` 单测）/旋转（G5a）已实现；新增相机拍摄（`UIImagePickerController`）、Files 选择（`.fileImporter`）与拖放导入（`onDrop` image/fileURL，代际防竞态，统一走 `ImageProcessing` 20MB/1280/压缩管线）；composer/reading column 按 `PiLayout` 限宽（regular 820 / 横屏 compact 640），compact-height 编辑器高度上限 72pt，`scrollDismissesKeyboard(.interactively)`，G3 断言旋转后发送仍可点。中文 IME 组合输入、键盘避让细节、相册 HEIC、真机相机拍摄/Files/拖放未由机器证明 |
-| 斜杠候选 + 历史 ↑ | ✅ | `/suggest`（`offset`/`limit` 分页 + `total`/`hasMore`；`ModelPickerSheet` “加载更多模型”，25 模型 fixture 覆盖）/history；G1/G2/G3 `testNativeE2EModelPickerLoadsMore` 断言 |
+| 斜杠候选 + 历史 ↑ | ✅ | `/suggest`（`offset`/`limit` 分页 + `total`/`hasMore`；`ModelPickerSheet` 顶部固定搜索（防抖服务端过滤）、已加载/总数计数、触底自动分页 + 显式加载更多/重试、旧 bridge 提示与搜索兜底；25 模型 fixture 覆盖）/history；G1/G2/G3 `testNativeE2EModelPickerLoadsMore` 断言分页与搜索 |
 | 控制动作（stop/continue/review/execute/status/approve/deny） | ✅ | G3/G5a 断言 approval/ask 提交与动作表单到达 bridge |
 | 状态/activity/foot/连接态 + 基础设置 | ✅ | 当前轮 assistant 下方单行 activity + Web `.spin` 4×3 点阵（1.6s 扫描/3.2s 辉光）；底部 `SessionBottomBar` 文字操作（停止/继续/审查/执行/状态） stop/continue/review/execute/status + 单行 runtime status（elapsed/model/context/usage/queued/pending）；顶部仅 queue/share/settings；空 assistant 不渲染；回到底部 icon-only；设置页（主题/语言/字号/roots/设备） |
 | 基础单测/模拟 SSE/UI smoke | ✅ | PiKit 100 tests（含 18 条真实集成，无 env 时 skip）+ G3 XCUITest（7 tests：主链路/深链/Workflow 富卡/卡片+语法高亮+外链+附件菜单 parity/自适应+无障碍探针/Dynamic Type 边界+Reduce Motion/空态+错误态） |

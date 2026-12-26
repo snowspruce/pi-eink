@@ -10,6 +10,12 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **顶部队列计数 badge 样式与位置优化（2026-12-26）**：新增设计系统 `CountBadge`（单数字圆形、双数字/`99+` 胶囊，使用对比度审计过的 `piOnWarning` on `piWarning`，不再用 raw `.white`；装饰性无障碍隐藏 + 不拦截点击）；队列按钮把 badge 锚定在 22pt 图标框右上角（`offset(7,-7)`）而不是 44pt 点击框右上角，不再溢出到分享按钮或顶栏外；`queueBadgeCount > 99` 显示 `99+`；G8 新增 `CountBadge` 定义/使用与禁止 feature raw white/black 检查（71→74 checks）；新增亮/暗队列计数截图 `/tmp/pi-badge-check/badge_light.png`、`badge_dark.png`、`badge_dark_10.png` 核对。
+- **模型弹窗长列表优化（2026-12-26）**：`ModelPickerSheet` 改为长列表最佳实践布局——固定顶部 `DSInputField` 搜索框（250ms 防抖，经 `/suggest?q=/model <keyword>` 服务端过滤，旧 bridge 也可用）、顶部显示“已加载 X / Y 个模型”计数、虚拟化 List、触底自动加载下一页并保留显式“加载更多/重试”行、搜索空态/错误重试/键盘拖拽收起；移除旧 bridge 的不可点击“更多”提示文本，检测到旧版 bridge 时改为提示 `/reload` 并保留搜索过滤。G3 `testNativeE2EModelPickerLoadsMore` 新增搜索过滤断言；截图 `/tmp/pi-ui-gallery/20261226-110938` 核对亮暗样式。
+- **通知卡降噪 + 真机门禁锁定预检（2026-12-26）**：
+  - 失败的后台任务通知不再渲染成大卡片：去掉外层 `piSurface`、command 与 output path 行，只保留状态+任务名+一行 `exit/duration` 元信息；错误信息仅一行红色显示，且 `Exited with code 1` 这类仅重复退出码的文本不再重复展示；子代理失败摘录限制 2 行。通知卡测试断言同步（不再输出 output path）。
+  - `scripts/native_device_gate.sh` 在启动 fixture 前调用 `devicectl device info lockState`，设备锁屏/不可达时最多等待 `PI_DEVICE_UNLOCK_TIMEOUT`（默认 60s）并给出可操作提示，避免直接触发 xcodebuild runner code 74 的模糊失败；G5a 失败根因是此前手机锁屏（解锁亮屏后 12 tests / 3 skipped / 0 failures 通过）。
+  - 验证：目标 `testNativeE2ECardsMediaParity` 通过；G8 71 checks。
 - **新建会话/列表跳动/载入性能/通知卡/模型分页/页面审查（2026-12-26）**：
   - **新建会话**：`POST /api/v1/projects/enter` 支持 `forceNew:true` 跳过已有 live session 快捷路径，始终走 bridge `/act/new` 拉新窗口；iOS ProjectSessions 与 macOS 新建会话按钮均传 `forceNew:true`；bridge spawn 失败时写入 `bridge.log` 并通过 Terminal `.command` 兜底拉起新 pi 窗口；避免 target bridge 选到子会话（`newest_bridge_port` 优先 main bridge）；fixture 实现 `/act/new` 模拟新会话注册，PiKit/viewer 单测与 G3 `testNativeE2ENewSessionCreatesFreshSession` 覆盖。
   - **头部导航跳动**：ProjectSessionsView 自定义顶栏从 `.safeAreaInset` 改为 `VStack` 顶部直排，推入会话列表页不再先出现在页面中间。

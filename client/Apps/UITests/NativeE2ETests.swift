@@ -572,8 +572,10 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(bgName.label.contains("download pkg") && bgName.label.contains("(b1ce4c57e)"),
                       "bg note name/id: \(bgName.label)")
         let bgMeta = reveal(app, "note.background.meta.note-bg-1", timeout: 10)
-        XCTAssertTrue(bgMeta.label.contains("exit 0") && bgMeta.label.contains(".pi/tasks/x.output"),
-                      "bg note meta: \(bgMeta.label)")
+        let bgMetaLabel = bgMeta.label
+        XCTAssertEqual(bgMetaLabel, "exit 0", "bg note meta: \(bgMetaLabel)")
+        XCTAssertFalse(bgMetaLabel.contains(".pi/tasks/x.output"),
+                       "compact note should not dump the output path")
         let bgFailStatus = reveal(app, "note.background.status.note-bg-2", timeout: 10)
         XCTAssertTrue(bgFailStatus.label.contains("failed"), "failed bg note status: \(bgFailStatus.label)")
         let bgFailError = reveal(app, "note.background.error.note-bg-2", timeout: 10)
@@ -942,24 +944,34 @@ final class NativeE2ETests: XCTestCase {
         if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
         tap(waitForElement(app, "session.model", timeout: 20), in: app)
+        XCTAssertTrue(waitForElement(app, "model.search", timeout: 15).exists,
+                      "model picker should expose a search field")
         XCTAssertTrue(waitForElement(app, "model.option.fixture/model", timeout: 15).exists)
-        let loadMore = descendant(app, "model.loadMore")
-        let deadline = Date().addingTimeInterval(20)
-        while !loadMore.exists && Date() < deadline {
-            app.swipeUp()
-            Thread.sleep(forTimeInterval: 0.25)
-        }
-        XCTAssertTrue(loadMore.exists, "model picker should offer loading more models")
-        tap(loadMore, in: app)
         let lastOption = descendant(app, "model.option.fixture/model-25")
-        let optionDeadline = Date().addingTimeInterval(20)
-        while !lastOption.exists && Date() < optionDeadline {
-            app.swipeUp()
+        let deadline = Date().addingTimeInterval(25)
+        while !lastOption.exists && Date() < deadline {
+            let loadMore = descendant(app, "model.loadMore")
+            if loadMore.exists {
+                tap(loadMore, in: app)
+            } else {
+                app.swipeUp()
+            }
             Thread.sleep(forTimeInterval: 0.25)
         }
-        XCTAssertTrue(lastOption.exists, "second model page should append remaining models")
+        XCTAssertTrue(lastOption.exists, "scrolling/paging should append remaining models")
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "model.loadMore").exists },
                       "load more should disappear once the last page is loaded")
+
+        // The search field filters through `/suggest?q=/model <query>` (works even for
+        // older bridges that do not support offset paging).
+        let search = waitForElement(app, "model.search", timeout: 10)
+        tap(search, in: app)
+        search.typeText("model-25")
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            !descendant(app, "model.loadMore").exists
+                && descendant(app, "model.option.fixture/model-25").exists
+                && !descendant(app, "model.option.fixture/model").exists
+        }, "model search should filter the list down to the matching model")
     }
 
     /// Empty and error states: Home search no-match renders the accessible empty state;

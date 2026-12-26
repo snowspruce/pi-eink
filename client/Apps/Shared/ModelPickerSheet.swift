@@ -10,6 +10,11 @@ struct ModelOption: Identifiable, Equatable {
 /// Tap-to-switch model picker opened from the model name in the session status bar.
 /// Reads the bridge's `/suggest?q=/model ` pool (the only place the model registry lives);
 /// selecting a row sends the real `/model provider/id` command and dismisses immediately.
+///
+/// Long-list behavior: pinned search field (debounced server-side filtering), count in
+/// the section header, list virtualization, and page loading both automatically when the
+/// footer appears and via an explicit retry/load-more row. Older bridges without paging
+/// metadata expose a legacy notice instead of a dead "more" text row.
 struct ModelPickerSheet: View {
     @ObservedObject var vm: SessionViewModel
     @EnvironmentObject private var settings: AppSettings
@@ -17,7 +22,9 @@ struct ModelPickerSheet: View {
     @Environment(\.appScale) private var scale
 
     @State private var options: [ModelOption] = []
-    @State private var notes: [String] = []
+    @State private var query = ""
+    @State private var appliedQuery = ""
+    @State private var totalModels: Int?
     @State private var isLoading = false
     @State private var hasLoaded = false
     @State private var error: String?
@@ -25,6 +32,11 @@ struct ModelPickerSheet: View {
     @State private var nextOffset = 0
     @State private var isLoadingMore = false
     @State private var loadMoreError: String?
+    @State private var legacyBridge = false
+    @State private var searchTask: Task<Void, Never>?
+    @State private var loadGeneration = 0
+
+    private let pageSize = 20
 
     var body: some View {
         DSSheetScaffold(
@@ -32,11 +44,41 @@ struct ModelPickerSheet: View {
             doneTitle: settings.t("common.done"),
             doneIdentifier: "model.done"
         ) {
-            content
-                .task {
-                    if !hasLoaded { await load() }
-                }
+            VStack(spacing: 0) {
+                searchBar
+                content
+            }
+            .background(Color.piBackground.ignoresSafeArea())
+            .task {
+                if !hasLoaded { await load(query: "", reset: true) }
+            }
+            .onChange(of: query) { _, newValue in
+                scheduleSearch(newValue)
+            }
+            .onDisappear { searchTask?.cancel() }
         }
+    }
+
+    private var searchBar: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            DSInputField(
+                text: $query,
+                placeholder: settings.t("session.model.search"),
+                icon: .search,
+                identifier: "model.search",
+                accessibilityLabel: settings.t("session.model.search")
+            )
+            if !options.isEmpty && !isLoading && error == nil {
+                Text(countTitle)
+                    .font(.caption2)
+                    .foregroundStyle(Color.piTextSecondary)
+                    .padding(.horizontal, DSSpacing.xs)
+                    .accessibilityIdentifier("model.count")
+            }
+        }
+        .padding(.horizontal, DSSpacing.gutter)
+        .padding(.top, DSSpacing.sm)
+        .padding(.bottom, DSSpacing.xs)
     }
 
     @ViewBuilder
@@ -44,83 +86,138 @@ struct ModelPickerSheet: View {
         if isLoading && options.isEmpty {
             LoadingStateView(text: settings.t("session.model.loading"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.piBackground.ignoresSafeArea())
         } else if let error, options.isEmpty {
             ErrorStateView(message: error, retryTitle: settings.t("common.retry")) {
-                Task { await load() }
+                Task { await load(query: trimmedQuery, reset: true) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.piBackground.ignoresSafeArea())
         } else if options.isEmpty {
             EmptyStateView(
-                icon: .cpu,
-                title: settings.t("session.model.empty"),
+                icon: trimmedQuery.isEmpty ? .cpu : .search,
+                title: trimmedQuery.isEmpty
+                    ? settings.t("session.model.empty")
+                    : settings.t("session.model.noMatch"),
                 message: ""
             )
+            .accessibilityIdentifier(trimmedQuery.isEmpty ? "model.empty" : "model.search.empty")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.piBackground.ignoresSafeArea())
         } else {
-            List {
-                Section {
-                    ForEach(options) { option in
-                        optionRow(option)
-                            .listRowBackground(Color.piBackground)
-                            .listRowSeparatorTint(Color.piSeparator)
-                    }
-                }
-                if hasMore || loadMoreError != nil {
-                    Section {
-                        if hasMore {
-                            Button {
-                                Task { await loadMore() }
-                            } label: {
-                                DSListRow(
-                                    title: isLoadingMore
-                                        ? settings.t("common.loading")
-                                        : settings.t("session.model.loadMore"),
-                                    icon: .chevronDown,
-                                    iconColor: .piAccent
-                                ) {
-                                    if isLoadingMore {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isLoadingMore)
-                            .listRowBackground(Color.piBackground)
-                            .listRowSeparatorTint(Color.piSeparator)
-                            .accessibilityLabel(isLoadingMore
-                                                 ? settings.t("common.loading")
-                                                 : settings.t("session.model.loadMore"))
-                            .accessibilityIdentifier("model.loadMore")
-                        }
-                        if let loadMoreError {
-                            Text(loadMoreError)
-                                .font(.caption)
-                                .foregroundStyle(Color.piDanger)
-                                .listRowBackground(Color.piBackground)
-                                .listRowSeparator(.hidden)
-                                .accessibilityIdentifier("model.loadMore.error")
-                        }
-                    }
-                }
-                if !notes.isEmpty {
-                    Section {
-                        ForEach(notes, id: \.self) { note in
-                            Text(note)
-                                .font(.caption)
-                                .foregroundStyle(Color.piTextSecondary)
-                                .listRowBackground(Color.piBackground)
-                                .listRowSeparator(.hidden)
-                        }
-                    }
+            modelList
+        }
+    }
+
+    private var modelList: some View {
+        List {
+            Section {
+                ForEach(options) { option in
+                    optionRow(option)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparatorTint(Color.piSeparator)
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Color.piBackground.ignoresSafeArea())
+            if hasMore || isLoadingMore || loadMoreError != nil {
+                Section {
+                    loadMoreRow
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                }
+            }
+            if legacyBridge {
+                Section {
+                    Text(settings.t("session.model.legacyHint"))
+                        .font(.caption)
+                        .foregroundStyle(Color.piTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("model.legacyHint")
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.piBackground.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var loadMoreRow: some View {
+        if isLoadingMore {
+            HStack(spacing: DSSpacing.sm) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(settings.t("common.loading"))
+                    .font(.caption)
+                    .foregroundStyle(Color.piTextSecondary)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: DSHitTarget.minimum)
+            .accessibilityIdentifier("model.loadMore")
+        } else {
+            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                Button {
+                    Task { await loadMore() }
+                } label: {
+                    DSListRow(
+                        title: loadMoreError == nil
+                            ? settings.t("session.model.loadMore")
+                            : settings.t("common.retry"),
+                        icon: .chevronDown,
+                        iconColor: .piAccent
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(isLoadingMore)
+                .accessibilityLabel(loadMoreError == nil
+                                     ? settings.t("session.model.loadMore")
+                                     : settings.t("common.retry"))
+                .accessibilityIdentifier("model.loadMore")
+                if let loadMoreError {
+                    Text(loadMoreError)
+                        .font(.caption)
+                        .foregroundStyle(Color.piDanger)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("model.loadMore.error")
+                }
+            }
+            .onAppear {
+                guard hasMore, !isLoadingMore, loadMoreError == nil else { return }
+                Task { await loadMore() }
+            }
+        }
+    }
+
+    private var countTitle: String {
+        if let total = totalModels {
+            if options.count < total {
+                return String(format: settings.t("session.model.countPartial"), options.count, total)
+            }
+            return String(format: settings.t("session.model.count"), total)
+        }
+        return String(format: settings.t("session.model.count"), options.count)
+    }
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func modelQuery(_ value: String) -> String {
+        value.isEmpty ? "/model " : "/model \(value)"
+    }
+
+    private func scheduleSearch(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != appliedQuery else { return }
+        searchTask?.cancel()
+        searchTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: 250_000_000)
+            } catch {
+                return
+            }
+            if Task.isCancelled { return }
+            await load(query: trimmed, reset: true)
         }
     }
 
@@ -155,40 +252,62 @@ struct ModelPickerSheet: View {
         .accessibilityIdentifier("model.option.\(option.id)")
     }
 
-    private func load() async {
+    private func load(query rawQuery: String, reset: Bool) async {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        loadGeneration += 1
+        let generation = loadGeneration
+        isLoadingMore = false
+        loadMoreError = nil
+        hasMore = false
+        legacyBridge = false
+        nextOffset = 0
+        totalModels = nil
         isLoading = true
         error = nil
-        loadMoreError = nil
-        defer { isLoading = false }
+        if reset {
+            options = []
+            appliedQuery = trimmed
+        }
         do {
             let page = try await vm.api.suggestPage(
                 sessionId: vm.sessionId,
-                q: "/model ",
+                q: modelQuery(trimmed),
                 offset: 0,
-                limit: 20
+                limit: pageSize
             )
+            guard generation == loadGeneration else { return }
             apply(page, reset: true)
+            isLoading = false
             hasLoaded = true
         } catch let err {
-            if APIErrorMessage.isCancellation(err) { return }
+            guard generation == loadGeneration else { return }
+            if APIErrorMessage.isCancellation(err) {
+                isLoading = false
+                return
+            }
+            isLoading = false
             error = APIErrorMessage.describe(err, settings: settings)
         }
     }
 
     private func loadMore() async {
         guard hasMore, !isLoadingMore else { return }
+        let generation = loadGeneration
         isLoadingMore = true
         loadMoreError = nil
-        defer { isLoadingMore = false }
         do {
             let page = try await vm.api.suggestPage(
                 sessionId: vm.sessionId,
-                q: "/model ",
+                q: modelQuery(appliedQuery),
                 offset: nextOffset,
-                limit: 20
+                limit: pageSize
             )
+            guard generation == loadGeneration else { return }
             apply(page, reset: false)
+            isLoadingMore = false
         } catch let err {
+            guard generation == loadGeneration else { return }
+            isLoadingMore = false
             if APIErrorMessage.isCancellation(err) { return }
             loadMoreError = APIErrorMessage.describe(err, settings: settings)
         }
@@ -197,13 +316,14 @@ struct ModelPickerSheet: View {
     private func apply(_ page: SuggestionPage, reset: Bool) {
         var parsed: [ModelOption] = []
         var seen = reset ? Set<String>() : Set(options.map(\.id))
-        var more: [String] = []
+        var sawSentinel = false
         var pageCount = 0
         for item in page.items {
             let raw = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if raw.isEmpty {
-                let note = item.desc.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !note.isEmpty && !page.hasMore { more.append(note) }
+                if !item.desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    sawSentinel = true
+                }
                 continue
             }
             if raw == "/model" { continue }
@@ -224,12 +344,22 @@ struct ModelPickerSheet: View {
         }
         if reset {
             options = parsed
-            notes = page.hasMore ? [] : more
-            nextOffset = (page.offset ?? 0) + pageCount
+            nextOffset = pageCount
+            if let total = page.total {
+                totalModels = total
+            } else if page.hasMore {
+                totalModels = nil
+            } else {
+                totalModels = parsed.count
+            }
+            legacyBridge = sawSentinel && !page.hasMore && page.total == nil
         } else {
             options.append(contentsOf: parsed)
-            if !page.hasMore { notes = more }
-            nextOffset = (page.offset ?? nextOffset) + pageCount
+            nextOffset += pageCount
+            if let total = page.total {
+                totalModels = total
+            }
+            legacyBridge = legacyBridge || (sawSentinel && !page.hasMore && page.total == nil)
         }
         hasMore = page.hasMore
     }

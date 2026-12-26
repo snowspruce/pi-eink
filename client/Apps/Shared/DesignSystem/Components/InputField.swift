@@ -39,6 +39,7 @@ struct DSInputField: View {
                 .submitLabel(submitLabel)
                 .onSubmit { onSubmit?() }
                 .disabled(readOnly)
+                .accessibilityIdentifier(identifier ?? "")
                 if showsClear, !readOnly, !text.isEmpty {
                     Button {
                         text = ""
@@ -60,7 +61,6 @@ struct DSInputField: View {
                     .foregroundStyle(Color.piDanger)
             }
         }
-        .accessibilityIdentifier(identifier ?? "")
     }
 
     private var accessibilityLabelText: String {

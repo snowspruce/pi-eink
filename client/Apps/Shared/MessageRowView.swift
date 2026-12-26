@@ -184,6 +184,17 @@ struct BackgroundTaskNote: Equatable {
         normalizedStatus == "failed" || normalizedStatus == "error" || normalizedStatus == "killed"
     }
 
+    /// "Exited with code 1" only repeats the exit code already shown in the meta line;
+    /// keep it out of the compact row unless it carries another error message.
+    var displayError: String {
+        let trimmed = error.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.range(of: #"^exited with code\s+-?\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return ""
+        }
+        return trimmed
+    }
+
     var mark: CardRowMark {
         CardRowMark.background(normalizedStatus)
     }
@@ -364,7 +375,7 @@ private struct BackgroundTaskNoteCard: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 HStack(spacing: DSSpacing.xs) {
                     DSIconView(icon: note.icon, size: .tiny, weight: .semibold)
@@ -387,26 +398,18 @@ private struct BackgroundTaskNoteCard: View {
                 Text(metaLine)
                     .font(.caption2)
                     .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(note.isFailure ? 2 : 1)
+                    .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("note.background.meta.\(messageId)")
             }
-            if note.isFailure {
-                if !note.command.isEmpty {
-                    Text(noteClip(note.command, 240) + (note.command.count > 240 ? "…" : ""))
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("note.background.command.\(messageId)")
-                }
-                if !note.error.isEmpty {
-                    Text(noteClip(note.error, 400))
-                        .font(.caption)
-                        .foregroundStyle(Color.piDanger)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("note.background.error.\(messageId)")
-                }
+            let errorText = note.displayError
+            if note.isFailure, !errorText.isEmpty {
+                Text(noteClip(errorText, 160) + (errorText.count > 160 ? "…" : ""))
+                    .font(.caption)
+                    .foregroundStyle(Color.piDanger)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("note.background.error.\(messageId)")
             }
         }
     }
@@ -419,7 +422,6 @@ private struct BackgroundTaskNoteCard: View {
         if let duration = note.durationMs {
             parts.append(TimeFormatting.elapsed(milliseconds: duration))
         }
-        if !note.outputPath.isEmpty { parts.append(note.outputPath) }
         return parts.joined(separator: " · ")
     }
 }
@@ -443,7 +445,7 @@ private struct SubagentNotifyNoteCard: View {
                 Text(collapsible && !expanded ? String(clipped.prefix(200)) + "…" : clipped)
                     .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(expanded ? nil : 4)
+                    .lineLimit(expanded ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("note.subagent.excerpt.\(messageId)")
                 if collapsible {
@@ -528,14 +530,12 @@ struct NoteMessageView: View {
     var body: some View {
         if let note = backgroundNote {
             BackgroundTaskNoteCard(note: note, messageId: message.id, scale: scale)
-                .padding(note.isFailure ? 10 : 2)
+                .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(StructuredNoteSurface(prominent: note.isFailure))
         } else if let note = subagentNote {
             SubagentNotifyNoteCard(note: note, messageId: message.id, scale: scale)
-                .padding(note.isFailure ? 10 : 2)
+                .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(StructuredNoteSurface(prominent: note.isFailure))
         } else {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
@@ -605,19 +605,6 @@ struct NoteMessageView: View {
         default:
             if type.isEmpty { return settings.t("role.note") }
             return "\(settings.t("role.note")) · \(type)"
-        }
-    }
-}
-
-private struct StructuredNoteSurface: ViewModifier {
-    let prominent: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if prominent {
-            content.dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
-        } else {
-            content
         }
     }
 }

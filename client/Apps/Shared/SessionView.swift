@@ -248,19 +248,14 @@ struct SessionView: View {
             showQueue = true
         } label: {
             DSIconView(icon: .queue, size: .control)
-                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .frame(width: 22, height: 22)
                 .overlay(alignment: .topTrailing) {
                     if queueBadgeCount > 0 {
-                        Text("\(min(queueBadgeCount, 99))")
-                            .font(piFont(11, weight: .bold, scale: scale))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 3)
-                            .padding(.vertical, 1)
-                            .background(Color.piWarning)
-                            .clipShape(Capsule())
-                            .offset(x: 4, y: -2)
+                        CountBadge(count: queueBadgeCount)
+                            .offset(x: 7, y: -7)
                     }
                 }
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

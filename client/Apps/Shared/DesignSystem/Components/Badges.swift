@@ -33,3 +33,36 @@ struct LiveBadge: View {
         .clipShape(Capsule())
     }
 }
+
+/// Compact numeric notification count. Single digits stay circular; two digits and
+/// "99+" grow as a capsule. Uses audited on-tint contrast (never raw white-on-amber),
+/// and is decorative for accessibility because the owning control includes the count
+/// in its accessibility label.
+struct CountBadge: View {
+    let count: Int
+    var tint: Color = .piWarning
+    var onTint: Color = .piOnWarning
+    var maxCount: Int = 99
+
+    @Environment(\.appScale) private var scale
+
+    private var label: String {
+        count > maxCount ? "\(maxCount)+" : "\(count)"
+    }
+
+    var body: some View {
+        Text(label)
+            .font(piFont(10, weight: .bold, scale: scale))
+            .monospacedDigit()
+            .foregroundStyle(onTint)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, label.count > 1 ? 5 : 4)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(tint)
+            .clipShape(Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+    }
+}

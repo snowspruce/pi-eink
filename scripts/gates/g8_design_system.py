@@ -132,6 +132,10 @@ def main():
     check("DSInputField used by CardsView/QueueSheet",
           "DSInputField" in (SHARED / "CardsView.swift").read_text(encoding="utf-8")
           and "DSInputField" in (SHARED / "QueueSheet.swift").read_text(encoding="utf-8"))
+    badge_def = (DS / "Components/Badges.swift").read_text(encoding="utf-8")
+    check("CountBadge defined", "struct CountBadge" in badge_def)
+    check("CountBadge used by SessionView.swift",
+          "CountBadge(" in (SHARED / "SessionView.swift").read_text(encoding="utf-8"))
 
     system_text_bad = []
     opacity_surface_bad = []
@@ -148,6 +152,15 @@ def main():
             opacity_surface_bad.append(r)
     check("no ad-hoc system neutral/status text colors in features", not system_text_bad, str(system_text_bad))
     check("no opacity-derived surfaces", not opacity_surface_bad, str(opacity_surface_bad))
+    raw_white_bad = []
+    for path in files:
+        r = rel(path)
+        if r in ("DesignSystem/Tokens/Elevation.swift", "FullscreenImageView.swift"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"\.foregroundStyle\(\.white\b|Color\.(?:white|black)\b", text):
+            raw_white_bad.append(r)
+    check("no raw white/black feature colors", not raw_white_bad, str(sorted(set(raw_white_bad))))
 
     raw_icon_bad = []
     raw_corner_bad = []

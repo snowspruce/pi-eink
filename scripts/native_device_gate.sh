@@ -29,6 +29,27 @@ cleanup() {
 trap cleanup EXIT
 
 echo "device=$DEVICE_ID lan_host=$LAN_HOST"
+# A locked/unreachable phone makes xcodebuild fail much later with an opaque
+# "runner exited with code 74 before establishing connection". Wait briefly for the
+# reader to wake/unlock it, then fail fast with an actionable message instead.
+UNLOCK_TIMEOUT="${PI_DEVICE_UNLOCK_TIMEOUT:-60}"
+WAIT_END=$((SECONDS + UNLOCK_TIMEOUT))
+WAITED=0
+while true; do
+  LOCK_OUT="$(xcrun devicectl device info lockState --device "$DEVICE_ID" 2>&1 || true)"
+  if printf '%s' "$LOCK_OUT" | grep -Eiq 'unlocked|locked[^[:alnum:]]*[:=][[:space:]]*(false|no|0)|locked[^[:alnum:]]+false'; then
+    break
+  fi
+  if [ "$SECONDS" -ge "$WAIT_END" ]; then
+    echo "FAIL: iPhone $DEVICE_ID is locked or unreachable; unlock it, keep the screen on, and retry (lockState: $(printf '%s' "$LOCK_OUT" | tail -1))" >&2
+    exit 1
+  fi
+  if [ "$WAITED" -eq 0 ]; then
+    echo "waiting up to ${UNLOCK_TIMEOUT}s for iPhone unlock (${DEVICE_ID})..." >&2
+    WAITED=1
+  fi
+  sleep 2
+done
 if lsof -nP -iTCP:8137 -iTCP:8138 -sTCP:LISTEN >/dev/null 2>&1; then
   echo "FAIL: ports 8137/8138 are in use (stale fixture); stop it first" >&2
   exit 1
