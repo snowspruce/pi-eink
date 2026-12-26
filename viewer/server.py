@@ -4602,12 +4602,12 @@ def _tool_peek(block: dict) -> str:
     return name
 
 
-def running_activity(rows: list) -> str:
-    """One line for the phone: what the running turn is doing right now.
+def running_activity_info(rows: list) -> tuple:
+    """``(text, kind)`` for the running turn: kind is ``tool`` / ``thinking`` /
+    ``text`` / ``""`` (nothing produced yet).
 
-    Walks the tail backwards. The newest toolCall with no matching toolResult is the
-    tool executing now; without one, the latest assistant thinking (or text) is the
-    decision it is on. Empty when the turn has produced nothing yet.
+    `text` keeps the historical ``▸ ...`` Web line; clients can use `kind` to render a
+    phase label (thinking vs executing a tool) instead of parsing a plain string.
     """
     done = set()
     for row in reversed(rows[-80:]):
@@ -4624,7 +4624,7 @@ def running_activity(rows: list) -> str:
             continue
         if role == "user":
             # 当前这一轮还没产出：不能拿上一轮的 thinking/文本冒充当下「在干什么」
-            return ""
+            return "", ""
         if role != "assistant":
             continue
         content = mm.get("content")
@@ -4636,14 +4636,26 @@ def running_activity(rows: list) -> str:
             label = _tool_peek(calls[0])
             if len(calls) > 1:
                 label += " +%d" % (len(calls) - 1)
-            return "\u25b8 " + _one_line(label)
+            return "\u25b8 " + _one_line(label), "tool"
         for b in blocks:
             if not isinstance(b, dict):
                 continue
             kind, text = block_text(b)
-            if kind in ("thinking", "text") and text.strip():
-                return "\u25b8 " + _one_line(text)
-    return ""
+            if kind == "thinking" and text.strip():
+                return "\u25b8 " + _one_line(text), "thinking"
+            if kind == "text" and text.strip():
+                return "\u25b8 " + _one_line(text), "text"
+    return "", ""
+
+
+def running_activity(rows: list) -> str:
+    """One line for the phone: what the running turn is doing right now.
+
+    Walks the tail backwards. The newest toolCall with no matching toolResult is the
+    tool executing now; without one, the latest assistant thinking (or text) is the
+    decision it is on. Empty when the turn has produced nothing yet.
+    """
+    return running_activity_info(rows)[0]
 
 
 # pi-extensible-workflows 的终态：不再显示在页面上

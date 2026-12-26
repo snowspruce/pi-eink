@@ -195,6 +195,9 @@ final class NativeE2ETests: XCTestCase {
             XCTAssertEqual(descendant(app, "composer.stop").label, "Stop")
             let activity = reveal(app, "activity.line", timeout: 10)
             XCTAssertTrue(activity.label.contains("bash ls"), "activity line: \(activity.label)")
+            let phase = reveal(app, "activity.phase", timeout: 10)
+            XCTAssertTrue(phase.label.contains("Running tool"), "activity phase: \(phase.label)")
+            XCTAssertTrue(descendant(app, "activity.elapsed").exists, "running elapsed timer missing")
             XCTAssertTrue(descendant(app, "activity.dots").exists, "running dot matrix missing")
             let dots = descendant(app, "activity.dots")
             XCTAssertGreaterThan(dots.frame.width / max(dots.frame.height, 1), 1.25,

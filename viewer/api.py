@@ -749,7 +749,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
     port = srv.bridge_port_for(sid)
     state = srv.agent_state(port) if port else None
     busy = bool(state) and state.get("idle") is False
-    activity = srv.running_activity(rows) if busy else ""
+    activity, activity_kind = srv.running_activity_info(rows) if busy else ("", "")
     usage = {
         "input": srv.as_int(totals.get("input")),
         "output": srv.as_int(totals.get("output")),
@@ -797,11 +797,15 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
     session = {
         "id": sid, "cwd": cwd, "project": project, "title": title,
         "live": live, "port": int(port) if port else None, "busy": busy,
-        "activity": activity, "model": model, "thinking": thinking,
+        "activity": activity, "activityKind": activity_kind,
+        "model": model, "thinking": thinking,
         "context": context, "queued": queued, "pending": pending,
         "caps": caps, "usage": usage,
     }
-    runtime = {"busy": busy, "activity": activity, "usage": dict(usage)}
+    runtime = {
+        "busy": busy, "activity": activity, "activityKind": activity_kind,
+        "usage": dict(usage),
+    }
     return {"session": session, "messages": messages, "runtime": runtime, "cards": cards}
 
 

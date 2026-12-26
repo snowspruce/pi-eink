@@ -121,6 +121,11 @@ enum L10n {
         "conn.live": "实时",
 
         "runtime.busy": "运行中",
+        "activity.tool": "正在执行工具",
+        "activity.thinking": "正在思考",
+        "activity.text": "正在回复",
+        "activity.starting": "正在准备",
+        "activity.waiting": "等待模型响应…",
         "runtime.idle": "空闲",
         "runtime.offline": "未运行",
         "runtime.queued": "队列 %d",
@@ -473,6 +478,11 @@ enum L10n {
         "conn.live": "Live",
 
         "runtime.busy": "Running",
+        "activity.tool": "Running tool",
+        "activity.thinking": "Thinking",
+        "activity.text": "Responding",
+        "activity.starting": "Starting",
+        "activity.waiting": "Waiting for model response…",
         "runtime.idle": "Idle",
         "runtime.offline": "Not running",
         "runtime.queued": "Queue %d",

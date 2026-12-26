@@ -99,13 +99,19 @@ struct TranscriptScrollView: View {
                                     message: message,
                                     sessionId: vm.sessionId,
                                     scale: scale,
-                                    runningActivity: message.id == runningAssistantId ? activityText : nil
+                                    runningActivity: message.id == runningAssistantId ? activityText : nil,
+                                    runningActivityKind: activityKind,
+                                    runningActivityStartedAt: vm.busySinceMs
                                 )
                                 .equatable()
                                 .id(message.id)
                             }
                             if vm.sessionInfo.busy && runningAssistantId == nil {
-                                WorkingAgentRow(activity: activityText)
+                                WorkingAgentRow(
+                                    activity: activityText,
+                                    activityKind: activityKind,
+                                    startedAtMs: vm.busySinceMs
+                                )
                             }
                         }
                         RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
@@ -270,8 +276,11 @@ struct TranscriptScrollView: View {
     }
 
     private var activityText: String {
-        let raw = vm.sessionInfo.activity.trimmingCharacters(in: .whitespacesAndNewlines)
-        return raw.isEmpty ? settings.t("runtime.busy") : raw
+        vm.sessionInfo.activity.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var activityKind: String {
+        vm.sessionInfo.activityKind.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var bottomAnchor: some View {
@@ -516,28 +525,186 @@ struct AgentRunningDots: View {
     }
 }
 
-/// One muted monospace line under the agent: what the current turn is doing now.
+/// Live “what is the agent doing now” strip under the assistant message/header.
+/// Shows a phase (thinking / executing a tool / responding), animated pulse dots,
+/// wall-clock elapsed time, and a one-line detail. Reduce Motion freezes the dots.
 struct RunningActivityLine: View {
     let activity: String
+    var kind: String = ""
+    var startedAtMs: Int? = nil
+
+    @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
 
+    private var normalized: String {
+        var text = activity.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("\u{25b8} ") { text.removeFirst(2) }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var resolvedKind: String {
+        let explicit = kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["tool", "thinking", "text"].contains(explicit) { return explicit }
+        if normalized.isEmpty { return "starting" }
+        let first = normalized.split(separator: " ", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
+        let knownTools: Set<String> = [
+            "bash", "read", "edit", "write", "grep", "find", "ls", "read_file",
+            "web_search", "fetch_content", "web_fetch", "todo_write", "todos",
+            "workflow", "subagent", "subagents", "ask_user_question", "schedule_prompt",
+            "bg_run", "bg_status", "bg_logs", "bg_kill"
+        ]
+        return knownTools.contains(first) ? "tool" : "thinking"
+    }
+
+    private var phaseTitle: String {
+        switch resolvedKind {
+        case "tool": return settings.t("activity.tool")
+        case "thinking": return settings.t("activity.thinking")
+        case "text": return settings.t("activity.text")
+        default: return settings.t("activity.starting")
+        }
+    }
+
+    private var phaseIcon: DSIcon {
+        switch resolvedKind {
+        case "tool":
+            let name = toolName.lowercased()
+            if name.contains("bash") || name.contains("shell") || name.contains("bg_") { return .terminal }
+            if name.contains("read") || name.contains("write") || name.contains("edit") || name.contains("file") { return .docText }
+            if name.contains("grep") || name.contains("find") || name.contains("search") || name.contains("web") { return .search }
+            if name.contains("photo") || name.contains("image") || name.contains("camera") { return .photo }
+            if name.contains("workflow") || name.contains("subagent") || name.contains("todo") || name.contains("task") { return .flowchart }
+            return .play
+        case "text": return .textBubble
+        case "thinking": return .sparkle
+        default: return .cpu
+        }
+    }
+
+    private var toolParts: (name: String, detail: String) {
+        guard !normalized.isEmpty else { return ("", "") }
+        let pieces = normalized.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+        let name = pieces.first.map(String.init) ?? ""
+        let detail = pieces.count > 1 ? String(pieces[1]) : ""
+        return (name, detail)
+    }
+
+    private var toolName: String { toolParts.name }
+
+    private var detailText: String {
+        if normalized.isEmpty { return settings.t("activity.waiting") }
+        return resolvedKind == "tool" ? toolParts.detail : normalized
+    }
+
     var body: some View {
-        Text(activity)
-            .font(.system(
-                size: PiFontMetrics.fontSize(base: 11.5, scale: scale, design: .monospaced),
-                design: .monospaced
-            ))
-            .foregroundStyle(Color.piTextSecondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .top, spacing: DSSpacing.md) {
+            DSIconView(icon: phaseIcon, size: .small, weight: .semibold)
+                .foregroundStyle(Color.piAccent)
+                .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: DSSpacing.sm) {
+                    Text(phaseTitle)
+                        .font(piFont(12, weight: .semibold, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("activity.phase")
+                    WorkingPulseDots(scale: scale)
+                    Spacer(minLength: 0)
+                    elapsedView
+                }
+                detailRow
+            }
+        }
+        .padding(.horizontal, DSSpacing.lg)
+        .padding(.vertical, DSSpacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+    }
+
+    @ViewBuilder
+    private var detailRow: some View {
+        if resolvedKind == "tool", !toolName.isEmpty {
+            HStack(spacing: DSSpacing.xs) {
+                Text(toolName)
+                    .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piAccent)
+                    .lineLimit(1)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Color.piElevated)
+                    .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
+                if !detailText.isEmpty {
+                    Text(detailText)
+                        .font(piFont(11.5, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(detailText.isEmpty ? toolName : "\(toolName) \(detailText)")
             .accessibilityIdentifier("activity.line")
+        } else {
+            Text(detailText)
+                .font(resolvedKind == "thinking"
+                      ? piFont(11.5, scale: scale)
+                      : piFont(11.5, design: .monospaced, scale: scale))
+                .foregroundStyle(Color.piTextSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("activity.line")
+        }
+    }
+
+    @ViewBuilder
+    private var elapsedView: some View {
+        if let start = startedAtMs, start > 0 {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let nowMs = Int(context.date.timeIntervalSince1970 * 1000)
+                Text(TimeFormatting.elapsed(milliseconds: max(0, nowMs - start)))
+                    .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("activity.elapsed")
+            }
+        }
+    }
+}
+
+/// Three small accent dots with a travelling highlight, signalling live work.
+private struct WorkingPulseDots: View {
+    let scale: CGFloat
+    @Environment(\.piReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: reduceMotion)) { context in
+            let phase = reduceMotion
+                ? 0.5
+                : context.date.timeIntervalSinceReferenceDate
+                    .truncatingRemainder(dividingBy: 1.1) / 1.1
+            HStack(spacing: 3 * scale) {
+                ForEach(0..<3, id: \.self) { index in
+                    let pos = (phase + Double(index) / 3.0)
+                        .truncatingRemainder(dividingBy: 1.0)
+                    let glow = max(0.25, 1.0 - abs(pos - 0.5) * 1.6)
+                    Circle()
+                        .fill(Color.piAccent.opacity(reduceMotion ? 0.65 : glow))
+                        .frame(width: 3.5 * scale, height: 3.5 * scale)
+                }
+            }
+        }
+        .frame(width: 18 * scale, height: 8 * scale)
+        .accessibilityHidden(true)
     }
 }
 
 /// Fresh agent card shown while busy before this turn has produced an assistant message.
 struct WorkingAgentRow: View {
     let activity: String
+    var activityKind: String = ""
+    var startedAtMs: Int? = nil
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
 
@@ -550,9 +717,10 @@ struct WorkingAgentRow: View {
                 running: true,
                 dotsIdentifier: "activity.dots"
             )
-            RunningActivityLine(activity: activity)
+            RunningActivityLine(activity: activity, kind: activityKind, startedAtMs: startedAtMs)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agent.working")
     }
 }

@@ -10,6 +10,7 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **助手运行态 activity 优化（2026-12-26）**：`/api/v1` snapshot 的 `session` / `runtime` 新增 `activityKind`（`tool`/`thinking`/`text`/`""`，由服务端 `running_activity_info` 结构化产出，保留原 `activity` 字符串兼容 Web）；App `RunningActivityLine` 重写为 `piSurface` 紧凑状态条——阶段图标+文案（正在执行工具/正在思考/正在回复/正在准备）、三枚脉冲点（Reduce Motion 静态）、1s 走动的本地 elapsed（底部状态栏同步 1s，SSE digest 仍按 5s 分档）、工具名 chip（`bash`）+ 参数摘要（`ls`）、思考/回复片段；`activity.phase` / `activity.elapsed` / `activity.line` 标识保留，G1/PiKit/viewer 测试与截图 `/tmp/pi-ui-shots/20261226-112156/dark_busy.png` 核对。
 - **顶部队列计数 badge 样式与位置优化（2026-12-26）**：新增设计系统 `CountBadge`（单数字圆形、双数字/`99+` 胶囊，使用对比度审计过的 `piOnWarning` on `piWarning`，不再用 raw `.white`；装饰性无障碍隐藏 + 不拦截点击）；队列按钮把 badge 锚定在 22pt 图标框右上角（`offset(7,-7)`）而不是 44pt 点击框右上角，不再溢出到分享按钮或顶栏外；`queueBadgeCount > 99` 显示 `99+`；G8 新增 `CountBadge` 定义/使用与禁止 feature raw white/black 检查（71→74 checks）；新增亮/暗队列计数截图 `/tmp/pi-badge-check/badge_light.png`、`badge_dark.png`、`badge_dark_10.png` 核对。
 - **模型弹窗长列表优化（2026-12-26）**：`ModelPickerSheet` 改为长列表最佳实践布局——固定顶部 `DSInputField` 搜索框（250ms 防抖，经 `/suggest?q=/model <keyword>` 服务端过滤，旧 bridge 也可用）、顶部显示“已加载 X / Y 个模型”计数、虚拟化 List、触底自动加载下一页并保留显式“加载更多/重试”行、搜索空态/错误重试/键盘拖拽收起；移除旧 bridge 的不可点击“更多”提示文本，检测到旧版 bridge 时改为提示 `/reload` 并保留搜索过滤。G3 `testNativeE2EModelPickerLoadsMore` 新增搜索过滤断言；截图 `/tmp/pi-ui-gallery/20261226-110938` 核对亮暗样式。
 - **通知卡降噪 + 真机门禁锁定预检（2026-12-26）**：

@@ -241,6 +241,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var port: Int?
     public var busy: Bool
     public var activity: String
+    public var activityKind: String
     public var model: String
     public var thinking: String
     public var context: ContextUsage?
@@ -258,6 +259,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         port: Int? = nil,
         busy: Bool = false,
         activity: String = "",
+        activityKind: String = "",
         model: String = "",
         thinking: String = "",
         context: ContextUsage? = nil,
@@ -274,6 +276,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.port = port
         self.busy = busy
         self.activity = activity
+        self.activityKind = activityKind
         self.model = model
         self.thinking = thinking
         self.context = context
@@ -286,7 +289,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var canWrite: Bool { caps == "full" }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, model, thinking, context, queued, pending, caps, usage
+        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, caps, usage
     }
 
     public init(from decoder: Decoder) throws {
@@ -299,6 +302,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.port = container.optionalInt(.port)
         self.busy = container.bool(.busy, default: false)
         self.activity = container.string(.activity)
+        self.activityKind = container.string(.activityKind)
         self.model = container.string(.model)
         self.thinking = container.string(.thinking)
         self.context = try? container.decode(ContextUsage.self, forKey: .context)
@@ -313,17 +317,25 @@ public struct RuntimeInfo: Codable, Sendable, Equatable, Hashable {
     public var seq: Int
     public var busy: Bool
     public var activity: String
+    public var activityKind: String
     public var usage: Usage
 
-    public init(seq: Int = 0, busy: Bool = false, activity: String = "", usage: Usage = Usage()) {
+    public init(
+        seq: Int = 0,
+        busy: Bool = false,
+        activity: String = "",
+        activityKind: String = "",
+        usage: Usage = Usage()
+    ) {
         self.seq = seq
         self.busy = busy
         self.activity = activity
+        self.activityKind = activityKind
         self.usage = usage
     }
 
     private enum CodingKeys: String, CodingKey {
-        case seq, busy, activity, usage
+        case seq, busy, activity, activityKind, usage
     }
 
     public init(from decoder: Decoder) throws {
@@ -331,6 +343,7 @@ public struct RuntimeInfo: Codable, Sendable, Equatable, Hashable {
         self.seq = container.int(.seq, default: 0)
         self.busy = container.bool(.busy, default: false)
         self.activity = container.string(.activity)
+        self.activityKind = container.string(.activityKind)
         self.usage = (try? container.decode(Usage.self, forKey: .usage)) ?? Usage()
     }
 }

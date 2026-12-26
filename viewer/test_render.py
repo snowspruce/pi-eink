@@ -388,10 +388,12 @@ class RenderPage(unittest.TestCase):
                 {"type": "toolCall", "id": "c1", "name": "bash",
                  "arguments": {"command": "ls -la /tmp"}}]}},
         ]
-        line = server.running_activity(rows)
+        line, kind = server.running_activity_info(rows)
         self.assertTrue(line.startswith("\u25b8 "), line)
         self.assertIn("bash", line)
         self.assertIn("ls -la /tmp", line)
+        self.assertEqual(kind, "tool")
+        self.assertEqual(server.running_activity(rows), line)
 
     def test_running_activity_skips_a_finished_tool_for_the_decision(self):
         rows = [
@@ -402,9 +404,10 @@ class RenderPage(unittest.TestCase):
                                             "toolCallId": "c1",
                                             "content": [{"type": "text", "text": "ok"}]}},
         ]
-        line = server.running_activity(rows)
+        line, kind = server.running_activity_info(rows)
         self.assertIn("先看看文件", line)
         self.assertNotIn("bash", line)
+        self.assertEqual(kind, "thinking")
 
     def test_running_activity_does_not_leak_the_previous_turn(self):
         # 新消息刚发出去、本轮 assistant 还没产出：不能把上一轮的思考当成「现在」

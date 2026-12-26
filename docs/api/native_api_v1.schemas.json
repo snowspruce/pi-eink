@@ -382,6 +382,7 @@
         "port": {"type": ["integer", "null"]},
         "busy": {"type": "boolean"},
         "activity": {"type": "string"},
+        "activityKind": {"type": "string", "enum": ["", "tool", "thinking", "text"]},
         "model": {"type": "string"},
         "thinking": {"type": "string"},
         "context": {"$ref": "#/$defs/Context"},
@@ -398,6 +399,7 @@
       "properties": {
         "busy": {"type": "boolean"},
         "activity": {"type": "string"},
+        "activityKind": {"type": "string", "enum": ["", "tool", "thinking", "text"]},
         "usage": {"$ref": "#/$defs/Usage"},
         "seq": {"type": "integer", "minimum": 1}
       },

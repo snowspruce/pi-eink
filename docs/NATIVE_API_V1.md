@@ -44,15 +44,16 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```json
 {
   "session": {"id":"...","cwd":"...","project":"...","title":"...","live":true,"port":8012,
-    "busy":false,"activity":"","model":"provider/id","thinking":"medium",
+    "busy":false,"activity":"","activityKind":"","model":"provider/id","thinking":"medium",
     "context":{"tokens":1,"window":100,"percent":1},"queued":0,"pending":false,
     "caps":"full","usage":{"input":0,"output":0}},
   "messages": [Message],
-  "runtime": {"seq":12,"busy":false,"activity":"","usage":{"input":0,"output":0}},
+  "runtime": {"seq":12,"busy":false,"activity":"","activityKind":"","usage":{"input":0,"output":0}},
   "cards": {"ask":[],"approval":null,"queue":[],"todos":[],"bg":[],"workflows":[],"subagents":[]},
   "cursor": "12"
 }
 ```
+- `activity` / `activityKind`：`activity` 保持 Web 端原有 `▸ ...` 单行文本；`activityKind` 为 `tool`（当前有未返回的 toolCall，`activity` 为工具名+参数摘要）、`thinking`（最新 thinking）、`text`（最新 assistant 文本）或 `""`（本轮尚未产出/空闲）。原生客户端用它渲染阶段文案（正在执行工具/正在思考/正在回复）与本地 elapsed，不再从字符串猜阶段。
 - `GET /sessions/{sid}/messages?limit=50&before=<messageId>` →
   `{"messages":[Message],"nextBefore":"<id or null>","total":N}`（无 before 取尾部）
 - Message:

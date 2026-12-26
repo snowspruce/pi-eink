@@ -466,6 +466,8 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(session["context"], {"tokens": 10, "window": 100, "percent": 10})
         self.assertEqual(session["queued"], 1)
         self.assertTrue(snap["runtime"]["activity"].startswith("\u25b8"))
+        self.assertEqual(snap["session"]["activityKind"], "tool")
+        self.assertEqual(snap["runtime"]["activityKind"], "tool")
         self.assertEqual(snap["cards"]["ask"][0]["toolCallId"], "tc1")
         self.assertEqual(snap["cards"]["ask"][0]["questions"][0]["options"][0]["label"], "A")
         self.assertEqual(snap["cards"]["bg"][0]["id"], "b1")

@@ -41,12 +41,23 @@ struct MessageRow: View, Equatable {
     let scale: CGFloat
     /// Non-nil only on the current turn's assistant message while the agent is busy.
     let runningActivity: String?
+    let runningActivityKind: String
+    let runningActivityStartedAt: Int?
 
-    init(message: Message, sessionId: String, scale: CGFloat, runningActivity: String? = nil) {
+    init(
+        message: Message,
+        sessionId: String,
+        scale: CGFloat,
+        runningActivity: String? = nil,
+        runningActivityKind: String = "",
+        runningActivityStartedAt: Int? = nil
+    ) {
         self.message = message
         self.sessionId = sessionId
         self.scale = scale
         self.runningActivity = runningActivity
+        self.runningActivityKind = runningActivityKind
+        self.runningActivityStartedAt = runningActivityStartedAt
     }
 
     static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
@@ -54,6 +65,8 @@ struct MessageRow: View, Equatable {
             && lhs.sessionId == rhs.sessionId
             && lhs.scale == rhs.scale
             && lhs.runningActivity == rhs.runningActivity
+            && lhs.runningActivityKind == rhs.runningActivityKind
+            && lhs.runningActivityStartedAt == rhs.runningActivityStartedAt
     }
 
     var body: some View {
@@ -66,7 +79,9 @@ struct MessageRow: View, Equatable {
                     message: message,
                     sessionId: sessionId,
                     scale: scale,
-                    runningActivity: runningActivity
+                    runningActivity: runningActivity,
+                    runningActivityKind: runningActivityKind,
+                    runningActivityStartedAt: runningActivityStartedAt
                 )
             } else {
                 EmptyView()
@@ -114,6 +129,8 @@ struct AssistantMessageView: View {
     let sessionId: String
     let scale: CGFloat
     let runningActivity: String?
+    var runningActivityKind: String = ""
+    var runningActivityStartedAt: Int? = nil
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -128,7 +145,11 @@ struct AssistantMessageView: View {
             )
             BlocksView(message: message, sessionId: sessionId, scale: scale)
             if let runningActivity {
-                RunningActivityLine(activity: runningActivity)
+                RunningActivityLine(
+                    activity: runningActivity,
+                    kind: runningActivityKind,
+                    startedAtMs: runningActivityStartedAt
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

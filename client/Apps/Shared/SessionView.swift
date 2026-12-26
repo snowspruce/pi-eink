@@ -519,13 +519,9 @@ struct SessionBottomBar: View {
                             .foregroundStyle(Color.piInfo)
                     }
                     if vm.sessionInfo.busy, let start = vm.busySinceMs {
-                        TimelineView(.periodic(from: .now, by: 5)) { context in
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
                             let nowMs = Int(context.date.timeIntervalSince1970 * 1000)
-                            let elapsed = TimeFormatting.runningElapsed(
-                                startMilliseconds: start,
-                                nowMilliseconds: nowMs
-                            )
-                            Text(TimeFormatting.elapsed(milliseconds: elapsed))
+                            Text(TimeFormatting.elapsed(milliseconds: max(0, nowMs - start)))
                                 .monospacedDigit()
                                 .foregroundStyle(Color.piTextSecondary)
                         }
