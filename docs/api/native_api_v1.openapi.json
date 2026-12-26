@@ -635,7 +635,7 @@
       "post": {
         "operationId": "postAction",
         "summary": "Control actions + ask/approval/bgkill/queue mutations",
-        "description": "Action bodies: stop/continue/review/execute/status/approve/deny/qclear/qrun use EmptyActionRequest; answer -> AnswerActionRequest; bgkill -> BgkillActionRequest; qadd -> QAddActionRequest; qedit -> QEditActionRequest; qdel/qmove -> QMoveActionRequest.",
+        "description": "Action bodies: stop/continue/review/execute/status/approve/deny/qclear/qrun/reload use EmptyActionRequest; answer -> AnswerActionRequest; bgkill -> BgkillActionRequest; qadd -> QAddActionRequest; qedit -> QEditActionRequest; qdel/qmove -> QMoveActionRequest. reload proxies bridge /act/say text=/reload (mapped /eink:reload inside the same pi process).",
         "parameters": [
           {"$ref": "#/components/parameters/sid"},
           {"$ref": "#/components/parameters/action"}

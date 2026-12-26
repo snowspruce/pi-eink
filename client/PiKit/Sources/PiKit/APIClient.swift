@@ -223,6 +223,10 @@ public final class APIClient: @unchecked Sendable {
         return try await performActionResult(request)
     }
 
+    public func reloadSession(sessionId: String) async throws -> ActionResult {
+        try await action(sessionId: sessionId, action: "reload", payload: nil)
+    }
+
     public func action(sessionId: String, action: String, payload: ActionPayload? = nil) async throws -> ActionResult {
         var body: Data?
         if let payload {

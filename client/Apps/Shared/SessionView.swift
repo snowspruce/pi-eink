@@ -111,10 +111,20 @@ struct SessionView: View {
                     .sheetSizing(minWidth: 460, minHeight: 520)
             }
             .sheet(isPresented: $showSettings) {
-                SettingsView()
-                    .environmentObject(app)
-                    .environmentObject(settings)
-                    .sheetSizing()
+                SettingsView(
+                    sessionMaintenance: SessionMaintenance(
+                        canReload: vm.sessionInfo.live && vm.sessionInfo.canWrite,
+                        isBusy: vm.sessionInfo.busy || vm.busyAction != nil,
+                        isReloading: vm.isReloading,
+                        onReload: {
+                            showSettings = false
+                            Task { await vm.reloadSession() }
+                        }
+                    )
+                )
+                .environmentObject(app)
+                .environmentObject(settings)
+                .sheetSizing()
             }
             .sheet(item: $bgLogTask) { task in
                 BgLogSheet(sessionId: vm.sessionId, logTask: task, api: vm.api)
@@ -288,6 +298,7 @@ struct SessionView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings.t("session.settings"))
+        .accessibilityIdentifier("session.settings")
     }
 
     @ToolbarContentBuilder

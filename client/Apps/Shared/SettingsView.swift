@@ -1,7 +1,15 @@
 import SwiftUI
 import PiKit
 
+struct SessionMaintenance {
+    let canReload: Bool
+    let isBusy: Bool
+    let isReloading: Bool
+    let onReload: () -> Void
+}
+
 struct SettingsView: View {
+    var sessionMaintenance: SessionMaintenance? = nil
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
@@ -35,6 +43,9 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.xl) {
                     appearanceSection
+                    if let sessionMaintenance {
+                        sessionSection(sessionMaintenance)
+                    }
                     projectRootsSection
                     devicesSection
                     accountSection
@@ -151,6 +162,33 @@ struct SettingsView: View {
             }
             .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
             .accessibilityLabel(settings.t("settings.changeServer"))
+        }
+    }
+
+    private func sessionSection(_ maintenance: SessionMaintenance) -> some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            DSSectionHeader(title: settings.t("settings.session"))
+            Button {
+                maintenance.onReload()
+            } label: {
+                DSListRow(
+                    title: settings.t("settings.session.reload"),
+                    subtitle: maintenance.isBusy
+                        ? settings.t("settings.session.busy")
+                        : settings.t("settings.session.reloadHint"),
+                    icon: .refresh,
+                    iconColor: .piAccent
+                ) {
+                    if maintenance.isReloading {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(maintenance.isBusy || maintenance.isReloading || !maintenance.canReload)
+            .accessibilityLabel(settings.t("settings.session.reload"))
+            .accessibilityIdentifier("settings.session.reload")
         }
     }
 

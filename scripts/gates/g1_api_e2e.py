@@ -581,6 +581,15 @@ def main():
         validate_contract("contract action body %s" % action_name, payload, schema_name)
         validate_contract("contract ActionRequest accepts %s" % action_name,
                           payload, "ActionRequest")
+    control(control_url, "/__control/reset", "POST", {})
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/reload" % sid, "POST",
+                                     token=device)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("reload action proxies /reload slash to bridge",
+          status == 200 and data.get("ok") is True
+          and len(actions) == 1 and actions[0]["action"] == "say"
+          and actions[0]["fields"].get("text") == "/reload", (data, actions))
+
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/actions/answer" % sid,
                                      "POST", token=device, body=answer_body)
     check("action answer", status == 200 and data.get("ok") is True, data)

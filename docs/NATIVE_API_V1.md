@@ -101,11 +101,12 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   转发 bridge `/act/say`（form `text`,`image`,`mime`），返回 bridge JSON `{ok,msg,...}` 同状态码。
   图片超限返回 413 JSON `{ok:false,msg:"..."}`。
 - `POST /sessions/{sid}/actions/{action}` JSON：
-  `action ∈ stop|continue|review|execute|status|approve|deny|bgkill|answer|qadd|qedit|qdel|qmove|qclear|qrun`
+  `action ∈ stop|continue|review|execute|status|approve|deny|bgkill|answer|qadd|qedit|qdel|qmove|qclear|qrun|reload`
   - `answer`: `{"toolCallId":"...","cancel":false,"answers":[{"questionIndex":0,"optionIndexes":[0],"text":""}]}`
     → 转发 bridge form `id=<toolCallId>&cancel=0|1&answers=<json array>`（bridge 契约见 `eink-bridge.ts`）
   - `bgkill`: `{"id":"..."}` → form `id=`
   - 队列：`qadd` `{text}`（只转发 `text`）；`qedit` `{i,text}`（同时转发 `i` 与 `text`）；`qdel/qmove/qclear/qrun` `{i,d}`
+  - `reload`：无 body → 转发 bridge `/act/say` `text=/reload`（bridge 映射为 `/eink:reload` 并在同一 pi 进程内 `cctx.reload()`；会话 busy 时 bridge 返回 400 `busy_slash`，App 按钮按 busy 禁用）
   - 其余无 body → 转发 bridge `/act/<action>`
   返回 `{ok:bool,msg:string,...}`（bridge 原始 JSON，状态码一致）。
 - 队列/日志：

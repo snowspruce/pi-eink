@@ -682,6 +682,63 @@ final class NativeE2ETests: XCTestCase {
         }
     }
 
+    func testNativeE2EModelPickerReloadLegacyBridge() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("legacy bridge reload probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        setFixtureState(["legacySuggest": true])
+        tap(waitForElement(app, "session.model", timeout: 20), in: app)
+        XCTAssertTrue(waitForElement(app, "model.option.fixture/model", timeout: 15).exists)
+        let reloadButton = descendant(app, "model.reloadBridge")
+        let deadline = Date().addingTimeInterval(20)
+        while !reloadButton.exists && Date() < deadline {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertTrue(reloadButton.exists, "legacy bridge notice should offer an in-app reload action")
+        XCTAssertTrue(descendant(app, "model.legacyHint").exists)
+        tap(reloadButton, in: app)
+        let action = waitForAction(timeout: 15) {
+            $0["action"] as? String == "say"
+                && (($0["fields"] as? [String: Any])?["text"] as? String) == "/reload"
+        }
+        XCTAssertNotNil(action, "model picker reload should send /reload through the bridge")
+        XCTAssertTrue(waitUntil(timeout: 25) {
+            !descendant(app, "model.legacyHint").exists && !descendant(app, "model.reloadBridge").exists
+        }, "legacy bridge hint should disappear after reload returns paging metadata")
+    }
+
+    func testNativeE2ESessionReloadAction() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("session reload probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        tap(waitForElement(app, "session.settings", timeout: 15), in: app)
+        let reload = waitForElement(app, "settings.session.reload", timeout: 15)
+        XCTAssertTrue(reload.exists, "session maintenance reload action missing")
+        tap(reload, in: app)
+        let action = waitForAction(timeout: 15) {
+            $0["action"] as? String == "say"
+                && (($0["fields"] as? [String: Any])?["text"] as? String) == "/reload"
+        }
+        XCTAssertNotNil(action, "settings reload should send /reload through the bridge")
+    }
+
     func testNativeE2EWaitingForUI() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("waiting-for-ui probe drives the simulator fixture control plane")

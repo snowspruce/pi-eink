@@ -613,6 +613,17 @@ class LiveActions(unittest.TestCase):
             "active": True, "kind": "custom", "title": "Pick one",
         })
 
+    def test_reload_action_proxies_slash_reload_to_bridge_say(self):
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/reload" % self.SID,
+            "POST", token=TOKEN)
+        self.assertEqual(status, 200, data[:200])
+        self.assertTrue(json.loads(data)["ok"])
+        self.assertEqual(ApiBridge.seen[0]["path"], "/act/say")
+        form = urllib.parse.parse_qs(ApiBridge.seen[0]["body"])
+        self.assertEqual(form["text"], ["/reload"])
+
     def test_post_message_text_and_image_validation(self):
         ApiBridge.seen = []
         status, data, _h = api_request(

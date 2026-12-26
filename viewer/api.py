@@ -1474,6 +1474,7 @@ def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     allowed = {
         "stop", "continue", "review", "execute", "status", "approve", "deny",
         "bgkill", "answer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun",
+        "reload",
     }
     if action not in allowed:
         _error(handler, 404, srv.tr("unknown_action", lang), ok=False)
@@ -1491,6 +1492,15 @@ def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     port = srv.bridge_port_for(sid)
     if not port:
         _error(handler, 502, srv.tr("session_no_bridge", lang), ok=False)
+        return
+    if action == "reload":
+        # /reload is a slash command mapped by the bridge (/act/say -> /eink:reload):
+        # the extension calls cctx.reload() inside the same pi process. Keep the
+        # stable action route so clients do not have to know that mapping.
+        data = urlencode([("text", "/reload")]).encode("utf-8")
+        status, raw, _headers = _bridge_request(
+            srv, port, "POST", "/act/say", data=data, lang=lang)
+        _proxy_json(handler, srv, status, raw, lang, "action failed")
         return
     fields, problem = _action_form(srv, action, body)
     if problem:

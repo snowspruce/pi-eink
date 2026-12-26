@@ -191,6 +191,7 @@ class Fixture:
         return {
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
             "spawn": True, "image": True, "armed": 0, "uiPrompt": None,
+            "legacySuggest": False,
             "model": "fixture/model", "thinking": "medium",
             "context": {"tokens": 1200, "window": 100000, "percent": 1.2},
         }
@@ -357,7 +358,7 @@ class Fixture:
     def set_state(self, patch: dict):
         with self.lock:
             for key in ("idle", "pending", "queued", "model", "thinking", "spawn", "image",
-                        "armed", "context"):
+                        "armed", "context", "legacySuggest"):
                 if key in patch:
                     self.state[key] = patch[key]
             if "ask" in patch:
@@ -443,6 +444,22 @@ class Fixture:
                 if current_model in hits:
                     hits = [current_model] + [m for m in hits if m != current_model]
                 total = len(hits)
+                with self.lock:
+                    legacy = bool(self.state.get("legacySuggest"))
+                if legacy:
+                    page = hits[:20]
+                    items = [{
+                        "text": "/model " + model,
+                        "desc": ("当前 · fixture" if model == current_model else "fixture"),
+                        "current": model == current_model,
+                    } for model in page]
+                    if total > len(page):
+                        items.append({
+                            "text": "",
+                            "desc": "…还有 %d 个（直接发 /model 看全部）" % (total - len(page)),
+                            "current": False,
+                        })
+                    return handler_reply(handler, 200, {"items": items})
                 start = min(offset, total)
                 page = hits[start:start + limit]
                 items = [{
@@ -483,6 +500,10 @@ class Fixture:
                 return handler_reply(handler, 200, {"ok": True, "msg": "new_spawning"})
             if action == "say":
                 text = form.get("text", "")
+                if text.strip() == "/reload":
+                    with self.lock:
+                        self.state["legacySuggest"] = False
+                    return handler_reply(handler, 200, {"ok": True, "msg": "正在重载扩展与配置"})
                 if text.strip().startswith("/model "):
                     model = text.strip()[len("/model "):].strip()
                     with self.lock:

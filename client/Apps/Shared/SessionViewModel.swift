@@ -40,6 +40,7 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var busyAction: String?
     @Published private(set) var sending = false
     @Published private(set) var isResuming = false
+    @Published private(set) var isReloading = false
     @Published private(set) var busySinceMs: Int?
     @Published private(set) var queue: [QueueItem] = []
     @Published var toast: ToastMessage?
@@ -464,6 +465,41 @@ final class SessionViewModel: ObservableObject {
             }
             showToast(result.msg.isEmpty ? settings.t("session.model.switchFailed") : result.msg,
                       style: .error)
+            return false
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
+
+    @discardableResult
+    func reloadSession() async -> Bool {
+        guard !isReloading else { return false }
+        guard sessionInfo.live, sessionInfo.canWrite else {
+            showToast(settings.t("session.reload.unavailable"), style: .info)
+            return false
+        }
+        guard !sessionInfo.busy, busyAction == nil else {
+            showToast(settings.t("session.reload.busy"), style: .info)
+            return false
+        }
+        isReloading = true
+        defer { isReloading = false }
+        do {
+            let result = try await api.reloadSession(sessionId: sessionId)
+            if result.ok {
+                let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                showToast(msg.isEmpty ? settings.t("session.reload.started") : msg, style: .success)
+                // The bridge reloads its extensions inside the same pi process and closes
+                // its HTTP listener briefly; refresh/reconnect after it comes back.
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                await refreshSnapshot(silent: true)
+                if started, !connection.isLive { reconnect() }
+                return true
+            }
+            let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+            showToast(msg.isEmpty ? settings.t("session.reload.failed") : msg, style: .error)
             return false
         } catch {
             if APIErrorMessage.isCancellation(error) { return false }

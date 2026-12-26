@@ -33,6 +33,7 @@ struct ModelPickerSheet: View {
     @State private var isLoadingMore = false
     @State private var loadMoreError: String?
     @State private var legacyBridge = false
+    @State private var isReloadingBridge = false
     @State private var searchTask: Task<Void, Never>?
     @State private var loadGeneration = 0
 
@@ -124,13 +125,38 @@ struct ModelPickerSheet: View {
             }
             if legacyBridge {
                 Section {
-                    Text(settings.t("session.model.legacyHint"))
-                        .font(.caption)
-                        .foregroundStyle(Color.piTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparator(.hidden)
-                        .accessibilityIdentifier("model.legacyHint")
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        Text(settings.t("session.model.legacyHint"))
+                            .font(.caption)
+                            .foregroundStyle(Color.piTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("model.legacyHint")
+                        Button {
+                            Task { await reloadBridgeAndReloadModels() }
+                        } label: {
+                            HStack(spacing: DSSpacing.sm) {
+                                DSIconView(icon: .refresh, size: .small)
+                                Text(isReloadingBridge
+                                     ? settings.t("session.model.reloading")
+                                     : settings.t("session.model.reloadBridge"))
+                                    .font(piFont(13, weight: .semibold, scale: scale))
+                                if isReloadingBridge {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .foregroundStyle(Color.piAccent)
+                            .frame(minHeight: DSHitTarget.minimum)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isReloadingBridge || vm.sessionInfo.busy || !vm.sessionInfo.canWrite)
+                        .accessibilityLabel(settings.t("session.model.reloadBridge"))
+                        .accessibilityIdentifier("model.reloadBridge")
+                    }
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparator(.hidden)
                 }
             }
         }
@@ -250,6 +276,29 @@ struct ModelPickerSheet: View {
                             ? "\(option.id), \(settings.t("session.model.current"))"
                             : option.id)
         .accessibilityIdentifier("model.option.\(option.id)")
+    }
+
+    private func reloadBridgeAndReloadModels() async {
+        guard !isReloadingBridge else { return }
+        isReloadingBridge = true
+        defer { isReloadingBridge = false }
+        guard await vm.reloadSession() else { return }
+        for _ in 0..<6 {
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            do {
+                let page = try await vm.api.suggestPage(
+                    sessionId: vm.sessionId,
+                    q: modelQuery(appliedQuery),
+                    offset: 0,
+                    limit: pageSize
+                )
+                apply(page, reset: true)
+                hasLoaded = true
+                if !legacyBridge { break }
+            } catch {
+                continue
+            }
+        }
     }
 
     private func load(query rawQuery: String, reset: Bool) async {
