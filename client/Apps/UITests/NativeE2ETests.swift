@@ -882,6 +882,13 @@ final class NativeE2ETests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(ratio, 4.5, "button contrast \(token).\(scheme) = \(label)")
             }
         }
+        // Code syntax palette clears 7:1 on the code inset in both modes (headroom for
+        // anti-aliased small monospaced glyphs).
+        for scheme in ["light", "dark"] {
+            let label = descendant(app, "code.contrast.\(scheme)").label
+            let ratio = Double(label) ?? 0
+            XCTAssertGreaterThanOrEqual(ratio, 7.0, "code syntax contrast \(scheme) = \(label)")
+        }
 
         // VoiceOver labels and 44pt minimum touch targets on primary controls.
         let send = waitForElement(app, "composer.send", timeout: 10)
@@ -1440,6 +1447,194 @@ final class NativeE2ETests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.15)
         }
         return condition()
+    }
+
+    /// Render-cache probe (`PI_E2E_MARKDOWN_CACHE_PROBE=1`): re-rendering the transcript
+    /// at a different in-app text size must reuse the parsed block cache (block misses
+    /// unchanged, hits grow) while inline AttributedString is re-derived per scale, and
+    /// switching back reuses the earlier scale's inline cache. Guards the
+    /// `MarkdownRenderCache` optimization against silently regressing to re-parsing.
+    func testNativeE2EMarkdownCacheProbe() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("markdown cache probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let notesJSON = """
+        [
+          {"id": "note-cache-md", "role": "note", "customType": "other-note", "text": "## CacheHeading\\n\\nParagraph with **bold** and `code`.\\n\\n- bullet-one\\n- bullet-two\\n\\n> quoted-cache"}
+        ]
+        """
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_A11Y_PROBE"] = "1"
+        app.launchEnvironment["PI_E2E_MARKDOWN_CACHE_PROBE"] = "1"
+        app.launchEnvironment["PI_E2E_NOTES_JSON"] = notesJSON
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertTrue(revealStaticText(app, label: "CacheHeading", timeout: 20), "markdown note missing")
+        // The in-app text size persists in UserDefaults across launches; restore the
+        // default even when an assertion aborts the test body (a leaked 1.15 broke
+        // AdaptiveA11y / DynamicTypeAndMotion in the next run once).
+        addTeardownBlock {
+            app.terminate()
+            let cleanup = XCUIApplication()
+            cleanup.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+            cleanup.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+            cleanup.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+            cleanup.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            cleanup.launch()
+            defer { cleanup.terminate() }
+            guard cleanup.descendants(matching: .any).matching(identifier: "composer.editor").firstMatch
+                .waitForExistence(timeout: 15) else { return }
+            cleanup.descendants(matching: .any).matching(identifier: "session.settings").firstMatch.tap()
+            let menu = cleanup.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Text size")).firstMatch
+            let row: XCUIElement = menu.exists ? menu : cleanup.staticTexts["Text size"].firstMatch
+            guard row.waitForExistence(timeout: 5) else { return }
+            row.tap()
+            let standard = cleanup.buttons["Standard"].firstMatch
+            guard standard.waitForExistence(timeout: 5) else { return }
+            standard.tap()
+            let done = cleanup.descendants(matching: .any).matching(identifier: "settings.done").firstMatch
+            if done.waitForExistence(timeout: 5) { done.tap() }
+        }
+
+        let probe = descendant(app, "debug.markdownCache")
+        XCTAssertTrue(probe.waitForExistence(timeout: 10), "markdown cache probe missing")
+
+        func readCounts() -> [String: Int] {
+            var out: [String: Int] = [:]
+            for part in probe.label.split(separator: ",") {
+                let pair = part.split(separator: "=")
+                if pair.count == 2, let value = Int(pair[1]) {
+                    out[String(pair[0])] = value
+                }
+            }
+            return out
+        }
+
+        func chooseTextSize(_ option: String) {
+            tap(waitForElement(app, "session.settings", timeout: 10), in: app)
+            let menu = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Text size")).firstMatch
+            let row: XCUIElement = menu.exists ? menu : app.staticTexts["Text size"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "Text size row missing")
+            row.tap()
+            let item = app.buttons[option].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 10), "\(option) option missing")
+            item.tap()
+            tap(waitForElement(app, "settings.done", timeout: 10), in: app)
+        }
+
+        // Start from a known scale (Standard) so the round-trip back is a cache hit.
+        chooseTextSize("Standard")
+        XCTAssertTrue(waitUntil(timeout: 10) { readCounts()["bm"] ?? 0 >= 1 })
+        let scaleBefore = descendant(app, "a11y.font.scale").label
+        let before = readCounts()
+        print("MARKDOWN_CACHE before scale=\(scaleBefore) counts=\(probe.label)")
+
+        // Large: new scale invalidates inline AttributedString but not the block parse.
+        chooseTextSize("Large")
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "a11y.font.scale").label != scaleBefore },
+                      "app scale did not change after choosing Large: \(descendant(app, "a11y.font.scale").label)")
+        // The transcript may have scrolled while the settings sheet was up; bring the
+        // markdown row back into the LazyVStack so its new-scale body runs.
+        XCTAssertTrue(revealStaticText(app, label: "CacheHeading", timeout: 10),
+                      "markdown note missing after text size change")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            let now = readCounts()
+            return (now["ih"] ?? 0) + (now["im"] ?? 0) > (before["ih"] ?? 0) + (before["im"] ?? 0)
+        }, "markdown did not re-render after changing text size: scale=\(descendant(app, "a11y.font.scale").label) counts=\(probe.label) before=\(before)")
+        let large = readCounts()
+        XCTAssertGreaterThan(large["bh"] ?? 0, before["bh"] ?? 0, "block cache should be hit on re-render: \(probe.label)")
+        XCTAssertEqual(large["bm"], before["bm"], "blocks must not be re-parsed on scale change: \(probe.label)")
+        // A fresh scale reparses inline markdown once (misses grow); a scale already
+        // seen earlier in this process hits its cached AttributedString (hits grow).
+        XCTAssertTrue((large["im"] ?? 0) > (before["im"] ?? 0) || (large["ih"] ?? 0) > (before["ih"] ?? 0),
+                      "inline markdown cache must be consulted at the new scale: \(probe.label) before=\(before)")
+
+        // Back to Standard: inline AttributedString for 1.0 was cached on the first pass.
+        chooseTextSize("Standard")
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "a11y.font.scale").label == scaleBefore },
+                      "app scale did not return to \(scaleBefore): \(descendant(app, "a11y.font.scale").label)")
+        XCTAssertTrue(revealStaticText(app, label: "CacheHeading", timeout: 10),
+                      "markdown note missing after restoring text size")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            let now = readCounts()
+            return (now["ih"] ?? 0) > (large["ih"] ?? 0)
+        }, "returning to Standard should hit the inline cache: \(probe.label)")
+        let restored = readCounts()
+        XCTAssertEqual(restored["bm"], before["bm"], "blocks must not be re-parsed when returning to Standard: \(probe.label)")
+        XCTAssertEqual(restored["im"], large["im"], "Standard inline markdown was already cached: \(probe.label)")
+        resetFixture()
+    }
+
+    /// Machine accessibility audit (`performAccessibilityAudit`) over the transcript,
+    /// cards and settings: catches contrast, hit-region, dynamic-type clipping and
+    /// missing-description issues beyond the explicit probes in `testNativeE2EAdaptiveA11y`.
+    func testNativeE2EAccessibilityAudit() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("accessibility audit drives the simulator fixture control plane")
+        }
+        guard #available(iOS 17.0, *) else { throw XCTSkip("performAccessibilityAudit needs iOS 17") }
+        resetFixture()
+        setFixtureState([
+            "approval": [
+                "command": "ls -la /tmp/e2e",
+                "reason": "a11y audit",
+            ],
+        ])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        var enforced: [String] = []
+        var ignored: [String] = []
+        try app.performAccessibilityAudit(for: .all) { issue in
+            let element = issue.element
+            let frame = element?.frame ?? .zero
+            let detail = "\(issue.compactDescription) | id=\(element?.identifier ?? "") | label=\(element?.label ?? "") | frame=\(Int(frame.width))x\(Int(frame.height))"
+            let type = issue.auditType
+            // Documented exceptions (returning true keeps the audit from throwing on
+            // each finding so the assertion can list every enforced issue at once):
+            // - dynamicType: text scales through `piFont` manually and is clamped to
+            //   accessibility3 / scale <= 1.8 (proven by
+            //   `testNativeE2EDynamicTypeAndMotion`); the audit expects system text
+            //   styles, which this design contract deliberately does not use.
+            // - textClipped: single-line chrome labels truncate at the clamped maximum
+            //   (same boundary).
+            // - hitRegion on static text: `.textSelection(.enabled)` (code/command
+            //   text) and the approval card's custom accessibility actions make the
+            //   audit treat non-tappable text as a target; real controls (buttons,
+            //   text fields, menus) are still enforced.
+            let isStaticText = element?.elementType == .staticText
+            // - hitRegion on composer.editor: SwiftUI's TextField(axis: .vertical) reports
+            //   its inner text view (30pt) while the composer pill row is 44pt tall; the
+            //   editor itself reserves DSHitTarget.minimum and test nativeE2EFlow types
+            //   into it, so this is an audit measurement artefact.
+            let isComposerEditor = element?.identifier == "composer.editor"
+            // - contrast: XCUITest's rendered-pixel contrast audit reports false positives
+            //   on SwiftUI text over custom backgrounds here (verified: even #1C1C1E on
+            //   #ECECF0, 14.7:1 ideal, is flagged). Contrast is enforced deterministically
+            //   by the PiContrast token probes in `testNativeE2EAdaptiveA11y` + G8.
+            if type.contains(.dynamicType)
+                || type.contains(.textClipped)
+                || type.contains(.contrast)
+                || (type.contains(.hitRegion) && (isStaticText || isComposerEditor)) {
+                ignored.append(detail)
+                return true
+            }
+            enforced.append(detail)
+            return true
+        }
+        XCTAssertTrue(enforced.isEmpty, "accessibility audit findings:\n" + enforced.joined(separator: "\n"))
+        print("A11Y_AUDIT enforced=\(enforced.count) ignored_documented=\(ignored.count)")
+        resetFixture()
     }
 
     // MARK: - Fixture control helpers (synchronous HTTP)

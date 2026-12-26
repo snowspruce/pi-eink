@@ -290,7 +290,15 @@ enum MarkdownRenderCache {
 
     static func blocks(for text: String) -> [MarkdownBlock] {
         let key = text as NSString
-        if let hit = blocksCache.object(forKey: key) { return hit.value }
+        if let hit = blocksCache.object(forKey: key) {
+            #if DEBUG
+            bump(\.blockHits)
+            #endif
+            return hit.value
+        }
+        #if DEBUG
+        bump(\.blockMisses)
+        #endif
         let parsed = MarkdownParser.parse(text)
         blocksCache.setObject(BlocksBox(parsed), forKey: key)
         return parsed
@@ -298,7 +306,15 @@ enum MarkdownRenderCache {
 
     static func attributed(_ markdown: String, scale: CGFloat) -> AttributedString {
         let key = "\(scale)|\(markdown)" as NSString
-        if let hit = inlineCache.object(forKey: key) { return hit.value }
+        if let hit = inlineCache.object(forKey: key) {
+            #if DEBUG
+            bump(\.inlineHits)
+            #endif
+            return hit.value
+        }
+        #if DEBUG
+        bump(\.inlineMisses)
+        #endif
         let value = MarkdownTextView.attributed(markdown, scale: scale)
         inlineCache.setObject(AttributedBox(value), forKey: key)
         return value
@@ -306,17 +322,55 @@ enum MarkdownRenderCache {
 
     static func highlighted(code: String, language: String, colorScheme: ColorScheme) -> AttributedString {
         let key = "\(colorScheme == .dark ? "d" : "l")|\(language)|\(code)" as NSString
-        if let hit = codeCache.object(forKey: key) { return hit.value }
+        if let hit = codeCache.object(forKey: key) {
+            #if DEBUG
+            bump(\.codeHits)
+            #endif
+            return hit.value
+        }
+        #if DEBUG
+        bump(\.codeMisses)
+        #endif
         let value = CodeHighlighter.highlight(code, language: language, colorScheme: colorScheme)
         codeCache.setObject(AttributedBox(value), forKey: key)
         return value
     }
 
     #if DEBUG
+    /// Cache hit/miss counters exposed to the hidden `debug.markdownCache` probe
+    /// (`PI_E2E_MARKDOWN_CACHE_PROBE=1`) so G3 can prove re-renders reuse parsed blocks
+    /// instead of re-parsing markdown.
+    struct DebugStats {
+        var blockHits = 0
+        var blockMisses = 0
+        var inlineHits = 0
+        var inlineMisses = 0
+        var codeHits = 0
+        var codeMisses = 0
+    }
+
+    private static let statsLock = NSLock()
+    private static var stats = DebugStats()
+
+    private static func bump(_ keyPath: WritableKeyPath<DebugStats, Int>) {
+        statsLock.lock()
+        stats[keyPath: keyPath] += 1
+        statsLock.unlock()
+    }
+
+    static func debugSummary() -> String {
+        statsLock.lock()
+        defer { statsLock.unlock() }
+        return "bh=\(stats.blockHits),bm=\(stats.blockMisses),ih=\(stats.inlineHits),im=\(stats.inlineMisses),ch=\(stats.codeHits),cm=\(stats.codeMisses)"
+    }
+
     static func resetForTesting() {
         blocksCache.removeAllObjects()
         inlineCache.removeAllObjects()
         codeCache.removeAllObjects()
+        statsLock.lock()
+        stats = DebugStats()
+        statsLock.unlock()
     }
     #endif
 }
@@ -805,37 +859,73 @@ enum CodeHighlighter {
         return result
     }
 
+    /// Syntax palette as plain sRGB components: the single source for both the
+    /// rendered colors and the contrast check. Every token color clears >= 7:1 against
+    /// the code inset (`piCodeBackground`: light #ECECF0 / dark #1E1E1E) so
+    /// anti-aliased small monospaced glyphs stay comfortably above WCAG AA. G3
+    /// `testNativeE2EAdaptiveA11y` asserts `CodeHighlighter.minimumContrast` >= 7 for
+    /// both modes; keep it that way when editing.
+    struct RGB {
+        let r: Double
+        let g: Double
+        let b: Double
+    }
+
+    private static let paletteRGB: [CodeTokenKind: (light: RGB, dark: RGB)] = [
+        .keyword: (RGB(r: 0.544, g: 0.067, b: 0.467), RGB(r: 0.990, g: 0.514, b: 0.767)),
+        .string: (RGB(r: 0.579, g: 0.113, b: 0.098), RGB(r: 0.983, g: 0.552, b: 0.501)),
+        .comment: (RGB(r: 0.297, g: 0.297, b: 0.306), RGB(r: 0.672, g: 0.672, b: 0.672)),
+        .number: (RGB(r: 0.122, g: 0.200, b: 0.722), RGB(r: 0.960, g: 0.780, b: 0.420)),
+        .type: (RGB(r: 0.016, g: 0.326, b: 0.400), RGB(r: 0.450, g: 0.860, b: 0.920)),
+        .function: (RGB(r: 0.017, g: 0.281, b: 0.632), RGB(r: 0.478, g: 0.722, b: 1.000)),
+        .attribute: (RGB(r: 0.436, g: 0.256, b: 0.016), RGB(r: 0.922, g: 0.722, b: 0.478)),
+    ]
+    private static let codeBackgroundRGB: (light: RGB, dark: RGB) = (
+        RGB(r: 0xEC / 255.0, g: 0xEC / 255.0, b: 0xF0 / 255.0),
+        RGB(r: 0x1E / 255.0, g: 0x1E / 255.0, b: 0x1E / 255.0)
+    )
+
     static func palette(for colorScheme: ColorScheme) -> [CodeTokenKind: Color] {
         let dark = colorScheme == .dark
-        let keyword = dark
-            ? Color(red: 0.99, green: 0.42, blue: 0.72)
-            : Color(red: 0.64, green: 0.08, blue: 0.55)
-        let string = dark
-            ? Color(red: 0.98, green: 0.48, blue: 0.42)
-            : Color(red: 0.72, green: 0.14, blue: 0.12)
-        let number = dark
-            ? Color(red: 0.96, green: 0.78, blue: 0.42)
-            : Color(red: 0.12, green: 0.20, blue: 0.72)
-        let type = dark
-            ? Color(red: 0.45, green: 0.86, blue: 0.92)
-            : Color(red: 0.02, green: 0.40, blue: 0.49)
-        let function = dark
-            ? Color(red: 0.48, green: 0.72, blue: 1.0)
-            : Color(red: 0.02, green: 0.32, blue: 0.72)
-        let attribute = dark
-            ? Color(red: 0.92, green: 0.72, blue: 0.48)
-            : Color(red: 0.55, green: 0.32, blue: 0.02)
-        return [
+        var out: [CodeTokenKind: Color] = [
             .plain: Color.piTextPrimary,
-            .keyword: keyword,
-            .string: string,
-            .comment: Color.piTextSecondary,
-            .number: number,
-            .type: type,
-            .function: function,
-            .attribute: attribute,
-            .punctuation: Color.piTextSecondary,
+            .punctuation: Color.piTextPrimary,
         ]
+        for (kind, pair) in paletteRGB {
+            let c = dark ? pair.dark : pair.light
+            out[kind] = Color(red: c.r, green: c.g, blue: c.b)
+        }
+        return out
+    }
+
+    /// WCAG 2.1 contrast ratio of an RGB triple against another.
+    static func contrastRatio(_ a: RGB, _ b: RGB) -> Double {
+        func lum(_ c: RGB) -> Double {
+            func channel(_ v: Double) -> Double {
+                v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+        }
+        let la = lum(a)
+        let lb = lum(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// Minimum contrast among all syntax token colors (plus `.plain`/`.punctuation`
+    /// which use `piTextPrimary` tokens) against the code inset for the given mode.
+    static func minimumContrast(dark: Bool) -> Double {
+        let bg = dark ? codeBackgroundRGB.dark : codeBackgroundRGB.light
+        var worst = Double.greatestFiniteMagnitude
+        for (_, pair) in paletteRGB {
+            let c = dark ? pair.dark : pair.light
+            worst = min(worst, contrastRatio(c, bg))
+        }
+        // plain/punctuation use piTextPrimary (#1C1C1E light / #ECECEC dark).
+        let primary = dark
+            ? RGB(r: 0xEC / 255.0, g: 0xEC / 255.0, b: 0xEC / 255.0)
+            : RGB(r: 0x1C / 255.0, g: 0x1C / 255.0, b: 0x1E / 255.0)
+        worst = min(worst, contrastRatio(primary, bg))
+        return worst
     }
 
     /// Deterministic probe summary (`PI_E2E_HIGHLIGHT_PROBE=1`) used by XCUITests to

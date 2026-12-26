@@ -233,6 +233,7 @@ private struct A11yProbeOverlay: View {
         return env["PI_E2E_A11Y_PROBE"] == "1"
             || env["PI_E2E_LAYOUT_PROBE"] == "1"
             || env["PI_E2E_HAPTIC_PROBE"] == "1"
+            || env["PI_E2E_MARKDOWN_CACHE_PROBE"] == "1"
     }()
 
     @Environment(\.horizontalSizeClass) private var hSize
@@ -249,6 +250,15 @@ private struct A11yProbeOverlay: View {
                     probe("debug.layout", layoutValue(size: geo.size))
                     probe("debug.reduceMotion", reduceMotion ? "1" : "0")
                     probe("debug.haptic", haptics.lastTag)
+                    if ProcessInfo.processInfo.environment["PI_E2E_MARKDOWN_CACHE_PROBE"] == "1" {
+                        // Cache counters change without SwiftUI state; a periodic refresh
+                        // keeps the probe label current while the test changes scale.
+                        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                            probe("debug.markdownCache", MarkdownRenderCache.debugSummary())
+                        }
+                    }
+                    probe("code.contrast.light", String(format: "%.2f", CodeHighlighter.minimumContrast(dark: false)))
+                    probe("code.contrast.dark", String(format: "%.2f", CodeHighlighter.minimumContrast(dark: true)))
                     probe("a11y.bg.light", String(format: "%06X", PiContrast.backgroundHex(dark: false, surface: false)))
                     probe("a11y.bg.dark", String(format: "%06X", PiContrast.backgroundHex(dark: true, surface: false)))
                     probe("a11y.bg.surfaceLight", String(format: "%06X", PiContrast.backgroundHex(dark: false, surface: true)))

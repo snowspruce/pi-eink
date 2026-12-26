@@ -77,6 +77,8 @@ def main():
         "api": ROOT / "viewer" / "api.py",
         "client": ROOT / "client" / "PiKit" / "Sources" / "PiKit" / "APIClient.swift",
         "cards": ROOT / "client" / "Apps" / "Shared" / "CardsView.swift",
+        "markdown": ROOT / "client" / "Apps" / "Shared" / "MarkdownText.swift",
+        "composer": ROOT / "client" / "Apps" / "Shared" / "ComposerView.swift",
     }
     originals = {k: p.read_bytes() for k, p in files.items()}
     results = []
@@ -133,11 +135,71 @@ def main():
             "-destination", "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5",
             "-derivedDataPath", "/tmp/pi-native-gate-dd-ui",
             "-only-testing:PiAppUITests", "CODE_SIGNING_ALLOWED=NO",
-        ], cwd=str(ROOT), timeout=420)
+        ], cwd=str(ROOT), timeout=600)
         files["cards"].write_bytes(originals["cards"])
         stop_fixture(fixture)
         fixture = None
         results.append(("G3", "approval.approve identifier broken", rc != 0, rc, out))
+
+        # --- G3 markdown cache probe: bypass the block cache -> render-cache test must fail
+        mutated = originals["markdown"].decode().replace(
+            "blocksCache.setObject(BlocksBox(parsed), forKey: key)",
+            "_ = parsed // mutated: block cache disabled", 1)
+        assert mutated != originals["markdown"].decode()
+        files["markdown"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([
+            "xcodebuild", "test", "-project", "client/PiApp.xcodeproj",
+            "-scheme", "PiApp-iOS",
+            "-destination", "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5",
+            "-derivedDataPath", "/tmp/pi-native-gate-dd-ui",
+            "-only-testing:PiAppUITests/NativeE2ETests/testNativeE2EMarkdownCacheProbe",
+            "CODE_SIGNING_ALLOWED=NO",
+        ], cwd=str(ROOT), timeout=420)
+        files["markdown"].write_bytes(originals["markdown"])
+        stop_fixture(fixture)
+        fixture = None
+        results.append(("G3-cache", "markdown block cache disabled", rc != 0, rc, out))
+
+        # --- G3 accessibility audit: drop the attach button's VoiceOver label ->
+        # the audit must report "Element has no description" and fail.
+        mutated = originals["composer"].decode().replace(
+            '        .accessibilityLabel(settings.t("composer.attach"))\n', "", 1)
+        assert mutated != originals["composer"].decode()
+        files["composer"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([
+            "xcodebuild", "test", "-project", "client/PiApp.xcodeproj",
+            "-scheme", "PiApp-iOS",
+            "-destination", "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5",
+            "-derivedDataPath", "/tmp/pi-native-gate-dd-ui",
+            "-only-testing:PiAppUITests/NativeE2ETests/testNativeE2EAccessibilityAudit",
+            "CODE_SIGNING_ALLOWED=NO",
+        ], cwd=str(ROOT), timeout=300)
+        files["composer"].write_bytes(originals["composer"])
+        stop_fixture(fixture)
+        fixture = None
+        results.append(("G3-a11y", "attach button VoiceOver label removed", rc != 0, rc, out))
+
+        # --- G3 contrast probes: wash out a syntax palette color -> AdaptiveA11y must fail
+        mutated = originals["markdown"].decode().replace(
+            ".string: (RGB(r: 0.579, g: 0.113, b: 0.098), RGB(r: 0.983, g: 0.552, b: 0.501)),",
+            ".string: (RGB(r: 0.92, g: 0.88, b: 0.55), RGB(r: 0.983, g: 0.552, b: 0.501)),", 1)
+        assert mutated != originals["markdown"].decode()
+        files["markdown"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([
+            "xcodebuild", "test", "-project", "client/PiApp.xcodeproj",
+            "-scheme", "PiApp-iOS",
+            "-destination", "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5",
+            "-derivedDataPath", "/tmp/pi-native-gate-dd-ui",
+            "-only-testing:PiAppUITests/NativeE2ETests/testNativeE2EAdaptiveA11y",
+            "CODE_SIGNING_ALLOWED=NO",
+        ], cwd=str(ROOT), timeout=300)
+        files["markdown"].write_bytes(originals["markdown"])
+        stop_fixture(fixture)
+        fixture = None
+        results.append(("G3-contrast", "code syntax palette contrast washed out", rc != 0, rc, out))
 
         # --- G4: wrong bearer token -> production tunnel gate must fail
         rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g4_tunnel.py")],
@@ -164,7 +226,7 @@ def main():
             print(out[-1500:])
     if not ok:
         return 1
-    print("MUTATION CHECK OK: all four gates turned red on injected faults; files restored")
+    print("MUTATION CHECK OK: all %d gates turned red on injected faults; files restored" % len(results))
     return 0
 
 
