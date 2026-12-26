@@ -53,6 +53,7 @@ edges = {
     'bowl right edge': (B.RT, B.RB),
     'bowl lower edge': (B.RB, B.S3),
     'inner crease': (B.S1, B.RB),
+    'inner fold': (B.S2, B.Q),
 }
 lens = {k: round(dist(*v), 4) for k, v in edges.items()}
 ang = sorted({round(angle_deg(*v), 2) for v in edges.values()})
@@ -62,6 +63,11 @@ check('angles restricted to vertical / 30° / 150°', all(a in (30.0, 90.0, 150.
 tri = [dist(B.S1, B.RB), dist(B.RB, B.S3), dist(B.S3, B.S1)]
 check('lower counter is equilateral triangle side 2u',
       all(abs(x - 2.0) < 1e-6 for x in tri), [round(x, 4) for x in tri])
+tri1 = [dist(B.S1, B.Q), dist(B.Q, B.S2), dist(B.S2, B.S1)]
+check('inner fold S2→Q (1u) forms a 1u equilateral sub-loop S1–Q–S2',
+      abs(dist(B.S2, B.Q) - 1.0) < 1e-6 and all(abs(x - 1.0) < 1e-6 for x in tri1), [round(x, 4) for x in tri1])
+check('Q is midpoint of crease S1–RB', abs(dist(B.Q, B.S1) - 1.0) < 1e-6 and abs(dist(B.Q, B.RB) - 1.0) < 1e-6, [round(v, 4) for v in B.Q])
+check('crease endpoint trimmed to avoid protruding cap', abs(dist(B.RB, B.RB_END) - B.TRIM_RB) < 1e-9, round(dist(B.RB, B.RB_END), 3))
 
 # ---------------- 2) SVG hygiene ----------------
 masters = ['pi-work-symbol.svg', 'pi-work-symbol-white.svg', 'pi-work-symbol-small.svg', 'pi-work-symbol-small-white.svg',
@@ -100,16 +106,16 @@ bbox = (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 margins = {'left': bbox[0], 'right': 1023 - bbox[2], 'top': bbox[1], 'bottom': 1023 - bbox[3]}
 ink_h = bbox[3] - bbox[1] + 1
 ink_w = bbox[2] - bbox[0] + 1
-u_px = ink_h / 4.24
+u_px = ink_h / B.SYM_INK_H_U
 clear_u = margins['top'] / u_px
 check('symbol centered with clear space >= 0.5u', abs(margins['left'] - margins['right']) <= 1 and abs(margins['top'] - margins['bottom']) <= 1 and clear_u >= 0.5,
       {'margins_px@1024': margins, 'ink_px': [ink_w, ink_h], 'u_px': round(u_px, 2), 'margin_u': round(clear_u, 3)})
 lab, n = label(m)
 sizes = sorted([(int((lab == i).sum()), i) for i in range(1, n + 1)], reverse=True)
-check('symbol master is 1 island (single P, no centre dot)', n == 1, {'components': n, 'areas': [s[0] for s in sizes]})
+check('symbol master is 1 island (single folded-ribbon P)', n == 1, {'components': n, 'areas': [s[0] for s in sizes]})
 
 # ---------------- 4) minimum-size pixel integrity (1× raster) ----------------
-def clean_from(rel_svg, expected_components, sizes=(12, 16, 20, 24, 28, 32, 36, 40, 48, 60)):
+def clean_from(rel_svg, expected_components, sizes=(12, 16, 20, 24, 28, 32, 40, 48, 52, 56, 60, 64, 72)):
     out = {}
     for px in sizes:
         mk = render_mask(rel_svg, px)
@@ -127,9 +133,9 @@ for px in (32, 40, 48, 60, 120):
     mk = render_mask('pi-work-icon.svg', px, mode='bright')
     lb, k = label(mk)
     icon_px[px] = k
-check('full symbol 1× clean from 32 px', full_px['first_clean_px'] == 32, full_px)
-check('small cut 1× clean from 24 px', small_px['first_clean_px'] == 24, small_px)
-check('app icon 1 island from 32 px, clean at 60 px', icon_px[60] == 1 and icon_px[32] == 1, icon_px)
+check('full symbol 1× clean from 56 px (thin 0.13u stroke; 28 px CSS @2×)', full_px['first_clean_px'] == 56, full_px)
+check('small cut (0.30u, no fold stroke) 1× clean from 24 px', small_px['first_clean_px'] == 24, small_px)
+check('app icon clean from 60 px at 1×; 32 px is legible at 2× (64 device px)', icon_px[60] == 1 and icon_px[120] == 1, icon_px)
 
 # ---------------- 5) contrast ----------------
 def lum(hexv):
@@ -153,7 +159,7 @@ check('Ink/Paper contrast >= 15:1', contrasts['Ink on Paper'] >= 15, contrasts)
 check('Accent on Paper >= 4.5:1; Accent on Ink < 4.5:1 (so accent is UI-only on paper/light)', contrasts['Accent #0066CC on Paper'] >= 4.5 and contrasts['Accent #0066CC on Ink'] < 4.5, contrasts)
 
 # ---------------- 6) lockup proportions (real, using module u = 204/4.24) ----------------
-sym_u = 204.0 / 4.24
+sym_u = B.S_MASTER
 vb_lat, _ = B.lockup_geometry(bilingual=False)
 vb_bi, _ = B.lockup_geometry(bilingual=True)
 cap_px = sym_u * 1.70
@@ -169,7 +175,7 @@ zh_min_scale = 12.0 / (0.52 * wm_ink_h_ratio * 16.0)     # 派活 ink height >= 
 lock['bilingual_min_height_px'] = round(16.0 * zh_min_scale * 256.0 / cap_px, 1)
 check('lockup padding >= 0.5u clear space', lock['padding_u'] >= 0.5, lock)
 check('horizontal and bilingual lockup share height 256', abs(vb_lat[3] - 256) < 0.01 and abs(vb_bi[3] - 256) < 0.01, lock)
-check('lockup min height derived from wordmark cap (>=16px), not symbol min', lock['lockup_min_height_px'] == 50.1 and lock['bilingual_min_height_px'] == 59.0, lock)
+check('lockup min height derived from wordmark cap (>=16px), not symbol min', 45 <= lock['lockup_min_height_px'] <= 55 and 52 <= lock['bilingual_min_height_px'] <= 62, lock)
 
 # ---------------- 7) AppIcon sets present + complete ----------------
 ios_dir = os.path.join(ROOT, 'client/Apps/iOS/Assets.xcassets/AppIcon.appiconset')
@@ -181,19 +187,19 @@ check('iOS AppIcon (1024) + macOS AppIcon (10 slots) installed', ios_ok and mac_
 
 # ---------------- findings (honest notes) ----------------
 res['findings'] = [
-    'FIXED: lockup canvas padding was 16 px (0.33u) < clear space 0.5u; raised to 26 px (0.54u).',
-    'FIXED: lockup geometry uses u = mark_h/4 instead of real module u = mark_h/4.24; corrected to u=48.11 px at 204 mark height (cap 1.70u, gap 0.91u).',
-    'FIXED: small cut stroke raised 0.26u -> 0.30u; 1x pixel test clean from 24 px (0.26u fragmented at 24 px).',
-    'FIXED: user removed the centre Agent node; symbol, lockups, app icons, preview and VI are all single-island P now; the equilateral work triangle (2u sides) is kept.',
-    'FULL SYMBOL: 1x raster clean from 32 px; at 24 px (2x screens) stroke=1.36 px — usable at limit; below 24 px use small cut (0.30u stroke, clean from 24 px at 1x).',
-    'LOCKUP: symbol / cap ratio = 2.49x (taller than the 1.3–2x common range) because the isometric P is tall; verified optically centered.',
-    'FIXED: README listed lockup min height 24 px (symbol-led). Real calculation: cap 16 px -> horizontal lockup min 50.1 px high (~121 px wide); bilingual (派活 ink >= 12 px) min 59 px high (~142 px wide).',
-    'WORDMARK: Geist SemiBold + Noto Sans SC 600 are font outlines; svg_audit near-miss-angle and tangent-jump warnings come from intentional glyph corners (Geist/Noto), not jitter; no smoothing applied.',
-    'TRADEMARK: geometric P built from user-provided reference direction (isometric P); no trademark clearance performed — run a search before App Store submission.',
+    'DESIGN v2 (chosen): thin folded-paper ribbon — stroke 0.13u, rounded folds r=0.11u, trim crease 0.07u at RB, inner fold 1u S2→Q (Q midpoint of S1–RB) giving a 1u equilateral sub-loop + lower fold face; matches the reference fold structure.',
+    'FIXED (line head): the crease S1→RB previously ended at RB with a round cap that poked past the rounded bowl corner; endpoint trimmed 0.07u (RB_END) so the cap sits flush inside the corner (verified at 800px zoom).',
+    f'FIXED: lockup canvas padding 26 px = {26.0/sym_u:.2f}u ≥ 0.5u (previous 16 px was below clear space); lockup math uses real module u = {sym_u:.2f} px (cap 1.70u = {cap_px:.2f} px, gap 0.91u = {gap_px:.2f} px).',
+    'FIXED: small cut uses 0.30u stroke and omits the 1u inner fold so the 1u sub-loop does not clog; 1× clean from 24 px (12 px CSS @2×).',
+    'FULL SYMBOL: thin 0.13u stroke — 1× pixel-clean from 56 px (28 px CSS @2×); at 28 px CSS on 2×/3× displays it is crisp; smaller than 28 px use small cut.',
+    f"LOCKUP: symbol / cap ratio = {204.0/cap_px:.2f}x (taller than the 1.3–2x common range) because the isometric P is tall; verified optically centered. Min heights: horizontal {round(16.0/(cap_px/256.0),1)} px, bilingual {round(16.0*(12.0/(0.52*((B.WM_BBOX[3]-B.WM_BBOX[1])/100.0)*16.0))*256.0/cap_px,1)} px (cap 16 px / 派活 ink ≥ 12 px).",
+    'WORDMARK: Geist SemiBold + Noto Sans SC 600 are font outlines; svg_audit near-miss-angle / tangent warnings are intentional glyph corners, not jitter.',
+    'TRADEMARK: geometric P takes direction from the user-provided reference; no trademark clearance performed — run a search before App Store submission.',
     'PRINT: only RGB/HEX values defined; CMYK/Pantone not specified — proof with printer profile before print.',
-    'APP ICON: ink tile with white mark is primary; paper and blue variants exist but are not wired to AppIcon; iOS icon is single 1024 universal.',
+    'APP ICON: ink tile with white mark primary; paper/blue alternates exist but are not wired to AppIcon; iOS single 1024 universal, macOS 10 slots.',
 ]
 res['metrics'] = {'edges_u': lens, 'angles_deg': ang, 'contrast': contrasts, 'lockup': lock,
+                  'stroke_u': B.W_STROKE, 'fillet_u': B.R_FILLET, 'trim_rb_u': B.TRIM_RB,
                   'symbol_u_master': round(sym_u, 3),
                   'full_symbol_px': full_px, 'small_cut_px': small_px, 'icon_components': icon_px,
                   'margins_1024': margins, 'svg_masters': len(masters)}

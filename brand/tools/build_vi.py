@@ -26,12 +26,13 @@ PAPER = B.PAPER
 BLUE = B.BLUE
 SQ3 = math.sqrt(3)
 U = 1.0
-S_MASTER = 204.0 / 4.24          # px per u in the 256 master = 48.113
-OX = (256.0 - (2.598 + 0.24) * S_MASTER) / 2.0 + 0.12 * S_MASTER   # 65.5
-OY = (256.0 - 204.0) / 2.0 + 0.12 * S_MASTER                       # 31.77
+S_MASTER = B.S_MASTER            # real module px in the 256 master (49.80)
+OX, OY = B.OX, B.OY
 SYM_UNIT_TX = -OX / S_MASTER
 SYM_UNIT_TY = -OY / S_MASTER
 SYM_UNIT_SCALE = 1.0 / S_MASTER
+SW = B.W_STROKE
+RF = B.R_FILLET
 
 # ------------------------------- SVG helpers -------------------------------
 def inner(svg):
@@ -163,61 +164,96 @@ def iso_pattern_svg(w=600, h=360, step=42, op=0.12, sw=1.2, color=INK):
     return ''.join(out)
 
 
+def _rounded_svg_path(pts, r, closed):
+    """SVG path in unit coords with quadratic fillets (mirrors build_brand._fillet_points)."""
+    n = len(pts)
+    if closed:
+        fil = {}
+        for i in range(n):
+            p = pts[i]; a0 = pts[(i - 1) % n]; b0 = pts[(i + 1) % n]
+            dx, dy = p[0] - a0[0], p[1] - a0[1]; l1 = math.hypot(dx, dy); u1 = (dx / l1, dy / l1)
+            dx, dy = b0[0] - p[0], b0[1] - p[1]; l2 = math.hypot(dx, dy); u2 = (dx / l2, dy / l2)
+            rr = min(r, l1 * 0.45, l2 * 0.45)
+            fil[i] = ((p[0] - u1[0] * rr, p[1] - u1[1] * rr), p, (p[0] + u2[0] * rr, p[1] + u2[1] * rr))
+        a0, p0, b0 = fil[0]
+        out = [f'M {a0[0]:.3f} {a0[1]:.3f} Q {p0[0]:.3f} {p0[1]:.3f} {b0[0]:.3f} {b0[1]:.3f}']
+        for i in range(1, n):
+            a, p, b = fil[i]
+            out.append(f'L {a[0]:.3f} {a[1]:.3f} Q {p[0]:.3f} {p[1]:.3f} {b[0]:.3f} {b[1]:.3f}')
+        return ' '.join(out) + ' Z'
+    if n == 2:
+        return f'M {pts[0][0]:.3f} {pts[0][1]:.3f} L {pts[1][0]:.3f} {pts[1][1]:.3f}'
+    out = [f'M {pts[0][0]:.3f} {pts[0][1]:.3f}']
+    for i in range(1, n - 1):
+        p = pts[i]; a0 = pts[i - 1]; b0 = pts[i + 1]
+        dx, dy = p[0] - a0[0], p[1] - a0[1]; l1 = math.hypot(dx, dy); u1 = (dx / l1, dy / l1)
+        dx, dy = b0[0] - p[0], b0[1] - p[1]; l2 = math.hypot(dx, dy); u2 = (dx / l2, dy / l2)
+        rr = min(r, l1 * 0.45, l2 * 0.45)
+        a = (p[0] - u1[0] * rr, p[1] - u1[1] * rr)
+        b = (p[0] + u2[0] * rr, p[1] + u2[1] * rr)
+        out.append(f'L {a[0]:.3f} {a[1]:.3f} Q {p[0]:.3f} {p[1]:.3f} {b[0]:.3f} {b[1]:.3f}')
+    out.append(f'L {pts[-1][0]:.3f} {pts[-1][1]:.3f}')
+    return ' '.join(out)
+
+
 def build_grid_symbol():
     vb = (-1.15, -1.05, 6.45, 6.65)
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb[0]} {vb[1]} {vb[2]} {vb[3]}">']
     s.append(grid_lines_svg(-1.0, 5.1, -0.9, 5.5, step=0.5, op=0.065))
-    # silhouette light fill + actual ink outline of finished mark
+    # silhouette light fill of the finished mark
     s.append(unit_symbol_group(INK, 'fill-opacity="0.10"'))
-    # blue construction centerlines (each edge)
-    edges = [(B.LT, B.T), (B.T, B.SB), (B.SB, B.LB), (B.LB, B.LT),
-             (B.T, B.RT), (B.RT, B.RB), (B.RB, B.S3), (B.S1, B.RB)]
-    for a, b in edges:
-        s.append(f'<line x1="{a[0]:.3f}" y1="{a[1]:.3f}" x2="{b[0]:.3f}" y2="{b[1]:.3f}" stroke="{BLUE}" stroke-width="0.025" stroke-linecap="round"/>')
-    # nodes / key points
-    for p in (B.T, B.LT, B.LB, B.SB, B.S1, B.S3, B.RT, B.RB):
+    # blue construction centerlines with rounded folds + trimmed crease + 1u inner fold
+    blue = f'stroke="{BLUE}" fill="none" stroke-width="0.024" stroke-linecap="round" stroke-linejoin="round"'
+    s.append(f'<path d="{_rounded_svg_path([B.LT, B.T, B.SB, B.LB], RF, True)}" {blue}/>')
+    s.append(f'<path d="{_rounded_svg_path([B.T, B.RT, B.RB, B.S3], RF, False)}" {blue}/>')
+    s.append(f'<path d="{_rounded_svg_path([B.S1, B.RB_END], 0, False)}" {blue}/>')
+    s.append(f'<path d="{_rounded_svg_path([B.S2, B.Q], 0, False)}" {blue}/>')
+    # key points
+    for p in (B.T, B.LT, B.LB, B.SB, B.S1, B.S2, B.S3, B.RT, B.RB, B.Q):
         s.append(f'<circle cx="{p[0]:.3f}" cy="{p[1]:.3f}" r="0.045" fill="#ffffff" stroke="{BLUE}" stroke-width="0.022"/>')
-    # equilateral work triangle
+    # equilateral work triangle 2u
     tri = [B.S1, B.RB, B.S3]
-    s.append(f'<polygon points="{" ".join(f"{p[0]:.3f},{p[1]:.3f}" for p in tri)}" fill="{BLUE}" fill-opacity="0.06" stroke="{BLUE}" stroke-width="0.022" stroke-dasharray="0.09 0.06"/>')
+    s.append(f'<polygon points="{" ".join(f"{p[0]:.3f},{p[1]:.3f}" for p in tri)}" fill="{BLUE}" fill-opacity="0.05" stroke="{BLUE}" stroke-width="0.02" stroke-dasharray="0.09 0.06"/>')
     # external dimensions
     s.append(dim_line((B.LB[0], B.LB[1]), (B.LT[0], B.LT[1]), '3u', off=-0.28, vertical=True, fs=0.2))
     s.append(dim_line((B.T[0], B.T[1]), (B.SB[0], B.SB[1]), '4u', off=2.25, vertical=True, fs=0.2))
-    # edge labels
     def mid(a, b): return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     def edge_label(a, b, label, dx=0, dy=0):
         c = mid(a, b)
-        return txt(c[0] + dx, c[1] + dy, label, 0.18, fill=BLUE)
+        return txt(c[0] + dx, c[1] + dy, label, 0.17, fill=BLUE)
     s.append(edge_label(B.LT, B.T, '1u', dy=-0.1))
     s.append(edge_label(B.SB, B.LB, '1u', dy=0.22))
     s.append(edge_label(B.T, B.RT, '2u', dx=-0.14, dy=-0.12))
-    s.append(edge_label(B.RT, B.RB, '1u', dx=0.26))
+    s.append(edge_label(B.RT, B.RB, '1u', dx=0.26, dy=-0.22))
     s.append(edge_label(B.RB, B.S3, '2u', dx=0.18, dy=0.12))
-    s.append(edge_label(B.S1, B.RB, '2u', dx=-0.12, dy=0.14))
+    s.append(edge_label(B.S1, B.RB, '2u', dx=0.22, dy=-0.22))
+    s.append(edge_label(B.S2, B.Q, '1u', dx=0.16, dy=0.18))
     # angle arcs
-    # 60° at T between T->SB (down) and T->RT (down-right)
     tx, ty = B.T
     s.append(f'<path d="M {tx:.3f} {ty+0.62:.3f} A 0.62 0.62 0 0 0 {tx+0.62*math.sin(math.radians(60)):.3f} {ty+0.62*math.cos(math.radians(60)):.3f}" fill="none" stroke="{BLUE}" stroke-width="0.02"/>')
     s.append(txt(tx + 0.30, ty + 0.88, '60°', 0.17, fill=BLUE))
-    # 30° at LT between vertical up and LT->T (up-right)
     lx, ly = B.LT
     s.append(f'<line x1="{lx:.3f}" y1="{ly:.3f}" x2="{lx+0.55:.3f}" y2="{ly+0.55/math.tan(math.radians(30)):.3f}" stroke="{BLUE}" stroke-width="0.018" stroke-dasharray="0.06 0.05"/>')
     s.append(txt(lx + 0.32, ly + 0.95, '30°', 0.17, fill=BLUE))
-    # labels
-    s.append(txt(-0.35, 4.72, 'equilateral work triangle · side 2u', 0.17, anchor='start', fill=BLUE))
-    s.append(txt(2.85, 0.55, 'no extra detail', 0.15, anchor='start', fill='#6E6E73'))
-    s.append(txt(2.85, 0.78, '3 equal sides · 2u', 0.15, anchor='start', fill='#6E6E73'))
-    s.append(txt(-0.35, 5.05, 'stroke 0.24u', 0.17, anchor='start', fill=INK))
-    s.append(txt(-0.35, 5.30, 'u = 48.11 px @ 256 master', 0.16, anchor='start', fill='#6E6E73'))
-    s.append(txt(-0.35, -0.62, 'GRID 0.5u · ANGLES v / 30° / 150° · EDGES 1u–4u', 0.155, anchor='start', fill='#6E6E73'))
+    # annotations
+    s.append(txt(-0.35, 4.72, 'work triangle · 2u equilateral', 0.165, anchor='start', fill=BLUE))
+    s.append(txt(-0.35, 4.98, 'inner fold S2→Q · 1u → 1u sub-loop', 0.16, anchor='start', fill=BLUE))
+    s.append(txt(3.38, 0.50, f'stroke {SW:.2f}u', 0.15, anchor='start', fill=INK))
+    s.append(txt(3.38, 0.74, f'folds r {RF:.2f}u', 0.15, anchor='start', fill='#6E6E73'))
+    s.append(txt(3.38, 0.98, 'crease trim 0.07u', 0.145, anchor='start', fill='#6E6E73'))
+    s.append(txt(-0.35, 5.25, f'u = {S_MASTER:.2f} px @ 256 master', 0.155, anchor='start', fill='#6E6E73'))
+    s.append(txt(-0.35, -0.62, 'GRID 0.5u · ANGLES v / 30° / 150° · CENTERLINES 1u–4u', 0.155, anchor='start', fill='#6E6E73'))
     s.append('</svg>')
     write_asset('grid-symbol.svg', '\n'.join(s))
 
 
 def build_clearspace():
     A = 0.5
-    x0, x1 = -0.12, 2.598 + 0.12
-    y0, y1 = -0.12, 4.0 + 0.12
+    # actual ink bbox in unit space
+    x0 = (B.SYM_BBOX[0] - B.OX) / S_MASTER
+    x1 = (B.SYM_BBOX[2] - B.OX) / S_MASTER
+    y0 = (B.SYM_BBOX[1] - B.OY) / S_MASTER
+    y1 = (B.SYM_BBOX[3] - B.OY) / S_MASTER
     vb = (-1.05, -1.62, 5.35, 6.95)
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb[0]} {vb[1]} {vb[2]} {vb[3]}">']
     s.append(f'<rect x="{x0-A:.3f}" y="{y0-A:.3f}" width="{x1-x0+2*A:.3f}" height="{y1-y0+2*A:.3f}" fill="{BLUE}" fill-opacity="0.05"/>')
@@ -234,8 +270,10 @@ def build_clearspace():
     s.append(txt(midx + 0.2, y0 - 0.22, 'A', 0.22, fill=BLUE))
     s.append(txt(midx + 0.2, y1 + 0.38, 'A', 0.22, fill=BLUE))
     s.append(txt(x0 - A/2, y1 + A/2 + 0.08, 'A×A', 0.16, fill=BLUE))
-    s.append(txt(1.3, -1.38, 'A = 0.5u  ·  24.06 px @ 256 master', 0.16, anchor='middle', fill='#6E6E73'))
-    s.append(txt(1.3, -1.12, 'canvas padding 26 px = 0.54u  ·  ≈ 11.8% ink height', 0.155, anchor='middle', fill='#6E6E73'))
+    pad_u = 26.0 / S_MASTER
+    ink_ratio = 0.5 / B.SYM_INK_H_U * 100
+    s.append(txt(1.3, -1.38, f'A = 0.5u  ·  {0.5*S_MASTER:.2f} px @ 256 master', 0.16, anchor='middle', fill='#6E6E73'))
+    s.append(txt(1.3, -1.12, f'canvas padding 26 px = {pad_u:.2f}u  ·  ≈ {ink_ratio:.1f}% ink height', 0.155, anchor='middle', fill='#6E6E73'))
     s.append(txt(1.3, 5.03, 'CLEAR SPACE · 0.5u on all four sides', 0.16, anchor='middle', fill='#6E6E73'))
     s.append('</svg>')
     write_asset('grid-clearspace.svg', '\n'.join(s))
@@ -288,7 +326,7 @@ def build_lockup_grid():
     # dimensions
     # padding top
     s.append(f'<line x1="60" y1="0" x2="60" y2="{sym_y0}" stroke="{BLUE}" stroke-width="1.2"/>')
-    s.append(txt(66, -3, 'pad 26 = 0.54u', 9.4, anchor='start', fill=BLUE))
+    s.append(txt(66, -3, f'pad 26 = {26.0/S_MASTER:.2f}u', 9.4, anchor='start', fill=BLUE))
     # symbol height
     s.append(f'<line x1="-12" y1="{sym_y0}" x2="-12" y2="{sym_y1}" stroke="{INK}" stroke-width="1.2"/>')
     for yy in (sym_y0, sym_y1): s.append(f'<line x1="-16" y1="{yy}" x2="-8" y2="{yy}" stroke="{INK}" stroke-width="1.2"/>')
@@ -304,7 +342,7 @@ def build_lockup_grid():
     for xx in (sym_x1, wm_left): s.append(f'<line x1="{xx:.2f}" y1="{gy-4}" x2="{xx:.2f}" y2="{gy+4}" stroke="{BLUE}" stroke-width="1.2"/>')
     s.append(txt((sym_x1+wm_left)/2, gy+15, f'gap {gap:.2f} = 0.91u', 10, fill=BLUE))
     # footer notes
-    s.append(txt(W/2, H+42, 'LOCKUP · viewBox 617.44 × 256 · symbol : cap = 2.49 : 1 · padding 26 = 0.54u', 9.6, fill='#6E6E73'))
+    s.append(txt(W/2, H+42, f'LOCKUP · viewBox {W:.2f} × 256 · symbol : cap = {204.0/cap_px:.2f} : 1 · padding 26 = {26.0/S_MASTER:.2f}u', 9.6, fill='#6E6E73'))
     s.append('</svg>')
     write_asset('grid-lockup.svg', '\n'.join(s))
 
@@ -364,6 +402,16 @@ LOCK = A['lockup']
 CONTRAST = A['contrast']
 S = f'{S_MASTER:.2f}'
 ANG = ' / '.join(f'{a:g}°' for a in A['angles_deg'])
+SYM_W = B.SYM_BBOX[2] - B.SYM_BBOX[0]
+SYM_H = B.SYM_BBOX[3] - B.SYM_BBOX[1]
+SYM_RATIO = SYM_W / SYM_H
+MX = B.SYM_BBOX[0]
+MY = B.SYM_BBOX[1]
+PAD_U = 26.0 / S_MASTER
+A_PX = 0.5 * S_MASTER
+A_PCT = 0.5 / B.SYM_INK_H_U * 100
+INK_H_U = B.SYM_INK_H_U
+INK_W_U = B.SYM_INK_W_U
 
 # ------------------------------- 01 Cover -------------------------------
 p01 = f'''
@@ -386,7 +434,7 @@ p01 = f'''
 </div>
 <div style="position:absolute;left:72px;right:72px;bottom:112px;height:1px;background:#1C1C1E"></div>
 <div style="position:absolute;left:72px;right:72px;bottom:76px;display:flex;justify-content:space-between" class="tag">
-  <span>ISOMETRIC P · EQUAL-LENGTH MODULE u</span><span>WORK LOOP = EQUILATERAL TRIANGLE 2u · NO EXTRA DETAIL</span>
+  <span>ISOMETRIC P · EQUAL-LENGTH MODULE u</span><span>FOLDED PAPER RIBBON · 2u WORK LOOP + 1u INNER FOLD</span>
 </div>
 '''
 pages.append(page(1, '00 · COVER · 封面', p01))
@@ -419,15 +467,15 @@ p02 = f'''
   <div style="grid-column:8/13;display:flex;flex-direction:column;justify-content:center;gap:20px">
     <div style="display:flex;gap:18px;align-items:flex-start">
       <div class="num" style="min-width:28px;padding-top:3px">A</div>
-      <div><div class="lab">P / pi = folded ribbon</div><div class="small" style="margin-top:5px">竖板 + 碗部完全由等距等长笔画（模块 u）构成，是字母 P 的折叠纸带版本：pi 的首字母，也是 pi-eink 参考方向的等距 P。</div></div>
+      <div><div class="lab">P / pi = thin folded ribbon</div><div class="small" style="margin-top:5px">竖板 + 碗部由 0.13u 细线与 r=0.11u 圆角折线构成，像一条薄纸条折成字母 P：pi 的首字母，也是参考方向的等距 P。</div></div>
     </div>
     <div style="display:flex;gap:18px;align-items:flex-start">
       <div class="num" style="min-width:28px;padding-top:3px">B</div>
-      <div><div class="lab">Work loop = equilateral triangle</div><div class="small" style="margin-top:5px">下空腔是一个边长严格 2u 的等边三角形——三条等长的边，代表工作闭环（派 → 做 → 收）。等长即无层级。</div></div>
+      <div><div class="lab">Work loop = 2u equilateral triangle</div><div class="small" style="margin-top:5px">下空腔是一个边长严格 2u 的等边三角形——三条等长的边，代表工作闭环（派 → 做 → 收）。等长即无层级。</div></div>
     </div>
     <div style="display:flex;gap:18px;align-items:flex-start">
       <div class="num" style="min-width:28px;padding-top:3px">C</div>
-      <div><div class="lab">Agent = the work loop (no extra dot)</div><div class="small" style="margin-top:5px">不画一个点：Agent 被表达为整个等边闭环——三条等长边，无层级；其余部分只用同一模块 u 的整数倍，秩序即控制。</div></div>
+      <div><div class="lab">Inner fold S2→Q = 1u sub-loop</div><div class="small" style="margin-top:5px">从竖干 y=2u 向右上折 1u 到折线中点 Q：切出 1u 等边小闭环与下方折面。这一笔让整枚符号读成一条连续折起来的纸条。</div></div>
     </div>
   </div>
 </div>
@@ -446,12 +494,12 @@ p03 = f'''
   <div style="grid-column:1/5" class="card">
     <div class="num">01 / PRIMARY</div>
     <div class="lab" style="margin-top:10px">主组合 Lockup</div>
-    <div class="small" style="margin-top:6px">页眉、封面、分享图优先用水平或双语组合；深色底用 <span class="mono">-white</span> 版本。最小高度 50 px（双语 59 px），见第 07 页。</div>
+    <div class="small" style="margin-top:6px">页眉、封面、分享图优先用水平或双语组合；深色底用 <span class="mono">-white</span> 版本。最小高度 {LOCK["lockup_min_height_px"]} px（双语 {LOCK["bilingual_min_height_px"]} px），见第 07 页。</div>
   </div>
   <div style="grid-column:5/9" class="card">
     <div class="num">02 / SYMBOL</div>
     <div class="lab" style="margin-top:10px">独立符号 Symbol</div>
-    <div class="small" style="margin-top:6px">App icon、favicon、头像、小尺寸只用符号；完整符号 ≥ 24 px（2×）/ 32 px（1×），更小用加粗 small cut（16 px）。</div>
+    <div class="small" style="margin-top:6px">App icon、favicon、头像、小尺寸只用符号；完整符号 ≥ 28 px（2×）/ 56 px（1×），更小用加粗 small cut（≥16 px（2×）/ 24 px（1×））。</div>
   </div>
   <div style="grid-column:9/13" class="card">
     <div class="num">03 / WORDMARK</div>
@@ -461,7 +509,7 @@ p03 = f'''
 </div>
 <div style="margin-top:22px;padding-top:12px;border-top:1px solid #D9D9DE;display:flex;justify-content:space-between" class="cap">
   <span>IN USE · App icon / favicon / 头像 / 页眉 / 封面 / 社交分享图 / 邮件签名 / 名片</span>
-  <span>NEVER · 符号与字标同时出现在非组合位置；不得用 16 px 以下的完整符号</span>
+  <span>NEVER · 符号与字标同时出现在非组合位置；不得用 28 px 以下的完整符号</span>
 </div>
 '''
 pages.append(page(3, '02 · LOGO · 主标识', p03))
@@ -469,13 +517,13 @@ pages.append(page(3, '02 · LOGO · 主标识', p03))
 # ------------------------------- 04 Construction -------------------------------
 rows = [
     ('网格 GRID', '等距网格；三个方向 v=(0,1)（垂直）、r=(√3/2, 1/2)（右下 30°）、l=(−√3/2, 1/2)（左下 30°）。'),
-    ('模块 u', f'所有笔画边长为 u 的整数倍：1u–4u。256 母版中 u = {S} px（ink 高 204 px = 4.24u）。'),
-    ('竖板 SLAB', '3u（左竖）/ 1u（上斜）/ 4u（右竖 = 竖干）/ 1u（下斜）。'),
-    ('碗 BOWL', '2u（上斜）/ 1u（右竖）/ 2u（下斜）；内折线 2u（起于竖干 y=1u 处）。'),
-    ('角度 ANGLES', '全部落在 垂直 90° / 30° / 150°（相对水平线）；无近似角度。'),
-    ('描边 STROKE', '0.24u 等宽，圆头 + 圆角；母版为纯填充轮廓（无 live stroke）。'),
-    ('工作三角 WORK TRIANGLE', '下空腔三边均为 2u 的等边三角形（S1–RB–S3）；内部不放置任何额外点或线。'),
-    ('主符号 SYMBOL 256', 'ink 136.55 × 204 px（0.669 : 1）；左右留白 59.7 px、上下 26.0 px = 0.54u ≥ 0.5u。'),
+    ('模块 u', f'所有中心线边长为 u 的整数倍：1u–4u。256 母版中 u = {S} px；实际 ink 高 {INK_H_U:.3f}u（含圆角折角与描边）。'),
+    ('竖板 SLAB', '3u（左竖）/ 1u（上斜）/ 4u（右竖 = 竖干）/ 1u（下斜）；四角 r = 0.11u 圆角。'),
+    ('碗 BOWL', '2u（上斜）/ 1u（右竖）/ 2u（下斜）；折线 2u（S1→RB，RB 端回收 0.07u 防圆头穿出）；内折 1u（S2→Q，Q = S1–RB 中点）。'),
+    ('角度 ANGLES', '全部落在 垂直 90° / 30° / 150°（相对水平线）；内折方向 -30°；无近似角度。'),
+    ('描边 STROKE', f'{SW:.2f}u 等宽，圆头 + r={RF:.2f}u 圆角折角；母版为纯填充轮廓（无 live stroke）。'),
+    ('工作三角 WORK TRIANGLE', '下空腔三边均为 2u 的等边三角形（S1–RB–S3）；内折 S2→Q 切出 1u 等边子闭环（S1–Q–S2）与下方折面，像纸条再折一道。'),
+    ('主符号 SYMBOL 256', f'ink {SYM_W:.2f} × {SYM_H:.2f} px（{SYM_RATIO:.3f} : 1）；左右留白 {MX:.1f} px、上下 26.0 px = {PAD_U:.2f}u ≥ 0.5u。'),
 ]
 trs = ''.join(f'<tr><td class="k">{k}</td><td class="v">{v}</td></tr>' for k, v in rows)
 p04 = f'''
@@ -487,9 +535,10 @@ p04 = f'''
   <div style="grid-column:8/13;padding-left:24px;border-left:1px solid #D9D9DE">
     <div class="tag">FORMULA · 关键不变量</div>
     <div class="mono" style="font-size:13px;line-height:1.9;margin-top:14px;color:#1C1C1E">
-      u = ink_height / 4.24<br>
-      stroke = 0.24u<br>
-      triangle side = 2u × 3<br>
+      u = {S} px @256 (ink 204 = {INK_H_U:.3f}u)<br>
+      stroke = {SW:.2f}u · fillet r = {RF:.2f}u<br>
+      inner fold S2→Q = 1u<br>
+      triangle side = 2u × 3 · sub-loop 1u × 3<br>
       grid angles = {ANG}<br>
       edges(slab) = 3u, 1u, 4u, 1u<br>
       edges(bowl) = 2u, 1u, 2u, 2u
@@ -501,7 +550,7 @@ p04 = f'''
       <div class="cap">symbol.svg<br>256 × 256<br>1 colour · 0 stroke</div>
     </div>
     <div class="rule"></div>
-    <div class="small" style="margin-top:14px">审查实测（第 15 页）：边长均为整数 u、角度集合 = {ANG}、等边三角形三边 2.000u、单一墨块；audit 通过。</div>
+    <div class="small" style="margin-top:14px">审查实测（第 15 页）：边长均为整数 u、角度集合 = {ANG}、2u 与 1u 等边闭环、圆角/折线无出头、单一墨块；audit 通过。</div>
   </div>
 </div>
 '''
@@ -517,18 +566,18 @@ p05 = f'''
   <div style="grid-column:9/13;padding-left:22px">
     <div class="tag">READING THE GRID</div>
     <div style="margin-top:14px" class="small">
-      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>蓝线 = 构造中心线</b><br>每段都是等长模块 u 的整数倍：外轮廓 3u / 1u / 4u / 1u，碗 2u / 1u / 2u，折线 2u。</div></div>
-      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>虚线三角 = 工作闭环</b><br>下空腔是边长 2u 的等边三角形；这是标记里唯一被封闭的“面”，内部留空，不加点。</div></div>
-      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>单一轮廓</b><br>全标记由同一条路径组成（一个墨块）；没有节点、装饰或第二笔画。</div></div>
-      <div style="display:flex;gap:12px"><span class="dot" style="background:#1C1C1E;margin-top:6px"></span><div><b>灰底 = 成品轮廓</b><br>成品由 0.24u 圆头圆角笔画外扩后合并为单一路径；无 live stroke。</div></div>
+      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>蓝线 = 构造中心线</b><br>外轮廓 3u / 1u / 4u / 1u，碗 2u / 1u / 2u，折线 2u，内折 S2→Q 1u；折角 r = 0.11u 圆角。</div></div>
+      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>虚线三角 + 内折 = 折纸结构</b><br>2u 等边工作闭环内，S2→Q 的 1u 内折切出 1u 等边子闭环和下方折面——整枚符号读成一条折起来的纸条。</div></div>
+      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>折线不出头</b><br>折线 S1→RB 在 RB 端回收 0.07u，圆头正好收进圆角折角内；fix 后放大无突出线头。</div></div>
+      <div style="display:flex;gap:12px"><span class="dot" style="background:#1C1C1E;margin-top:6px"></span><div><b>灰底 = 成品轮廓</b><br>成品由 0.13u 圆头圆角笔画外扩、布尔合并为单一路径；无 live stroke。</div></div>
     </div>
     <div class="rule"></div>
     <div class="g12" style="margin-top:16px">
-      <div style="grid-column:1/7"><div class="tag">MODULE</div><div class="mono" style="font-size:15px;margin-top:6px">u = {S} px</div><div class="cap">255 master / ink 204 px</div></div>
-      <div style="grid-column:7/13"><div class="tag">INK RATIO</div><div class="mono" style="font-size:15px;margin-top:6px">0.669 : 1</div><div class="cap">136.55 × 204 px</div></div>
+      <div style="grid-column:1/7"><div class="tag">MODULE</div><div class="mono" style="font-size:15px;margin-top:6px">u = {S} px</div><div class="cap">256 master / ink 204 px</div></div>
+      <div style="grid-column:7/13"><div class="tag">INK RATIO</div><div class="mono" style="font-size:15px;margin-top:6px">{SYM_RATIO:.3f} : 1</div><div class="cap">{SYM_W:.2f} × {SYM_H:.2f} px</div></div>
     </div>
     <div class="rule"></div>
-    <div class="small" style="margin-top:14px">网格背景 0.5u；尺寸标注与角度由同一套几何常量计算。放大检查：折线、等边三角、圆角均为真实贝塞尔/圆弧轮廓，无 font 抖动。</div>
+    <div class="small" style="margin-top:14px">网格背景 0.5u；尺寸标注与角度由同一套几何常量计算。放大检查：圆角折角、等边闭环、内折线均为真实贝塞尔轮廓；折线端点回收 0.07u 后无出头。</div>
   </div>
 </div>
 '''
@@ -562,7 +611,7 @@ p06 = f'''
   <div style="grid-column:9/13" class="card">
     <div class="num">03 / LOCKUP</div>
     <div class="lab" style="margin-top:8px">组合比例（实测）</div>
-    <div class="small" style="margin-top:6px">符号 ink 204 px；字标 cap {LOCK["wordmark_cap_px"]} px = 1.70u；<b>symbol : cap = {LOCK["symbol_to_cap_ratio"]} : 1</b>（高于常见 1.3–2×，因等距 P 细长）。间距 0.91u = {LOCK["symbol_wordmark_gap_px"]} px；画布留白 26 px = 0.54u；viewBox {LOCK["viewBox_horiz"][2]:.2f} × 256。</div>
+    <div class="small" style="margin-top:6px">符号 ink 204 px；字标 cap {LOCK["wordmark_cap_px"]} px = 1.70u；<b>symbol : cap = {LOCK["symbol_to_cap_ratio"]} : 1</b>（高于常见 1.3–2×，因等距 P 细长）。间距 0.91u = {LOCK["symbol_wordmark_gap_px"]} px；画布留白 26 px = {PAD_U:.2f}u；viewBox {LOCK["viewBox_horiz"][2]:.2f} × 256。</div>
   </div>
 </div>
 <div style="margin-top:18px;padding-top:12px;border-top:1px solid #D9D9DE" class="cap">
@@ -580,24 +629,23 @@ p07 = f'''
     <img src="assets/grid-clearspace.svg" style="width:100%;height:500px;object-fit:contain" alt="clear space diagram">
   </div>
   <div style="grid-column:6/13;padding-left:26px">
-    <div style="font-size:21px;font-weight:600;letter-spacing:-.01em;margin-bottom:12px">A = 0.5u（四边）· 母版画布留白 26 px = 0.54u</div>
+    <div style="font-size:21px;font-weight:600;letter-spacing:-.01em;margin-bottom:12px">A = 0.5u（四边）· 母版画布留白 26 px = {PAD_U:.2f}u</div>
     <table>
       <tr><th>形态</th><th>最小尺寸</th><th>实测依据</th></tr>
-      <tr><td class="v"><b>完整符号</b></td><td class="v mono">24 px 高（≥2×）<br>32 px（1×）</td><td class="v">0.24u 描边；24 px 时描边 1.36 px；1× 像素测试从 32 px 起为单一完整墨块</td></tr>
-      <tr><td class="v"><b>Small cut</b>（加粗）</td><td class="v mono">16 px 高（≥2×）<br>24 px（1×）</td><td class="v">描边加粗至 0.30u；最细笔画 <b>1× clean from 24 px</b>；16 px 仅用于 ≥2× 屏</td></tr>
+      <tr><td class="v"><b>完整符号</b></td><td class="v mono">28 px 高（≥2×）<br>56 px（1×）</td><td class="v">0.13u 细线；1× 阈值像素测试从 <b>56 px</b> 起为单一完整墨块；2× 屏 28 px（56 设备 px）等效清晰</td></tr>
+      <tr><td class="v"><b>Small cut</b>（简化 + 加粗）</td><td class="v mono">16 px 高（≥2×）<br>24 px（1×）</td><td class="v">去掉 1u 内折线、描边加粗至 0.30u；<b>1× clean from 24 px</b>；避免小尺寸下 1u 子闭环糊掉</td></tr>
       <tr><td class="v"><b>字标</b> pi work / 派活</td><td class="v mono">cap ≥ 16 px</td><td class="v">Geist / Noto 轮廓在 cap 16 px 时仍清晰；不再缩小</td></tr>
-      <tr><td class="v"><b>水平组合</b></td><td class="v mono">50 px 高（≈121 px 宽）</td><td class="v">按 cap ≥ 16 px 反算：lockup 高 256 中 cap = {LOCK["wordmark_cap_px"]} px → 最小高 {LOCK["lockup_min_height_px"]} px</td></tr>
-      <tr><td class="v"><b>双语组合</b></td><td class="v mono">59 px 高（≈142 px 宽）</td><td class="v">派活 ink 高度 ≥ 12 px 反算：{LOCK["bilingual_min_height_px"]} px</td></tr>
-      <tr><td class="v"><b>App icon</b></td><td class="v mono">1024 master</td><td class="v">内容高 716.8 px（70% tile）；32 px 起单一完整墨块，60 px 清晰；由系统下采样</td></tr>
+      <tr><td class="v"><b>水平组合</b></td><td class="v mono">{LOCK["lockup_min_height_px"]} px 高（≈{LOCK["viewBox_horiz"][2]/256*LOCK["lockup_min_height_px"]:.0f} px 宽）</td><td class="v">按 cap ≥ 16 px 反算：lockup 高 256 中 cap = {LOCK["wordmark_cap_px"]} px → 最小高 {LOCK["lockup_min_height_px"]} px</td></tr>
+      <tr><td class="v"><b>双语组合</b></td><td class="v mono">{LOCK["bilingual_min_height_px"]} px 高（≈{LOCK["viewBox_bilingual"][2]/256*LOCK["bilingual_min_height_px"]:.0f} px 宽）</td><td class="v">派活 ink 高度 ≥ 12 px 反算：{LOCK["bilingual_min_height_px"]} px</td></tr>
+      <tr><td class="v"><b>App icon</b></td><td class="v mono">1024 master</td><td class="v">内容高 716.8 px（70% tile）；1× clean from 60 px（2× 屏 30 px 起）；由系统下采样</td></tr>
     </table>
     <div class="rule"></div>
     <div style="display:flex;align-items:flex-end;gap:24px;margin-top:18px">
-      <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, size=56)}</div><div class="cap" style="margin-top:4px">full 56</div></div>
-      <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, size=32)}</div><div class="cap" style="margin-top:4px">full 32 (1× min)</div></div>
-      <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, size=24)}</div><div class="cap" style="margin-top:4px">full 24 (2×)</div></div>
+      <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, size=56)}</div><div class="cap" style="margin-top:4px">full 56 (1× min)</div></div>
+      <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, size=28)}</div><div class="cap" style="margin-top:4px">full 28 (2× min)</div></div>
       <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, small=True, size=24)}</div><div class="cap" style="margin-top:4px">small 24 (1× min)</div></div>
       <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, small=True, size=16)}</div><div class="cap" style="margin-top:4px">small 16 (2×)</div></div>
-      <div class="cap" style="margin-left:auto;max-width:280px;text-align:right">尺寸阶梯为实际像素渲染；<br>小于 24 px 的完整符号描边发虚，<br>改用 small cut（0.30u）。</div>
+      <div class="cap" style="margin-left:auto;max-width:300px;text-align:right">尺寸阶梯为实际像素渲染；<br>完整符号为 0.13u 细线，小于 28 px（2×）<br>改用去内折线、加粗的 small cut（0.30u）。</div>
     </div>
   </div>
 </div>
@@ -627,7 +675,7 @@ p08 = f'''
   </div>
   <div style="grid-column:7/13" class="card">
     <div class="num">NEVER</div>
-    <div class="small" style="margin-top:8px">Accent #0066CC 是 App 的 UI 功能色（对 Paper 5.57:1，对 Ink 仅 3.06:1），<b>不属于标识本体</b>：不把标识改成蓝色或渐变。照片/复杂底上必须加实底块（Ink 或 Paper）后再放标识；不填实空腔、不改变笔画。</div>
+    <div class="small" style="margin-top:8px">Accent #0066CC 是 App 的 UI 功能色（对 Paper 5.57:1，对 Ink 仅 3.06:1），<b>不属于标识本体</b>：不把标识改成蓝色或渐变。照片/复杂底上必须加实底块（Ink 或 Paper）后再放标识；不填实空腔、不改变 0.13u 描边或内折线。</div>
   </div>
 </div>
 '''
@@ -672,7 +720,7 @@ mis = [
     ('04', '阴影 / 描边', '不加效果', 'effects'),
     ('05', '低对比底', '底与标必须有对比', 'lowcontrast'),
     ('06', '填实工作三角', '等边空腔必须保留', 'fill'),
-    ('07', '改变笔画粗细', '描边恒为 0.24u', 'weight'),
+    ('07', '改变笔画粗细', '描边恒为 0.13u', 'weight'),
     ('08', '加文字 / 装饰', '不加词 / 星光 / 额外线', 'decor'),
 ]
 tiles = ''
@@ -685,7 +733,7 @@ for num, name, rule, kind in mis:
 p09 = f'''
 {title_block('误用', 'MISUSE · 8 FAILURES THIS MARK CAN SUFFER')}
 <div class="g12" style="margin-top:26px;row-gap:16px">{tiles}</div>
-<div class="cap" style="margin-top:16px">误用项来自本标记的实际脆弱点：等距模块、等边三角形空腔与 0.24u 描边。任何应用页不得违反本页规则。</div>
+<div class="cap" style="margin-top:16px">误用项来自本标记的实际脆弱点：等距模块、2u 工作三角 / 1u 内折与 0.13u 细描边。任何应用页不得违反本页规则。</div>
 '''
 pages.append(page(9, '08 · MISUSE · 误用', p09))
 
@@ -802,7 +850,7 @@ p12 = f'''
       <tr><td class="k">内容高度</td><td class="v">70% tile = <b>716.8 px</b>（ink 1024）；左右留白 272.1 px，上下 153.6 px</td></tr>
       <tr><td class="k">iOS</td><td class="v">单张 1024 universal；系统自动圆角；已在 <span class="mono">client/Apps/iOS/Assets.xcassets/AppIcon.appiconset</span></td></tr>
       <tr><td class="k">macOS</td><td class="v">透明圆角 tile 824 × 824，rx 185（90% 画布居中），同 70% 内容；10 个尺寸槽位齐全</td></tr>
-      <tr><td class="k">小尺寸</td><td class="v">由系统从 1024 下采样；<b>32 px 起保持单一完整墨块</b>，60 px 清晰</td></tr>
+      <tr><td class="k">小尺寸</td><td class="v">由系统从 1024 下采样；1× clean from 60 px，2× 屏 30 px 起保持单一完整墨块</td></tr>
       <tr><td class="k">规则</td><td class="v">不加文字 / 角标 / 边框；不把 App 图标改成渐变或阴影；AppIcon 采用 ink 主版</td></tr>
     </table>
     <div class="rule"></div>
@@ -933,16 +981,16 @@ pages.append(page(14, '13 · APPLICATIONS II · 办公与物料', p14))
 
 # ------------------------------- 15 Audit & findings -------------------------------
 findings_fixed = [
-    ('中心圆点移除', '按用户要求去掉符号中心节点；符号、组合、AppIcon、preview、VI 全量同步', '重新实测：单墨块 P；等边工作三角保留；像素/最小尺寸重算'),
-    ('组合画布留白不足', '原 lockup 画布 padding 16 px = 0.33u，小于留白 A=0.5u', '已改为 26 px = 0.54u，并重新生成全部 lockup 与预览'),
-    ('组合几何误用 u', 'u 取 mark_h/4（=51 px），与真实模块 u=ink_h/4.24（48.11 px）不一致', '改为 u=204/4.24；cap=1.70u=81.79 px、gap=0.91u=43.78 px，比例关系回到真实网格'),
-    ('Small cut 1× 24px 断裂', '0.26u 描边在 1× 24px 阈值测试中碎成 2 块', '描边加粗至 0.30u；1× clean from 24 px'),
-    ('组合最小尺寸口径错误', 'README 沿用符号最小尺寸 24px 作为 lockup 最小高度，cap 仅 7.7 px', '按 cap≥16px 反算：水平 50.1 px；双语按派活 ink≥12px：59.0 px'),
+    ('折线出头修复', '折线 S1→RB 原在 RB 以圆头结束，圆头穿出圆角折角形成线头；改为端点沿 -R 回收 0.07u（RB_END）', '放大 800px 目检：圆头收进折角内，无突出线头；6 处端点均复核'),
+    ('折纸化几何落地', '按选定方案改为 0.13u 细线 + 圆角折角 r=0.11u + 1u 内折 S2→Q（Q=折线中点），切出 1u 等边子闭环与下方折面', '单墨块 P；2u 工作三角 + 1u 子闭环实测成立；与参考截图的折叠结构一致'),
+    ('组合几何与留白重算', '实际 ink 高 4.097u（圆角收边），u=49.80 px @256；组合画布留白 26 px = 0.52u ≥ 0.5u', 'cap 84.65 px (1.70u) · gap 45.32 px (0.91u) · symbol:cap 2.41:1 · viewBox 628.17 × 256'),
+    ('最小尺寸按细线重算', '0.13u 细线使 1× 阈值测试门槛上升：完整符号 1× clean from 56 px；small cut 去内折线并加粗至 0.30u，1× clean from 24 px', '规范改为 完整符号 28 px（2×）/56 px（1×）；small cut 16 px（2×）/24 px（1×）；lockup min 48.4 / 57.0 px'),
+    ('组合最小尺寸口径', '按 cap≥16px 与派活 ink≥12px 反算，不再沿用符号尺寸；水平 48.4 px、双语 57.0 px', '已写入第 07 页与 README'),
 ]
 findings_accepted = [
     ('字标 svg_audit 近角 / 切线告警', 'Geist / Noto 字形固有转角（非字体抖动）；wordmark_finish audit 显示 161.8°/116.4° 转角均为字形端点；3000px 放大目检无锯齿', '保留，不参与曲线平滑'),
     ('Mac icon 白色镂空告警', '白标压在 Ink 圆角 tile 上的有意设计（与 iOS tile 一致）', '保留；已确认非假镂空'),
-    ('symbol : cap = 2.49×', '高于常见 1.3–2×，原因是等距 P 高 4.24u 而宽仅 2.84u；cap 1.70u 时目检居中平衡', '接受，实测写入第 06 页'),
+    ('symbol : cap = 2.41×', '高于常见 1.3–2×，原因是等距 P 细高；cap 1.70u 时目检居中平衡', '接受，实测写入第 06 页'),
 ]
 findings_open = [
     ('商标近似检索', '参考截图方向为等距 P（用户提供）；已完成等边闭环与等长模块改造，但未做正式检索', '上架 / 商用前做商标检索与逆向图片检查'),
@@ -964,13 +1012,13 @@ p15 = f'''
   <div style="grid-column:1/6">
     <div class="tag">MEASURED · 实测数据（brand/audit.json · 全部通过）</div>
     <div class="mono" style="font-size:11.5px;line-height:1.65;margin-top:10px;border:1px solid #D9D9DE;padding:13px 16px;background:#FAFAFB">
-      <span style="color:#6E6E73">geometry</span>  edges slab 3u/1u/4u/1u · bowl 2u/1u/2u/2u<br>
-      <span style="color:#6E6E73">angles</span>  {ANG} only · triangle 2u×3 · single island<br>
-      <span style="color:#6E6E73">u @256 master</span>  {S} px · ink 136.55 × 204 (0.669:1)<br>
-      <span style="color:#6E6E73">margins @1024</span>  L/R 239 px · T/B 104 px → A 0.54u ≥ 0.5u<br>
-      <span style="color:#6E6E73">pixel test (1×)</span>  full clean from 32 px · small cut from 24 px<br>
-      <span style="color:#6E6E73">@24px full</span>  stroke 1.36 px · 1x clean from 32 px<br>
-      <span style="color:#6E6E73">pixel test (icon)</span>  1 island at 32 / 40 / 48 / 60 / 120 px<br>
+      <span style="color:#6E6E73">geometry</span>  slab 3u/1u/4u/1u · bowl 2u/1u/2u · crease 2u · inner fold 1u S2→Q<br>
+      <span style="color:#6E6E73">angles</span>  {ANG} only · work triangle 2u · sub-loop 1u · 1 island<br>
+      <span style="color:#6E6E73">stroke / folds</span>  stroke {SW:.2f}u · fold radius {RF:.2f}u · crease trimmed {B.TRIM_RB:.2f}u at RB<br>
+      <span style="color:#6E6E73">u @256 master</span>  {S} px · ink {SYM_W:.2f} × {SYM_H:.2f} ({SYM_RATIO:.3f}:1)<br>
+      <span style="color:#6E6E73">margins @1024</span>  L/R {A["margins_1024"]["left"]} px · T/B {A["margins_1024"]["top"]}/{A["margins_1024"]["bottom"]} px → A {PAD_U:.2f}u ≥ 0.5u<br>
+      <span style="color:#6E6E73">pixel test (1×)</span>  full clean from 56 px · small cut from 24 px · icon clean from 60 px<br>
+      <span style="color:#6E6E73">pixel test (icon)</span>  1 island at 60 / 120 px (2× 30 px CSS clean)<br>
       <span style="color:#6E6E73">lockup</span>  cap {LOCK["wordmark_cap_px"]} px (1.70u) · gap {LOCK["symbol_wordmark_gap_px"]} px (0.91u) · symbol:cap {LOCK["symbol_to_cap_ratio"]}:1<br>
       <span style="color:#6E6E73">lockup min</span>  {LOCK["lockup_min_height_px"]} px high · bilingual {LOCK["bilingual_min_height_px"]} px high<br>
       <span style="color:#6E6E73">contrast</span>  Ink/Paper {CONTRAST["Ink on Paper"]}:1 · Accent/Paper {CONTRAST["Accent #0066CC on Paper"]}:1 · Accent/Ink {CONTRAST["Accent #0066CC on Ink"]}:1 (UI only)<br>
@@ -1003,12 +1051,12 @@ pages.append(page(15, '14 · AUDIT · 规范审查', p15))
 
 # ------------------------------- 16 Files & usage -------------------------------
 files_rows = [
-    ('pi-work-symbol.svg / -white.svg', '主符号 256×256（单一轮廓）', '≥ 24 px（2×）/ 32 px（1×）'),
-    ('pi-work-symbol-small.svg / -white.svg', '小尺寸符号（加粗 0.30u）', '≥ 16 px（2×）/ 24 px（1×）'),
+    ('pi-work-symbol.svg / -white.svg', '主符号 256×256（细折纸带 + 1u 内折）', '≥ 28 px（2×）/ 56 px（1×）'),
+    ('pi-work-symbol-small.svg / -white.svg', '小尺寸符号（去内折线 + 0.30u 加粗）', '≥ 16 px（2×）/ 24 px（1×）'),
     ('pi-work-wordmark.svg / -white.svg', '拉丁字标 pi work（Geist SemiBold）', 'cap ≥ 16 px'),
     ('pi-work-wordmark-zh.svg / -white.svg', '中文字标 派活（Noto Sans SC 600）', 'cap ≥ 16 px'),
-    ('pi-work-lockup.svg / -white.svg', '水平组合（symbol + pi work）', '≥ 50 px 高 / 121 px 宽'),
-    ('pi-work-lockup-bilingual.svg / -white.svg', '双语组合（symbol + pi work + 派活）', '≥ 59 px 高 / 142 px 宽'),
+    ('pi-work-lockup.svg / -white.svg', '水平组合（symbol + pi work）', f'≥ {LOCK["lockup_min_height_px"]} px 高 / {LOCK["viewBox_horiz"][2]/256*LOCK["lockup_min_height_px"]:.0f} px 宽'),
+    ('pi-work-lockup-bilingual.svg / -white.svg', '双语组合（symbol + pi work + 派活）', f'≥ {LOCK["bilingual_min_height_px"]} px 高 / {LOCK["viewBox_bilingual"][2]/256*LOCK["bilingual_min_height_px"]:.0f} px 宽'),
     ('pi-work-icon.svg / -paper / -blue / -mac.svg', '1024 App 图标母版（ink / paper / blue / macOS 圆角）', '1024 · 内容 70%'),
     ('icons/pi-work-icon*-1024.png', '位图母版 / 备用图标', '1024'),
     ('preview.png · preview.svg', '一页品牌预览', '—'),
@@ -1028,11 +1076,11 @@ p16 = f'''
   <div style="grid-column:8/13;padding-left:24px">
     <div class="card">
       <div class="num">DO</div>
-      <div class="small" style="margin-top:8px">· 主组合用于页眉 / 封面 / 分享图；符号用于 App icon / favicon / 头像<br>· 深色底一律用 <span class="mono">-white</span> 版本<br>· 四边保留 0.5u 留白（母版已含 0.54u）<br>· 小尺寸用 small cut；按第 07 页最小尺寸执行<br>· 单色印刷 / 制作只用 Ink 或 Paper</div>
+      <div class="small" style="margin-top:8px">· 主组合用于页眉 / 封面 / 分享图；符号用于 App icon / favicon / 头像<br>· 深色底一律用 <span class="mono">-white</span> 版本<br>· 四边保留 0.5u 留白（母版已含 0.52u）<br>· 小尺寸用 small cut；按第 07 页最小尺寸执行<br>· 单色印刷 / 制作只用 Ink 或 Paper</div>
     </div>
     <div class="card" style="margin-top:18px">
       <div class="num">DON'T</div>
-      <div class="small" style="margin-top:8px">· 拉伸、旋转、改色、渐变、阴影、描边<br>· 填实 / 改动等边三角形空腔；改变 0.24u 描边或模块比例<br>· 用 16 px 以下的完整符号；用字体重打字标<br>· 把 Accent 蓝用于标识本体<br>· 在应用页使用违反第 09 页的组合</div>
+      <div class="small" style="margin-top:8px">· 拉伸、旋转、改色、渐变、阴影、描边<br>· 填实 / 改动等边空腔与 1u 内折；改变 0.13u 描边、圆角或模块比例<br>· 用 28 px 以下的完整符号；用字体重打字标<br>· 把 Accent 蓝用于标识本体<br>· 在应用页使用违反第 09 页的组合</div>
     </div>
     <div class="card" style="margin-top:18px">
       <div class="num">REBUILD</div>

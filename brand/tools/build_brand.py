@@ -7,8 +7,9 @@ Run from the repo root:
 Requires `rsvg-convert` (librsvg) for PNG exports (iOS/macOS AppIcon sets + brand/icons).
 All coordinates are derived from one isometric module u:
   vertical v = (0, 1), down-right r = (√3/2, 1/2), down-left l = (-√3/2, 1/2).
-The P is built from equal-length unit strokes (1u/2u/3u/4u edges); its lower counter is an
-equilateral triangle of side 2u with the Agent node at its centroid. Ink #1C1C1E.
+The P is a thin folded-paper ribbon: equal-length unit edges (1u/2u/3u/4u), rounded folds r=0.11u,
+stroke 0.13u, plus one 1u inner fold stroke S2→Q (Q = midpoint of S1–RB) matching the reference fold.
+The lower counter contains a 2u equilateral work triangle and a 1u equilateral sub-loop. Ink #1C1C1E.
 """
 import math
 import os
@@ -44,9 +45,17 @@ LT = (0.0, 0.5)        # slab left top
 LB = (0.0, 3.5)        # slab left bottom
 SB = (SQ3 / 2, 4.0)    # stem bottom (right edge bottom)
 S1 = add(T, V, 1.0)    # stem node: inner crease start (y=1)
+S2 = add(T, V, 2.0)    # stem node: inner fold start (y=2)
 S3 = add(T, V, 3.0)    # stem node: lower bowl edge meets stem (y=3)
 RT = add(T, R, 2.0)    # bowl right top
 RB = add(RT, V, 1.0)   # bowl right bottom
+Q = ((S1[0] + RB[0]) / 2.0, (S1[1] + RB[1]) / 2.0)  # midpoint of crease S1–RB
+
+W_STROKE = 0.13       # stroke width in module u
+R_FILLET = 0.11       # rounded fold corner radius in u
+TRIM_RB = 0.07        # crease endpoint trimmed before RB so its round cap cannot poke out
+INK_H = 204.0         # ink height in the 256 master
+RB_END = add(RB, R, -TRIM_RB)
 
 
 def _fmt(v):
@@ -82,43 +91,128 @@ def _path_to_d(p):
     return ''.join(out)
 
 
-def make_symbol(w=0.24):
-    """Return a filled pathops.Path in the 256×256 symbol master canvas (ink height 204, centered)."""
-    canvas = 256.0
-    ink_h = 204.0
-    h_ink = 4.0 + w
-    w_ink = 1.5 * SQ3 + w
-    s = ink_h / h_ink
-    oy = (canvas - ink_h) / 2.0 + (w / 2.0) * s
-    ox = (canvas - w_ink * s) / 2.0 + (w / 2.0) * s
+def _fillet_points(points, r, closed):
+    """Yield (kind, pts) ops for a polyline with quadratic fillets at interior / all vertices."""
+    n = len(points)
+    ops = []
+    if closed:
+        fil = {}
+        for i in range(n):
+            p = points[i]; a0 = points[(i - 1) % n]; b0 = points[(i + 1) % n]
+            dx, dy = p[0] - a0[0], p[1] - a0[1]; l1 = math.hypot(dx, dy); u1 = (dx / l1, dy / l1)
+            dx, dy = b0[0] - p[0], b0[1] - p[1]; l2 = math.hypot(dx, dy); u2 = (dx / l2, dy / l2)
+            rr = min(r, l1 * 0.45, l2 * 0.45)
+            fil[i] = ((p[0] - u1[0] * rr, p[1] - u1[1] * rr), p, (p[0] + u2[0] * rr, p[1] + u2[1] * rr))
+        a0, p0, b0 = fil[0]
+        ops.append(('M', [a0]))
+        ops.append(('Q', [p0, b0]))
+        for i in range(1, n):
+            a, p, b = fil[i]
+            ops.append(('L', [a]))
+            ops.append(('Q', [p, b]))
+        ops.append(('Z', []))
+        return ops
+    if n == 2:
+        return [('M', [points[0]]), ('L', [points[1]])]
+    ops.append(('M', [points[0]]))
+    for i in range(1, n - 1):
+        p = points[i]; a0 = points[i - 1]; b0 = points[i + 1]
+        dx, dy = p[0] - a0[0], p[1] - a0[1]; l1 = math.hypot(dx, dy); u1 = (dx / l1, dy / l1)
+        dx, dy = b0[0] - p[0], b0[1] - p[1]; l2 = math.hypot(dx, dy); u2 = (dx / l2, dy / l2)
+        rr = min(r, l1 * 0.45, l2 * 0.45)
+        a = (p[0] - u1[0] * rr, p[1] - u1[1] * rr)
+        b = (p[0] + u2[0] * rr, p[1] + u2[1] * rr)
+        ops.append(('L', [a]))
+        ops.append(('Q', [p, b]))
+    ops.append(('L', [points[-1]]))
+    return ops
 
-    def m(p):
-        return (ox + p[0] * s, oy + p[1] * s)
 
+def _make_path(ops, m):
     p = pathops.Path()
+    for kind, pts in ops:
+        P = [m(q) for q in pts]
+        if kind == 'M':
+            p.moveTo(P[0][0], P[0][1])
+        elif kind == 'L':
+            p.lineTo(P[0][0], P[0][1])
+        elif kind == 'Q':
+            p.quadTo(P[0][0], P[0][1], P[1][0], P[1][1])
+        elif kind == 'Z':
+            p.close()
+    return p
+
+
+def _symbol_raw(w, r, small=False):
+    """Stroke union in unit coordinates; returns (pathops.Path, raw_bbox_in_u)."""
+    r_use = r if not small else 0.10
+    strokes = []
     slab = [LT, T, SB, LB]
-    p.moveTo(*m(slab[0]))
-    for q in slab[1:]:
-        p.lineTo(*m(q))
-    p.close()
+    strokes.append(_make_path(_fillet_points(slab, r_use, True), lambda p: p))
     bowl = [T, RT, RB, S3]
-    p.moveTo(*m(bowl[0]))
-    for q in bowl[1:]:
-        p.lineTo(*m(q))
-    cr = [S1, RB]
-    p.moveTo(*m(cr[0]))
-    p.lineTo(*m(cr[1]))
-    p.stroke(w * s, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
-    p.convertConicsToQuads(0.008)
-    p = pathops.simplify(p, fix_winding=True, clockwise=False)
-    return pathops.simplify(p, fix_winding=True, clockwise=False)
+    strokes.append(_make_path(_fillet_points(bowl, r_use, False), lambda p: p))
+    crease_end = add(RB, R, -TRIM_RB)
+    strokes.append(_make_path(_fillet_points([S1, crease_end], r_use, False), lambda p: p))
+    if not small:
+        strokes.append(_make_path(_fillet_points([S2, Q], r_use, False), lambda p: p))
+    acc = None
+    for st in strokes:
+        st.stroke(w, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+        st.convertConicsToQuads(0.008)
+        st = pathops.simplify(st, fix_winding=True, clockwise=False)
+        acc = st if acc is None else pathops.op(acc, st, pathops.PathOp.UNION)
+    acc = pathops.simplify(acc, fix_winding=True, clockwise=False)
+    return acc, tuple(acc.bounds)
 
 
-SYM_D = _path_to_d(make_symbol(0.24))
-SYM_SMALL_D = _path_to_d(make_symbol(0.30))
-SYM_D_THICK = _path_to_d(make_symbol(0.40))
-# ink bbox in symbol canvas (for layout): x 59.725..196.275, y 26..230
-SYM_BBOX = (59.7255, 26.0, 196.2745, 230.0)
+def _make_symbol_centered(w=W_STROKE, r=R_FILLET, small=False, target_h=INK_H):
+    """Build master symbol in 256×256 centered; returns (path, S, OX, OY, bbox)."""
+    raw, rb = _symbol_raw(w, r, small)
+    h_u = rb[3] - rb[1]
+    w_u = rb[2] - rb[0]
+    S = target_h / h_u
+    margin_y = (256.0 - target_h) / 2.0
+    margin_x = (256.0 - w_u * S) / 2.0
+    OX = margin_x - rb[0] * S
+    OY = margin_y - rb[1] * S
+    def m(pt):
+        return (OX + pt[0] * S, OY + pt[1] * S)
+    r_use = r if not small else 0.10
+    strokes = []
+    slab = [LT, T, SB, LB]
+    strokes.append(_make_path(_fillet_points(slab, r_use, True), m))
+    bowl = [T, RT, RB, S3]
+    strokes.append(_make_path(_fillet_points(bowl, r_use, False), m))
+    crease_end = add(RB, R, -TRIM_RB)
+    strokes.append(_make_path(_fillet_points([S1, crease_end], r_use, False), m))
+    if not small:
+        strokes.append(_make_path(_fillet_points([S2, Q], r_use, False), m))
+    acc = None
+    for st in strokes:
+        st.stroke(w * S, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+        st.convertConicsToQuads(0.008)
+        st = pathops.simplify(st, fix_winding=True, clockwise=False)
+        acc = st if acc is None else pathops.op(acc, st, pathops.PathOp.UNION)
+    acc = pathops.simplify(acc, fix_winding=True, clockwise=False)
+    bbox = (margin_x, margin_y, 256.0 - margin_x, 256.0 - margin_y)
+    return acc, S, OX, OY, bbox, h_u, w_u
+
+
+def make_symbol(w=W_STROKE, r=R_FILLET, small=False):
+    return _make_symbol_centered(w, r, small)[0]
+
+
+_SYM_MAIN = _make_symbol_centered(W_STROKE, R_FILLET, False)
+SYM_D = _path_to_d(_SYM_MAIN[0])
+S_MASTER = _SYM_MAIN[1]
+OX = _SYM_MAIN[2]
+OY = _SYM_MAIN[3]
+SYM_BBOX = _SYM_MAIN[4]
+SYM_INK_H_U = _SYM_MAIN[5]
+SYM_INK_W_U = _SYM_MAIN[6]
+_SYM_SMALL = _make_symbol_centered(0.30, R_FILLET, True)
+SYM_SMALL_D = _path_to_d(_SYM_SMALL[0])
+SYM_D_THICK = _path_to_d(_make_symbol_centered(0.30, R_FILLET, False)[0])
 
 
 def outline_text(text, font_path, tracking=0.0):
@@ -202,7 +296,7 @@ def wordmark_svg(which, color=INK):
 
 def lockup_geometry(color=INK, bilingual=False, mark_h=204.0, cap_ratio=1.70, gap_ratio=0.91, pad=26.0):
     """Return (viewBox, body) for a horizontal/bilingual lockup. u = module of the 204-high symbol (= 204 / 4.24)."""
-    u = mark_h / (4.0 + 0.24)
+    u = mark_h / (4.0 + W_STROKE)
     cap_px = u * cap_ratio
     s = cap_px / 100.0
     wbb = WM_BBOX
@@ -383,8 +477,8 @@ def build_preview():
     # construction note + palette
     parts.append('<line x1="72" y1="760" x2="1528" y2="760" stroke="#D1D1D6" stroke-width="1"/>')
     notes = [
-        ('CONSTRUCTION', 'u module · equal-length isometric strokes (v / 30° / 150°) · P edges 1u–4u · stroke 0.24u · single outline'),
-        ('WORK TRIANGLE', 'lower counter = equilateral triangle 2u · no extra detail · Ink #1C1C1E · Paper #FFFFFF · Accent #0066CC'),
+        ('CONSTRUCTION', 'u module · equal-length isometric strokes (v / 30° / 150°) · P edges 1u–4u · stroke 0.13u · folds r 0.11u'),
+        ('WORK TRIANGLE', 'lower counter = equilateral triangle 2u · inner fold 1u S2→Q · Ink #1C1C1E · Paper #FFFFFF · Accent #0066CC'),
     ]
     y = 806
     for k, v in notes:
