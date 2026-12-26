@@ -16,11 +16,22 @@
 - [x] 后台刷新：iOS `BGAppRefreshTask` 刷新最近会话 snapshot+cursor 入 `SessionCache`、失败重排/过期取消/404 清理/冷启动离线缓存；真实系统调度仍未验证。
 - [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-152022`，G7 45 项断言 + G8 35 项设计系统守卫）、真机 G5a 已复跑通过（日志 `/tmp/pi-native-device-logs/20261225-162651`，5 passed / 2 skipped）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
 - [x] macOS Sparkle 2 自动更新 + 公证 DMG 打包脚本：Sparkle SPM（仅 macOS target，from 2.11.1）+ macOS Info.plist `SUFeedURL`/`SUPublicEDKey`/`SUEnableAutomaticChecks`/`SUScheduledCheckInterval`/`SUAllowsAutomaticUpdates`，`MacUpdater.swift`（`SPUStandardUpdaterController(startingUpdater: true)`）与 app 菜单「检查更新…」，`scripts/mac_release.sh`（默认 Debug 校验；`--release` 归档/Developer ID 导出/DMG/公证/staple/spctl/appcast；`--upload` 才 scp 到 VPS）。机器证明：xcodegen 生成的 Info.plist 键、macOS/iOS 构建、G8、`bash -n scripts/mac_release.sh`、G7 逻辑/源码断言；人工：真实公证/上传/首个 appcast 发布与首次启动更新体验。
-- [ ] 未完成：macOS 通知与通知动作、静默推送服务端触发、无障碍全审、真机 IME/HEIC/弱网/长会话压测、安全审查与 Privacy Manifest/商店素材、TestFlight 上传与上架、Sparkle 真实 `--release` 发版体验。非目标（2026-12-26）：Share Extension / App Intents、Live Activities、Widgets、App Group。已完成并验证：CI、⌘↩ 发送 + MenuBarExtra 运行态、通知卡结构化 details、APNs 推送（服务端 + iOS 客户端，真机沙盒投递）、Sparkle 2 接入 + `scripts/mac_release.sh`、凭据与 VPS appcast 托管。
+- [x] **v0.1.0 首版可用里程碑（2026-12-26）**：iOS 首版已上传 TestFlight（`0.1.0 (1)`，`VALID`）并完成内部试装；APNs 推送沙盒与**生产**投递均真机验证（`apns_sent status 200 http 2`）；macOS 首个公证 DMG + Sparkle appcast 已发布到 VPS；G0–G8 机器门禁全绿。
+- [ ] v0.1.0 之后的 backlog（非首版可用阻塞）：App Store 提交与素材（Privacy Manifest/隐私政策/截图/商店文案）、安全审查（日志脱敏/ATS/证书审计）、无障碍全审（VoiceOver 真机听测）、真机矩阵（中文 IME/键盘避让/HEIC/触觉/弱网/长会话压测/iPad/小屏）、静默推送服务端触发接线、macOS 通知与通知动作、Sparkle 端到端自动更新安装体验（旧版→新版）、质量债（TOTP、SSE ring buffer、Idempotency-Key、FaceID/TouchID、SQLite/图片磁盘缓存、诊断页、压测）、通知栏 APPROVE/DENY 真机点击验证。
+- 非目标（2026-12-26）：Share Extension / App Intents、Live Activities、Widgets、App Group capability。
 
 ## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）
 
 状态图例：✅ 已实现并有对应机器断言/测试；⚠️ 部分实现（范围有缩减或缺少机器证据）；❌ 未实现。
+
+### v0.1.0 首版可用（2026-12-26 收尾）
+
+判定口径：iOS/macOS 客户端可以日常使用（配对、项目/会话、SSE transcript、输入/图片/队列、approval/ask、APNs 推送、深链、macOS 菜单与 Sparkle 自动更新、TestFlight 内测安装），且 G0–G8 机器门禁全绿。
+
+- 机器门禁：`scripts/native_gate.sh` 全绿（最新记录见 `docs/NATIVE_GATES.md` 与 `CHANGELOG.md`；本轮 703943f 实测 G0 双端 build + viewer 454 + ruff + PiKit、G1 325/325、G2 112、G3 16 tests、G4 10/10、G6 29/29、G7 OK、G8 74；之后对方提交的 G8 89 / viewer 455 亦全绿，日志 `/tmp/pi-native-gate-logs/20261226-184548`）。
+- APNs：沙盒（Debug 真机包）与生产（TestFlight 包）均真机投递成功（`push.log` `apns_sent status 200 http 2`，生产 host `api.push.apple.com`）。
+- 发版：macOS 首个公证 DMG + Sparkle appcast 上线（`https://eink.blueberry.cafe/appcast.xml`，0.1.0 build 100）；iOS `0.1.0 (1)` 上传 TestFlight 并处理 `VALID`。
+- 首版之外的 backlog 见文首「未完成」列表（上架素材/安全审查/无障碍/真机矩阵/静默推送/macOS 通知/质量债）。
 
 ### 已定决策
 
@@ -38,7 +49,7 @@
 | SSE 实时流 + seq/游标/重放/snapshot + bridge 结构化状态扩展 | ⚠️ | snapshot/update + `seq`/`Last-Event-ID` floor + 15s 心跳已实现并被 G1/G6 断言；**无 ring buffer 事件重放**（重连一律重发完整 snapshot 替代）；runtime/cards 结构化状态已实现 |
 | 动作 API + 错误码/幂等 | ⚠️ | stop/continue/review/execute/status/approve/deny/answer/bgkill/q* 与错误码已实现并被 G1/G6 断言；`Idempotency-Key` 未做 |
 | 图片上传/媒体访问/缓存 | ✅ | 消息接口支持 base64 图片（上限 1_300_000 超限 413）+ `/images` 原始字节；客户端侧压缩到 base64 ≤ 1_250_000 |
-| APNs 设备注册/推送发送/去重/触发 | ⚠️ | **服务端已实现（W2 B，2026-12-26）**：`POST/DELETE /api/v1/devices/push`（`pushToken`/`pushPlatform`/`pushEnabled`，0600 原子写，token 不回显/不入日志）、`viewer/push.py`（ES256 JWT 用 `openssl` 自签 + `curl --http2` 发送，payload builder：approval/ask/bg/静默预留，24h 同 pending 去重 + 60s/20 条设备限流，`410`/`BadDeviceToken` 清 token，缺凭据时启动一行日志即禁用，`EINK_APNS_HOST` 可指向测试端点）；触发用 `server.py` 启动的 watcher 轮询 live 会话（`pending_approval()`+`pending_owned_by` / `ask_boxes()` / `state.bg`）。机器证明：`viewer/test_push.py` 12 tests + `viewer/test_contract.py` + G1（`/devices/push` 注册/注销/只读 403/参数 400、假 APNs 收到请求、headers/JWT/payload 字段、去重、注销后不再发、410 清 token、日志无 token）；**客户端已实现（iOS，2026-12-26）**：`DeviceInfo.pushEnabled: Bool?` 宽松解码、`APIClient.registerPushToken(token:platform:)`/`unregisterPushToken()`（POST/DELETE `/api/v1/devices/push`）、`PushPayload.parse(userInfo:)` 纯函数 + `SessionID` 校验（`DeepLink` 复用同一校验）、`PushNotifications`（已配对且非 `PI_E2E_BASE_URL` 时按系统授权状态复用/请求权限并 `registerForRemoteNotifications()`，G3/G5a 不弹系统授权弹窗；APNs token→hex→PiKit 上报、失败不崩溃且不把 token 写日志；`UNNotificationCategory` `PI_APPROVAL`(APPROVE/DENY)/`PI_ASK`/`PI_BG`、前台 `willPresent` banner/list/sound、approval 动作直发 `approve`/`deny`（只读 caps 不发）、默认点击走 `pendingSessionId` 深链、静默/后台推送走 `didReceiveRemoteNotification:fetchCompletionHandler`→`performBackgroundRefresh`；设置页通知状态行 + 重新请求授权/关闭推送 zh/en；`UIBackgroundModes` 加 `remote-notification`）。机器证明：PiKit 单测 `ModelsTests`/`ModelsTestsPush`（`client/PiKit/Tests/PiKitTests/PushPayloadTests.swift`：`DeviceInfo.pushEnabled`、`PushPayload.parse`、`/devices/push` POST/DELETE/错误映射；revert-red 回退实现后编译失败 exit=1）、`xcrun swiftc -parse`、G8、`xcodegen generate`（G0 iOS/macOS 构建与 G3 模拟器 XCUITest 由宿主/QA 跑）；`aps-environment` entitlement 已入库（`project.yml` 的 `entitlements.properties` → 生成的 `client/Apps/iOS/PiApp.entitlements`，`development`；真机签名需用带 push 的 dev profile 如 `pi work Dev Push`）。**已人工验证（2026-12-26）**：真机 iPhone 授权后完成注册（`devices.json` `pushEnabled: true`），服务端 APNs 沙盒投递成功（`push.log` 的 `ask`/`bg`/`approval` 均 `apns_sent` `status 200 http 2`）；**未证明/人工**：生产 APNs 投递（TestFlight/`EINK_APNS_ENV=production`）、通知栏 APPROVE/DENY action 真机点击、静默推送真机系统唤醒、macOS 通知 |
+| APNs 设备注册/推送发送/去重/触发 | ⚠️ | **服务端已实现（W2 B，2026-12-26）**：`POST/DELETE /api/v1/devices/push`（`pushToken`/`pushPlatform`/`pushEnabled`，0600 原子写，token 不回显/不入日志）、`viewer/push.py`（ES256 JWT 用 `openssl` 自签 + `curl --http2` 发送，payload builder：approval/ask/bg/静默预留，24h 同 pending 去重 + 60s/20 条设备限流，`410`/`BadDeviceToken` 清 token，缺凭据时启动一行日志即禁用，`EINK_APNS_HOST` 可指向测试端点）；触发用 `server.py` 启动的 watcher 轮询 live 会话（`pending_approval()`+`pending_owned_by` / `ask_boxes()` / `state.bg`）。机器证明：`viewer/test_push.py` 12 tests + `viewer/test_contract.py` + G1（`/devices/push` 注册/注销/只读 403/参数 400、假 APNs 收到请求、headers/JWT/payload 字段、去重、注销后不再发、410 清 token、日志无 token）；**客户端已实现（iOS，2026-12-26）**：`DeviceInfo.pushEnabled: Bool?` 宽松解码、`APIClient.registerPushToken(token:platform:)`/`unregisterPushToken()`（POST/DELETE `/api/v1/devices/push`）、`PushPayload.parse(userInfo:)` 纯函数 + `SessionID` 校验（`DeepLink` 复用同一校验）、`PushNotifications`（已配对且非 `PI_E2E_BASE_URL` 时按系统授权状态复用/请求权限并 `registerForRemoteNotifications()`，G3/G5a 不弹系统授权弹窗；APNs token→hex→PiKit 上报、失败不崩溃且不把 token 写日志；`UNNotificationCategory` `PI_APPROVAL`(APPROVE/DENY)/`PI_ASK`/`PI_BG`、前台 `willPresent` banner/list/sound、approval 动作直发 `approve`/`deny`（只读 caps 不发）、默认点击走 `pendingSessionId` 深链、静默/后台推送走 `didReceiveRemoteNotification:fetchCompletionHandler`→`performBackgroundRefresh`；设置页通知状态行 + 重新请求授权/关闭推送 zh/en；`UIBackgroundModes` 加 `remote-notification`）。机器证明：PiKit 单测 `ModelsTests`/`ModelsTestsPush`（`client/PiKit/Tests/PiKitTests/PushPayloadTests.swift`：`DeviceInfo.pushEnabled`、`PushPayload.parse`、`/devices/push` POST/DELETE/错误映射；revert-red 回退实现后编译失败 exit=1）、`xcrun swiftc -parse`、G8、`xcodegen generate`（G0 iOS/macOS 构建与 G3 模拟器 XCUITest 由宿主/QA 跑）；`aps-environment` entitlement 已入库（`project.yml` 的 `entitlements.properties` → 生成的 `client/Apps/iOS/PiApp.entitlements`，`development`；真机签名需用带 push 的 dev profile 如 `pi work Dev Push`）。**已人工验证（2026-12-26）**：真机 iPhone 授权后完成注册（`devices.json` `pushEnabled: true`），服务端 APNs 沙盒投递成功（`push.log` 的 `ask`/`bg`/`approval` 均 `apns_sent` `status 200 http 2`）；**生产 APNs 已人工验证（2026-12-26）**：viewer `EINK_APNS_ENV=production`（`host=api.push.apple.com`，改 plist env 需 bootout+bootstrap），TestFlight 包授权后注册 production token（`devices.json` 指纹 `d98ab460`），手动触发 `apns_sent status 200 http 2`；**未证明/人工**：通知栏 APPROVE/DENY action 真机点击、静默推送真机系统唤醒、macOS 通知 |
 | 反向隧道 nginx SSE/上传配置 + 健康检查 | ⚠️ | `/api/` SSE 配置已上线，G4 10/10 通过，另有免鉴权 `/healthz`；配置快照不在仓库（存 `~/Library/Application Support/pi-eink-tls/`，见 CHANGELOG） |
 | 服务端测试/压测/文档/Web 回归 | ⚠️ | viewer 417 tests + ruff + G1/G2/G6；压测未做 |
 
@@ -46,7 +57,7 @@
 
 | 任务 | 状态 | 现状 / 缺口 |
 |---|---|---|
-| 工程结构/CI/签名/TestFlight 通道 | ⚠️ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；CI 已建（`.github/workflows/native.yml`）；ASC App 记录已建（`pi work`，SKU `pi-work-ios`，Apple ID `6852346010`），**TestFlight 上传待执行**（用 Transporter + 现成 ASC key，见 `dsh/iOS-打包上传指南.md`） |
+| 工程结构/CI/签名/TestFlight 通道 | ✅ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；CI 已建（`.github/workflows/native.yml`）；ASC App 记录 `pi work`（SKU `pi-work-ios`，Apple ID `6852346010`）；**TestFlight 首版已上传并处理完成**（`0.1.0 (1)`，build id `e95df9be-c274-4bf8-8265-a34ba652721f`，`VALID`，`aps-environment=production`，`beta-reports-active=true`，Delivery UUID 同 build id），内部测试组 `pi work test`（`c8fcb906-fdfa-4148-9466-cbdece320d57`）已加入 `branch.wang@gmail.com` 并用邀请码在真机 TestFlight 安装成功 |
 | 网络层（REST + SSE + 游标重连 + 幂等 + 场景切换） | ⚠️ | REST+SSE+指数退避重连已实现，G2 真实 HTTP/SSE 集成断言；幂等键未做 |
 | 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
 | 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 100 tests |
@@ -102,7 +113,7 @@
 | VoiceOver / Dynamic Type / 对比度 / Reduce Motion 审查 | ❌ | 有基础支持（Dynamic Type/Reduce Motion），未做无障碍全量审查 |
 | 安全审查（token/越权/只读/日志脱敏/推送/ATS） | ⚠️ | 只读 caps 强制/限流/设备文件权限有门禁断言；日志脱敏、ATS/证书审计未做 |
 | 崩溃/日志/诊断/Privacy Manifest/隐私政策/商店素材 | ❌ | 未做 |
-| TestFlight 内测两轮 + 修复缓冲 | ❌ | IPA 可导出（Apple Distribution 签名、`beta-reports-active=true`），App 记录与上传凭据已就位（2026-12-26），**上传与内测未开始** |
+| TestFlight 内测两轮 + 修复缓冲 | ⚠️ | 首版 `0.1.0 (1)` 已上传（`VALID`）并完成内部试装（2026-12-26）；正式两轮内测反馈收集与修复缓冲未做（仅本人试装）；App Store 提交未开始 |
 | App Store 提交/审核问题响应 | ❌ | 未开始 |
 
 ### 尚未完成项（汇总，含 Web 移动端对齐与 UI 打磨）
@@ -124,7 +135,7 @@
 - **QA/发布剩余项**：
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
-  - TestFlight 内测两轮与 App Store 提交（凭据与 App 记录已就位 2026-12-26，上传通过 Transporter；内测未开始）。
+  - TestFlight 首版已上传并内部试装（2026-12-26）；正式两轮内测与 App Store 提交（素材/隐私/截图/审核）未开始。
 - **质量债/可选**：压测、CI 未覆盖 G1/G3/G4/G6/G7（`.github/workflows/native.yml` 只跑 viewer/ruff/G8/bridge/PiKit/双端构建）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
 
 ## 剩余工作分工与最优开发计划（2026-12-24）

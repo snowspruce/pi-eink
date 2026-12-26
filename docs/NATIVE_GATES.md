@@ -323,6 +323,21 @@ scripts/native_device_gate.sh
 - 线上验证：`https://eink.blueberry.cafe/appcast.xml` 含 0.1.0（`sparkle:version` 100、`sparkle:minimumSystemVersion` 14.0、`sparkle:edSignature`），`https://eink.blueberry.cafe/downloads/PiApp-0.1.0.dmg` HEAD 200；从公网下载 DMG 后 `xcrun stapler validate` OK、`spctl -a -vv -t open` → `accepted / Notarized Developer ID`。
 - 未验证（需人工）：旧版已安装用户经 Sparkle 自动检查到 0.1.0 并完成安装的端到端体验。
 
+### iOS 首版 TestFlight 上传与生产 APNs 验证（2026-12-26，发布/人工项）
+
+- IPA 导出：`xcodebuild -scheme PiApp-iOS -configuration Release -destination 'generic/platform=iOS' archive`（Manual 签名，`Apple Distribution`，`PROVISIONING_PROFILE_SPECIFIER="PiWork Prod Store"`）→ `-exportArchive`（`method=app-store-connect`，`signingStyle=manual`，`provisioningProfiles={com.wangke.pi.app: PiWork Prod Store}`）→ 产出 2.57 MB `Pi.ipa`；校验：`0.1.0 (1)`、`com.wangke.pi.app`、嵌入 profile `PiWork Prod Store`、`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`。
+- 上传：`xcrun altool --upload-app -f Pi.ipa -t ios --apiKey 3DWJDWULSK --apiIssuer <issuer>` → `UPLOAD SUCCEEDED`，Delivery UUID `e95df9be-c274-4bf8-8265-a34ba652721f`；**用 ASC API 复核确认不是假成功**：`GET /v1/builds?filter[app]=6852346010` 返回 build `e95df9be-c274-4bf8-8265-a34ba652721f`，`version "1"`、`processingState VALID`、`expired false`、`minOsVersion 17.0`、`usesNonExemptEncryption false`。
+- 内部测试：App 已有内部组 `pi work test`（`c8fcb906-fdfa-4148-9466-cbdece320d57`，`isInternalGroup=true`，`hasAccessToAllBuilds=true`，组内 build 含上述 build）；测试员 `branch.wang@gmail.com` / `even_6313@qq.com` 网页添加后 state `INVITED`。
+- 踩过的坑（均为 ASC API/产品行为，不是代码 bug）：
+  1. **内部测试员组成员关系 ASC API 加不了**：`POST /v1/betaGroups/{id}/relationships/betaTesters` 对内部组返回 `409 Tester(s) cannot be assigned`，只能网页 TestFlight → 内部测试 → 组 → 测试员 添加。
+  2. **「测试信息」为空会挡住邀请送达**：`betaAppLocalizations` 为空时测试员加进去了也收不到/看不到；用 `POST /v1/betaAppLocalizations`（locale `zh-Hans`/`en-US`，description + feedbackEmail）补齐后才通。重发邀请：`POST /v1/betaTesterInvitations` 需同时给 `betaTester` 与 `app` 两个 relationship。
+  3. 真机 TestFlight 里最终是通过**邀请码**手动兑换才看到 App 的（TestFlight 右上 ＋ → 兑换）。
+  4. Debug 开发签名包与 TestFlight 分发包同 Bundle ID 不同签名：iOS 提示「用测试版本替换当前版本可能丢失 app 数据」，点替换即可（丢的是本地缓存/设置，重新配对即可；Keychain 配对 token 通常保留）。
+  5. `launchctl kickstart -k` 不重读 plist 的 `EnvironmentVariables`：改 `EINK_APNS_ENV` 必须 `launchctl bootout gui/501/com.wangke.pi-eink && launchctl bootstrap gui/501 ~/Library/LaunchAgents/com.wangke.pi-eink.plist`。
+  6. TestFlight 包安装后在 App 内允许通知 → 服务端 `devices.json` 该设备 `pushToken` 由 sandbox token 更新为 production token（指纹 `566ca439` → `d98ab460`）、`pushEnabled: true`。
+- 生产 APNs 验证：viewer launchd env `EINK_APNS_ENV=production`（`push: enabled (env=production topic=com.wangke.pi.app host=api.push.apple.com)`）；手动 `push.publish` 一条 `approval` payload → `push.log` `apns_sent` `status 200` `http 2`（`tokenFp=d98ab460`）。沙盒（早先 Debug 包）也有 `ask`/`bg`/`approval` 三条 `200 http 2` 记录。
+- 未由机器/本轮证明：App Store 提交与审核、通知栏 APPROVE/DENY action 真机点击、静默推送真机系统唤醒、macOS 通知、Sparkle 旧版→新版自动更新安装体验。
+
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - Web 移动端对齐剩余（未验证/结构限制）：相机拍摄/Files/拖放真实交互、Safari 外链真机行为、通知卡长文本视觉；`/api/v1` 未下发 custom_message `details` 导致通知卡 duration/command 结构化字段缺失（后端契约后续）。Workflow 富卡、subagent/bg/通知卡 parity、语法高亮、外链路由已由 G3 机器覆盖。
 - 前端 UI/UX 打磨：自适应限宽/横屏 compact 布局/触觉/空态错误态加载态标识/对比度 token/Dynamic Type 边界/Reduce Motion 已由 G3 探针 + iPad 模拟器 + 系统 content_size 变更覆盖；**真机 VoiceOver 全量人工听测、内部反馈轮次、视觉人工评审**仍未完成。
@@ -330,7 +345,7 @@ scripts/native_device_gate.sh
 - 系统集成：客户端 APNs 注册/权限引导/通知分类/通知动作/静默推送 handler 已实现（iOS，2026-12-26 记录；服务端 `/devices/push` + `viewer/push.py` 见 W2 B 记录），PiKit 单测/`swiftc -parse`/G8 为机器证明；**真机 APNs 投递、系统授权弹窗、通知栏 action 真机点击、静默推送真机唤醒未验证（G5 人工），完整 G0/G3/G5a 待宿主跑**；`aps-environment` entitlement 未入库。尚未实现：macOS 通知动作、Live Activities/灵动岛、Widgets、Share Extension（从其他 App 分享进 pi 会话）；Sparkle 自动更新已接入（构建/脚本语法机器验证，真实公证/上传/首启体验仍为人工项，见 2026-12-26 记录）。
 - macOS 桌面（G7 机器覆盖部分）：主窗口 `NavigationSplitView` 侧栏/主从、菜单树/快捷键审计/冲突检查、⌘K 焦点路由、⌘1–9 跳转、⌃⌘S 折叠/恢复、⌘N/⌘R 聚焦场景路由命令桥、拖放链接解析（含 host 过滤）、窗口选中持久化 codec 与独立会话窗口的 focusedScene 命令桥已由 G7/逻辑 harness 覆盖；**多窗口重复创建/跨重启窗口恢复、真实拖放/剪贴板手势、硬件键盘 Tab 遍历、VoiceOver 仍为人工或未实现项；⌘↩ 发送与 MenuBarExtra 运行态（列表/停止/继续）已实现，G7 仅断言 ⌘↩ 菜单项存在/无重复/无 composer 焦点时禁用，实际发送与运行态点击未由机器证明；Sparkle 自动更新已接入（G7 源码/逻辑断言恒量，真实公证/上传/首启体验为人工项）**。
 - 后台刷新 `BGAppRefreshTask` 实际调度未验证（无 APNs 时由 iOS 决定时机）；macOS `ShareLink`/深链未手工验证。
-- 无障碍 VoiceOver/Dynamic Type 全量人工审查（Q 工作流；本轮已覆盖标签/动作/边界/对比度/Reduce Motion 探针）、安全审查（日志脱敏/ATS 审计）、App Store 素材与审核、TestFlight 上传（IPA 已导出，暂缓）。
+- 无障碍 VoiceOver/Dynamic Type 全量人工审查（Q 工作流；本轮已覆盖标签/动作/边界/对比度/Reduce Motion 探针）、安全审查（日志脱敏/ATS 审计）、App Store 素材与审核；TestFlight 首版已上传并内部试装（见下方 2026-12-26 记录）。
 - 环境依赖：G4 需要本机可访问 `eink.blueberry.cafe`；G5a 需要物理 iPhone + 局域网。
 - 新增功能必须先向 G1–G4/G6 或 G5 清单补失败断言（红），实现后再转绿；任何 PR/提交前跑 `scripts/native_gate.sh`（并记录日志路径）。
 - 剩余工作分工、并行波次与工期见 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划。
