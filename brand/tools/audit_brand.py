@@ -73,7 +73,7 @@ check('crease endpoint trimmed to avoid protruding cap', abs(dist(B.RB, B.RB_END
 masters = ['pi-work-symbol.svg', 'pi-work-symbol-white.svg', 'pi-work-symbol-small.svg', 'pi-work-symbol-small-white.svg',
            'pi-work-wordmark.svg', 'pi-work-wordmark-white.svg', 'pi-work-wordmark-zh.svg', 'pi-work-wordmark-zh-white.svg',
            'pi-work-lockup.svg', 'pi-work-lockup-white.svg', 'pi-work-lockup-bilingual.svg', 'pi-work-lockup-bilingual-white.svg',
-           'pi-work-icon.svg', 'pi-work-icon-paper.svg', 'pi-work-icon-blue.svg', 'pi-work-icon-mac.svg']
+           'pi-work-icon.svg', 'pi-work-icon-ink.svg', 'pi-work-icon-paper.svg', 'pi-work-icon-mac.svg']
 svginfo = {}
 for f in masters:
     path = os.path.join(BRAND, f)
@@ -196,7 +196,8 @@ res['findings'] = [
     'WORDMARK: Geist SemiBold + Noto Sans SC 600 are font outlines; svg_audit near-miss-angle / tangent warnings are intentional glyph corners, not jitter.',
     'TRADEMARK: geometric P takes direction from the user-provided reference; no trademark clearance performed — run a search before App Store submission.',
     'PRINT: only RGB/HEX values defined; CMYK/Pantone not specified — proof with printer profile before print.',
-    'APP ICON: ink tile with white mark primary; paper/blue alternates exist but are not wired to AppIcon; iOS single 1024 universal, macOS 10 slots.',
+    'FIXED: AppIcon background switched to Blue #0066CC with white mark (contrast 5.57:1 AA) per user request; ink and paper icon masters kept as alternates; iOS 1024 universal + macOS 10 slots regenerated; icon 1x clean from 60 px (2x 30 px CSS).',
+    'APP ICON: blue tile primary (iOS/macOS AppIcon); ink/paper alternates are brand-only files; iOS single 1024 universal, macOS 10 slots.',
 ]
 res['metrics'] = {'edges_u': lens, 'angles_deg': ang, 'contrast': contrasts, 'lockup': lock,
                   'stroke_u': B.W_STROKE, 'fillet_u': B.R_FILLET, 'trim_rb_u': B.TRIM_RB,

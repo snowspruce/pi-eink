@@ -28,7 +28,7 @@ Built from the pi-eink project's reference geometry: a thin isometric folded-pap
 |---|---|---|
 | Ink | `#1C1C1E` | symbol, wordmark, dark app surfaces (same as app `PiPalette` dark background / primary text) |
 | Paper | `#FFFFFF` | background, reversed mark |
-| Accent | `#0066CC` | UI accent only (`PiPalette.accent` light) — not part of the logo; alternate blue app icon available |
+| Blue | `#0066CC` | App icon tile background (white mark, 5.57:1 AA) + UI accent (`PiPalette.accent` light); mark on paper stays Ink/Paper |
 
 ## Clear space & minimum sizes
 
@@ -38,8 +38,8 @@ Built from the pi-eink project's reference geometry: a thin isometric folded-pap
 - **Wordmark**: min cap height **16 px**.
 - **Lockup**: min **48.4 px** high (≈119 px wide) so the wordmark cap stays ≥ 16 px; **bilingual lockup** min **57.0 px**
   high (≈140 px wide, so 派活 ink height stays ≥ 12 px). Below that, use the symbol alone.
-- **App icon**: 1024 px master; content height 70 % of the tile (716.8 px); 1× clean from 60 px / 2× from 30 px CSS;
-  iOS/macOS AppIcon sets installed in `client/Apps/`.
+- **App icon**: 1024 px master; **blue tile `#0066CC` + white mark** (white-on-blue 5.57:1 AA); content height 70 % of
+  the tile (716.8 px); 1× clean from 60 px / 2× from 30 px CSS; iOS/macOS AppIcon sets installed in `client/Apps/`.
 
 ## Files
 
@@ -51,9 +51,10 @@ Built from the pi-eink project's reference geometry: a thin isometric folded-pap
 | `pi-work-wordmark-zh.svg` / `-white.svg` | Chinese wordmark **派活** (Noto Sans SC 600 outlined, tracking +30/1000 em) |
 | `pi-work-lockup.svg` / `-white.svg` | horizontal lockup: symbol + `pi work` |
 | `pi-work-lockup-bilingual.svg` / `-white.svg` | lockup with `pi work` + `派活` (primary bilingual lockup) |
-| `pi-work-icon.svg`, `-paper.svg`, `-blue.svg` | 1024 app-icon masters: ink / paper / blue tile (ink is used for AppIcon) |
-| `pi-work-icon-mac.svg` | macOS rounded tile master (transparent corners) |
-| `icons/pi-work-icon*-1024.png` | raster masters of the icon variants |
+| `pi-work-icon.svg` | 1024 app-icon master: **blue tile + white mark (primary AppIcon)** |
+| `pi-work-icon-ink.svg`, `-paper.svg` | alternate icon masters: ink tile / paper tile (brand assets only) |
+| `pi-work-icon-mac.svg` | macOS rounded blue tile master (transparent corners) |
+| `icons/pi-work-icon*-1024.png` | raster masters (`pi-work-icon-1024.png` = blue primary; `-ink`, `-paper`, `-mac`) |
 | `preview.svg` / `preview.png` | one-page brand sheet |
 | `guidelines/pi-work-vi.pdf` / `.html` | 16-page visual identity manual (1920×1080 pages; `guidelines/pages/01..16.png`, diagram assets in `guidelines/assets/`) |
 | `AUDIT.md` / `audit.json` | real, measured audit (geometry, pixel tests, contrast, findings/actions) |

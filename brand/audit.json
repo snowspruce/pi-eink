@@ -64,9 +64,9 @@
         "pi-work-lockup-white.svg": 2588,
         "pi-work-lockup-bilingual.svg": 5794,
         "pi-work-lockup-bilingual-white.svg": 5794,
-        "pi-work-icon.svg": 1069,
+        "pi-work-icon.svg": 1070,
+        "pi-work-icon-ink.svg": 1069,
         "pi-work-icon-paper.svg": 1071,
-        "pi-work-icon-blue.svg": 1070,
         "pi-work-icon-mac.svg": 1100
       }
     },
@@ -111,9 +111,9 @@
     "app icon clean from 60 px at 1×; 32 px is legible at 2× (64 device px)": {
       "ok": true,
       "detail": {
-        "32": 20,
-        "40": 13,
-        "48": 8,
+        "32": 1,
+        "40": 1,
+        "48": 1,
         "60": 1,
         "120": 1
       }
@@ -273,7 +273,8 @@
     "WORDMARK: Geist SemiBold + Noto Sans SC 600 are font outlines; svg_audit near-miss-angle / tangent warnings are intentional glyph corners, not jitter.",
     "TRADEMARK: geometric P takes direction from the user-provided reference; no trademark clearance performed — run a search before App Store submission.",
     "PRINT: only RGB/HEX values defined; CMYK/Pantone not specified — proof with printer profile before print.",
-    "APP ICON: ink tile with white mark primary; paper/blue alternates exist but are not wired to AppIcon; iOS single 1024 universal, macOS 10 slots."
+    "FIXED: AppIcon background switched to Blue #0066CC with white mark (contrast 5.57:1 AA) per user request; ink and paper icon masters kept as alternates; iOS 1024 universal + macOS 10 slots regenerated; icon 1x clean from 60 px (2x 30 px CSS).",
+    "APP ICON: blue tile primary (iOS/macOS AppIcon); ink/paper alternates are brand-only files; iOS single 1024 universal, macOS 10 slots."
   ],
   "fail": [],
   "metrics": {
@@ -347,9 +348,9 @@
       "first_clean_px": 24
     },
     "icon_components": {
-      "32": 20,
-      "40": 13,
-      "48": 8,
+      "32": 1,
+      "40": 1,
+      "48": 1,
       "60": 1,
       "120": 1
     },

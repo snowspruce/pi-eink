@@ -344,18 +344,18 @@ def lockup_svg(color=INK, bilingual=False):
     return svg_doc(vb, body, 'pi work lockup' if not bilingual else 'pi work / 派活 lockup')
 
 
-def icon_svg(style='ink'):
-    """1024×1024 app icon master. style: ink | paper | blue | mac (transparent rounded tile)."""
+def icon_svg(style='blue'):
+    """1024×1024 app icon master. style: blue (primary AppIcon) | ink | paper | mac (transparent rounded blue tile)."""
     canvas = 1024.0
     if style == 'mac':
         pad = 100.0
         tile = canvas - 2 * pad
         rx = 185.0
-        bg, fg = INK, PAPER
+        bg, fg = BLUE, PAPER
         body_bg = f'<rect x="{pad}" y="{pad}" width="{tile}" height="{tile}" rx="{rx}" fill="{bg}"/>'
         area = tile
     else:
-        bg, fg = {'ink': (INK, PAPER), 'paper': (PAPER, INK), 'blue': (BLUE, PAPER)}[style]
+        bg, fg = {'blue': (BLUE, PAPER), 'ink': (INK, PAPER), 'paper': (PAPER, INK)}[style]
         body_bg = f'<rect width="{canvas}" height="{canvas}" fill="{bg}"/>'
         area = canvas
     ink_h = 0.70 * area
@@ -392,17 +392,24 @@ def build_assets():
     write(os.path.join(BRAND, 'pi-work-lockup-white.svg'), lockup_svg(PAPER))
     write(os.path.join(BRAND, 'pi-work-lockup-bilingual.svg'), lockup_svg(INK, bilingual=True))
     write(os.path.join(BRAND, 'pi-work-lockup-bilingual-white.svg'), lockup_svg(PAPER, bilingual=True))
-    write(os.path.join(BRAND, 'pi-work-icon.svg'), icon_svg('ink'))
+    write(os.path.join(BRAND, 'pi-work-icon.svg'), icon_svg('blue'))
+    write(os.path.join(BRAND, 'pi-work-icon-ink.svg'), icon_svg('ink'))
     write(os.path.join(BRAND, 'pi-work-icon-paper.svg'), icon_svg('paper'))
-    write(os.path.join(BRAND, 'pi-work-icon-blue.svg'), icon_svg('blue'))
     write(os.path.join(BRAND, 'pi-work-icon-mac.svg'), icon_svg('mac'))
+    for obsolete in ('pi-work-icon-blue.svg',):
+        pth = os.path.join(BRAND, obsolete)
+        if os.path.exists(pth):
+            os.remove(pth)
 
     # 2) brand/icons raster masters
     for pair, size in ((('pi-work-icon.svg', 'pi-work-icon-1024.png'), 1024),
+                       (('pi-work-icon-ink.svg', 'pi-work-icon-ink-1024.png'), 1024),
                        (('pi-work-icon-paper.svg', 'pi-work-icon-paper-1024.png'), 1024),
-                       (('pi-work-icon-blue.svg', 'pi-work-icon-blue-1024.png'), 1024),
                        (('pi-work-icon-mac.svg', 'pi-work-icon-mac-1024.png'), 1024)):
         rsvg(os.path.join(BRAND, pair[0]), os.path.join(BRAND, 'icons', pair[1]), size)
+    old_blue = os.path.join(BRAND, 'icons', 'pi-work-icon-blue-1024.png')
+    if os.path.exists(old_blue):
+        os.remove(old_blue)
 
     # 3) iOS AppIcon (single 1024 universal)
     ios_dir = os.path.join(ROOT, 'client', 'Apps', 'iOS', 'Assets.xcassets', 'AppIcon.appiconset')
@@ -460,7 +467,7 @@ def build_preview():
     # app icon (ink tile with iOS-like rounding preview)
     ix, iy, isz = 1290, 140, 240
     parts.append(f'<clipPath id="r"><rect x="{ix}" y="{iy}" width="{isz}" height="{isz}" rx="{isz*0.2237:.1f}"/></clipPath>')
-    parts.append(f'<g clip-path="url(#r)"><rect x="{ix}" y="{iy}" width="{isz}" height="{isz}" fill="{INK}"/>')
+    parts.append(f'<g clip-path="url(#r)"><rect x="{ix}" y="{iy}" width="{isz}" height="{isz}" fill="{BLUE}"/>')
     sfic = (0.70 * isz) / 204.0
     tx = ix + (isz - (SYM_BBOX[2] - SYM_BBOX[0]) * sfic) / 2.0 - SYM_BBOX[0] * sfic
     ty = iy + (isz - 204 * sfic) / 2.0 - SYM_BBOX[1] * sfic
@@ -472,20 +479,20 @@ def build_preview():
         sc = (0.70 * sz) / 204.0
         txx = xx + (sz - (SYM_BBOX[2] - SYM_BBOX[0]) * sc) / 2.0 - SYM_BBOX[0] * sc
         tyy = yy + (sz - 204 * sc) / 2.0 - SYM_BBOX[1] * sc
-        parts.append(f'<rect x="{xx}" y="{yy}" width="{sz}" height="{sz}" rx="{sz*0.2237:.1f}" fill="{INK}"/>')
+        parts.append(f'<rect x="{xx}" y="{yy}" width="{sz}" height="{sz}" rx="{sz*0.2237:.1f}" fill="{BLUE}"/>')
         parts.append(f'<g transform="translate({txx:.2f} {tyy:.2f}) scale({sc:.4f})"><path fill="{PAPER}" fill-rule="evenodd" d="{SYM_D}"/></g>')
     # construction note + palette
     parts.append('<line x1="72" y1="760" x2="1528" y2="760" stroke="#D1D1D6" stroke-width="1"/>')
     notes = [
         ('CONSTRUCTION', 'u module · equal-length isometric strokes (v / 30° / 150°) · P edges 1u–4u · stroke 0.13u · folds r 0.11u'),
-        ('WORK TRIANGLE', 'lower counter = equilateral triangle 2u · inner fold 1u S2→Q · Ink #1C1C1E · Paper #FFFFFF · Accent #0066CC'),
+        ('WORK TRIANGLE', 'lower counter = equilateral triangle 2u · inner fold 1u S2→Q · Ink #1C1C1E · Paper #FFFFFF · Blue #0066CC (app icon / UI)'),
     ]
     y = 806
     for k, v in notes:
         parts.append(f'<text x="72" y="{y}" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" letter-spacing="2" fill="#767676">{k}</text>')
         parts.append(f'<text x="240" y="{y}" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="15" fill="#1C1C1E">{v}</text>')
         y += 36
-    for k, (col, label) in enumerate(((INK, 'INK  #1C1C1E'), (PAPER, 'PAPER  #FFFFFF'), (BLUE, 'ACCENT  #0066CC'))):
+    for k, (col, label) in enumerate(((INK, 'INK  #1C1C1E'), (PAPER, 'PAPER  #FFFFFF'), (BLUE, 'BLUE  #0066CC · APP ICON / UI'))):
         x = 72 + k * 200
         parts.append(f'<rect x="{x}" y="890" width="40" height="40" rx="6" fill="{col}" stroke="#D1D1D6"/>')
         parts.append(f'<text x="{x+52}" y="915" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" fill="#1C1C1E">{label}</text>')

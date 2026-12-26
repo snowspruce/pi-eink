@@ -23,13 +23,16 @@ uv run --no-project --with fonttools --with uharfbuzz --with skia-pathops --with
 | Lockup | symbol ink 204 px · wordmark cap **84.65 px = 1.70u** · **symbol : cap = 2.41 : 1** · gap **0.91u = 45.32 px** · canvas padding 26 px = 0.52u · viewBox 628.17 × 256 |
 | Lockup minimum | horizontal **48.4 px** high (≈119 px wide; cap = 16 px) · bilingual **57.0 px** high (≈140 px wide; 派活 ink = 12 px) |
 | Contrast | Ink/Paper **17.01 : 1** (AAA) · Ink/#F2F2F7 15.25 : 1 · Paper/#2C2C2E 13.94 : 1 · Accent/Paper 5.57 : 1 (AA) · Accent/Ink 3.06 : 1 (UI only, not logo) |
-| AppIcon sets | iOS single 1024 universal (`AppIcon-1024.png`) + macOS 10 slots (`icon_16x16` … `icon_512x512@2x`) installed |
+| AppIcon sets | **blue tile `#0066CC` + white mark** (5.57:1 AA): iOS single 1024 universal (`AppIcon-1024.png`) + macOS 10 slots (`icon_16x16` … `icon_512x512@2x`) installed |
 | svg_audit (heuristic) | symbol 100 · small 100 · icon 98 · mac 91 · wordmark 91 · wordmark-zh 90 · lockup 90 |
 
 ## Findings and actions
 
 ### Fixed in this audit pass
-0. **Line-head fix (user request)**: the crease S1→RB previously ended at RB with a round cap that poked past the
+0. **App icon background → Blue** (user request): primary AppIcon changed from ink tile to **Blue `#0066CC` + white mark**
+   (white-on-blue 5.57:1 AA); iOS 1024 and macOS 10 slots regenerated; ink / paper tile masters kept as alternate brand assets
+   (`pi-work-icon-ink.svg`, `-paper.svg`).
+1. **Line-head fix (user request)**: the crease S1→RB previously ended at RB with a round cap that poked past the
    rounded bowl corner. The endpoint is trimmed 0.07u along −R (`RB_END = RB − 0.07R`) so the cap sits flush inside
    the corner; verified at 800 px zoom — no protruding head at any of the 6 junctions.
 1. **Chosen folded-paper design applied**: stroke 0.24u → **0.13u**, sharp corners → **r = 0.11u rounded folds**,

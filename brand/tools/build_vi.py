@@ -429,7 +429,7 @@ p01 = f'''
   <div style="margin-top:30px;display:flex;gap:22px;align-items:center">
     <span style="display:inline-flex;gap:8px;align-items:center" class="cap"><span style="width:14px;height:14px;border-radius:3px;background:#1C1C1E;display:inline-block"></span>Ink #1C1C1E</span>
     <span style="display:inline-flex;gap:8px;align-items:center" class="cap"><span style="width:14px;height:14px;border-radius:3px;background:#fff;border:1px solid #D9D9DE;display:inline-block"></span>Paper #FFFFFF</span>
-    <span style="display:inline-flex;gap:8px;align-items:center" class="cap"><span style="width:14px;height:14px;border-radius:3px;background:#0066CC;display:inline-block"></span>Accent #0066CC · UI only</span>
+    <span style="display:inline-flex;gap:8px;align-items:center" class="cap"><span style="width:14px;height:14px;border-radius:3px;background:#0066CC;display:inline-block"></span>Blue #0066CC · app icon / UI</span>
   </div>
 </div>
 <div style="position:absolute;left:72px;right:72px;bottom:112px;height:1px;background:#1C1C1E"></div>
@@ -675,7 +675,7 @@ p08 = f'''
   </div>
   <div style="grid-column:7/13" class="card">
     <div class="num">NEVER</div>
-    <div class="small" style="margin-top:8px">Accent #0066CC 是 App 的 UI 功能色（对 Paper 5.57:1，对 Ink 仅 3.06:1），<b>不属于标识本体</b>：不把标识改成蓝色或渐变。照片/复杂底上必须加实底块（Ink 或 Paper）后再放标识；不填实空腔、不改变 0.13u 描边或内折线。</div>
+    <div class="small" style="margin-top:8px">Blue #0066CC 用于 <b>App icon 底</b>（白标对蓝底 5.57:1 AA）与 UI 功能强调（按钮 / 链接 / 焦点），<b>不用于标识本体</b>：纸白底上的 P 仍只用 Ink 或 Paper，不把标识改成蓝色或渐变。照片/复杂底上必须加实底块后再放标识；不填实空腔、不改变 0.13u 描边或内折线。</div>
   </div>
 </div>
 '''
@@ -749,12 +749,12 @@ p10 = f'''
       <tr><td class="v"><span style="display:inline-block;width:22px;height:22px;border-radius:5px;background:#FFFFFF;border:1px solid #D9D9DE;vertical-align:middle;margin-right:8px"></span><b>Paper</b></td><td class="v mono">#FFFFFF · 255 255 255</td><td class="v">页面默认底 / 反白标识 / 反白文字</td></tr>
       <tr><td class="v"><span style="display:inline-block;width:22px;height:22px;border-radius:5px;background:#F2F2F7;border:1px solid #D9D9DE;vertical-align:middle;margin-right:8px"></span><b>Surface</b></td><td class="v mono">#F2F2F7 · 242 242 247</td><td class="v">App 浅色卡片底 · 对 Ink {CONTRAST["Ink on Surface #F2F2F7"]}:1</td></tr>
       <tr><td class="v"><span style="display:inline-block;width:22px;height:22px;border-radius:5px;background:#2C2C2E;vertical-align:middle;margin-right:8px"></span><b>Surface Dark</b></td><td class="v mono">#2C2C2E · 44 44 46</td><td class="v">App 深色卡片底 · 对 Paper 13.94:1</td></tr>
-      <tr><td class="v"><span style="display:inline-block;width:22px;height:22px;border-radius:5px;background:#0066CC;vertical-align:middle;margin-right:8px"></span><b>Accent</b>（UI only）</td><td class="v mono">#0066CC · 0 102 204</td><td class="v">对 Paper <b>{CONTRAST["Accent #0066CC on Paper"]}:1</b>（AA）· 对 Ink 仅 {CONTRAST["Accent #0066CC on Ink"]}:1 · 链接 / 焦点 / 按钮，不用于标识</td></tr>
+      <tr><td class="v"><span style="display:inline-block;width:22px;height:22px;border-radius:5px;background:#0066CC;vertical-align:middle;margin-right:8px"></span><b>Blue</b>（App icon / UI）</td><td class="v mono">#0066CC · 0 102 204</td><td class="v">对 Paper <b>{CONTRAST["Accent #0066CC on Paper"]}:1</b>（AA，App icon 白标）· 对 Ink 仅 {CONTRAST["Accent #0066CC on Ink"]}:1 · App icon 底 / UI 按钮 / 链接 / 焦点，不用于标识主体</td></tr>
     </table>
     <div class="rule"></div>
     <div class="small" style="margin-top:14px"><b>印刷：</b>本规范只定义屏幕 RGB / HEX 值；CMYK 与 Pantone 需按印厂 ICC 配置打样后确认（不虚构未测色值）。单色印刷以 Ink 单黑输出。</div>
     <div class="rule"></div>
-    <div class="tag" style="margin-top:14px">ACCENT USAGE · UI FUNCTIONAL ONLY</div>
+    <div class="tag" style="margin-top:14px">BLUE USAGE · APP ICON TILE + UI</div>
     <div style="display:flex;gap:16px;align-items:center;margin-top:16px">
       <div style="display:flex;gap:12px;align-items:center;border:1px solid #D9D9DE;padding:16px 18px;flex:1">
         <div style="background:#0066CC;color:#fff;font-size:13px;font-weight:600;padding:10px 16px;border-radius:6px">派活</div>
@@ -768,7 +768,7 @@ p10 = f'''
         <span class="cap" style="color:#A1A1A6;margin-left:auto">Dark · #4DA3FF</span>
       </div>
     </div>
-    <div class="cap" style="margin-top:10px">Accent 只用于按钮 / 链接 / 焦点 / 状态；不进入标识，不铺大底。</div>
+    <div class="cap" style="margin-top:10px">Blue 用于 App icon 底（白标 5.57:1 AA）与按钮 / 链接 / 焦点 / 状态；标识本体仍只用 Ink / Paper，不铺大底。</div>
   </div>
   <div style="grid-column:8/13;padding-left:24px;border-left:1px solid #D9D9DE">
     <div class="tag">TYPOGRAPHY · 标识与界面分开</div>
@@ -828,34 +828,34 @@ pages.append(page(11, '10 · GRAPHIC SYSTEM · 图形系统', p11))
 # ------------------------------- 12 App icon -------------------------------
 def icon_img(style, size, rounded=True):
     rad = f'border-radius:{size*0.2237:.1f}px;' if rounded else 'border-radius:0;'
-    fn = 'pi-work-icon-1024.png' if style == 'ink' else f'pi-work-icon-{style}-1024.png'
+    fn = 'pi-work-icon-1024.png' if style in ('blue', 'primary') else f'pi-work-icon-{style}-1024.png'
     return f'<img src="../icons/{fn}" style="width:{size}px;height:{size}px;{rad}display:block" alt="pi work icon {style}">'
 
 p12 = f'''
 {title_block('App 图标', 'APP ICON · IOS / MACOS')}
 <div class="g12" style="margin-top:26px">
   <div style="grid-column:1/6;display:flex;align-items:center;justify-content:center;height:720px;border:1px solid #D9D9DE;flex-direction:column;gap:20px">
-    {icon_img('ink', 420)}
-    <div class="cap">PRIMARY · Ink tile #1C1C1E + Paper mark</div>
+    {icon_img('blue', 420)}
+    <div class="cap">PRIMARY · Blue tile #0066CC + Paper mark · white-on-blue 5.57:1 AA</div>
   </div>
   <div style="grid-column:6/13;padding-left:28px">
     <div class="tag">MASTER · 1024 × 1024</div>
     <div style="display:flex;gap:26px;align-items:flex-end;margin-top:18px">
-      <div style="text-align:center">{icon_img('ink', 170)}<div class="cap" style="margin-top:8px">ink · primary</div></div>
+      <div style="text-align:center">{icon_img('blue', 170)}<div class="cap" style="margin-top:8px">blue · primary (AppIcon)</div></div>
+      <div style="text-align:center">{icon_img('ink', 170)}<div class="cap" style="margin-top:8px">ink · alternate</div></div>
       <div style="text-align:center">{icon_img('paper', 170)}<div class="cap" style="margin-top:8px">paper · alternate</div></div>
-      <div style="text-align:center">{icon_img('blue', 170)}<div class="cap" style="margin-top:8px">blue · alternate</div></div>
     </div>
     <div class="rule"></div>
     <table style="margin-top:4px">
-      <tr><td class="k">内容高度</td><td class="v">70% tile = <b>716.8 px</b>（ink 1024）；左右留白 272.1 px，上下 153.6 px</td></tr>
+      <tr><td class="k">内容高度</td><td class="v">70% tile = <b>716.8 px</b>（blue 1024）；左右留白 272.1 px，上下 153.6 px</td></tr>
       <tr><td class="k">iOS</td><td class="v">单张 1024 universal；系统自动圆角；已在 <span class="mono">client/Apps/iOS/Assets.xcassets/AppIcon.appiconset</span></td></tr>
-      <tr><td class="k">macOS</td><td class="v">透明圆角 tile 824 × 824，rx 185（90% 画布居中），同 70% 内容；10 个尺寸槽位齐全</td></tr>
+      <tr><td class="k">macOS</td><td class="v">透明圆角 Blue tile 824 × 824，rx 185（90% 画布居中），同 70% 内容；10 个尺寸槽位齐全</td></tr>
       <tr><td class="k">小尺寸</td><td class="v">由系统从 1024 下采样；1× clean from 60 px，2× 屏 30 px 起保持单一完整墨块</td></tr>
-      <tr><td class="k">规则</td><td class="v">不加文字 / 角标 / 边框；不把 App 图标改成渐变或阴影；AppIcon 采用 ink 主版</td></tr>
+      <tr><td class="k">规则</td><td class="v">不加文字 / 角标 / 边框；不把 App 图标改成渐变或阴影；AppIcon 采用 <b>blue 主版</b>，ink / paper 仅作备用资产</td></tr>
     </table>
     <div class="rule"></div>
     <div style="display:flex;align-items:flex-end;gap:22px;margin-top:18px">
-      {icon_img('ink', 120)}{icon_img('ink', 60)}{icon_img('ink', 40)}{icon_img('ink', 32)}
+      {icon_img('blue', 120)}{icon_img('blue', 60)}{icon_img('blue', 40)}{icon_img('blue', 32)}
       <div class="cap" style="margin-left:8px">实际尺寸：120 / 60 / 40 / 32 px<br>圆角为 iOS 预览遮罩（22.37%）</div>
     </div>
     <div class="cap" style="margin-top:16px">macOS 主版：{icon_img('mac', 88)}</div>
@@ -981,6 +981,7 @@ pages.append(page(14, '13 · APPLICATIONS II · 办公与物料', p14))
 
 # ------------------------------- 15 Audit & findings -------------------------------
 findings_fixed = [
+    ('AppIcon 背景改为 Blue', '按用户要求 App 背景色用蓝色：App icon 主版改为 Blue #0066CC 底 + Paper 标（白标对比 5.57:1 AA）', 'iOS 1024 + macOS 10 槽位重生成；ink / paper 留作备用母版'),
     ('折线出头修复', '折线 S1→RB 原在 RB 以圆头结束，圆头穿出圆角折角形成线头；改为端点沿 -R 回收 0.07u（RB_END）', '放大 800px 目检：圆头收进折角内，无突出线头；6 处端点均复核'),
     ('折纸化几何落地', '按选定方案改为 0.13u 细线 + 圆角折角 r=0.11u + 1u 内折 S2→Q（Q=折线中点），切出 1u 等边子闭环与下方折面', '单墨块 P；2u 工作三角 + 1u 子闭环实测成立；与参考截图的折叠结构一致'),
     ('组合几何与留白重算', '实际 ink 高 4.097u（圆角收边），u=49.80 px @256；组合画布留白 26 px = 0.52u ≥ 0.5u', 'cap 84.65 px (1.70u) · gap 45.32 px (0.91u) · symbol:cap 2.41:1 · viewBox 628.17 × 256'),
@@ -995,7 +996,7 @@ findings_accepted = [
 findings_open = [
     ('商标近似检索', '参考截图方向为等距 P（用户提供）；已完成等边闭环与等长模块改造，但未做正式检索', '上架 / 商用前做商标检索与逆向图片检查'),
     ('CMYK / Pantone', '只定义 RGB/HEX 与对比度', '印刷前按印厂 ICC 打样确认'),
-    ('AppIcon 变体', '只接入 ink 版；paper/blue 仅品牌资产', '如需切换或做深色/染色图标再接入'),
+    ('AppIcon 备用版', 'AppIcon 主版已改为 blue（#0066CC 底 + 白标，5.57:1 AA）；ink / paper 备用母版保留在 brand/ 未接入', '如需深色 / 浅色图标变体再接入'),
 ]
 def flist(items, tag):
     h = ''
@@ -1021,7 +1022,7 @@ p15 = f'''
       <span style="color:#6E6E73">pixel test (icon)</span>  1 island at 60 / 120 px (2× 30 px CSS clean)<br>
       <span style="color:#6E6E73">lockup</span>  cap {LOCK["wordmark_cap_px"]} px (1.70u) · gap {LOCK["symbol_wordmark_gap_px"]} px (0.91u) · symbol:cap {LOCK["symbol_to_cap_ratio"]}:1<br>
       <span style="color:#6E6E73">lockup min</span>  {LOCK["lockup_min_height_px"]} px high · bilingual {LOCK["bilingual_min_height_px"]} px high<br>
-      <span style="color:#6E6E73">contrast</span>  Ink/Paper {CONTRAST["Ink on Paper"]}:1 · Accent/Paper {CONTRAST["Accent #0066CC on Paper"]}:1 · Accent/Ink {CONTRAST["Accent #0066CC on Ink"]}:1 (UI only)<br>
+      <span style="color:#6E6E73">contrast</span>  Ink/Paper {CONTRAST["Ink on Paper"]}:1 · Blue/Paper {CONTRAST["Accent #0066CC on Paper"]}:1 (App icon) · Blue/Ink {CONTRAST["Accent #0066CC on Ink"]}:1 (UI only)<br>
       <span style="color:#6E6E73">masters</span>  16 SVG · 0 text/raster/filter/live-stroke · 1 colour
     </div>
     <div class="rule"></div>
@@ -1057,7 +1058,7 @@ files_rows = [
     ('pi-work-wordmark-zh.svg / -white.svg', '中文字标 派活（Noto Sans SC 600）', 'cap ≥ 16 px'),
     ('pi-work-lockup.svg / -white.svg', '水平组合（symbol + pi work）', f'≥ {LOCK["lockup_min_height_px"]} px 高 / {LOCK["viewBox_horiz"][2]/256*LOCK["lockup_min_height_px"]:.0f} px 宽'),
     ('pi-work-lockup-bilingual.svg / -white.svg', '双语组合（symbol + pi work + 派活）', f'≥ {LOCK["bilingual_min_height_px"]} px 高 / {LOCK["viewBox_bilingual"][2]/256*LOCK["bilingual_min_height_px"]:.0f} px 宽'),
-    ('pi-work-icon.svg / -paper / -blue / -mac.svg', '1024 App 图标母版（ink / paper / blue / macOS 圆角）', '1024 · 内容 70%'),
+    ('pi-work-icon.svg / -ink / -paper / -mac.svg', '1024 App 图标母版（blue 主版 / ink / paper / macOS 蓝色圆角）', '1024 · 内容 70%'),
     ('icons/pi-work-icon*-1024.png', '位图母版 / 备用图标', '1024'),
     ('preview.png · preview.svg', '一页品牌预览', '—'),
     ('tools/build_brand.py · audit_brand.py', '重新生成全部资产 / 实测审查', '—'),
@@ -1080,7 +1081,7 @@ p16 = f'''
     </div>
     <div class="card" style="margin-top:18px">
       <div class="num">DON'T</div>
-      <div class="small" style="margin-top:8px">· 拉伸、旋转、改色、渐变、阴影、描边<br>· 填实 / 改动等边空腔与 1u 内折；改变 0.13u 描边、圆角或模块比例<br>· 用 28 px 以下的完整符号；用字体重打字标<br>· 把 Accent 蓝用于标识本体<br>· 在应用页使用违反第 09 页的组合</div>
+      <div class="small" style="margin-top:8px">· 拉伸、旋转、改色（标识本体）、渐变、阴影、描边<br>· 填实 / 改动等边空腔与 1u 内折；改变 0.13u 描边、圆角或模块比例<br>· 用 28 px 以下的完整符号；用字体重打字标<br>· 把 Blue 用于标识本体<br>· 在应用页使用违反第 09 页的组合</div>
     </div>
     <div class="card" style="margin-top:18px">
       <div class="num">REBUILD</div>
