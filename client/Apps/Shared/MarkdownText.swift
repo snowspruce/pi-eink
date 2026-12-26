@@ -252,12 +252,81 @@ enum MarkdownParser {
     }
 }
 
+/// Render caches for transcript markdown.
+///
+/// Parsing blocks, inline `AttributedString` markdown and code-syntax tokens are pure
+/// functions of the text (plus scale/language/color scheme), yet SwiftUI re-evaluates
+/// the row body on every parent update and `LazyVStack` recreates rows when they scroll
+/// back into view. Caching keeps scrolling a long transcript from re-parsing
+/// unchanged messages. `NSCache` is thread-safe and evicts under memory pressure.
+enum MarkdownRenderCache {
+    private final class BlocksBox {
+        let value: [MarkdownBlock]
+        init(_ value: [MarkdownBlock]) { self.value = value }
+    }
+
+    private final class AttributedBox {
+        let value: AttributedString
+        init(_ value: AttributedString) { self.value = value }
+    }
+
+    private static let blocksCache: NSCache<NSString, BlocksBox> = {
+        let cache = NSCache<NSString, BlocksBox>()
+        cache.countLimit = 300
+        return cache
+    }()
+
+    private static let inlineCache: NSCache<NSString, AttributedBox> = {
+        let cache = NSCache<NSString, AttributedBox>()
+        cache.countLimit = 2_000
+        return cache
+    }()
+
+    private static let codeCache: NSCache<NSString, AttributedBox> = {
+        let cache = NSCache<NSString, AttributedBox>()
+        cache.countLimit = 200
+        return cache
+    }()
+
+    static func blocks(for text: String) -> [MarkdownBlock] {
+        let key = text as NSString
+        if let hit = blocksCache.object(forKey: key) { return hit.value }
+        let parsed = MarkdownParser.parse(text)
+        blocksCache.setObject(BlocksBox(parsed), forKey: key)
+        return parsed
+    }
+
+    static func attributed(_ markdown: String, scale: CGFloat) -> AttributedString {
+        let key = "\(scale)|\(markdown)" as NSString
+        if let hit = inlineCache.object(forKey: key) { return hit.value }
+        let value = MarkdownTextView.attributed(markdown, scale: scale)
+        inlineCache.setObject(AttributedBox(value), forKey: key)
+        return value
+    }
+
+    static func highlighted(code: String, language: String, colorScheme: ColorScheme) -> AttributedString {
+        let key = "\(colorScheme == .dark ? "d" : "l")|\(language)|\(code)" as NSString
+        if let hit = codeCache.object(forKey: key) { return hit.value }
+        let value = CodeHighlighter.highlight(code, language: language, colorScheme: colorScheme)
+        codeCache.setObject(AttributedBox(value), forKey: key)
+        return value
+    }
+
+    #if DEBUG
+    static func resetForTesting() {
+        blocksCache.removeAllObjects()
+        inlineCache.removeAllObjects()
+        codeCache.removeAllObjects()
+    }
+    #endif
+}
+
 struct MarkdownTextView: View {
     let text: String
     let scale: CGFloat
 
     private var blocks: [MarkdownBlock] {
-        MarkdownParser.parse(text)
+        MarkdownRenderCache.blocks(for: text)
     }
 
     var body: some View {
@@ -309,7 +378,7 @@ struct MarkdownTextView: View {
     private func blockView(_ block: MarkdownBlock) -> some View {
         switch block {
         case .paragraph(let markdown):
-            Text(Self.attributed(markdown, scale: scale))
+            Text(MarkdownRenderCache.attributed(markdown, scale: scale))
                 .font(bodyFont)
                 .foregroundStyle(Color.piTextPrimary)
                 .textSelection(.enabled)
@@ -319,7 +388,7 @@ struct MarkdownTextView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
         case .heading(let level, let title):
-            Text(Self.attributed(title, scale: scale))
+            Text(MarkdownRenderCache.attributed(title, scale: scale))
                 .font(headingFont(level: level))
                 .foregroundStyle(Color.piTextPrimary)
                 .textSelection(.enabled)
@@ -340,7 +409,7 @@ struct MarkdownTextView: View {
                             .font(bodyFont)
                             .foregroundStyle(Color.piTextSecondary)
                             .frame(minWidth: metrics.body * 0.55, alignment: .leading)
-                        Text(Self.attributed(item.element, scale: scale))
+                        Text(MarkdownRenderCache.attributed(item.element, scale: scale))
                             .font(bodyFont)
                             .foregroundStyle(Color.piTextPrimary)
                             .textSelection(.enabled)
@@ -361,7 +430,7 @@ struct MarkdownTextView: View {
                             .font(.system(size: PiFontMetrics.fontSize(base: 13.5, scale: scale, design: .monospaced), design: .monospaced))
                             .foregroundStyle(Color.piTextSecondary)
                             .frame(minWidth: metrics.body * 1.45, alignment: .trailing)
-                        Text(Self.attributed(item.element, scale: scale))
+                        Text(MarkdownRenderCache.attributed(item.element, scale: scale))
                             .font(bodyFont)
                             .foregroundStyle(Color.piTextPrimary)
                             .textSelection(.enabled)
@@ -379,7 +448,7 @@ struct MarkdownTextView: View {
                 RoundedRectangle(cornerRadius: DSRadius.hairline, style: .continuous)
                     .fill(Color.piSeparator)
                     .frame(width: 3)
-                Text(Self.attributed(lines.joined(separator: "\n"), scale: scale))
+                Text(MarkdownRenderCache.attributed(lines.joined(separator: "\n"), scale: scale))
                     .font(bodyFont)
                     .foregroundStyle(Color.piTextSecondary)
                     .textSelection(.enabled)
@@ -990,7 +1059,7 @@ struct CodeBlockView: View {
     @State private var copied = false
 
     private var highlighted: AttributedString {
-        CodeHighlighter.highlight(code, language: language, colorScheme: colorScheme)
+        MarkdownRenderCache.highlighted(code: code, language: language, colorScheme: colorScheme)
     }
 
     var body: some View {
