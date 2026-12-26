@@ -32,7 +32,7 @@ targets:
     info:
       path: Apps/iOS/Info.plist
       properties:
-        CFBundleDisplayName: Pi
+        CFBundleDisplayName: pi work
         CFBundleName: Pi
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
@@ -107,7 +107,7 @@ targets:
     info:
       path: Apps/macOS/Info.plist
       properties:
-        CFBundleDisplayName: Pi
+        CFBundleDisplayName: pi work
         CFBundleName: Pi
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
