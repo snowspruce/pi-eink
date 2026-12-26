@@ -27,7 +27,13 @@ final class SessionViewModel: ObservableObject {
     let settings: AppSettings
     let imageLoader: ImageLoader
 
-    @Published private(set) var snapshot: SessionSnapshot?
+    /// Not published: views only care whether a snapshot has arrived (`hasSnapshot`),
+    /// and every snapshot application already publishes the narrower `sessionInfo` /
+    /// `runtime` / `cards` / `messages` values. Publishing the whole snapshot made
+    /// every SSE update invalidate every observer twice.
+    private var snapshot: SessionSnapshot?
+
+    var hasSnapshot: Bool { snapshot != nil }
     @Published private(set) var sessionInfo = SessionInfo()
     @Published private(set) var runtime = RuntimeInfo()
     @Published private(set) var cards = Cards()
@@ -54,6 +60,13 @@ final class SessionViewModel: ObservableObject {
     private var reconnectAttempt = 0
     private var authFailed = false
     private var lastRefreshAt: Date?
+    /// Disk persistence is throttled: while a session streams, SSE emits a full
+    /// snapshot every poll; writing and JSON-encoding the whole page each time burns
+    /// CPU/IO for a cache entry nobody reads until the next cold start.
+    private static let persistMinInterval: TimeInterval = 2
+    private var persistTask: Task<Void, Never>?
+    private var persistPending = false
+    private var lastPersistAt = Date.distantPast
 
     #if DEBUG
     /// Test-only card fixtures (`PI_E2E_WORKFLOWS_JSON` / `PI_E2E_SUBAGENTS_JSON` /
@@ -106,6 +119,12 @@ final class SessionViewModel: ObservableObject {
     func stop() {
         streamTask?.cancel()
         streamTask = nil
+        if persistPending {
+            persistTask?.cancel()
+            persistTask = nil
+            persistPending = false
+            if let snapshot { persist(snapshot) }
+        }
         started = false
         if connection.isLive {
             connection = .idle
@@ -245,8 +264,8 @@ final class SessionViewModel: ObservableObject {
     private func applySnapshot(_ snap: SessionSnapshot, persist: Bool = true) {
         let wasBusy = sessionInfo.busy
         snapshot = snap
-        sessionInfo = snap.session
-        runtime = snap.runtime
+        if sessionInfo != snap.session { sessionInfo = snap.session }
+        if runtime != snap.runtime { runtime = snap.runtime }
         var appliedCards = snap.cards
         #if DEBUG
         if let fixture = Self.debugWorkflowFixture {
@@ -259,8 +278,8 @@ final class SessionViewModel: ObservableObject {
             appliedCards.bg = fixture
         }
         #endif
-        cards = appliedCards
-        queue = snap.cards.queue
+        if cards != appliedCards { cards = appliedCards }
+        if queue != snap.cards.queue { queue = snap.cards.queue }
 
         if snap.session.busy {
             if busySinceMs == nil || !wasBusy {
@@ -274,24 +293,34 @@ final class SessionViewModel: ObservableObject {
         // carry a smaller tail window; keep earlier loaded messages so an SSE refresh
         // never shrinks the visible transcript back to a shorter page.
         let incoming = snap.messages
-        if incoming.isEmpty {
-            tailMessages = incoming
-        } else if let first = incoming.first,
-                  let overlap = tailMessages.firstIndex(where: { $0.id == first.id }) {
-            // Keep only the prefix strictly before the incoming tail; if the session was
-            // rewritten/truncated (no overlap), trust the fresh snapshot instead of
-            // resurrecting stale messages.
-            tailMessages = Array(tailMessages[..<overlap]) + incoming
-        } else {
-            tailMessages = incoming
+        var tailChanged = false
+        if tailMessages != incoming {
+            if incoming.isEmpty {
+                tailMessages = incoming
+            } else if let first = incoming.first,
+                      let overlap = tailMessages.firstIndex(where: { $0.id == first.id }) {
+                // Keep only the prefix strictly before the incoming tail; if the session was
+                // rewritten/truncated (no overlap), trust the fresh snapshot instead of
+                // resurrecting stale messages.
+                tailMessages = Array(tailMessages[..<overlap]) + incoming
+            } else {
+                tailMessages = incoming
+            }
+            tailChanged = true
         }
         #if DEBUG
         if let notes = Self.debugNotesFixture {
             let existing = Set(tailMessages.map(\.id))
-            tailMessages += notes.filter { !existing.contains($0.id) }
+            let fresh = notes.filter { !existing.contains($0.id) }
+            if !fresh.isEmpty {
+                tailMessages += fresh
+                tailChanged = true
+            }
         }
         #endif
-        rebuildMessages()
+        if tailChanged || olderMessages.isEmpty {
+            rebuildMessages()
+        }
         updateHistoryFlag(tailCount: tailMessages.count)
 
         if lastEventId == nil, !snap.cursor.isEmpty {
@@ -299,15 +328,40 @@ final class SessionViewModel: ObservableObject {
         }
 
         if persist {
-            let snapshotCopy = snap
-            let sid = sessionId
-            let cacheActor = cache
-            Task {
-                try? await cacheActor.saveSnapshot(snapshotCopy, for: sid)
-                let cursor = snapshotCopy.cursor.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cursor.isEmpty {
-                    try? await cacheActor.saveCursor(cursor, for: sid)
-                }
+            schedulePersist(snap)
+        }
+    }
+
+    private func schedulePersist(_ snap: SessionSnapshot) {
+        let sinceLast = Date().timeIntervalSince(lastPersistAt)
+        if !persistPending, sinceLast >= Self.persistMinInterval {
+            persist(snap)
+            return
+        }
+        // Throttle (not debounce): while a session streams, updates arrive every poll,
+        // so a trailing-only timer would never fire; keep the one scheduled write.
+        guard !persistPending else { return }
+        persistPending = true
+        let wait = max(0.05, Self.persistMinInterval - sinceLast)
+        persistTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.persistPending, let latest = self.snapshot else { return }
+            self.persistPending = false
+            self.persistTask = nil
+            self.persist(latest)
+        }
+    }
+
+    private func persist(_ snap: SessionSnapshot) {
+        lastPersistAt = Date()
+        let snapshotCopy = snap
+        let sid = sessionId
+        let cacheActor = cache
+        Task {
+            try? await cacheActor.saveSnapshot(snapshotCopy, for: sid)
+            let cursor = snapshotCopy.cursor.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cursor.isEmpty {
+                try? await cacheActor.saveCursor(cursor, for: sid)
             }
         }
     }

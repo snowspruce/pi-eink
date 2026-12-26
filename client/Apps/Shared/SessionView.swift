@@ -342,7 +342,7 @@ struct SessionView: View {
                     color: .piWarning
                 )
             }
-            if vm.snapshot != nil, !vm.sessionInfo.live {
+            if vm.hasSnapshot, !vm.sessionInfo.live {
                 resumeBanner
             }
             connectionBanner
