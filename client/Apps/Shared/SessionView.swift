@@ -315,6 +315,15 @@ struct SessionView: View {
     @ViewBuilder
     private var topBanner: some View {
         VStack(spacing: 0) {
+            if let waiting = vm.sessionInfo.waitingForUser, waiting.active {
+                DSBanner(
+                    icon: .questionBubbleFill,
+                    text: waitingForUserText(waiting),
+                    color: .piWarning,
+                    identifier: "session.waiting",
+                    accessibilityLabel: waitingForUserText(waiting)
+                )
+            }
             if app.isReadOnly {
                 DSBanner(
                     icon: .lock,
@@ -327,6 +336,22 @@ struct SessionView: View {
             }
             connectionBanner
         }
+    }
+
+    private func waitingForUserText(_ waiting: WaitingForUser) -> String {
+        let kind: String
+        switch waiting.kind.lowercased() {
+        case "select": kind = settings.t("waiting.kind.select")
+        case "confirm": kind = settings.t("waiting.kind.confirm")
+        case "input": kind = settings.t("waiting.kind.input")
+        case "editor": kind = settings.t("waiting.kind.editor")
+        default: kind = settings.t("waiting.kind.custom")
+        }
+        let title = waiting.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.isEmpty {
+            return String(format: settings.t("session.waiting.untitled"), kind)
+        }
+        return String(format: settings.t("session.waiting.text"), kind, title)
     }
 
     @ViewBuilder

@@ -35,6 +35,7 @@ enum DSIcon: String, CaseIterable {
     case warningFill = "exclamationmark.triangle.fill"
     case shieldFill = "exclamationmark.shield.fill"
     case questionBubbleFill = "questionmark.bubble.fill"
+    case clock = "clock"
     case checkmark = "checkmark"
     case checkmarkCircle = "checkmark.circle"
     case checkmarkCircleFill = "checkmark.circle.fill"

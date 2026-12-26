@@ -697,6 +697,11 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// runs parallel tool calls (and several questionnaires can be open at once).
 	const askOpen = new Map<string, { toolCallId: string; questions: AskQuestion[]; at: number }>();
 	const askPending = new Map<string, (verdict: Record<string, unknown>) => void>();
+	// Blocking extension UI dialogs (ctx.ui.select/confirm/input/editor/custom). Pi only
+	// publishes lifecycle metadata (ui_prompt_start/ui_prompt_end); there is no external
+	// response channel in TUI mode, so this is an observe-only "waiting for desktop UI"
+	// signal for the viewer/App.
+	let uiPrompt: { kind: string; title: string; at: number } | null = null;
 	const bus = (pi as unknown as {
 		events?: {
 			on?: (name: string, fn: (data: unknown) => void) => unknown;
@@ -1615,6 +1620,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : null,
 					thinking: ctx?.thinkingLevel ?? null,
 					context: usage ? { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } : null,
+					uiPrompt: uiPrompt ? { active: true, ...uiPrompt } : null,
 				});
 				res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
 				res.end(body);
@@ -1880,8 +1886,21 @@ export default function einkBridge(pi: ExtensionAPI) {
 		},
 	});
 
+	pi.on("ui_prompt_start", async (event) => {
+		const rec = (event && typeof event === "object" ? event : {}) as Record<string, unknown>;
+		const rawKind = typeof rec.kind === "string" ? rec.kind.trim().toLowerCase() : "";
+		const kind = ["select", "confirm", "input", "editor", "custom"].includes(rawKind) ? rawKind : "custom";
+		const title = typeof rec.title === "string" ? rec.title.trim().slice(0, 200) : "";
+		uiPrompt = { kind, title, at: Date.now() };
+	});
+
+	pi.on("ui_prompt_end", async () => {
+		uiPrompt = null;
+	});
+
 	pi.on("session_start", async (event, sessionCtx) => {
 		ctx = sessionCtx;
+		uiPrompt = null;
 		// The queue is on disk, so it outlives the extension instance: load it, and arm
 		// delivery only when this is a reload (the reader was mid-flight and expects the
 		// messages to keep flowing). A resumed session shows the leftovers on the queue
@@ -1929,6 +1948,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 
 	pi.on("agent_settled", async () => {
 		runStarted = false;
+		uiPrompt = null;
 		await deliverNext();
 	});
 
@@ -1944,6 +1964,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		// the queue file is written on every mutation; this only flushes the last state
 		saveQueue();
 		ctx = null;
+		uiPrompt = null;
 		try {
 			const state = JSON.parse(readFileSync(STATE_FILE, "utf8"));
 			if (state.pid === process.pid) unlinkSync(STATE_FILE);

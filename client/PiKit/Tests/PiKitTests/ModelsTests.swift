@@ -6,6 +6,20 @@ final class ModelsTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    func testWaitingForUserDecodesAndDefaultsToNil() throws {
+        let prompt = try decode(WaitingForUser.self, #"{"kind":"select","title":"Allow?"}"#)
+        XCTAssertTrue(prompt.active)
+        XCTAssertEqual(prompt.kind, "select")
+        XCTAssertEqual(prompt.title, "Allow?")
+        XCTAssertNil(prompt.at)
+
+        let without = try decode(SessionInfo.self, #"{"id":"s1","cwd":"/tmp","project":"p","title":"t","activity":"","activityKind":"","model":"","thinking":"","queued":0,"pending":false,"caps":"full","usage":{"input":0,"output":0}}"#)
+        XCTAssertNil(without.waitingForUser)
+
+        let with = try decode(SessionInfo.self, #"{"id":"s1","cwd":"/tmp","project":"p","title":"t","activity":"","activityKind":"","waitingForUser":{"active":true,"kind":"confirm","title":"Sure?","at":1700000000000},"model":"","thinking":"","queued":0,"pending":false,"caps":"full","usage":{"input":0,"output":0}}"#)
+        XCTAssertEqual(with.waitingForUser, WaitingForUser(active: true, kind: "confirm", title: "Sure?", at: 1700000000000))
+    }
+
     func testDecodesFullSnapshotFixture() throws {
         let snapshot = try decode(SessionSnapshot.self, Fixtures.snapshotJSON)
 

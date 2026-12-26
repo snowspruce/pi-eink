@@ -507,7 +507,10 @@ final class NativeE2ETests: XCTestCase {
           {"id": "note-bg-2", "role": "note", "customType": "background-task-notification", "text": "<background-task-notification>\\n  <task-id>bfail</task-id>\\n  <task-name>fail pkg</task-name>\\n  <status>failed</status>\\n  <error>boom &lt;x&gt;</error>\\n</background-task-notification>"},
           {"id": "note-sn-1", "role": "note", "customType": "subagent-notify", "text": "Background task completed: **reviewer**\\n\\nhuge result should stay hidden"},
           {"id": "note-sn-2", "role": "note", "customType": "subagent-notify", "text": "Background task failed: **worker**\\n\\nboom <x>"},
-          {"id": "note-md", "role": "note", "customType": "other-note", "text": "## MdHeading\\n\\n- bullet-alpha\\n- bullet-beta\\n\\n| ColA | ColB |\\n| --- | --- |\\n| cellA | cellB |\\n\\n> quoted-line\\n\\n---\\n\\n~~old~~ **bolded** `inline_code`"}
+          {"id": "note-md", "role": "note", "customType": "other-note", "text": "## MdHeading\\n\\n- bullet-alpha\\n- bullet-beta\\n\\n| ColA | ColB |\\n| --- | --- |\\n| cellA | cellB |\\n\\n> quoted-line\\n\\n---\\n\\n~~old~~ **bolded** `inline_code`"},
+          {"id": "note-workflow", "role": "note", "customType": "workflow", "text": "Workflow finished: demo"},
+          {"id": "note-intercom", "role": "note", "customType": "intercom_message", "text": "**From peer**\\n\\nhello"},
+          {"id": "note-control", "role": "note", "customType": "subagent_control_notice", "text": "Subagent needs attention: worker"}
         ]
         """
 
@@ -656,6 +659,18 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "## MdHeading")).firstMatch.exists,
                        "raw markdown heading leaked")
 
+        // Known plugin customType notes get normalized titles; an unknown type keeps
+        // the generic fallback instead of being dropped.
+        let wfTitle = reveal(app, "note.title.note-workflow", timeout: 15)
+        XCTAssertEqual(wfTitle.label, "Workflow", "workflow note title: \(wfTitle.label)")
+        let intercomTitle = reveal(app, "note.title.note-intercom", timeout: 10)
+        XCTAssertEqual(intercomTitle.label, "Intercom message", "intercom note title: \(intercomTitle.label)")
+        let controlTitle = reveal(app, "note.title.note-control", timeout: 10)
+        XCTAssertEqual(controlTitle.label, "Subagent attention", "control note title: \(controlTitle.label)")
+        let fallbackTitle = reveal(app, "note.title.note-link", timeout: 10)
+        XCTAssertTrue(fallbackTitle.label.contains("other-note"),
+                      "unknown customType should keep the generic note fallback: \(fallbackTitle.label)")
+
         // Composer attachment menu exposes Files (camera item only when hardware exists).
         let attach = waitForElement(app, "composer.attach", timeout: 10)
         tap(attach, in: app)
@@ -665,6 +680,40 @@ final class NativeE2ETests: XCTestCase {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
             XCTAssertTrue(descendant(app, "composer.camera").exists, "camera item missing on camera device")
         }
+    }
+
+    func testNativeE2EWaitingForUI() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("waiting-for-ui probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        setFixtureState([
+            "uiPrompt": [
+                "active": true,
+                "kind": "select",
+                "title": "Allow dangerous command?",
+                "at": 1700000000000,
+            ],
+        ])
+        let banner = reveal(app, "session.waiting", timeout: 15)
+        let label = banner.label
+        XCTAssertTrue(label.contains("Waiting for desktop input"), "waiting banner label: \(label)")
+        XCTAssertTrue(label.contains("Select"), "waiting banner kind: \(label)")
+        XCTAssertTrue(label.contains("Allow dangerous command?"), "waiting banner title: \(label)")
+        XCTAssertFalse(app.buttons.matching(identifier: "session.waiting").firstMatch.exists,
+                       "observe-only waiting banner must not render an action button")
+
+        setFixtureState(["uiPrompt": NSNull()])
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "session.waiting").exists },
+                      "waiting banner should clear when ui_prompt_end arrives")
     }
 
     /// Adaptive layout + accessibility polish: size-class/rotation layout probe, 44pt

@@ -468,6 +468,7 @@ class LiveActions(unittest.TestCase):
         self.assertTrue(snap["runtime"]["activity"].startswith("\u25b8"))
         self.assertEqual(snap["session"]["activityKind"], "tool")
         self.assertEqual(snap["runtime"]["activityKind"], "tool")
+        self.assertIsNone(session["waitingForUser"])
         self.assertEqual(snap["cards"]["ask"][0]["toolCallId"], "tc1")
         self.assertEqual(snap["cards"]["ask"][0]["questions"][0]["options"][0]["label"], "A")
         self.assertEqual(snap["cards"]["bg"][0]["id"], "b1")
@@ -570,6 +571,47 @@ class LiveActions(unittest.TestCase):
             "POST", token=TOKEN)
         self.assertEqual(status, 409)
         self.assertEqual(json.loads(data), {"ok": False, "msg": "already answered"})
+
+    def test_snapshot_waiting_for_user_prompt_is_observe_only(self):
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["uiPrompt"] = {
+            "active": True, "kind": "select",
+            "title": "Allow dangerous command?", "at": 1700000000000,
+        }
+        ApiBridge.routes["/state"] = patched
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        finally:
+            ApiBridge.routes["/state"] = original
+        self.assertEqual(status, 200, data[:300])
+        snap = json.loads(data)
+        self.assertEqual(snap["session"]["waitingForUser"], {
+            "active": True, "kind": "select",
+            "title": "Allow dangerous command?", "at": 1700000000000,
+        })
+        # No response endpoint is invented for observe-only TUI prompts.
+        status, _d, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/interactions/p/respond" % self.SID,
+            "POST", token=TOKEN, body={})
+        self.assertEqual(status, 404)
+
+    def test_waiting_for_user_normalizes_invalid_kind_and_drops_empty_at(self):
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["uiPrompt"] = {"kind": "weird", "title": "  Pick one  ", "at": 0}
+        ApiBridge.routes["/state"] = patched
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        finally:
+            ApiBridge.routes["/state"] = original
+        self.assertEqual(status, 200, data[:300])
+        snap = json.loads(data)
+        self.assertEqual(snap["session"]["waitingForUser"], {
+            "active": True, "kind": "custom", "title": "Pick one",
+        })
 
     def test_post_message_text_and_image_validation(self):
         ApiBridge.seen = []

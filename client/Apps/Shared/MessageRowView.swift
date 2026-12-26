@@ -536,6 +536,48 @@ private struct SubagentNotifyNoteCard: View {
     }
 }
 
+/// Normalized presentation for plugin custom_message types that previously all fell
+/// back to the generic "Note · customType" card. Unknown types keep the fallback.
+private struct PluginNoteStyle {
+    let titleKey: String
+    let icon: DSIcon
+    let iconColor: Color
+    var titleColor: Color = .piTextSecondary
+
+    static func style(for customType: String) -> PluginNoteStyle? {
+        switch customType.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "workflow":
+            return PluginNoteStyle(titleKey: "note.plugin.workflow", icon: .flowchart, iconColor: .piAccent)
+        case "intercom_message":
+            return PluginNoteStyle(titleKey: "note.plugin.intercom", icon: .bubbleLeftRight, iconColor: .piInfo)
+        case "scheduled_prompt":
+            return PluginNoteStyle(titleKey: "note.plugin.scheduledPrompt", icon: .clock, iconColor: .piAccent)
+        case "proposed-plan":
+            return PluginNoteStyle(titleKey: "note.plugin.planMode", icon: .checklist, iconColor: .piAccent)
+        case "web-search-content-ready":
+            return PluginNoteStyle(titleKey: "note.plugin.webContent", icon: .globe, iconColor: .piTextSecondary)
+        case "subagent-incremental-child-notify":
+            return PluginNoteStyle(titleKey: "note.plugin.subagent", icon: .people, iconColor: .piTextSecondary)
+        case "subagent_steering_notice":
+            return PluginNoteStyle(
+                titleKey: "note.plugin.subagentSteering",
+                icon: .arrowDownRight,
+                iconColor: .piWarning,
+                titleColor: .piWarning
+            )
+        case "subagent_control_notice":
+            return PluginNoteStyle(
+                titleKey: "note.plugin.subagentAttention",
+                icon: .warning,
+                iconColor: .piWarning,
+                titleColor: .piWarning
+            )
+        default:
+            return nil
+        }
+    }
+}
+
 struct NoteMessageView: View {
     let message: Message
     let sessionId: String
@@ -546,6 +588,10 @@ struct NoteMessageView: View {
 
     private var noteType: String {
         (message.customType ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var pluginStyle: PluginNoteStyle? {
+        PluginNoteStyle.style(for: noteType)
     }
 
     var body: some View {
@@ -560,11 +606,13 @@ struct NoteMessageView: View {
         } else {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
-                    DSIconView(icon: .bellBadge, size: .tiny)
-                        .foregroundStyle(Color.piTextSecondary)
+                    DSIconView(icon: pluginStyle?.icon ?? .bellBadge, size: .tiny)
+                        .foregroundStyle(pluginStyle?.iconColor ?? Color.piTextSecondary)
                     Text(noteTitle)
                         .font(piFont(11, weight: .semibold, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
+                        .foregroundStyle(pluginStyle?.titleColor ?? Color.piTextSecondary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("note.title.\(message.id)")
                     Spacer(minLength: 0)
                 }
                 noteBody
@@ -618,6 +666,9 @@ struct NoteMessageView: View {
 
     private var noteTitle: String {
         let type = noteType
+        if let key = pluginStyle?.titleKey {
+            return settings.t(key)
+        }
         switch type {
         case "subagent-notify":
             return settings.t("note.subagent")

@@ -379,6 +379,26 @@ def main():
     check("snapshot 200", status == 200)
     validate_snapshot(snap, sid)
     validate_contract("contract snapshot schema", snap, "Snapshot")
+    check("snapshot waitingForUser is null by default",
+          snap["session"].get("waitingForUser") is None, snap["session"].get("waitingForUser"))
+    control(control_url, "/__control/set", "POST", {
+        "uiPrompt": {"kind": "select", "title": "Allow dangerous command?", "at": 1700000000000},
+    })
+    status, _h, _raw, snap_wait = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
+                                          token=device)
+    waiting = (snap_wait or {}).get("session", {}).get("waitingForUser")
+    check("snapshot waitingForUser exposes observe-only prompt",
+          status == 200 and waiting == {
+              "active": True, "kind": "select",
+              "title": "Allow dangerous command?", "at": 1700000000000,
+          }, waiting)
+    validate_contract("contract waitingForUser snapshot schema", snap_wait, "Snapshot")
+    control(control_url, "/__control/set", "POST", {"uiPrompt": None})
+    status, _h, _raw, snap_cleared = request(
+        base, "/api/v1/sessions/%s/snapshot?limit=50" % sid, token=device)
+    check("snapshot waitingForUser clears after prompt end",
+          status == 200 and (snap_cleared or {}).get("session", {}).get("waitingForUser") is None,
+          (snap_cleared or {}).get("session", {}).get("waitingForUser"))
     roles = [m["role"] for m in snap["messages"]]
     check("snapshot roles", roles == ["user", "assistant", "tool", "note", "note"], roles)
     assistant = [m for m in snap["messages"] if m["role"] == "assistant"][0]

@@ -203,6 +203,32 @@ describe("eink bridge", () => {
 		assert.equal(body.model, "test/model");
 		assert.equal(body.context.window, 1000);
 		assert.equal(body.image, true, "advertises image upload support");
+		assert.equal(body.uiPrompt, null);
+	});
+
+	it("exposes blocking ctx.ui prompts as observe-only waiting state", async () => {
+		const readState = async () => {
+			const res = await fetch(`http://127.0.0.1:${port}/state`, {
+				headers: { Cookie: `pieink=${TOKEN}` },
+			});
+			return res.json();
+		};
+		await handlers.ui_prompt_start({ reason: "ui_prompt", kind: "select", title: "Allow dangerous command?" }, ctx);
+		let state = await readState();
+		assert.equal(state.uiPrompt.active, true);
+		assert.equal(state.uiPrompt.kind, "select");
+		assert.equal(state.uiPrompt.title, "Allow dangerous command?");
+		assert.equal(typeof state.uiPrompt.at, "number");
+		await handlers.ui_prompt_end({}, ctx);
+		assert.equal((await readState()).uiPrompt, null);
+		// unknown kinds collapse to custom; title is trimmed/bounded
+		await handlers.ui_prompt_start({ kind: "weird", title: "  x  " }, ctx);
+		state = await readState();
+		assert.equal(state.uiPrompt.kind, "custom");
+		assert.equal(state.uiPrompt.title, "x");
+		// agent_settled is a defensive cleanup for a missed ui_prompt_end
+		await handlers.agent_settled({ aborted: false }, ctx);
+		assert.equal((await readState()).uiPrompt, null);
 	});
 
 	it("approves a parked command and clears the parking spot", async () => {

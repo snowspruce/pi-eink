@@ -1,7 +1,7 @@
 # pi 原生客户端（iOS + macOS）方案与工期
 
 > 状态：**实施中**（Phase 0–2 核心已完成并标注 ✅；Phase 3 仅 macOS 壳基础；Phase 4 部分启动：G5a 真机自动化与只读 caps/限流门禁已有，其余未开始）。
-> 最近更新：2026-12-26（助手运行态 activity 条：阶段/工具 chip/脉冲点/本地 elapsed + API `activityKind`；新建会话 `forceNew` + spawn 兜底；ProjectSessions 顶栏直排修跳动；`/sessions?project=` 定向扫描与路径/摘要缓存优化载入；通知卡完成态紧凑内联/失败态卡片、子代理终态 5 分钟保留与本地化；模型弹窗 `/suggest` offset/limit 分页与“加载更多”；全页面亮暗截图审查）。
+> 最近更新：2026-12-26（通知/交互 P0：`ui_prompt_start/end` 统一等待横幅 `session.waitingForUser`、已知 customType 归一化；验收标准见 `docs/NOTIFICATION_INTERACTION_P0.md`；助手运行态 activity 条：阶段/工具 chip/脉冲点/本地 elapsed + API `activityKind`；新建会话 `forceNew` + spawn 兜底；ProjectSessions 顶栏直排修跳动；`/sessions?project=` 定向扫描与路径/摘要缓存优化载入；通知卡完成态紧凑内联/失败态卡片、子代理终态 5 分钟保留与本地化；模型弹窗 `/suggest` offset/limit 分页与“加载更多”；全页面亮暗截图审查）。
 > 本文件保留原始方案、功能清单与工期估算；逐项落地状态见下方「实施状态」，机器证据见
 > `docs/NATIVE_GATES.md`，接口契约见 `docs/NATIVE_API_V1.md`。
 > 目标：SwiftUI Multiplatform 原生 iOS/macOS 客户端，覆盖现有移动端全部功能与体验清单；保留现有 Web 手机页与 Kindle 墨水屏端不变；保留反向隧道架构。

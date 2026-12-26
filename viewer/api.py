@@ -750,6 +750,21 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
     state = srv.agent_state(port) if port else None
     busy = bool(state) and state.get("idle") is False
     activity, activity_kind = srv.running_activity_info(rows) if busy else ("", "")
+    waiting_for_user = None
+    raw_ui_prompt = (state or {}).get("uiPrompt") if isinstance(state, dict) else None
+    if isinstance(raw_ui_prompt, dict) and raw_ui_prompt.get("active") is not False:
+        prompt_kind = srv.as_text(raw_ui_prompt.get("kind") or "custom").strip().lower()
+        if prompt_kind not in ("select", "confirm", "input", "editor", "custom"):
+            prompt_kind = "custom"
+        prompt_title = srv.as_text(raw_ui_prompt.get("title") or "").strip()[:200]
+        waiting_for_user = {
+            "active": True,
+            "kind": prompt_kind,
+            "title": prompt_title,
+        }
+        prompt_at = _int(raw_ui_prompt.get("at"))
+        if prompt_at > 0:
+            waiting_for_user["at"] = prompt_at
     usage = {
         "input": srv.as_int(totals.get("input")),
         "output": srv.as_int(totals.get("output")),
@@ -800,6 +815,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
         "activity": activity, "activityKind": activity_kind,
         "model": model, "thinking": thinking,
         "context": context, "queued": queued, "pending": pending,
+        "waitingForUser": waiting_for_user,
         "caps": caps, "usage": usage,
     }
     runtime = {

@@ -190,7 +190,7 @@ class Fixture:
     def baseline_state(self):
         return {
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
-            "spawn": True, "image": True, "armed": 0,
+            "spawn": True, "image": True, "armed": 0, "uiPrompt": None,
             "model": "fixture/model", "thinking": "medium",
             "context": {"tokens": 1200, "window": 100000, "percent": 1.2},
         }
@@ -367,6 +367,9 @@ class Fixture:
             if "queue" in patch:
                 self.queue = patch["queue"] if isinstance(patch["queue"], list) else []
                 self.state["queued"] = len(self.queue)
+            if "uiPrompt" in patch:
+                prompt = patch["uiPrompt"]
+                self.state["uiPrompt"] = prompt if isinstance(prompt, dict) else None
             if "approval" in patch:
                 approval = patch["approval"]
                 pending_file = self.eink_dir / "pending.json"

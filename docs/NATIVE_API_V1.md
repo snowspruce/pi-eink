@@ -46,6 +46,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   "session": {"id":"...","cwd":"...","project":"...","title":"...","live":true,"port":8012,
     "busy":false,"activity":"","activityKind":"","model":"provider/id","thinking":"medium",
     "context":{"tokens":1,"window":100,"percent":1},"queued":0,"pending":false,
+    "waitingForUser": null,
     "caps":"full","usage":{"input":0,"output":0}},
   "messages": [Message],
   "runtime": {"seq":12,"busy":false,"activity":"","activityKind":"","usage":{"input":0,"output":0}},
@@ -53,6 +54,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   "cursor": "12"
 }
 ```
+- `waitingForUser`：可选对象 `{active:true, kind:"select|confirm|input|editor|custom", title:"...", at?:ms}`，来自 bridge `/state.uiPrompt`（Pi 原生 `ui_prompt_start/ui_prompt_end` 生命周期的 observe-only 状态）；没有阻塞式 `ctx.ui` 对话框或旧 bridge 时为 `null`。**不可操作**：API 不提供该对象的 respond 路由，App 只显示「等待电脑端完成交互」横幅，不会伪造按钮。
 - `activity` / `activityKind`：`activity` 保持 Web 端原有 `▸ ...` 单行文本；`activityKind` 为 `tool`（当前有未返回的 toolCall，`activity` 为工具名+参数摘要）、`thinking`（最新 thinking）、`text`（最新 assistant 文本）或 `""`（本轮尚未产出/空闲）。原生客户端用它渲染阶段文案（正在执行工具/正在思考/正在回复）与本地 elapsed，不再从字符串猜阶段。
 - `GET /sessions/{sid}/messages?limit=50&before=<messageId>` →
   `{"messages":[Message],"nextBefore":"<id or null>","total":N}`（无 before 取尾部）

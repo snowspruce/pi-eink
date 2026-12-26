@@ -368,6 +368,17 @@
       },
       "additionalProperties": false
     },
+    "WaitingForUser": {
+      "type": "object",
+      "required": ["active", "kind", "title"],
+      "properties": {
+        "active": {"type": "boolean"},
+        "kind": {"type": "string", "enum": ["select", "confirm", "input", "editor", "custom"]},
+        "title": {"type": "string"},
+        "at": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
     "SessionState": {
       "type": "object",
       "required": ["id", "cwd", "project", "title", "live", "port", "busy",
@@ -388,6 +399,7 @@
         "context": {"$ref": "#/$defs/Context"},
         "queued": {"type": "integer", "minimum": 0},
         "pending": {"type": "boolean"},
+        "waitingForUser": {"anyOf": [{"$ref": "#/$defs/WaitingForUser"}, {"type": "null"}]},
         "caps": {"$ref": "#/$defs/Caps"},
         "usage": {"$ref": "#/$defs/Usage"}
       },

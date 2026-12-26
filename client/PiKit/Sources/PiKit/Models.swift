@@ -232,6 +232,35 @@ public struct Usage: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Observe-only waiting state for a blocking Pi `ctx.ui` dialog in the desktop TUI.
+/// `pi` publishes ui_prompt_start/end without options/response; the App shows a
+/// desktop-required banner and never renders response controls from this model.
+public struct WaitingForUser: Codable, Sendable, Equatable, Hashable {
+    public var active: Bool
+    public var kind: String
+    public var title: String
+    public var at: Int?
+
+    public init(active: Bool = true, kind: String = "custom", title: String = "", at: Int? = nil) {
+        self.active = active
+        self.kind = kind
+        self.title = title
+        self.at = at
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case active, kind, title, at
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.active = container.bool(.active, default: true)
+        self.kind = container.string(.kind)
+        self.title = container.string(.title)
+        self.at = container.optionalInt(.at)
+    }
+}
+
 public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var id: String
     public var cwd: String
@@ -247,6 +276,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var context: ContextUsage?
     public var queued: Int
     public var pending: Bool
+    public var waitingForUser: WaitingForUser?
     public var caps: String
     public var usage: Usage
 
@@ -265,6 +295,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         context: ContextUsage? = nil,
         queued: Int = 0,
         pending: Bool = false,
+        waitingForUser: WaitingForUser? = nil,
         caps: String = "",
         usage: Usage = Usage()
     ) {
@@ -282,6 +313,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.context = context
         self.queued = queued
         self.pending = pending
+        self.waitingForUser = waitingForUser
         self.caps = caps
         self.usage = usage
     }
@@ -289,7 +321,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var canWrite: Bool { caps == "full" }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, caps, usage
+        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, caps, usage
     }
 
     public init(from decoder: Decoder) throws {
@@ -308,6 +340,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.context = try? container.decode(ContextUsage.self, forKey: .context)
         self.queued = container.int(.queued, default: 0)
         self.pending = container.bool(.pending, default: false)
+        self.waitingForUser = try? container.decode(WaitingForUser.self, forKey: .waitingForUser)
         self.caps = container.string(.caps)
         self.usage = (try? container.decode(Usage.self, forKey: .usage)) ?? Usage()
     }
