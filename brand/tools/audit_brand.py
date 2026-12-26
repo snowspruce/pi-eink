@@ -5,9 +5,9 @@ Run from repo root:
   uv run --no-project --with fonttools --with uharfbuzz --with skia-pathops --with pillow --with numpy --with scipy \
       python brand/tools/audit_brand.py
 
-Checks geometry against the isometric module u, SVG hygiene, real raster margins, node clearance,
-minimum-size pixel integrity (connected components at 1× sizes), contrast ratios, lockup proportions,
-and verifies the generated AppIcon sets. Exit code 1 if a hard assertion fails.
+Checks geometry against the isometric module u, SVG hygiene, real raster margins, minimum-size pixel
+integrity (connected components at 1× sizes), contrast ratios, lockup proportions, and verifies the
+generated AppIcon sets. Exit code 1 if a hard assertion fails.
 """
 import json
 import math
@@ -62,11 +62,6 @@ check('angles restricted to vertical / 30° / 150°', all(a in (30.0, 90.0, 150.
 tri = [dist(B.S1, B.RB), dist(B.RB, B.S3), dist(B.S3, B.S1)]
 check('lower counter is equilateral triangle side 2u',
       all(abs(x - 2.0) < 1e-6 for x in tri), [round(x, 4) for x in tri])
-cen = ((B.S1[0] + B.RB[0] + B.S3[0]) / 3.0, (B.S1[1] + B.RB[1] + B.S3[1]) / 3.0)
-check('node sits at centroid of work triangle', dist(cen, B.NODE) < 1e-9, [round(v, 4) for v in B.NODE])
-inradius = 2.0 * math.sqrt(3) / 6.0
-node_gap = inradius - 0.30 - 0.12
-check('node stays inside triangle with positive clearance', node_gap > 0, {'inradius': round(inradius, 4), 'node_r': 0.30, 'stroke_half': 0.12, 'clearance_u': round(node_gap, 4)})
 
 # ---------------- 2) SVG hygiene ----------------
 masters = ['pi-work-symbol.svg', 'pi-work-symbol-white.svg', 'pi-work-symbol-small.svg', 'pi-work-symbol-small-white.svg',
@@ -111,16 +106,7 @@ check('symbol centered with clear space >= 0.5u', abs(margins['left'] - margins[
       {'margins_px@1024': margins, 'ink_px': [ink_w, ink_h], 'u_px': round(u_px, 2), 'margin_u': round(clear_u, 3)})
 lab, n = label(m)
 sizes = sorted([(int((lab == i).sum()), i) for i in range(1, n + 1)], reverse=True)
-check('symbol master has 2 islands (P + node)', n == 2, {'components': n, 'areas': [s[0] for s in sizes]})
-if n == 2:
-    dot_id = sizes[1][1]
-    others = lab.copy()
-    others[lab == dot_id] = 0
-    distmap = distance_transform_edt(others == 0)
-    gap_px = float(distmap[lab == dot_id].min())
-    gap_u = gap_px / u_px
-    check('measured node clearance > 0.15u', gap_u > 0.15, {'gap_px@1024': round(gap_px, 2), 'gap_u': round(gap_u, 3),
-          'gap_px@24px_high': round(gap_u * 24 / 4.24, 2)})
+check('symbol master is 1 island (single P, no centre dot)', n == 1, {'components': n, 'areas': [s[0] for s in sizes]})
 
 # ---------------- 4) minimum-size pixel integrity (1× raster) ----------------
 def clean_from(rel_svg, expected_components, sizes=(12, 16, 20, 24, 28, 32, 36, 40, 48, 60)):
@@ -134,16 +120,16 @@ def clean_from(rel_svg, expected_components, sizes=(12, 16, 20, 24, 28, 32, 36, 
     return {'components_by_px': out, 'first_clean_px': min(clean) if clean else None}
 
 
-full_px = clean_from('pi-work-symbol.svg', 2)
+full_px = clean_from('pi-work-symbol.svg', 1)
 small_px = clean_from('pi-work-symbol-small.svg', 1)
 icon_px = {}
 for px in (32, 40, 48, 60, 120):
     mk = render_mask('pi-work-icon.svg', px, mode='bright')
     lb, k = label(mk)
     icon_px[px] = k
-check('full symbol 1× clean from 32 px (node separate)', full_px['first_clean_px'] == 32, full_px)
+check('full symbol 1× clean from 32 px', full_px['first_clean_px'] == 32, full_px)
 check('small cut 1× clean from 24 px', small_px['first_clean_px'] == 24, small_px)
-check('app icon 2 islands from 32 px, clean at 60 px', icon_px[60] == 2 and icon_px[32] == 2, icon_px)
+check('app icon 1 island from 32 px, clean at 60 px', icon_px[60] == 1 and icon_px[32] == 1, icon_px)
 
 # ---------------- 5) contrast ----------------
 def lum(hexv):
@@ -198,8 +184,8 @@ res['findings'] = [
     'FIXED: lockup canvas padding was 16 px (0.33u) < clear space 0.5u; raised to 26 px (0.54u).',
     'FIXED: lockup geometry uses u = mark_h/4 instead of real module u = mark_h/4.24; corrected to u=48.11 px at 204 mark height (cap 1.70u, gap 0.91u).',
     'FIXED: small cut stroke raised 0.26u -> 0.30u; 1x pixel test clean from 24 px (0.26u fragmented at 24 px).',
-    'FULL SYMBOL: 1x raster clean from 32 px; at 24 px (2x screens) stroke=1.36 px, node gap=0.89 px, node diameter=3.39 px — usable but at limit; below 24 px use small cut.',
-    'NODE CLEARANCE: 0.157u (3.7% of ink height); this is the limiting small-size feature.',
+    'FIXED: user removed the centre Agent node; symbol, lockups, app icons, preview and VI are all single-island P now; the equilateral work triangle (2u sides) is kept.',
+    'FULL SYMBOL: 1x raster clean from 32 px; at 24 px (2x screens) stroke=1.36 px — usable at limit; below 24 px use small cut (0.30u stroke, clean from 24 px at 1x).',
     'LOCKUP: symbol / cap ratio = 2.49x (taller than the 1.3–2x common range) because the isometric P is tall; verified optically centered.',
     'FIXED: README listed lockup min height 24 px (symbol-led). Real calculation: cap 16 px -> horizontal lockup min 50.1 px high (~121 px wide); bilingual (派活 ink >= 12 px) min 59 px high (~142 px wide).',
     'WORDMARK: Geist SemiBold + Noto Sans SC 600 are font outlines; svg_audit near-miss-angle and tangent-jump warnings come from intentional glyph corners (Geist/Noto), not jitter; no smoothing applied.',
@@ -208,7 +194,7 @@ res['findings'] = [
     'APP ICON: ink tile with white mark is primary; paper and blue variants exist but are not wired to AppIcon; iOS icon is single 1024 universal.',
 ]
 res['metrics'] = {'edges_u': lens, 'angles_deg': ang, 'contrast': contrasts, 'lockup': lock,
-                  'symbol_u_master': round(sym_u, 3), 'node_clearance_u': round(node_gap, 4),
+                  'symbol_u_master': round(sym_u, 3),
                   'full_symbol_px': full_px, 'small_cut_px': small_px, 'icon_components': icon_px,
                   'margins_1024': margins, 'svg_masters': len(masters)}
 res['metrics']['full_symbol_px'].pop('components_by_px', None)

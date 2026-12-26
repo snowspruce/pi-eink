@@ -14,10 +14,10 @@ Built from the pi-eink project's reference geometry: an isometric letter **P** d
   Angles are only vertical / 30° / 150°.
 - **Work loop** — the lower counter is an **equilateral triangle of side 2u** (three equal sides = the closed
   loop of work: 派 → 做 → 收 / plan → run → check).
-- **Agent node** — the filled circle (r = 0.30u) at the centroid of the equilateral triangle: the Agent sits
-  at the centre of the loop and controls/dispatches it. This is the one ownable detail added to the reference.
-- **Stroke** — 0.24u, round caps and joins; the master is a filled outline (no live strokes).
-- **Small cut** — `pi-work-symbol-small.svg` drops the node and uses 0.30u stroke for 16–24 px.
+- **No extra detail** — the triangle counter stays empty: no dot, no node. The Agent is expressed by the whole
+  equilateral loop it controls, not by a marker inside it.
+- **Stroke** — 0.24u, round caps and joins; the master is a filled outline (no live strokes), one continuous island.
+- **Small cut** — `pi-work-symbol-small.svg` keeps the same P and raises the stroke to 0.30u for 16–24 px.
 
 ## Tokens
 
@@ -30,8 +30,8 @@ Built from the pi-eink project's reference geometry: an isometric letter **P** d
 ## Clear space & minimum sizes
 
 - **Clear space** = `0.5u` on all sides (≈ 11.8 % of ink height; the 256 master already includes 26 px padding = 0.54u).
-- **Symbol (with node)**: min **24 px** high on ≥ 2× screens / **32 px** at 1× (stroke 1.36 px & node gap 0.89 px at 24 px; 1× raster breaks below 32 px — see `AUDIT.md`).
-- **Small cut (no node)**: min **16 px** high on ≥ 2× screens / **24 px** at 1× (0.30u stroke).
+- **Symbol (single outline)**: min **24 px** high on ≥ 2× screens / **32 px** at 1× (stroke 1.36 px at 24 px; 1× raster breaks below 32 px — see `AUDIT.md`).
+- **Small cut**: min **16 px** high on ≥ 2× screens / **24 px** at 1× (0.30u stroke).
 - **Wordmark**: min cap height **16 px**.
 - **Lockup**: min **50 px** high (≈121 px wide) so the wordmark cap stays ≥ 16 px; **bilingual lockup** min **59 px** high (≈142 px wide, so 派活 ink height stays ≥ 12 px). Below that, use the symbol alone.
 - **App icon**: 1024 px master; content height 70 % of the tile (716.8 px); iOS/macOS AppIcon sets installed in `client/Apps/`.
@@ -40,8 +40,8 @@ Built from the pi-eink project's reference geometry: an isometric letter **P** d
 
 | File | Use |
 |---|---|
-| `pi-work-symbol.svg` / `-white.svg` | primary symbol (256 × 256, node, filled outline) |
-| `pi-work-symbol-small.svg` / `-white.svg` | simplified small-size cut (≤ 24 px, no node) |
+| `pi-work-symbol.svg` / `-white.svg` | primary symbol (256 × 256, single outline, filled path) |
+| `pi-work-symbol-small.svg` / `-white.svg` | small-size cut (≤ 24 px, 0.30u stroke) |
 | `pi-work-wordmark.svg` / `-white.svg` | Latin wordmark **pi work** (Geist SemiBold outlined, tracking −12/1000 em) |
 | `pi-work-wordmark-zh.svg` / `-white.svg` | Chinese wordmark **派活** (Noto Sans SC 600 outlined, tracking +30/1000 em) |
 | `pi-work-lockup.svg` / `-white.svg` | horizontal lockup: symbol + `pi work` |
@@ -64,9 +64,10 @@ App icons are installed in `client/Apps/iOS/Assets.xcassets/AppIcon.appiconset` 
 
 - **Do**: use the horizontal or bilingual lockup as the main identity; symbol alone for app icon, favicon,
   avatar, and small placements; on dark use the `-white` files; keep clear space ≥ 0.5u.
-- **Don't**: stretch/rotate/skew; change stroke weight or dot size; move the node out of the triangle; add
-  outlines, shadows, gradients or slogan text; use the node version below 24 px (use the small cut).
-- Reference screenshot borrow: the isometric P structure; own detail: the equilateral work triangle + Agent node.
+- **Don't**: stretch/rotate/skew; change stroke weight; fill or alter the equilateral triangle; add dots,
+  outlines, shadows, gradients or slogan text; use the full symbol below 24 px (use the small cut).
+- Reference screenshot borrow: the isometric P structure; own detail: the strict equal-module system + the
+  equilateral work triangle inside. No marker/dot is added back.
 
 ## Rebuild
 

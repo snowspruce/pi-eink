@@ -29,41 +29,25 @@
         2.0
       ]
     },
-    "node sits at centroid of work triangle": {
-      "ok": true,
-      "detail": [
-        1.4434,
-        2.0
-      ]
-    },
-    "node stays inside triangle with positive clearance": {
-      "ok": true,
-      "detail": {
-        "inradius": 0.5774,
-        "node_r": 0.3,
-        "stroke_half": 0.12,
-        "clearance_u": 0.1574
-      }
-    },
     "masters: pure filled vector (no text/raster/filter/stroke), title + viewBox present": {
       "ok": true,
       "detail": {
-        "pi-work-symbol.svg": 1968,
-        "pi-work-symbol-white.svg": 1968,
+        "pi-work-symbol.svg": 1794,
+        "pi-work-symbol-white.svg": 1794,
         "pi-work-symbol-small.svg": 1844,
         "pi-work-symbol-small-white.svg": 1844,
         "pi-work-wordmark.svg": 1637,
         "pi-work-wordmark-white.svg": 1637,
         "pi-work-wordmark-zh.svg": 3251,
         "pi-work-wordmark-zh-white.svg": 3251,
-        "pi-work-lockup.svg": 3606,
-        "pi-work-lockup-white.svg": 3606,
-        "pi-work-lockup-bilingual.svg": 6811,
-        "pi-work-lockup-bilingual-white.svg": 6811,
-        "pi-work-icon.svg": 2087,
-        "pi-work-icon-paper.svg": 2089,
-        "pi-work-icon-blue.svg": 2088,
-        "pi-work-icon-mac.svg": 2118
+        "pi-work-lockup.svg": 3432,
+        "pi-work-lockup-white.svg": 3432,
+        "pi-work-lockup-bilingual.svg": 6637,
+        "pi-work-lockup-bilingual-white.svg": 6637,
+        "pi-work-icon.svg": 1913,
+        "pi-work-icon-paper.svg": 1915,
+        "pi-work-icon-blue.svg": 1914,
+        "pi-work-icon-mac.svg": 1944
       }
     },
     "symbol centered with clear space >= 0.5u": {
@@ -83,25 +67,16 @@
         "margin_u": 0.54
       }
     },
-    "symbol master has 2 islands (P + node)": {
+    "symbol master is 1 island (single P, no centre dot)": {
       "ok": true,
       "detail": {
-        "components": 2,
+        "components": 1,
         "areas": [
-          135845,
-          10461
+          135842
         ]
       }
     },
-    "measured node clearance > 0.15u": {
-      "ok": true,
-      "detail": {
-        "gap_px@1024": 30.53,
-        "gap_u": 0.159,
-        "gap_px@24px_high": 0.9
-      }
-    },
-    "full symbol 1× clean from 32 px (node separate)": {
+    "full symbol 1× clean from 32 px": {
       "ok": true,
       "detail": {
         "first_clean_px": 32
@@ -113,14 +88,14 @@
         "first_clean_px": 24
       }
     },
-    "app icon 2 islands from 32 px, clean at 60 px": {
+    "app icon 1 island from 32 px, clean at 60 px": {
       "ok": true,
       "detail": {
-        "32": 2,
-        "40": 2,
-        "48": 2,
-        "60": 2,
-        "120": 2
+        "32": 1,
+        "40": 1,
+        "48": 1,
+        "60": 1,
+        "120": 1
       }
     },
     "Ink/Paper contrast >= 15:1": {
@@ -272,8 +247,8 @@
     "FIXED: lockup canvas padding was 16 px (0.33u) < clear space 0.5u; raised to 26 px (0.54u).",
     "FIXED: lockup geometry uses u = mark_h/4 instead of real module u = mark_h/4.24; corrected to u=48.11 px at 204 mark height (cap 1.70u, gap 0.91u).",
     "FIXED: small cut stroke raised 0.26u -> 0.30u; 1x pixel test clean from 24 px (0.26u fragmented at 24 px).",
-    "FULL SYMBOL: 1x raster clean from 32 px; at 24 px (2x screens) stroke=1.36 px, node gap=0.89 px, node diameter=3.39 px — usable but at limit; below 24 px use small cut.",
-    "NODE CLEARANCE: 0.157u (3.7% of ink height); this is the limiting small-size feature.",
+    "FIXED: user removed the centre Agent node; symbol, lockups, app icons, preview and VI are all single-island P now; the equilateral work triangle (2u sides) is kept.",
+    "FULL SYMBOL: 1x raster clean from 32 px; at 24 px (2x screens) stroke=1.36 px — usable at limit; below 24 px use small cut (0.30u stroke, clean from 24 px at 1x).",
     "LOCKUP: symbol / cap ratio = 2.49x (taller than the 1.3–2x common range) because the isometric P is tall; verified optically centered.",
     "FIXED: README listed lockup min height 24 px (symbol-led). Real calculation: cap 16 px -> horizontal lockup min 50.1 px high (~121 px wide); bilingual (派活 ink >= 12 px) min 59 px high (~142 px wide).",
     "WORDMARK: Geist SemiBold + Noto Sans SC 600 are font outlines; svg_audit near-miss-angle and tangent-jump warnings come from intentional glyph corners (Geist/Noto), not jitter; no smoothing applied.",
@@ -342,7 +317,6 @@
       "bilingual_min_height_px": 59.0
     },
     "symbol_u_master": 48.113,
-    "node_clearance_u": 0.1574,
     "full_symbol_px": {
       "first_clean_px": 32
     },
@@ -350,11 +324,11 @@
       "first_clean_px": 24
     },
     "icon_components": {
-      "32": 2,
-      "40": 2,
-      "48": 2,
-      "60": 2,
-      "120": 2
+      "32": 1,
+      "40": 1,
+      "48": 1,
+      "60": 1,
+      "120": 1
     },
     "margins_1024": {
       "left": 239,

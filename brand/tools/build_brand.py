@@ -47,7 +47,6 @@ S1 = add(T, V, 1.0)    # stem node: inner crease start (y=1)
 S3 = add(T, V, 3.0)    # stem node: lower bowl edge meets stem (y=3)
 RT = add(T, R, 2.0)    # bowl right top
 RB = add(RT, V, 1.0)   # bowl right bottom
-NODE = ((S1[0] + RB[0] + S3[0]) / 3.0, (S1[1] + RB[1] + S3[1]) / 3.0)  # centroid of equilateral lower counter
 
 
 def _fmt(v):
@@ -83,7 +82,7 @@ def _path_to_d(p):
     return ''.join(out)
 
 
-def make_symbol(w=0.24, dot=True, dot_r=0.30, dot_color=None):
+def make_symbol(w=0.24):
     """Return a filled pathops.Path in the 256×256 symbol master canvas (ink height 204, centered)."""
     canvas = 256.0
     ink_h = 204.0
@@ -112,25 +111,12 @@ def make_symbol(w=0.24, dot=True, dot_r=0.30, dot_color=None):
     p.stroke(w * s, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
     p.convertConicsToQuads(0.008)
     p = pathops.simplify(p, fix_winding=True, clockwise=False)
-    if dot:
-        c = m(NODE)
-        rr = dot_r * s
-        k = 0.5522847498307936 * rr
-        dp = pathops.Path()
-        dp.moveTo(c[0] + rr, c[1])
-        dp.cubicTo(c[0] + rr, c[1] + k, c[0] + k, c[1] + rr, c[0], c[1] + rr)
-        dp.cubicTo(c[0] - k, c[1] + rr, c[0] - rr, c[1] + k, c[0] - rr, c[1])
-        dp.cubicTo(c[0] - rr, c[1] - k, c[0] - k, c[1] - rr, c[0], c[1] - rr)
-        dp.cubicTo(c[0] + k, c[1] - rr, c[0] + rr, c[1] - k, c[0] + rr, c[1])
-        dp.close()
-        p = pathops.op(p, dp, pathops.PathOp.UNION)
     return pathops.simplify(p, fix_winding=True, clockwise=False)
 
 
-SYM_D = _path_to_d(make_symbol())
-SYM_SMALL_D = _path_to_d(make_symbol(w=0.30, dot=False))
-SYM_D_NODOT = _path_to_d(make_symbol(dot=False))
-SYM_D_THICK = _path_to_d(make_symbol(w=0.40))
+SYM_D = _path_to_d(make_symbol(0.24))
+SYM_SMALL_D = _path_to_d(make_symbol(0.30))
+SYM_D_THICK = _path_to_d(make_symbol(0.40))
 # ink bbox in symbol canvas (for layout): x 59.725..196.275, y 26..230
 SYM_BBOX = (59.7255, 26.0, 196.2745, 230.0)
 
@@ -397,8 +383,8 @@ def build_preview():
     # construction note + palette
     parts.append('<line x1="72" y1="760" x2="1528" y2="760" stroke="#D1D1D6" stroke-width="1"/>')
     notes = [
-        ('CONSTRUCTION', 'u module · equal-length isometric strokes (v / 30° / 150°) · P edges 1u–4u · stroke 0.24u · node r 0.30u'),
-        ('WORK TRIANGLE', 'lower counter = equilateral triangle 2u · Agent node at centroid · Ink #1C1C1E · Paper #FFFFFF · Accent #0066CC'),
+        ('CONSTRUCTION', 'u module · equal-length isometric strokes (v / 30° / 150°) · P edges 1u–4u · stroke 0.24u · single outline'),
+        ('WORK TRIANGLE', 'lower counter = equilateral triangle 2u · no extra detail · Ink #1C1C1E · Paper #FFFFFF · Accent #0066CC'),
     ]
     y = 806
     for k, v in notes:

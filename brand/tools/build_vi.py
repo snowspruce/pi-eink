@@ -180,12 +180,6 @@ def build_grid_symbol():
     # equilateral work triangle
     tri = [B.S1, B.RB, B.S3]
     s.append(f'<polygon points="{" ".join(f"{p[0]:.3f},{p[1]:.3f}" for p in tri)}" fill="{BLUE}" fill-opacity="0.06" stroke="{BLUE}" stroke-width="0.022" stroke-dasharray="0.09 0.06"/>')
-    # node
-    n = B.NODE
-    s.append(f'<circle cx="{n[0]:.3f}" cy="{n[1]:.3f}" r="0.30" fill="none" stroke="{BLUE}" stroke-width="0.022"/>')
-    s.append(f'<circle cx="{n[0]:.3f}" cy="{n[1]:.3f}" r="0.035" fill="{BLUE}"/>')
-    s.append(f'<line x1="{n[0]-0.42:.3f}" y1="{n[1]:.3f}" x2="{n[0]+0.42:.3f}" y2="{n[1]:.3f}" stroke="{BLUE}" stroke-width="0.015"/>')
-    s.append(f'<line x1="{n[0]:.3f}" y1="{n[1]-0.42:.3f}" x2="{n[0]:.3f}" y2="{n[1]+0.42:.3f}" stroke="{BLUE}" stroke-width="0.015"/>')
     # external dimensions
     s.append(dim_line((B.LB[0], B.LB[1]), (B.LT[0], B.LT[1]), '3u', off=-0.28, vertical=True, fs=0.2))
     s.append(dim_line((B.T[0], B.T[1]), (B.SB[0], B.SB[1]), '4u', off=2.25, vertical=True, fs=0.2))
@@ -211,8 +205,8 @@ def build_grid_symbol():
     s.append(txt(lx + 0.32, ly + 0.95, '30°', 0.17, fill=BLUE))
     # labels
     s.append(txt(-0.35, 4.72, 'equilateral work triangle · side 2u', 0.17, anchor='start', fill=BLUE))
-    s.append(txt(2.72, 0.55, 'node r 0.30u', 0.17, anchor='start', fill=BLUE))
-    s.append(f'<line x1="2.72" y1="0.56" x2="{n[0]+0.32:.3f}" y2="{n[1]-0.25:.3f}" stroke="{BLUE}" stroke-width="0.015"/>')
+    s.append(txt(2.85, 0.55, 'no extra detail', 0.15, anchor='start', fill='#6E6E73'))
+    s.append(txt(2.85, 0.78, '3 equal sides · 2u', 0.15, anchor='start', fill='#6E6E73'))
     s.append(txt(-0.35, 5.05, 'stroke 0.24u', 0.17, anchor='start', fill=INK))
     s.append(txt(-0.35, 5.30, 'u = 48.11 px @ 256 master', 0.16, anchor='start', fill='#6E6E73'))
     s.append(txt(-0.35, -0.62, 'GRID 0.5u · ANGLES v / 30° / 150° · EDGES 1u–4u', 0.155, anchor='start', fill='#6E6E73'))
@@ -392,7 +386,7 @@ p01 = f'''
 </div>
 <div style="position:absolute;left:72px;right:72px;bottom:112px;height:1px;background:#1C1C1E"></div>
 <div style="position:absolute;left:72px;right:72px;bottom:76px;display:flex;justify-content:space-between" class="tag">
-  <span>ISOMETRIC P · EQUAL-LENGTH MODULE u</span><span>WORK LOOP = EQUILATERAL TRIANGLE 2u · AGENT NODE AT CENTROID</span>
+  <span>ISOMETRIC P · EQUAL-LENGTH MODULE u</span><span>WORK LOOP = EQUILATERAL TRIANGLE 2u · NO EXTRA DETAIL</span>
 </div>
 '''
 pages.append(page(1, '00 · COVER · 封面', p01))
@@ -414,7 +408,7 @@ p02 = f'''
     </div>
     <div class="card">
       <div class="num">03 / TONE</div>
-      <div class="small" style="margin-top:12px">克制、精确、可执行：等距网格的秩序感 + 只有一个节点在动。单色为主，界面蓝只做功能强调。</div>
+      <div class="small" style="margin-top:12px">克制、精确、可执行：等距网格的秩序感 + 只有等长模块在重复。单色为主，界面蓝只做功能强调。</div>
     </div>
   </div>
   <div style="grid-column:5/8;display:flex;align-items:center;justify-content:center">
@@ -433,7 +427,7 @@ p02 = f'''
     </div>
     <div style="display:flex;gap:18px;align-items:flex-start">
       <div class="num" style="min-width:28px;padding-top:3px">C</div>
-      <div><div class="lab">Agent node = centroid dot</div><div class="small" style="margin-top:5px">实心节点 r = 0.30u 位于等边三角形重心：Agent 在闭环正中心，既被闭环约束，又控制/派发整个闭环。</div></div>
+      <div><div class="lab">Agent = the work loop (no extra dot)</div><div class="small" style="margin-top:5px">不画一个点：Agent 被表达为整个等边闭环——三条等长边，无层级；其余部分只用同一模块 u 的整数倍，秩序即控制。</div></div>
     </div>
   </div>
 </div>
@@ -457,7 +451,7 @@ p03 = f'''
   <div style="grid-column:5/9" class="card">
     <div class="num">02 / SYMBOL</div>
     <div class="lab" style="margin-top:10px">独立符号 Symbol</div>
-    <div class="small" style="margin-top:6px">App icon、favicon、头像、小尺寸只用符号；完整符号（带节点）≥ 24 px（2×）/ 32 px（1×），更小用去节点的 small cut（16 px）。</div>
+    <div class="small" style="margin-top:6px">App icon、favicon、头像、小尺寸只用符号；完整符号 ≥ 24 px（2×）/ 32 px（1×），更小用加粗 small cut（16 px）。</div>
   </div>
   <div style="grid-column:9/13" class="card">
     <div class="num">03 / WORDMARK</div>
@@ -467,7 +461,7 @@ p03 = f'''
 </div>
 <div style="margin-top:22px;padding-top:12px;border-top:1px solid #D9D9DE;display:flex;justify-content:space-between" class="cap">
   <span>IN USE · App icon / favicon / 头像 / 页眉 / 封面 / 社交分享图 / 邮件签名 / 名片</span>
-  <span>NEVER · 符号与字标同时出现在非组合位置；不得用 16 px 以下的带节点符号</span>
+  <span>NEVER · 符号与字标同时出现在非组合位置；不得用 16 px 以下的完整符号</span>
 </div>
 '''
 pages.append(page(3, '02 · LOGO · 主标识', p03))
@@ -480,8 +474,7 @@ rows = [
     ('碗 BOWL', '2u（上斜）/ 1u（右竖）/ 2u（下斜）；内折线 2u（起于竖干 y=1u 处）。'),
     ('角度 ANGLES', '全部落在 垂直 90° / 30° / 150°（相对水平线）；无近似角度。'),
     ('描边 STROKE', '0.24u 等宽，圆头 + 圆角；母版为纯填充轮廓（无 live stroke）。'),
-    ('节点 NODE', f'半径 0.30u，位于下三角重心；节点到描边内缘净空 {A["node_clearance_u"]}u（ink 高的 3.7%）。'),
-    ('工作三角 WORK TRIANGLE', '下空腔三边均为 2u 的等边三角形（S1–RB–S3），重心即节点中心。'),
+    ('工作三角 WORK TRIANGLE', '下空腔三边均为 2u 的等边三角形（S1–RB–S3）；内部不放置任何额外点或线。'),
     ('主符号 SYMBOL 256', 'ink 136.55 × 204 px（0.669 : 1）；左右留白 59.7 px、上下 26.0 px = 0.54u ≥ 0.5u。'),
 ]
 trs = ''.join(f'<tr><td class="k">{k}</td><td class="v">{v}</td></tr>' for k, v in rows)
@@ -496,7 +489,6 @@ p04 = f'''
     <div class="mono" style="font-size:13px;line-height:1.9;margin-top:14px;color:#1C1C1E">
       u = ink_height / 4.24<br>
       stroke = 0.24u<br>
-      node r = 0.30u<br>
       triangle side = 2u × 3<br>
       grid angles = {ANG}<br>
       edges(slab) = 3u, 1u, 4u, 1u<br>
@@ -509,7 +501,7 @@ p04 = f'''
       <div class="cap">symbol.svg<br>256 × 256<br>1 colour · 0 stroke</div>
     </div>
     <div class="rule"></div>
-    <div class="small" style="margin-top:14px">审查实测（第 15 页）：边长均为整数 u、角度集合 = {ANG}、等边三角形三边 2.000u、节点 = 重心；audit 通过。</div>
+    <div class="small" style="margin-top:14px">审查实测（第 15 页）：边长均为整数 u、角度集合 = {ANG}、等边三角形三边 2.000u、单一墨块；audit 通过。</div>
   </div>
 </div>
 '''
@@ -526,8 +518,8 @@ p05 = f'''
     <div class="tag">READING THE GRID</div>
     <div style="margin-top:14px" class="small">
       <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>蓝线 = 构造中心线</b><br>每段都是等长模块 u 的整数倍：外轮廓 3u / 1u / 4u / 1u，碗 2u / 1u / 2u，折线 2u。</div></div>
-      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>虚线三角 = 工作闭环</b><br>下空腔是边长 2u 的等边三角形；这是标记里唯一被封闭的“面”。</div></div>
-      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>重心 = Agent 节点</b><br>r = 0.30u；到三角内切圆半径 0.577u 的净空 0.157u，节点始终不碰描边。</div></div>
+      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>虚线三角 = 工作闭环</b><br>下空腔是边长 2u 的等边三角形；这是标记里唯一被封闭的“面”，内部留空，不加点。</div></div>
+      <div style="display:flex;gap:12px;margin-bottom:14px"><span class="dot" style="background:#0066CC;margin-top:6px"></span><div><b>单一轮廓</b><br>全标记由同一条路径组成（一个墨块）；没有节点、装饰或第二笔画。</div></div>
       <div style="display:flex;gap:12px"><span class="dot" style="background:#1C1C1E;margin-top:6px"></span><div><b>灰底 = 成品轮廓</b><br>成品由 0.24u 圆头圆角笔画外扩后合并为单一路径；无 live stroke。</div></div>
     </div>
     <div class="rule"></div>
@@ -536,7 +528,7 @@ p05 = f'''
       <div style="grid-column:7/13"><div class="tag">INK RATIO</div><div class="mono" style="font-size:15px;margin-top:6px">0.669 : 1</div><div class="cap">136.55 × 204 px</div></div>
     </div>
     <div class="rule"></div>
-    <div class="small" style="margin-top:14px">网格背景 0.5u；尺寸标注与角度由同一套几何常量计算。放大检查：节点圆、折线、圆角均为真实贝塞尔/圆弧轮廓，无 font 抖动。</div>
+    <div class="small" style="margin-top:14px">网格背景 0.5u；尺寸标注与角度由同一套几何常量计算。放大检查：折线、等边三角、圆角均为真实贝塞尔/圆弧轮廓，无 font 抖动。</div>
   </div>
 </div>
 '''
@@ -591,12 +583,12 @@ p07 = f'''
     <div style="font-size:21px;font-weight:600;letter-spacing:-.01em;margin-bottom:12px">A = 0.5u（四边）· 母版画布留白 26 px = 0.54u</div>
     <table>
       <tr><th>形态</th><th>最小尺寸</th><th>实测依据</th></tr>
-      <tr><td class="v"><b>完整符号</b></td><td class="v mono">24 px 高（≥2×）<br>32 px（1×）</td><td class="v">24 px 时描边 1.36 px、节点间隙 0.89 px、节点 Ø 3.39 px；1× 像素测试从 32 px 起保持 2 个独立墨块（P + 节点）</td></tr>
-      <tr><td class="v"><b>Small cut</b>（无节点）</td><td class="v mono">16 px 高（≥2×）<br>24 px（1×）</td><td class="v">描边 0.30u；去掉节点后最细笔画 <b>1× clean from 24 px</b>；16 px 仅用于 ≥2× 屏</td></tr>
+      <tr><td class="v"><b>完整符号</b></td><td class="v mono">24 px 高（≥2×）<br>32 px（1×）</td><td class="v">0.24u 描边；24 px 时描边 1.36 px；1× 像素测试从 32 px 起为单一完整墨块</td></tr>
+      <tr><td class="v"><b>Small cut</b>（加粗）</td><td class="v mono">16 px 高（≥2×）<br>24 px（1×）</td><td class="v">描边加粗至 0.30u；最细笔画 <b>1× clean from 24 px</b>；16 px 仅用于 ≥2× 屏</td></tr>
       <tr><td class="v"><b>字标</b> pi work / 派活</td><td class="v mono">cap ≥ 16 px</td><td class="v">Geist / Noto 轮廓在 cap 16 px 时仍清晰；不再缩小</td></tr>
       <tr><td class="v"><b>水平组合</b></td><td class="v mono">50 px 高（≈121 px 宽）</td><td class="v">按 cap ≥ 16 px 反算：lockup 高 256 中 cap = {LOCK["wordmark_cap_px"]} px → 最小高 {LOCK["lockup_min_height_px"]} px</td></tr>
       <tr><td class="v"><b>双语组合</b></td><td class="v mono">59 px 高（≈142 px 宽）</td><td class="v">派活 ink 高度 ≥ 12 px 反算：{LOCK["bilingual_min_height_px"]} px</td></tr>
-      <tr><td class="v"><b>App icon</b></td><td class="v mono">1024 master</td><td class="v">内容高 716.8 px（70% tile）；32 px 仍为 2 岛，60 px 清晰；由系统下采样</td></tr>
+      <tr><td class="v"><b>App icon</b></td><td class="v mono">1024 master</td><td class="v">内容高 716.8 px（70% tile）；32 px 起单一完整墨块，60 px 清晰；由系统下采样</td></tr>
     </table>
     <div class="rule"></div>
     <div style="display:flex;align-items:flex-end;gap:24px;margin-top:18px">
@@ -605,7 +597,7 @@ p07 = f'''
       <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, size=24)}</div><div class="cap" style="margin-top:4px">full 24 (2×)</div></div>
       <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, small=True, size=24)}</div><div class="cap" style="margin-top:4px">small 24 (1× min)</div></div>
       <div style="text-align:center"><div style="display:flex;align-items:center;justify-content:center;height:60px">{sym_inline(INK, small=True, size=16)}</div><div class="cap" style="margin-top:4px">small 16 (2×)</div></div>
-      <div class="cap" style="margin-left:auto;max-width:280px;text-align:right">尺寸阶梯为实际像素渲染；<br>小于 24 px 的带节点符号会丢失<br>节点与三角内空，改用 small cut。</div>
+      <div class="cap" style="margin-left:auto;max-width:280px;text-align:right">尺寸阶梯为实际像素渲染；<br>小于 24 px 的完整符号描边发虚，<br>改用 small cut（0.30u）。</div>
     </div>
   </div>
 </div>
@@ -635,7 +627,7 @@ p08 = f'''
   </div>
   <div style="grid-column:7/13" class="card">
     <div class="num">NEVER</div>
-    <div class="small" style="margin-top:8px">Accent #0066CC 是 App 的 UI 功能色（对 Paper 5.57:1，对 Ink 仅 3.06:1），<b>不属于标识本体</b>：不把标识改成蓝色或渐变。照片/复杂底上必须加实底块（Ink 或 Paper）后再放标识；不改变节点或笔画。</div>
+    <div class="small" style="margin-top:8px">Accent #0066CC 是 App 的 UI 功能色（对 Paper 5.57:1，对 Ink 仅 3.06:1），<b>不属于标识本体</b>：不把标识改成蓝色或渐变。照片/复杂底上必须加实底块（Ink 或 Paper）后再放标识；不填实空腔、不改变笔画。</div>
   </div>
 </div>
 '''
@@ -656,9 +648,15 @@ def mis_svg(kind):
                 f'<svg width="150" height="150" viewBox="0 0 256 256" style="position:absolute;inset:0"><path fill="none" stroke="#0066CC" stroke-width="10" d="{B.SYM_D[:0]+B.SYM_D}"/></svg></div>')
     if kind == 'lowcontrast':
         return sym_inline('#C7C7CC', size=150, extra='')
-    if kind == 'node':
-        red = f'<svg width="150" height="150" viewBox="0 0 256 256"><path fill="{INK}" fill-rule="evenodd" d="{B.SYM_D_NODOT}"/><circle cx="176" cy="70" r="26" fill="{INK}"/></svg>'
-        return red
+    if kind == 'fill':
+        # closest triangle in unit space -> map to master coords via unit transform
+        sx, sy = S_MASTER, S_MASTER
+        pts = []
+        for p in (B.S1, B.RB, B.S3):
+            pts.append((OX + p[0] * sx, OY + p[1] * sy))
+        tri = ' '.join(f'{x:.1f},{y:.1f}' for x, y in pts)
+        return f'<svg width="150" height="150" viewBox="0 0 256 256"><path fill="{INK}" fill-rule="evenodd" d="{B.SYM_D}"/><polygon points="{tri}" fill="{INK}"/></svg>'
+
     if kind == 'weight':
         return f'<svg width="150" height="150" viewBox="0 0 256 256"><path fill="{INK}" fill-rule="evenodd" d="{B.SYM_D_THICK}"/></svg>'
     if kind == 'decor':
@@ -673,7 +671,7 @@ mis = [
     ('03', '改色 / 渐变', '只用 Ink / Paper', 'recolor'),
     ('04', '阴影 / 描边', '不加效果', 'effects'),
     ('05', '低对比底', '底与标必须有对比', 'lowcontrast'),
-    ('06', '移出节点 / 改大小', '节点固定在重心', 'node'),
+    ('06', '填实工作三角', '等边空腔必须保留', 'fill'),
     ('07', '改变笔画粗细', '描边恒为 0.24u', 'weight'),
     ('08', '加文字 / 装饰', '不加词 / 星光 / 额外线', 'decor'),
 ]
@@ -687,7 +685,7 @@ for num, name, rule, kind in mis:
 p09 = f'''
 {title_block('误用', 'MISUSE · 8 FAILURES THIS MARK CAN SUFFER')}
 <div class="g12" style="margin-top:26px;row-gap:16px">{tiles}</div>
-<div class="cap" style="margin-top:16px">误用项来自本标记的实际脆弱点：等距模块、等边三角形空腔、重心节点与 0.24u 描边。任何应用页不得违反本页规则。</div>
+<div class="cap" style="margin-top:16px">误用项来自本标记的实际脆弱点：等距模块、等边三角形空腔与 0.24u 描边。任何应用页不得违反本页规则。</div>
 '''
 pages.append(page(9, '08 · MISUSE · 误用', p09))
 
@@ -761,13 +759,13 @@ p11 = f'''
       <div class="small" style="margin-top:6px">从标识的等距网格派生：只使用垂直 / 30° / 150° 三组平行线，间距 = 0.5u 或 u；Ink 6–10% 透明度，只作底纹/版式辅助，不压过内容。</div>
     </div>
     <div class="card" style="margin-top:18px">
-      <div class="num">B / WORK TRIANGLE + NODE</div>
-      <div class="small" style="margin-top:6px">等边三角形（虚线或实线细描边）+ 重心小圆点，可单独作为角标 / 项目符号 / 加载状态；不得替代 P 主符号或改动比例。</div>
+      <div class="num">B / WORK TRIANGLE</div>
+      <div class="small" style="margin-top:6px">等边三角形（虚线或实线细描边），可单独作为角标 / 项目符号 / 加载状态；不得替代 P 主符号或改动比例。</div>
       <div style="margin-top:16px;display:flex;gap:16px;align-items:center">
         <div style="width:132px;height:132px;border:1px solid #E5E5EA;display:flex;align-items:center;justify-content:center">
-          <svg width="92" height="92" viewBox="0 0 100 100"><polygon points="50,14 81,82 19,82" fill="none" stroke="#0066CC" stroke-width="2.4" stroke-dasharray="4 3"/><circle cx="50" cy="59" r="5.5" fill="#1C1C1E"/></svg>
+          <svg width="92" height="92" viewBox="0 0 100 100"><polygon points="50,14 81,82 19,82" fill="none" stroke="#0066CC" stroke-width="2.4" stroke-dasharray="4 3"/></svg>
         </div>
-        <div class="cap">TRIANGLE · 3 equal sides<br>NODE · centroid<br>stroke 0.18u / 0.30u</div>
+        <div class="cap">TRIANGLE · 3 equal sides<br>stroke 0.18u · dashed<br>no centre dot</div>
       </div>
     </div>
     <div class="card" style="margin-top:18px">
@@ -804,7 +802,7 @@ p12 = f'''
       <tr><td class="k">内容高度</td><td class="v">70% tile = <b>716.8 px</b>（ink 1024）；左右留白 272.1 px，上下 153.6 px</td></tr>
       <tr><td class="k">iOS</td><td class="v">单张 1024 universal；系统自动圆角；已在 <span class="mono">client/Apps/iOS/Assets.xcassets/AppIcon.appiconset</span></td></tr>
       <tr><td class="k">macOS</td><td class="v">透明圆角 tile 824 × 824，rx 185（90% 画布居中），同 70% 内容；10 个尺寸槽位齐全</td></tr>
-      <tr><td class="k">小尺寸</td><td class="v">由系统从 1024 下采样；<b>32 px 起仍是 2 个独立墨块</b>（P + 节点），60 px 清晰</td></tr>
+      <tr><td class="k">小尺寸</td><td class="v">由系统从 1024 下采样；<b>32 px 起保持单一完整墨块</b>，60 px 清晰</td></tr>
       <tr><td class="k">规则</td><td class="v">不加文字 / 角标 / 边框；不把 App 图标改成渐变或阴影；AppIcon 采用 ink 主版</td></tr>
     </table>
     <div class="rule"></div>
@@ -935,6 +933,7 @@ pages.append(page(14, '13 · APPLICATIONS II · 办公与物料', p14))
 
 # ------------------------------- 15 Audit & findings -------------------------------
 findings_fixed = [
+    ('中心圆点移除', '按用户要求去掉符号中心节点；符号、组合、AppIcon、preview、VI 全量同步', '重新实测：单墨块 P；等边工作三角保留；像素/最小尺寸重算'),
     ('组合画布留白不足', '原 lockup 画布 padding 16 px = 0.33u，小于留白 A=0.5u', '已改为 26 px = 0.54u，并重新生成全部 lockup 与预览'),
     ('组合几何误用 u', 'u 取 mark_h/4（=51 px），与真实模块 u=ink_h/4.24（48.11 px）不一致', '改为 u=204/4.24；cap=1.70u=81.79 px、gap=0.91u=43.78 px，比例关系回到真实网格'),
     ('Small cut 1× 24px 断裂', '0.26u 描边在 1× 24px 阈值测试中碎成 2 块', '描边加粗至 0.30u；1× clean from 24 px'),
@@ -946,17 +945,17 @@ findings_accepted = [
     ('symbol : cap = 2.49×', '高于常见 1.3–2×，原因是等距 P 高 4.24u 而宽仅 2.84u；cap 1.70u 时目检居中平衡', '接受，实测写入第 06 页'),
 ]
 findings_open = [
-    ('商标近似检索', '参考截图方向为等距 P（用户提供）；已完成自有节点与等边闭环改造，但未做正式检索', '上架 / 商用前做商标检索与逆向图片检查'),
+    ('商标近似检索', '参考截图方向为等距 P（用户提供）；已完成等边闭环与等长模块改造，但未做正式检索', '上架 / 商用前做商标检索与逆向图片检查'),
     ('CMYK / Pantone', '只定义 RGB/HEX 与对比度', '印刷前按印厂 ICC 打样确认'),
     ('AppIcon 变体', '只接入 ink 版；paper/blue 仅品牌资产', '如需切换或做深色/染色图标再接入'),
 ]
 def flist(items, tag):
     h = ''
     for k, v, f in items:
-        h += f'''<div style="display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #E5E5EA">
-          <div style="min-width:78px"><span class="num">{tag}</span></div>
-          <div style="flex:1"><div style="font-size:13px;font-weight:600;line-height:1.4">{k}</div><div class="cap" style="margin-top:4px;line-height:1.55">{v}</div></div>
-          <div class="cap" style="width:190px;flex-shrink:0;line-height:1.55;color:#1C1C1E">{f}</div>
+        h += f'''<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #E5E5EA">
+          <div style="min-width:62px"><span class="num">{tag}</span></div>
+          <div style="flex:1"><div style="font-size:12px;font-weight:600;line-height:1.35">{k}</div><div class="cap" style="margin-top:2px;line-height:1.45;font-size:10.5px">{v}</div></div>
+          <div class="cap" style="width:172px;flex-shrink:0;line-height:1.45;font-size:10.5px;color:#1C1C1E">{f}</div>
         </div>'''
     return h
 p15 = f'''
@@ -964,15 +963,14 @@ p15 = f'''
 <div class="g12" style="margin-top:22px">
   <div style="grid-column:1/6">
     <div class="tag">MEASURED · 实测数据（brand/audit.json · 全部通过）</div>
-    <div class="mono" style="font-size:12px;line-height:1.8;margin-top:12px;border:1px solid #D9D9DE;padding:16px 18px;background:#FAFAFB">
+    <div class="mono" style="font-size:11.5px;line-height:1.65;margin-top:10px;border:1px solid #D9D9DE;padding:13px 16px;background:#FAFAFB">
       <span style="color:#6E6E73">geometry</span>  edges slab 3u/1u/4u/1u · bowl 2u/1u/2u/2u<br>
-      <span style="color:#6E6E73">angles</span>  {A["angles_deg"]}° only · triangle 2u×3 · node = centroid<br>
+      <span style="color:#6E6E73">angles</span>  {ANG} only · triangle 2u×3 · single island<br>
       <span style="color:#6E6E73">u @256 master</span>  {S} px · ink 136.55 × 204 (0.669:1)<br>
       <span style="color:#6E6E73">margins @1024</span>  L/R 239 px · T/B 104 px → A 0.54u ≥ 0.5u<br>
-      <span style="color:#6E6E73">node clearance</span>  {A["node_clearance_u"]}u (3.7% ink h) · dot r 0.30u<br>
       <span style="color:#6E6E73">pixel test (1×)</span>  full clean from 32 px · small cut from 24 px<br>
-      <span style="color:#6E6E73">@24px full</span>  stroke 1.36 px · gap 0.89 px · dot Ø 3.39 px<br>
-      <span style="color:#6E6E73">pixel test (icon)</span>  2 islands at 32 / 40 / 48 / 60 / 120 px<br>
+      <span style="color:#6E6E73">@24px full</span>  stroke 1.36 px · 1x clean from 32 px<br>
+      <span style="color:#6E6E73">pixel test (icon)</span>  1 island at 32 / 40 / 48 / 60 / 120 px<br>
       <span style="color:#6E6E73">lockup</span>  cap {LOCK["wordmark_cap_px"]} px (1.70u) · gap {LOCK["symbol_wordmark_gap_px"]} px (0.91u) · symbol:cap {LOCK["symbol_to_cap_ratio"]}:1<br>
       <span style="color:#6E6E73">lockup min</span>  {LOCK["lockup_min_height_px"]} px high · bilingual {LOCK["bilingual_min_height_px"]} px high<br>
       <span style="color:#6E6E73">contrast</span>  Ink/Paper {CONTRAST["Ink on Paper"]}:1 · Accent/Paper {CONTRAST["Accent #0066CC on Paper"]}:1 · Accent/Ink {CONTRAST["Accent #0066CC on Ink"]}:1 (UI only)<br>
@@ -991,11 +989,11 @@ p15 = f'''
   <div style="grid-column:6/13;padding-left:24px;border-left:1px solid #D9D9DE">
     <div class="tag">FINDINGS · 审查发现与处理</div>
     <div style="margin-top:8px">
-      <div class="lab" style="margin:8px 0 2px;color:#0066CC">FIXED · 已修复（本轮）</div>
+      <div class="lab" style="margin:6px 0 0;color:#0066CC">FIXED · 已修复（本轮）</div>
       {flist(findings_fixed, 'FIXED')}
-      <div class="lab" style="margin:14px 0 2px;color:#1C1C1E">ACCEPTED · 已核实并接受</div>
+      <div class="lab" style="margin:9px 0 0;color:#1C1C1E">ACCEPTED · 已核实并接受</div>
       {flist(findings_accepted, 'KEEP')}
-      <div class="lab" style="margin:14px 0 2px;color:#9A4A00">OPEN · 待办 / 边界</div>
+      <div class="lab" style="margin:9px 0 0;color:#9A4A00">OPEN · 待办 / 边界</div>
       {flist(findings_open, 'OPEN')}
     </div>
   </div>
@@ -1005,8 +1003,8 @@ pages.append(page(15, '14 · AUDIT · 规范审查', p15))
 
 # ------------------------------- 16 Files & usage -------------------------------
 files_rows = [
-    ('pi-work-symbol.svg / -white.svg', '主符号 256×256（带节点）', '≥ 24 px（2×）/ 32 px（1×）'),
-    ('pi-work-symbol-small.svg / -white.svg', '小尺寸符号（无节点，0.30u）', '≥ 16 px（2×）/ 24 px（1×）'),
+    ('pi-work-symbol.svg / -white.svg', '主符号 256×256（单一轮廓）', '≥ 24 px（2×）/ 32 px（1×）'),
+    ('pi-work-symbol-small.svg / -white.svg', '小尺寸符号（加粗 0.30u）', '≥ 16 px（2×）/ 24 px（1×）'),
     ('pi-work-wordmark.svg / -white.svg', '拉丁字标 pi work（Geist SemiBold）', 'cap ≥ 16 px'),
     ('pi-work-wordmark-zh.svg / -white.svg', '中文字标 派活（Noto Sans SC 600）', 'cap ≥ 16 px'),
     ('pi-work-lockup.svg / -white.svg', '水平组合（symbol + pi work）', '≥ 50 px 高 / 121 px 宽'),
@@ -1034,7 +1032,7 @@ p16 = f'''
     </div>
     <div class="card" style="margin-top:18px">
       <div class="num">DON'T</div>
-      <div class="small" style="margin-top:8px">· 拉伸、旋转、改色、渐变、阴影、描边<br>· 移动 / 放大 / 缩小节点，改变 0.24u 描边或模块比例<br>· 用 16 px 以下的带节点符号；用字体重打字标<br>· 把 Accent 蓝用于标识本体<br>· 在应用页使用违反第 09 页的组合</div>
+      <div class="small" style="margin-top:8px">· 拉伸、旋转、改色、渐变、阴影、描边<br>· 填实 / 改动等边三角形空腔；改变 0.24u 描边或模块比例<br>· 用 16 px 以下的完整符号；用字体重打字标<br>· 把 Accent 蓝用于标识本体<br>· 在应用页使用违反第 09 页的组合</div>
     </div>
     <div class="card" style="margin-top:18px">
       <div class="num">REBUILD</div>
