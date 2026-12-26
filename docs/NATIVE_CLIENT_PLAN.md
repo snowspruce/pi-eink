@@ -57,7 +57,7 @@
 
 | 任务 | 状态 | 现状 / 缺口 |
 |---|---|---|
-| 工程结构/CI/签名/TestFlight 通道 | ✅ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；CI 已建（`.github/workflows/native.yml`）；ASC App 记录 `pi work`（SKU `pi-work-ios`，Apple ID `6852346010`）；**TestFlight 首版已上传并处理完成**（`0.1.0 (1)`，build id `e95df9be-c274-4bf8-8265-a34ba652721f`，`VALID`，`aps-environment=production`，`beta-reports-active=true`，Delivery UUID 同 build id），内部测试组 `pi work test`（`c8fcb906-fdfa-4148-9466-cbdece320d57`）已加入 `branch.wang@gmail.com` 并用邀请码在真机 TestFlight 安装成功 |
+| 工程结构/CI/签名/TestFlight 通道 | ✅ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；CI 改为**本地跑**（`scripts/ci_local.sh`，原 `.github/workflows/native.yml` 已删除——GitHub hosted runner 反复排队失败/慢机 flaky，2026-12-26 用户决定）；ASC App 记录 `pi work`（SKU `pi-work-ios`，Apple ID `6852346010`）；**TestFlight 首版已上传并处理完成**（`0.1.0 (1)`，build id `e95df9be-c274-4bf8-8265-a34ba652721f`，`VALID`，`aps-environment=production`，`beta-reports-active=true`，Delivery UUID 同 build id），内部测试组 `pi work test`（`c8fcb906-fdfa-4148-9466-cbdece320d57`）已加入 `branch.wang@gmail.com` 并用邀请码在真机 TestFlight 安装成功 |
 | 网络层（REST + SSE + 游标重连 + 幂等 + 场景切换） | ⚠️ | REST+SSE+指数退避重连已实现，G2 真实 HTTP/SSE 集成断言；幂等键未做 |
 | 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
 | 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 100 tests |
@@ -136,7 +136,7 @@
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
   - TestFlight 首版已上传并内部试装（2026-12-26）；正式两轮内测与 App Store 提交（素材/隐私/截图/审核）未开始。
-- **质量债/可选**：压测、CI 未覆盖 G1/G3/G4/G6/G7（`.github/workflows/native.yml` 只跑 viewer/ruff/G8/bridge/PiKit/双端构建）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
+- **质量债/可选**：压测、CI 未覆盖 G1/G3/G4/G6/G7（`scripts/ci_local.sh` 只跑 viewer/ruff/G8/bridge/PiKit/双端构建）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
 
 ## 剩余工作分工与最优开发计划（2026-12-24）
 
