@@ -9,6 +9,7 @@
 # Usage:
 #   scripts/ci_local.sh              # run all checks
 #   scripts/ci_local.sh --fast       # skip the iOS/macOS xcodebuild steps
+#   scripts/ci_local.sh --gates      # also run scripts/native_gate.sh (G0-G8)
 #
 # Logs: /tmp/pi-ci-local/<stamp>/<check>.log, summary at the end; exit code != 0
 # when any check fails.
@@ -17,7 +18,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 FAST=0
-[ "${1:-}" = "--fast" ] && FAST=1
+GATES=0
+for arg in "$@"; do
+  case "$arg" in
+    --fast) FAST=1 ;;
+    --gates) GATES=1 ;;
+    *) echo "unknown argument: $arg (usage: ci_local.sh [--fast] [--gates])" >&2; exit 2 ;;
+  esac
+done
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 LOGDIR="${PI_CI_LOCAL_LOG_DIR:-/tmp/pi-ci-local}/$STAMP"
@@ -59,6 +67,12 @@ else
     -destination 'platform=macOS' \
     -derivedDataPath /tmp/pi-ci-dd-mac \
     CODE_SIGNING_ALLOWED=NO build
+fi
+
+if [ "$GATES" -eq 1 ]; then
+  # The full machine gate (G0-G8). Takes several minutes (G3 XCUITest + tunnel);
+  # fails fast when another gate/fixture already holds ports 8137/8138.
+  run native_gate scripts/native_gate.sh
 fi
 
 echo "logs: $LOGDIR"

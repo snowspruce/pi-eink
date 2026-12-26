@@ -27,7 +27,7 @@ native-client UI contract.
 ## 命令（改完/推送前必跑对应层）
 
 ```sh
-scripts/ci_local.sh          # 本地 CI（GitHub Actions 已停用删除）：viewer+ruff+G8 + npm test + PiKit + 双端 unsigned 构建
+scripts/ci_local.sh          # 本地 CI（GitHub Actions 已停用删除）：viewer+ruff+G8 + npm test + PiKit + 双端 unsigned 构建；--fast 跳 xcodebuild，--gates 追加 native_gate.sh（G0–G8）
 npm test                      # 扩展测试（node --test，桩化 pi API + 临时 HOME）
 npm run test:viewer           # viewer 单元 + HTTP 级强制点（约 25s）
 npm run test:regression       # = 上面两个，回归门禁
