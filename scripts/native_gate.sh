@@ -12,6 +12,9 @@ STATE="/tmp/pi-native-gate-state.json"
 FIXTURE_PID=""
 cleanup() {
   if [ -n "$FIXTURE_PID" ]; then
+    # The fixture spawns the viewer as a child; killing only the parent can leave the
+    # viewer holding :8137 and poisoning the next run's readiness probe.
+    pkill -P "$FIXTURE_PID" 2>/dev/null || true
     kill "$FIXTURE_PID" 2>/dev/null || true
     wait "$FIXTURE_PID" 2>/dev/null || true
   fi
@@ -55,6 +58,14 @@ run_logged g0_build_macos xcodebuild -project client/PiApp.xcodeproj -scheme PiA
   CODE_SIGNING_ALLOWED=NO build
 
 step "start deterministic fixture (real viewer :8137 + fake bridge/control :8138)"
+# A foreign fixture on the ports would satisfy the readiness probe below and quietly
+# hijack this run; two concurrent gates also kill each other's fixture mid-G3
+# (seen 2026-12-26: 4 XCUITest cases failed with Connection refused :8138).
+if lsof -nP -iTCP:8137 -iTCP:8138 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "FAIL ports 8137/8138 already in use — another gate or fixture is running" >&2
+  lsof -nP -iTCP:8137 -iTCP:8138 -sTCP:LISTEN >&2
+  exit 2
+fi
 rm -f "$STATE"
 python3 scripts/native_fixture.py --state-file "$STATE" >"$LOGDIR/fixture.log" 2>&1 &
 FIXTURE_PID=$!
