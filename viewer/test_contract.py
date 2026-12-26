@@ -42,6 +42,8 @@ EXPECTED_OPERATIONS = {
     ("/me", "get"),
     ("/devices", "get"),
     ("/devices/{id}", "delete"),
+    ("/devices/push", "post"),
+    ("/devices/push", "delete"),
     ("/devices/{id}/caps", "post"),
     ("/projects", "get"),
     ("/projects/roots", "post"),
@@ -63,6 +65,7 @@ EXPECTED_OPERATIONS = {
 EXPECTED_SCHEMAS = {
     "HealthResponse", "ErrorResponse", "PairRequest", "PairResponse", "MeResponse",
     "Device", "DevicesResponse", "DeviceCapsRequest", "DeviceCapsResponse",
+    "PushPlatform", "PushRegisterRequest", "PushRegisterResponse",
     "OkResponse", "Project", "TempSession", "ProjectsResponse", "ProjectRootsRequest",
     "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
     "SessionsResponse", "Message", "MessageBlock", "MessagePage", "PostMessageRequest",
@@ -556,6 +559,35 @@ class ContractFixtureTest(unittest.TestCase):
                                        method="POST", body={"caps": "readonly"})
         self.assertEqual(status, 200, payload)
         self.assert_schema(payload, "DeviceCapsResponse")
+
+        # readonly device cannot register push tokens; a full one can
+        status, payload = self.json_of("/api/v1/devices/push", method="POST",
+                                       token=device_token,
+                                       body={"token": "ab" * 32, "platform": "ios"})
+        self.assertEqual(status, 403, payload)
+        self.assert_schema(payload, "ErrorResponse")
+
+        status, payload = self.json_of("/api/v1/devices/%s/caps" % device_id,
+                                       method="POST", body={"caps": "full"})
+        self.assertEqual(status, 200, payload)
+        status, payload = self.json_of("/api/v1/devices/push", method="POST",
+                                       token=device_token,
+                                       body={"token": "ab" * 32, "platform": "ios"})
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "PushRegisterResponse")
+        self.assertTrue(payload["device"]["pushEnabled"])
+
+        status, payload = self.json_of("/api/v1/devices/push", method="POST",
+                                       token=device_token,
+                                       body={"token": "not-hex", "platform": "ios"})
+        self.assertEqual(status, 400, payload)
+        self.assert_schema(payload, "ErrorResponse")
+
+        status, payload = self.json_of("/api/v1/devices/push", method="DELETE",
+                                       token=device_token)
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "PushRegisterResponse")
+        self.assertFalse(payload["device"]["pushEnabled"])
 
         status, payload = self.json_of("/api/v1/devices/%s" % device_id, method="DELETE")
         self.assertEqual(status, 200, payload)

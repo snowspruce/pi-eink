@@ -1,13 +1,13 @@
 # pi Native API v1（MVP 实现契约）
 
-> 状态：**已实现**（`viewer/api.py` + `viewer/server.py` dispatch）；独立契约文件 `docs/api/native_api_v1.openapi.json`（OpenAPI 3.1）+ `docs/api/native_api_v1.schemas.json`（JSON Schema 2020-12），由 `viewer/test_contract.py`、`viewer/test_api.py`、G1（247 项黑盒断言，含 46 项契约 schema 校验）、G2（18 条真实 HTTP/SSE 集成）、G6（真实 `pi` + `eink-bridge.ts` 29 项）验证（2026-12-25）。客户端只读由设备 `caps` 控制；旧 Web/e-ink 网络 PIN unlock 不在 `/api/v1` 暴露。
+> 状态：**已实现**（`viewer/api.py` + `viewer/server.py` dispatch + `viewer/push.py` APNs provider）；独立契约文件 `docs/api/native_api_v1.openapi.json`（OpenAPI 3.1）+ `docs/api/native_api_v1.schemas.json`（JSON Schema 2020-12），由 `viewer/test_contract.py`、`viewer/test_api.py`、`viewer/test_push.py`、G1（325 项黑盒断言，含 APNs 注册/触发/去重/410 清 token）验证。客户端只读由设备 `caps` 控制；旧 Web/e-ink 网络 PIN unlock 不在 `/api/v1` 暴露。
 
 Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 `Authorization: Bearer <deviceToken>`（也接受现有 `~/.pi/eink/token` 主 token）。
 
 ## 契约文件（机器可校验）
 
-- `docs/api/native_api_v1.schemas.json`：JSON Schema 2020-12 `$defs`，覆盖 `HealthResponse`、`PairRequest/Response`、`MeResponse`、`Device*`、`ProjectsResponse`、`SessionsResponse`、`Snapshot`（`SessionState`/`Runtime`/`Cards` 及各卡片）、`Message`/`MessageBlock`、`PostMessageRequest`、`ActionRequest`（`AnswerActionRequest`/`BgkillActionRequest`/`QAddActionRequest`/`QEditActionRequest`/`QMoveActionRequest`/`EmptyActionRequest`）、`ActionResponse`、`ErrorResponse`、`SseEvent` 等。
+- `docs/api/native_api_v1.schemas.json`：JSON Schema 2020-12 `$defs`，覆盖 `HealthResponse`、`PairRequest/Response`、`MeResponse`、`Device*`、`PushPlatform`/`PushRegisterRequest`/`PushRegisterResponse`、`ProjectsResponse`、`SessionsResponse`、`Snapshot`（`SessionState`/`Runtime`/`Cards` 及各卡片）、`Message`/`MessageBlock`、`PostMessageRequest`、`ActionRequest`（`AnswerActionRequest`/`BgkillActionRequest`/`QAddActionRequest`/`QEditActionRequest`/`QMoveActionRequest`/`EmptyActionRequest`）、`ActionResponse`、`ErrorResponse`、`SseEvent` 等。
 - `docs/api/native_api_v1.openapi.json`：OpenAPI 3.1.0；`servers: [{"url":"/api/v1"}]`，全局 `bearerAuth`（仅 `/health`、`/pair` 显式 `security: []`），每条路由的请求/响应 `$ref` 指向上述 `$defs`；`/sessions/{sid}/events` 标注 `text/event-stream`，`/sessions/{sid}/images/...` 标注 `image/*` binary。
 - 校验方式：`viewer/contract.py`（纯标准库 JSON Schema 子集校验器，含自身负例测试）在 `viewer/test_contract.py` 中对真实 viewer + fake bridge fixture 的 devices/projects/sessions/snapshot/actions/SSE 响应与动作请求体做 schema 校验；`scripts/gates/g1_api_e2e.py` 对 `scripts/native_fixture.py` 的实时响应追加同类契约断言。契约变更必须同步修改这两个文件 + `viewer/contract.py`（若用了新关键字）并跑门禁。
 - CI：`.github/workflows/native.yml` 运行 viewer tests（含契约测试）、`ruff check viewer/`、G8 设计系统守卫、`npm test`（bridge 扩展）、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build（G1/G3/G4/G6/G7 仍需本地 `scripts/native_gate.sh`）。
@@ -22,11 +22,16 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 
 ## 设备管理
 - `GET /devices`（任意有效 Bearer 可读）→
-  `{"devices":[{"id":"...","name":"...","caps":"full|readonly","createdAt":1700000000000,"current":false}]}`
+  `{"devices":[{"id":"...","name":"...","caps":"full|readonly","createdAt":1700000000000,"current":false,"pushEnabled":false}]}`
   - `createdAt` 为 epoch 毫秒（`int(time.time()*1000)`）。
-  - 绝不返回 `token` 字段；
+  - 绝不返回 `token` 字段，也绝不返回 APNs push token（只回 `pushEnabled: true|false`）；
   - `current=true` 当且仅当 `ident.id == device.id` 且 `ident.id != "master"`；
   - 稳定排序：按 `createdAt` 升序、再按 `id` 升序。
+- `POST /devices/push` body `{"token":"<APNs device token>","platform":"ios|macos"?}`：登记**调用者自己**这台设备的 APNs token（full caps 必需；只读 403 `{"ok":false,"error":"readonly"}`）。
+  - 校验：`token` 必须为 hex 字符串、32–200 字符（否则 400 `{"ok":false,"error":"invalid_token"}`）；`platform` 缺省 `ios`，仅接受 `ios|macos`（否则 400 `{"ok":false,"error":"invalid_platform"}`）；非法 JSON 400 `invalid json`。
+  - master token 不是设备记录 → 404 `{"ok":false,"error":"not_found"}`；
+  - 成功 200 `{"ok":true,"device":{...含 pushEnabled:true}}`，**不回显 token**；token 只存 `~/.pi/eink/devices.json`（原子写，0600，字段 `pushToken`/`pushPlatform`/`pushEnabled`）。
+- `DELETE /devices/push`：注销调用者自己这台设备的 push token（full caps；只读 403 `readonly`；幂等；设备本身仍保持配对）→ 200 `{"ok":true,"device":{...pushEnabled:false}}`；master 404。
 - `DELETE /devices/{id}`：仅 `caps="full"` 可调用；只读 403 `{"ok":false,"error":"readonly"}`；不存在 404 `{"ok":false,"error":"not_found"}`；成功删除并原子持久化 `devices.json`（0600）→ 200 `{"ok":true}`。
 - `POST /devices/{id}/caps` body `{"caps":"full"|"readonly"}`：仅 `caps="full"` 可调用；只读 403 `{"ok":false,"error":"readonly"}`；非法 caps 400 `{"ok":false,"error":"invalid_caps"}`；当前设备把自己降级为 readonly 400 `{"ok":false,"error":"cannot_downgrade_current"}`；不存在 404 `{"ok":false,"error":"not_found"}`；成功持久化 → 200 `{"ok":true,"device":{"id","name","caps","createdAt","current"}}`。
 - 只读 caps 强制：除 `/pair` 外所有 POST 路由（`projects/enter`、`projects/roots`、`sessions/{sid}/messages`、`sessions/{sid}/actions/*`、`sessions/{sid}/resume`、设备管理写操作）在 `ident.caps != "full"` 时返回 403 `{"ok":false,"error":"readonly"}`；GET/SSE/queue 读取仍允许。
@@ -90,6 +95,18 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `GET /sessions/{sid}/images/{entryId}/{blockIndex}` → 原始图片字节 + 正确 `Content-Type`（鉴权 Bearer）。
 - `GET /sessions/{sid}/suggest?q=/mo&offset=0&limit=20` → `{"items":[{"text":"/model","desc":"...","current":false}],"total":25,"offset":0,"limit":20,"hasMore":true}`（透传 bridge `/suggest` 分页字段；旧 bridge 只有 `items` 时 `hasMore` 省略/视为 false）；`offset` 默认 0，`limit` 1–50 默认 20；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型；`/model ` 候选超过一页时客户端用 `offset` 继续加载（模型弹窗“加载更多”）。
 - `GET /sessions/{sid}/history` → `{"items":["..."]}`（history_list / past_user_messages 合并）。
+
+## APNs 推送（服务端，W2 B）
+- 实现：`viewer/push.py`（纯标准库；ES256 provider JWT 用 `openssl dgst -sha256 -sign` 自签，DER→R||S 转换在 Python 侧；HTTP/2 发送用 `curl --http2` 子进程，token 经 stdin 配置传入，不出现在 argv 或日志）。
+- 环境变量（缺 `EINK_APNS_KEY_ID` / `EINK_APNS_TEAM_ID` / key 文件时整个推送禁用，启动时写一行日志，其它功能不受影响）：
+  - `EINK_APNS_KEY_PATH`（默认 `~/.appstoreconnect/private_keys/AuthKey_GQ34W52455.p8`）、`EINK_APNS_KEY_ID`、`EINK_APNS_TEAM_ID`、`EINK_APNS_ENV`（`sandbox`|`production`，默认 `sandbox`）、可选 `EINK_APNS_HOST`（测试用，覆盖 `api.push.apple.com`/`api.sandbox.push.apple.com`）、`EINK_APNS_TOPIC`（默认 `com.wangke.pi.app`）、`EINK_APNS_POLL_INTERVAL`（watcher 轮询秒，默认 2.0）。
+- 触发：`server.py` 启动时启 daemon watcher（`push.start_watcher`），每 `EINK_APNS_POLL_INTERVAL` 秒扫一遍 `bridges.json` 里的 live 会话，用现成的 `pending_approval()` + `pending_owned_by(port, data)` 判定审批归属、用 `ask_boxes()` 判定 ask 归属、用 bridge `/state.bg` 判定后台任务完成：
+  - pending approval → `kind=approval`（payload 含 `sessionId`/`pendingId`/`action:{type:"approval",id,approve:"approve",deny:"deny"}`、`aps.category="PI_APPROVAL"`）；
+  - pending ask（每个 `toolCallId`）→ `kind=ask`（`pendingId=toolCallId`、`action:{type:"ask",id}`、`aps.category="PI_ASK"`）；
+  - background task 终态（`completed|failed|error` 且有 `endTime`）→ `kind=bg`（`taskId`/`status`/`action:{type:"bg",id}`）；
+  - 静默推送（`aps:{"content-available":1}`、`apns-push-type=background`、`apns-priority=5`）已实现 `silent_payload()` 预留，**尚未接线**。
+- 什么时候不发：① 推送禁用（缺凭据）；② 没有任何设备 `pushEnabled` 且有 token；③ 会话没有 live bridge 或 `/state` 无应答；④ pending 过期/pid 不存活/不属于该 port；⑤ `toolCallId` 不在该 bridge 开放问卷里；⑥ 同一 `(device, kind:sessionId:pendingId)` 24 小时内已发（`~/.pi/eink/push-sent.json`，0600）；⑦ 该设备 60 秒内已达 20 条上限（限流）。
+- 失败处理：发送全程 best-effort，异常不拖垮 watcher/调用方；APNs `410` 或 `BadDeviceToken`/`Unregistered`/`DeviceTokenNotForTopic`/`ExpiredToken` → 清掉该设备 `pushToken`/`pushPlatform` 并置 `pushEnabled=false`（设备仍配对，客户端可重新注册）。结构化日志写 `~/.pi/eink/push.log`（一行一条 JSON：`apns_sent`/`apns_http1_ok`/`apns_failed`/`apns_token_cleared`/`apns_rate_limited`/`push_enabled`/`push_disabled`，只带 token 的 8 位 sha256 指纹 `tokenFp`，**不含 token 正文**）；HTTP/1.1 成功响应单独记 `apns_http1_ok`（说明没走上 HTTP/2，线上应当视为异常）。
 
 ## 实时事件（SSE）
 - `GET /sessions/{sid}/events`，`Accept: text/event-stream`，可选 `Last-Event-ID`。

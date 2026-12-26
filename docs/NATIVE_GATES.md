@@ -25,14 +25,17 @@
 `scripts/native_fixture.py` 启动一个**真实 viewer 子进程**（临时 `HOME`、临时
 `EINK_PROJECT_ROOTS`、固定 master token `a*32`、固定 session id
 `01a20000-0000-7000-8000-000000000001`、固定端口 viewer `127.0.0.1:8137` /
-bridge+control `127.0.0.1:8138`），并启动 fake bridge 模拟 `/state`、`/queue`、
-`/suggest`、`/bglog`、`/act/*`。它不触碰真实 `~/.pi/eink`、真实 session 或线上 viewer。
+bridge+control `127.0.0.1:8138`、fake APNs `127.0.0.1:8141`），并启动 fake bridge 模拟 `/state`、`/queue`、
+`/suggest`、`/bglog`、`/act/*`。它不触碰真实 `~/.pi/eink`、真实 session 或线上 viewer，
+也不碰真实 Apple APNs（用临时生成的 ES256 测试 key + `EINK_APNS_HOST=http://127.0.0.1:8141`）。
 
 控制面（仅 fixture 端口）：
-- `POST /__control/reset` 清空 actions/状态，重写 baseline session JSONL
+- `POST /__control/reset` 清空 actions/状态，重写 baseline session JSONL，清空 push 去重状态
 - `GET /__control/actions` 读取并清空 fake bridge 收到的动作（`{action, fields, raw}`）
 - `POST /__control/append {"role","text"}` 往 session JSONL 追加消息（触发 SSE update）
 - `POST /__control/set {"idle","ask","queue","approval","bg",...}` 修改 runtime/cards
+- `GET/DELETE /__control/apns` 读取/清空 fake APNs 捕获的请求（`{method, path, headers, body}`）
+- `POST /__control/apns/reply {"status","reason"}` 设置 fake APNs 回包（用 410 `BadDeviceToken` 验证清 token）
 
 ## 运行
 
@@ -294,11 +297,22 @@ scripts/native_device_gate.sh
 - 机器验证：`xcodegen generate` 生成 Info.plist 含上述键；macOS/iOS Simulator 构建（`CODE_SIGNING_ALLOWED=NO`）；`python3 scripts/gates/g8_design_system.py`；`bash -n scripts/mac_release.sh`；G7 逻辑 harness（`MacLogicSelfCheck` 含新文案/无快捷键断言）+ 源码断言；`scripts/mac_release.sh` 默认 Debug 校验模式。
 - 人工/未验证（G5 或发版手工）：真实 `scripts/mac_release.sh --release`（notarytool 公证、stapler、spctl、generate_appcast 签名）、`--upload` scp 到 VPS、首个 appcast 发布、首次启动 Sparkle 自动检查提示与端到端更新安装体验。
 
+### W2 B APNs 推送服务端（2026-12-26，只动服务端）
+
+- 变更范围：
+  - `viewer/push.py`（新增，stdlib only）：ES256 provider JWT 用 `openssl dgst -sha256 -sign` 自签（DER→R||S 在 Python 侧），`curl --http2` 发送（url/headers 经 stdin `--config -`，token 不进 argv/日志）；payload builder（approval/ask/bg/静默预留）；24h 同 `(device,kind:session:pendingId)` 去重 + 60s/20 条设备限流（`~/.pi/eink/push-sent.json` 0600）；`410`/`BadDeviceToken` → 清 push token；结构化日志 `~/.pi/eink/push.log`（只带 `tokenFp`）；缺 `EINK_APNS_KEY_ID`/`EINK_APNS_TEAM_ID`/key 文件时整功能禁用且启动写一行日志；watcher 轮询 live 会话（`pending_approval()+pending_owned_by` / `ask_boxes()` / `state.bg`）。
+  - `viewer/api.py`：`POST /api/v1/devices/push`（body `{token, platform?}`，hex 32–200 校验，400 `invalid_token`/`invalid_platform`）、`DELETE /api/v1/devices/push`（幂等）；`_device_view` 新增 `pushEnabled`（永不回 token）；`device_push_token`/`push_devices`/`clear_device_push_token` 给 push.py 复用；`devices.json` 仍 0600 原子写。
+  - `viewer/server.py`：`main()` 里 `push.start_watcher(_server_module())`（仅启动一行日志或 watcher 线程，不影响其它路由）。
+  - 契约/文档：`docs/api/native_api_v1.schemas.json`（`Device.pushEnabled` required、`PushPlatform`/`PushRegisterRequest`/`PushRegisterResponse`）、`docs/api/native_api_v1.openapi.json`（`/devices/push` post+delete）、`docs/NATIVE_API_V1.md`（推送章节含“什么时候不发”）。
+  - 测试/门禁：`viewer/test_push.py`（新增 12 tests）、`viewer/test_contract.py`（新路由/新 schema/新断言）、`viewer/test_api.py`（Device 视图多 `pushEnabled`）、`scripts/native_fixture.py`（fake APNs 端点 8141 + 临时 ES256 key + `/__control/apns*`）、`scripts/gates/g1_api_e2e.py`（新增 APNs 注册/注销/400/403/假投递/headers/JWT/payload/去重/注销后不发/410 清 token/日志不泄 token 断言）。
+- 机器验证（本轮已跑）：`python3 -m unittest viewer.test_push viewer.test_api viewer.test_contract` 全过；`ruff check viewer/` 无错；`python3 scripts/gates/g1_api_e2e.py --state-file <fixture state>` → `G1 OK: 325/325 checks passed`。
+- 未验证/人工：完整 `scripts/native_gate.sh`（含 xcodebuild / G0 全量）未在本轮跑，交宿主/QA 执行；真实 Apple APNs 沙盒/生产投递、真实 `.p8` 签名对接（本轮用临时 key + fake 端点，未用真凭据连 Apple）、客户端 APNs 注册/通知分类/通知动作/静默推送 handler 均未做（属 `client/**`）。
+
 ### 尚未纳入机器门禁（G5 人工 / 后续）
 - Web 移动端对齐剩余（未验证/结构限制）：相机拍摄/Files/拖放真实交互、Safari 外链真机行为、通知卡长文本视觉；`/api/v1` 未下发 custom_message `details` 导致通知卡 duration/command 结构化字段缺失（后端契约后续）。Workflow 富卡、subagent/bg/通知卡 parity、语法高亮、外链路由已由 G3 机器覆盖。
 - 前端 UI/UX 打磨：自适应限宽/横屏 compact 布局/触觉/空态错误态加载态标识/对比度 token/Dynamic Type 边界/Reduce Motion 已由 G3 探针 + iPad 模拟器 + 系统 content_size 变更覆盖；**真机 VoiceOver 全量人工听测、内部反馈轮次、视觉人工评审**仍未完成。
 - 真机人工项：中文 IME 组合输入、键盘避让细节、相册选图 HEIC 压缩上传、触觉、弱网/蜂窝切换、连续长时间稳定性、长会话压测、iPad/小屏。
-- 系统集成（功能尚未实现）：APNs 推送/通知动作/静默推送唤醒、Live Activities/灵动岛、Widgets、Share Extension（从其他 App 分享进 pi 会话）；Sparkle 自动更新已接入（构建/脚本语法机器验证，真实公证/上传/首启体验仍为人工项，见 2026-12-26 记录）。
+- 系统集成（功能尚未实现）：客户端 APNs 注册/权限引导/通知分类/通知动作/静默推送唤醒（服务端 `/devices/push` + `viewer/push.py` 已就位，见上方 2026-12-26 W2 B 记录，但真机 APNs 投递未验证）、Live Activities/灵动岛、Widgets、Share Extension（从其他 App 分享进 pi 会话）；Sparkle 自动更新已接入（构建/脚本语法机器验证，真实公证/上传/首启体验仍为人工项，见 2026-12-26 记录）。
 - macOS 桌面（G7 机器覆盖部分）：主窗口 `NavigationSplitView` 侧栏/主从、菜单树/快捷键审计/冲突检查、⌘K 焦点路由、⌘1–9 跳转、⌃⌘S 折叠/恢复、⌘N/⌘R 聚焦场景路由命令桥、拖放链接解析（含 host 过滤）、窗口选中持久化 codec 与独立会话窗口的 focusedScene 命令桥已由 G7/逻辑 harness 覆盖；**多窗口重复创建/跨重启窗口恢复、真实拖放/剪贴板手势、硬件键盘 Tab 遍历、VoiceOver 仍为人工或未实现项；⌘↩ 发送与 MenuBarExtra 运行态（列表/停止/继续）已实现，G7 仅断言 ⌘↩ 菜单项存在/无重复/无 composer 焦点时禁用，实际发送与运行态点击未由机器证明；Sparkle 自动更新已接入（G7 源码/逻辑断言恒量，真实公证/上传/首启体验为人工项）**。
 - 后台刷新 `BGAppRefreshTask` 实际调度未验证（无 APNs 时由 iOS 决定时机）；macOS `ShareLink`/深链未手工验证。
 - 无障碍 VoiceOver/Dynamic Type 全量人工审查（Q 工作流；本轮已覆盖标签/动作/边界/对比度/Reduce Motion 探针）、安全审查（日志脱敏/ATS 审计）、App Store 素材与审核、TestFlight 上传（IPA 已导出，暂缓）。

@@ -32,6 +32,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit
 
 import api
+import push
 
 PORT = int(os.environ.get("EINK_PORT", "8000"))
 # Bind one interface when the box has more (utun, docker bridges): 0.0.0.0 exposes
@@ -6767,6 +6768,9 @@ def discovery_loop(port: int = DISCOVERY_PORT, tcp_port: int = PORT):
 def main():
     load_fails()
     threading.Thread(target=discovery_loop, daemon=True).start()
+    # APNs push watcher: one line at startup whether enabled or disabled; a
+    # missing credential never stops the viewer from serving pages.
+    push.start_watcher(_server_module())
     # A restart can fail to bind for a while: the previous instance left sockets in
     # CLOSE_WAIT, and launchd's KeepAlive then restarts in a tight loop - during which the
     # device sees "connection refused" and shows the retry page. Retry here instead, so a

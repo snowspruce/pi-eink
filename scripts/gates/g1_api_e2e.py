@@ -6,11 +6,13 @@ passed via `--state-file`. Every assertion is a machine check; failures exit non
 """
 
 import argparse
+import base64
 import http.client
 import json
 import os
 import stat
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -134,6 +136,18 @@ def open_sse(base_url, path, token, last_event_id=None, timeout=8):
     conn.request("GET", path, headers=headers)
     res = conn.getresponse()
     return conn, res
+
+
+def wait_apns(control_url, predicate, timeout=8.0, interval=0.2):
+    """Poll the fixture's fake APNs capture until `predicate(requests)` is true."""
+    deadline = time.time() + timeout
+    requests = []
+    while time.time() < deadline:
+        requests = control(control_url, "/__control/apns")["requests"]
+        if predicate(requests):
+            return requests
+        time.sleep(interval)
+    return requests
 
 
 def main():
@@ -717,6 +731,191 @@ def main():
     check("oversized image 413", status == 413 and data and data.get("ok") is False,
           (status, data))
     validate_contract("contract oversized image schema", data, "ErrorResponse")
+
+    # --- APNs push registration + delivery (W2 B, fake APNs endpoint in fixture)
+    push_token = "cd" * 32
+    apns_enabled = bool(state.get("apnsEnabled"))
+    check("fixture advertises APNs push", apns_enabled, state.get("apnsEnabled"))
+    control(control_url, "/__control/apns", "DELETE")
+    status, _h, _raw, data = request(base, "/api/v1/devices/push", "POST",
+                                     token=readonly_device_token,
+                                     body={"token": push_token, "platform": "ios"})
+    check("push register readonly is 403", status == 403
+          and data == {"ok": False, "error": "readonly"}, (status, data))
+    status, _h, _raw, data = request(base, "/api/v1/devices/push", "DELETE",
+                                     token=readonly_device_token)
+    check("push unregister readonly is 403", status == 403, (status, data))
+    status, _h, _raw, data = request(base, "/api/v1/devices/push", "POST",
+                                     token=device, body={"token": "zz", "platform": "ios"})
+    check("push register bad token is 400", status == 400
+          and data == {"ok": False, "error": "invalid_token"}, (status, data))
+    validate_contract("contract push bad token schema", data, "ErrorResponse")
+    status, _h, _raw, data = request(base, "/api/v1/devices/push", "POST",
+                                     token=device,
+                                     body={"token": push_token, "platform": "android"})
+    check("push register bad platform is 400", status == 400
+          and data == {"ok": False, "error": "invalid_platform"}, (status, data))
+    status, _h, _raw, data = request(base, "/api/v1/devices/push", "POST",
+                                     token=device,
+                                     body={"token": push_token, "platform": "ios"})
+    check("push register 200 and pushEnabled", status == 200
+          and data.get("ok") is True and data.get("device", {}).get("pushEnabled") is True,
+          (status, data))
+    check("push register response never echoes the token",
+          push_token.encode() not in _raw, _raw[:200])
+    validate_contract("contract push register schema", data, "PushRegisterResponse")
+    status, _h, raw_devices, data = request(base, "/api/v1/devices", token=device)
+    listed = {d.get("id"): d for d in data.get("devices", [])}
+    check("devices list reports pushEnabled without the token",
+          status == 200 and listed.get(toggle_device_id, {}).get("pushEnabled") is True
+          and push_token.encode() not in raw_devices, listed)
+    validate_contract("contract devices list with push schema", data, "DevicesResponse")
+    devices_file = workdir / ".pi" / "eink" / "devices.json"
+    stored = {d.get("id"): d for d in json.loads(devices_file.read_text()).get("devices", [])}
+    check("push token stored privately in devices.json",
+          stored.get(toggle_device_id, {}).get("pushToken") == push_token
+          and stored.get(toggle_device_id, {}).get("pushPlatform") == "ios"
+          and stat.S_IMODE(devices_file.stat().st_mode) == 0o600,
+          stat.S_IMODE(devices_file.stat().st_mode))
+
+    def _matches(requests_list, kind, pending, session=sid):
+        return [r for r in requests_list
+                if isinstance(r.get("body"), dict) and r["body"].get("kind") == kind
+                and r["body"].get("pendingId") == pending
+                and r["body"].get("sessionId") == session]
+
+    ask_questions = [{"question": "Push me", "header": "Q", "multiSelect": False,
+                      "options": [{"label": "Option A", "description": "first"}]}]
+    control(control_url, "/__control/set", "POST", {
+        "ask": [{"toolCallId": "ask-push-1", "at": 1700000000000,
+                 "questions": ask_questions}],
+    })
+    captured = wait_apns(control_url, lambda rs: bool(_matches(rs, "ask", "ask-push-1")))
+    hits = _matches(captured, "ask", "ask-push-1")
+    check("watcher pushes new pending ask to APNs", len(hits) >= 1, len(captured))
+    first = hits[0]
+    headers = first.get("headers", {})
+    check("apns request method/path", first.get("method") == "POST"
+          and first.get("path") == "/3/device/" + push_token, first.get("path"))
+    check("apns headers topic/push-type/priority/expiration",
+          headers.get("apns-topic") == "com.wangke.pi.app"
+          and headers.get("apns-push-type") == "alert"
+          and headers.get("apns-priority") == "10"
+          and headers.get("apns-expiration", "").isdigit(), headers)
+    auth = headers.get("authorization", "")
+    jwt = auth.split(" ", 1)[1] if auth.lower().startswith("bearer ") else ""
+    jwt_parts = jwt.split(".")
+    check("apns provider token is ES256 JWT", len(jwt_parts) == 3, jwt_parts[:1])
+
+    def _b64json(part):
+        pad = "=" * (-len(part) % 4)
+        return json.loads(base64.urlsafe_b64decode(part + pad).decode("utf-8"))
+
+    jwt_header = _b64json(jwt_parts[0])
+    jwt_claims = _b64json(jwt_parts[1])
+    check("apns JWT header alg/kid", jwt_header == {"alg": "ES256", "kid": "FIXTUREKEYID"},
+          jwt_header)
+    check("apns JWT claims iss/iat", jwt_claims.get("iss") == "FIXTURETEAM"
+          and isinstance(jwt_claims.get("iat"), int), jwt_claims)
+    body = first.get("body", {})
+    check("ask payload shape", body.get("action") == {"type": "ask", "id": "ask-push-1"}
+          and body.get("aps", {}).get("category") == "PI_ASK"
+          and "Push me" in str(body.get("aps", {}).get("alert", {}).get("body", "")), body)
+    time.sleep(1.5)
+    again = _matches(control(control_url, "/__control/apns")["requests"], "ask", "ask-push-1")
+    check("same pending ask is pushed only once", len(again) == len(hits), (len(again), len(hits)))
+
+    control(control_url, "/__control/set", "POST", {
+        "ask": [],
+        "approval": {"id": "appr-push-1", "command": "rm -rf /tmp/gate-push",
+                     "reason": "push gate", "timeoutMs": 3600000},
+    })
+    captured = wait_apns(control_url, lambda rs: bool(_matches(rs, "approval", "appr-push-1")))
+    approval_hits = _matches(captured, "approval", "appr-push-1")
+    check("watcher pushes pending approval to APNs", len(approval_hits) >= 1, len(captured))
+    approval_body = approval_hits[0].get("body", {}) if approval_hits else {}
+    check("approval payload action identifiers",
+          approval_body.get("action") == {"type": "approval", "id": "appr-push-1",
+                                          "approve": "approve", "deny": "deny"}
+          and approval_body.get("aps", {}).get("category") == "PI_APPROVAL", approval_body)
+
+    control(control_url, "/__control/set", "POST", {
+        "approval": None,
+        "bg": [{"id": "bg-push-1", "name": "gate build", "status": "completed",
+                "startTime": 1700000000000, "endTime": 1700000007000}],
+    })
+    captured = wait_apns(control_url,
+                         lambda rs: any(isinstance(r.get("body"), dict)
+                                        and r["body"].get("kind") == "bg"
+                                        and r["body"].get("taskId") == "bg-push-1"
+                                        for r in rs))
+    bg_hits = [r for r in captured if isinstance(r.get("body"), dict)
+               and r["body"].get("kind") == "bg"
+               and r["body"].get("taskId") == "bg-push-1"]
+    check("watcher pushes completed background task", len(bg_hits) >= 1, len(captured))
+
+    # unregister stops delivery
+    control(control_url, "/__control/set", "POST", {"bg": [], "ask": []})
+    control(control_url, "/__control/apns", "DELETE")
+    status, _h, _raw, data = request(base, "/api/v1/devices/push", "DELETE", token=device)
+    check("push unregister 200", status == 200
+          and data.get("device", {}).get("pushEnabled") is False, (status, data))
+    validate_contract("contract push unregister schema", data, "PushRegisterResponse")
+    control(control_url, "/__control/set", "POST", {
+        "ask": [{"toolCallId": "ask-push-2", "at": 1700000000000,
+                 "questions": ask_questions}],
+    })
+    time.sleep(1.8)
+    after = control(control_url, "/__control/apns")["requests"]
+    check("no APNs delivery after unregister", after == [], after[:1])
+    control(control_url, "/__control/set", "POST", {"ask": []})
+
+    # 410 BadDeviceToken drops the stored token, device stays paired
+    status, _h, _raw, data = request(base, "/api/v1/devices/push", "POST",
+                                     token=device,
+                                     body={"token": push_token, "platform": "ios"})
+    check("push re-register 200", status == 200, (status, data))
+    control(control_url, "/__control/apns/reply", "POST",
+            {"status": 410, "reason": "BadDeviceToken"})
+    control(control_url, "/__control/apns", "DELETE")
+    control(control_url, "/__control/set", "POST", {
+        "ask": [{"toolCallId": "ask-push-3", "at": 1700000000000,
+                 "questions": ask_questions}],
+    })
+    deadline = time.time() + 8
+    cleared = False
+    while time.time() < deadline:
+        saved = {d.get("id"): d for d in
+                 json.loads(devices_file.read_text()).get("devices", [])}
+        entry = saved.get(toggle_device_id, {})
+        if entry.get("pushEnabled") is False and "pushToken" not in entry:
+            cleared = True
+            break
+        time.sleep(0.2)
+    check("410 BadDeviceToken clears stored push token", cleared, entry)
+    status, _h, raw_devices, data = request(base, "/api/v1/devices", token=device)
+    listed = {d.get("id"): d for d in data.get("devices", [])}
+    check("devices list drops pushEnabled after 410",
+          listed.get(toggle_device_id, {}).get("pushEnabled") is False
+          and push_token.encode() not in raw_devices, listed.get(toggle_device_id))
+    control(control_url, "/__control/set", "POST", {"ask": []})
+    control(control_url, "/__control/apns/reply", "POST", {"status": 200, "reason": ""})
+    logs = []
+    for log_name in ("viewer.log",):
+        try:
+            logs.append((workdir / log_name).read_text(errors="replace"))
+        except OSError:
+            pass
+    push_log = workdir / ".pi" / "eink" / "push.log"
+    check("push.log exists (structured provider log)", push_log.exists())
+    logs.append(push_log.read_text(errors="replace"))
+    check("logs never contain the full device token",
+          all(push_token not in text for text in logs))
+    # the fixture endpoint speaks plain http (HTTP/1.1), so a 200 is logged as
+    # apns_http1_ok rather than apns_sent - both are successful deliveries
+    check("push.log records structured send + token cleared events",
+          ("apns_sent" in logs[-1] or "apns_http1_ok" in logs[-1])
+          and "apns_token_cleared" in logs[-1], logs[-1][:400])
 
     # --- pair failure rate limit (last: no /pair calls after this)
     for attempt in range(5):

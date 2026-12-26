@@ -827,7 +827,8 @@ class DeviceManagement(unittest.TestCase):
         self.assertEqual([d["id"] for d in devices],
                          ["fixture-other", "fixture-toggle", "fixture-readonly"])
         for device in devices:
-            self.assertEqual(set(device), {"id", "name", "caps", "createdAt", "current"})
+            self.assertEqual(set(device), {"id", "name", "caps", "createdAt", "current",
+                                         "pushEnabled"})
             self.assertFalse(device["current"])
         for secret in (self.OTHER_TOKEN, self.TOGGLE_TOKEN, self.READONLY_TOKEN):
             self.assertNotIn(secret.encode("utf-8"), raw)
@@ -909,7 +910,7 @@ class DeviceManagement(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["device"], {
             "id": "fixture-other", "name": "Other Device", "caps": "readonly",
-            "createdAt": 1700000000000, "current": False,
+            "createdAt": 1700000000000, "current": False, "pushEnabled": False,
         })
         stored = [d for d in self._read_devices() if d["id"] == "fixture-other"][0]
         self.assertEqual(stored["caps"], "readonly")

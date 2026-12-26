@@ -80,13 +80,14 @@
     },
     "Device": {
       "type": "object",
-      "required": ["id", "name", "caps", "createdAt", "current"],
+      "required": ["id", "name", "caps", "createdAt", "current", "pushEnabled"],
       "properties": {
         "id": {"type": "string"},
         "name": {"type": "string"},
         "caps": {"$ref": "#/$defs/Caps"},
         "createdAt": {"type": "integer"},
-        "current": {"type": "boolean"}
+        "current": {"type": "boolean"},
+        "pushEnabled": {"type": "boolean", "description": "Whether this device has a stored APNs token. The token itself is never returned."}
       },
       "additionalProperties": false
     },
@@ -105,6 +106,28 @@
       "additionalProperties": true
     },
     "DeviceCapsResponse": {
+      "type": "object",
+      "required": ["ok", "device"],
+      "properties": {
+        "ok": {"const": true},
+        "device": {"$ref": "#/$defs/Device"}
+      },
+      "additionalProperties": false
+    },
+    "PushPlatform": {
+      "type": "string",
+      "enum": ["ios", "macos"]
+    },
+    "PushRegisterRequest": {
+      "type": "object",
+      "required": ["token"],
+      "properties": {
+        "token": {"type": "string", "pattern": "^[0-9a-fA-F]{32,200}$", "description": "APNs device token, hex only (32-200 chars)."},
+        "platform": {"$ref": "#/$defs/PushPlatform", "description": "Optional, defaults to ios."}
+      },
+      "additionalProperties": true
+    },
+    "PushRegisterResponse": {
       "type": "object",
       "required": ["ok", "device"],
       "properties": {

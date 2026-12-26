@@ -154,9 +154,11 @@ BASE_ROWS = [
 
 class Fixture:
     def __init__(self, viewer_port: int, bridge_port: int, workdir: Path,
-                 bind_host: str = "127.0.0.1", public_host: str = ""):
+                 bind_host: str = "127.0.0.1", public_host: str = "", apns_port: int = 0):
         self.viewer_port = viewer_port
         self.bridge_port = bridge_port
+        # 8141 keeps clear of G6/G7 viewers (8139) and the G7 bridge (8140)
+        self.apns_port = apns_port or (viewer_port + 4)
         self.bind_host = bind_host
         self.public_host = public_host or "127.0.0.1"
         self.home = workdir
@@ -182,6 +184,10 @@ class Fixture:
         self.queue = []
         self.pending = None
         self.state = self.baseline_state()
+        self.apns_requests = []
+        self.apns_reply = {"status": 200, "reason": ""}
+        self.apns_httpd = None
+        self.apns_thread = None
         self.viewer_proc = None
         self.httpd = None
         self.thread = None
@@ -295,6 +301,13 @@ class Fixture:
         self.actions = []
         self.queue = []
         self.pending = None
+        self.apns_requests = []
+        self.apns_reply = {"status": 200, "reason": ""}
+        for leftover in (self.eink_dir / "push-sent.json",):
+            try:
+                leftover.unlink()
+            except FileNotFoundError:
+                pass
         self.spawned_bridges = {}
         for spawned_path in self.spawned_paths:
             try:
@@ -557,6 +570,24 @@ class Fixture:
             if action == "bgkill":
                 return handler_reply(handler, 200, {"ok": True, "msg": "已停止"})
             return handler_reply(handler, 404, {"ok": False, "msg": "unknown action"})
+        if path == "/__control/apns":
+            if handler.command == "DELETE":
+                with self.lock:
+                    self.apns_requests = []
+                return handler_reply(handler, 200, {"ok": True})
+            with self.lock:
+                return handler_reply(handler, 200, {
+                    "requests": list(self.apns_requests),
+                    "reply": dict(self.apns_reply),
+                })
+        if path == "/__control/apns/reply" and handler.command == "POST":
+            body = read_json(handler)
+            with self.lock:
+                self.apns_reply = {
+                    "status": int(body.get("status") or 200),
+                    "reason": str(body.get("reason") or ""),
+                }
+            return handler_reply(handler, 200, {"ok": True, "reply": dict(self.apns_reply)})
         if path == "/__control/reset":
             self.reset()
             return handler_reply(handler, 200, {"ok": True})
@@ -592,8 +623,53 @@ class Fixture:
             return handler_reply(handler, 200, {"ok": True, "delivered": len(items)})
         return handler_reply(handler, 404, {"error": "not found"})
 
+    def handle_apns(self, handler: BaseHTTPRequestHandler):
+        """Fake APNs endpoint: records the request and replies with the fixture status."""
+        length = int(handler.headers.get("Content-Length") or 0)
+        raw = handler.rfile.read(length) if length else b""
+        try:
+            body = json.loads(raw.decode("utf-8")) if raw else None
+        except Exception:
+            body = None
+        with self.lock:
+            self.apns_requests.append({
+                "method": handler.command,
+                "path": handler.path,
+                "headers": {k.lower(): v for k, v in handler.headers.items()},
+                "body": body,
+                "at": int(time.time() * 1000),
+            })
+            reply = dict(self.apns_reply)
+        status = int(reply.get("status") or 200)
+        payload = {}
+        if reply.get("reason"):
+            payload = {"reason": reply["reason"]}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        handler.send_response(status)
+        handler.send_header("Content-Type", "application/json; charset=utf-8")
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    def start_apns(self):
+        fixture = self
+
+        class ApnsHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                fixture.handle_apns(self)
+
+            def log_message(self, fmt, *args):
+                pass
+
+        self.apns_httpd = ThreadingHTTPServer((self.bind_host, self.apns_port), ApnsHandler)
+        self.apns_thread = threading.Thread(target=self.apns_httpd.serve_forever, daemon=True)
+        self.apns_thread.start()
+
     def start(self):
         fixture = self
+        self.start_apns()
 
         class BridgeHandler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -623,6 +699,25 @@ class Fixture:
             "PYTHONUNBUFFERED": "1",
         })
         env.pop("EINK_TOTP_FILE", None)
+        # Fake APNs endpoint + throwaway ES256 key (never the real Apple key).
+        apns_key = self.home / "apns-fixture-key.p8"
+        openssl = shutil.which("openssl")
+        apns_env = {}
+        if openssl:
+            subprocess.run(  # noqa: S603 - fixed argv, throwaway key in temp workdir
+                [openssl, "genpkey", "-algorithm", "EC",
+                 "-pkeyopt", "ec_paramgen_curve:P-256", "-out", str(apns_key)],
+                check=True, capture_output=True)
+            os.chmod(apns_key, 0o600)
+            apns_env = {
+                "EINK_APNS_KEY_PATH": str(apns_key),
+                "EINK_APNS_KEY_ID": "FIXTUREKEYID",
+                "EINK_APNS_TEAM_ID": "FIXTURETEAM",
+                "EINK_APNS_ENV": "sandbox",
+                "EINK_APNS_HOST": "http://%s:%d" % (self.bind_host, self.apns_port),
+                "EINK_APNS_POLL_INTERVAL": "0.5",
+            }
+        env.update(apns_env)
         log_path = self.home / "viewer.log"
         self.log_file = open(log_path, "ab")
         self.viewer_proc = subprocess.Popen(
@@ -661,6 +756,12 @@ class Fixture:
                 self.httpd.server_close()
             except Exception:
                 pass
+        if self.apns_httpd is not None:
+            try:
+                self.apns_httpd.shutdown()
+                self.apns_httpd.server_close()
+            except Exception:
+                pass
 
 
 def handler_reply(handler: BaseHTTPRequestHandler, code: int, payload) -> None:
@@ -687,6 +788,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--viewer-port", type=int, default=8137)
     parser.add_argument("--bridge-port", type=int, default=8138)
+    parser.add_argument("--apns-port", type=int, default=8141)
     parser.add_argument("--state-file", default="/tmp/pi-native-gate-state.json")
     parser.add_argument("--workdir", default="")
     parser.add_argument("--bind", default="127.0.0.1")
@@ -697,7 +799,8 @@ def main():
 
     workdir = Path(args.workdir) if args.workdir else Path(tempfile.mkdtemp(prefix="pi-native-gate-"))
     fixture = Fixture(args.viewer_port, args.bridge_port, workdir,
-                      bind_host=args.bind, public_host=args.public_host)
+                      bind_host=args.bind, public_host=args.public_host,
+                      apns_port=args.apns_port)
     public_host = args.public_host or "127.0.0.1"
     state = {
         "baseURL": "http://%s:%d" % (public_host, args.viewer_port),
@@ -718,6 +821,8 @@ def main():
         "toggleDeviceToken": DEVICE_TOGGLE_TOKEN,
         "readonlyDeviceToken": DEVICE_READONLY_TOKEN,
         "workdir": str(workdir),
+        "apnsEnabled": bool(shutil.which("openssl")),
+        "apnsPort": args.apns_port,
     }
     Path(args.state_file).write_text(json.dumps(state, ensure_ascii=False, indent=2))
     if args.device_baseline:

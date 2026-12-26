@@ -38,6 +38,10 @@ _SSE_POLL = 0.5
 _SSE_HEARTBEAT = 15.0
 _PAIR_WINDOW = 600
 _PAIR_MAX_FAILS = 5
+_PUSH_TOKEN_MIN = 32
+_PUSH_TOKEN_MAX = 200
+_PUSH_PLATFORMS = ("ios", "macos")
+_PUSH_HEX = set("0123456789abcdefABCDEF")
 
 _DEVICES_LOCK = threading.Lock()
 _PAIR_LOCK = threading.Lock()
@@ -215,6 +219,7 @@ def _device_view(srv, device: dict, ident: dict) -> dict:
         "caps": "full" if srv.as_text(device.get("caps")) == "full" else "readonly",
         "createdAt": _int(device.get("createdAt")),
         "current": bool(ident_id and ident_id != "master" and ident_id == did),
+        "pushEnabled": bool(device.get("pushEnabled")) and bool(device_push_token(srv, device)),
     }
 
 
@@ -243,6 +248,60 @@ def _write_devices(srv, devices: list) -> None:
         except OSError:
             pass
         raise
+
+
+# -------------------------------------------------------------- device push
+# Helpers used by viewer/push.py (APNs provider) and the push registration
+# endpoints below.  The push token itself never leaves devices.json (0600): the
+# API only ever reports `pushEnabled`.
+
+
+def device_id_of(srv, device: dict) -> str:
+    return _device_id(srv, device)
+
+
+def device_push_token(srv, device: dict) -> str:
+    """Stored APNs token, or "" when the device has push disabled."""
+    if not isinstance(device, dict) or device.get("pushEnabled") is False:
+        return ""
+    return srv.as_text(device.get("pushToken") or "")
+
+
+def push_devices(srv) -> list:
+    with _DEVICES_LOCK:
+        return _load_devices(srv)
+
+
+def _valid_push_token(raw) -> bool:
+    if not isinstance(raw, str):
+        return False
+    if not (_PUSH_TOKEN_MIN <= len(raw) <= _PUSH_TOKEN_MAX):
+        return False
+    return all(ch in _PUSH_HEX for ch in raw)
+
+
+def clear_device_push_token(srv, device_id: str) -> bool:
+    """Drop a token APNs rejected (410/BadDeviceToken); keeps the device paired."""
+    with _DEVICES_LOCK:
+        devices = _load_devices(srv)
+        hit = False
+        for device in devices:
+            if _device_id(srv, device) != device_id:
+                continue
+            device.pop("pushToken", None)
+            device.pop("pushPlatform", None)
+            device["pushEnabled"] = False
+            hit = True
+            break
+        if not hit:
+            return False
+        try:
+            _write_devices(srv, devices)
+        except Exception:
+            return False
+    return True
+
+
 
 
 def _authenticate(handler, srv):
@@ -1657,6 +1716,84 @@ def _delete_device(handler, srv, device_id: str, ident) -> None:
     _send_json(handler, 200, {"ok": True})
 
 
+def _post_device_push(handler, srv, ident) -> None:
+    """Register this paired device's APNs token (full caps; own record only)."""
+    if ident.get("caps") != "full":
+        _send_json(handler, 403, {"ok": False, "error": "readonly"})
+        return
+    ident_id = srv.as_text(ident.get("id") or "")
+    if not ident_id or ident_id == "master":
+        # the master token is not a paired device: nowhere to store a token
+        _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _send_json(handler, 413, {"ok": False, "error": "payload_too_large"})
+        return
+    if err:
+        _send_json(handler, 400, {"ok": False, "error": "invalid json"})
+        return
+    token = body.get("token")
+    if not _valid_push_token(token):
+        _send_json(handler, 400, {"ok": False, "error": "invalid_token"})
+        return
+    platform = srv.as_text(body.get("platform") or "ios").strip().lower()
+    if platform not in _PUSH_PLATFORMS:
+        _send_json(handler, 400, {"ok": False, "error": "invalid_platform"})
+        return
+    found = None
+    with _DEVICES_LOCK:
+        devices = _load_devices(srv)
+        for device in devices:
+            if _device_id(srv, device) == ident_id:
+                device["pushToken"] = token
+                device["pushPlatform"] = platform
+                device["pushEnabled"] = True
+                found = device
+                break
+        if found is not None:
+            try:
+                _write_devices(srv, devices)
+            except Exception:
+                _send_json(handler, 500, {"ok": False, "error": "store_failed"})
+                return
+    if found is None:
+        _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    _send_json(handler, 200, {"ok": True, "device": _device_view(srv, found, ident)})
+
+
+def _delete_device_push(handler, srv, ident) -> None:
+    """Unregister this paired device's APNs token (full caps; own record only)."""
+    if ident.get("caps") != "full":
+        _send_json(handler, 403, {"ok": False, "error": "readonly"})
+        return
+    ident_id = srv.as_text(ident.get("id") or "")
+    if not ident_id or ident_id == "master":
+        _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    found = None
+    with _DEVICES_LOCK:
+        devices = _load_devices(srv)
+        for device in devices:
+            if _device_id(srv, device) == ident_id:
+                device.pop("pushToken", None)
+                device.pop("pushPlatform", None)
+                device["pushEnabled"] = False
+                found = device
+                break
+        if found is not None:
+            try:
+                _write_devices(srv, devices)
+            except Exception:
+                _send_json(handler, 500, {"ok": False, "error": "store_failed"})
+                return
+    if found is None:
+        _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    _send_json(handler, 200, {"ok": True, "device": _device_view(srv, found, ident)})
+
+
 def _post_project_roots(handler, srv, ident) -> None:
     if ident.get("caps") != "full":
         _send_json(handler, 403, {"ok": False, "error": "readonly"})
@@ -1810,6 +1947,9 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
     if len(parts) == 3 and parts[0] == "devices" and parts[2] == "caps":
         _post_device_caps(handler, srv, parts[1], ident)
         return
+    if parts == ["devices", "push"]:
+        _post_device_push(handler, srv, ident)
+        return
     if parts == ["projects", "enter"]:
         _post_enter(handler, srv, lang)
         return
@@ -1870,6 +2010,9 @@ def handle_delete(handler, srv) -> None:
     ident = _authenticate(handler, srv)
     if ident is None:
         _send_json(handler, 401, {"error": "unauthorized"})
+        return
+    if parts == ["devices", "push"]:
+        _delete_device_push(handler, srv, ident)
         return
     if len(parts) == 2 and parts[0] == "devices":
         _delete_device(handler, srv, parts[1], ident)

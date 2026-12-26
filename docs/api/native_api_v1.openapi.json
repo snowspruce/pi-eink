@@ -293,6 +293,52 @@
         }
       }
     },
+    "/devices/push": {
+      "post": {
+        "operationId": "registerDevicePush",
+        "summary": "Register this device's APNs push token (full caps only; own record only; token is never echoed back)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Registered (device view carries pushEnabled only)",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterResponse"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Readonly"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        }
+      },
+      "delete": {
+        "operationId": "unregisterDevicePush",
+        "summary": "Unregister this device's APNs token (full caps only; idempotent; device stays paired)",
+        "responses": {
+          "200": {
+            "description": "Unregistered",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterResponse"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Readonly"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
     "/devices/{id}/caps": {
       "post": {
         "operationId": "setDeviceCaps",
