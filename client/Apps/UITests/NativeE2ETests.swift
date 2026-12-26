@@ -88,6 +88,19 @@ final class NativeE2ETests: XCTestCase {
         """
     }
 
+    /// Accessibility audit passes this gate enforces. Contrast/dynamicType/textClipped
+    /// are excluded: they are documented exceptions (see DESIGN.md / NATIVE_GATES.md)
+    /// and the contrast pass is both false-positive-prone on custom SwiftUI surfaces and
+    /// slow enough to trip the audit watchdog on a full transcript.
+    private static let enforcedAuditTypes = XCUIAccessibilityAuditType(rawValue:
+        (1 << 1)   // elementDetection
+        | (1 << 2) // hitRegion
+        | (1 << 3) // sufficientElementDescription
+        | (1 << 18) // trait
+        | (1 << 32) // action
+        | (1 << 33) // parentChild
+    )
+
     private var isDeviceFixtureMode: Bool { !Fixture.lanHost.isEmpty }
 
     override func setUpWithError() throws {
@@ -1618,7 +1631,7 @@ final class NativeE2ETests: XCTestCase {
 
         var enforced: [String] = []
         var ignored: [String] = []
-        try app.performAccessibilityAudit(for: .all) { issue in
+        try app.performAccessibilityAudit(for: Self.enforcedAuditTypes) { issue in
             let element = issue.element
             let frame = element?.frame ?? .zero
             let detail = "\(issue.compactDescription) | id=\(element?.identifier ?? "") | label=\(element?.label ?? "") | frame=\(Int(frame.width))x\(Int(frame.height))"
@@ -1692,7 +1705,7 @@ final class NativeE2ETests: XCTestCase {
 
         var enforced: [String] = []
         var ignored: [String] = []
-        try app.performAccessibilityAudit(for: .all) { issue in
+        try app.performAccessibilityAudit(for: Self.enforcedAuditTypes) { issue in
             let element = issue.element
             let frame = element?.frame ?? .zero
             let detail = "\(issue.compactDescription) | id=\(element?.identifier ?? "") | label=\(element?.label ?? "") | frame=\(Int(frame.width))x\(Int(frame.height))"
