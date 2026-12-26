@@ -17,7 +17,7 @@
 - [x] 门禁：`scripts/native_gate.sh` G0–G4/G6/G7 全绿（最新日志 `/tmp/pi-native-gate-logs/20261225-152022`，G7 45 项断言 + G8 35 项设计系统守卫）、真机 G5a 已复跑通过（日志 `/tmp/pi-native-device-logs/20261225-162651`，5 passed / 2 skipped）、突变检查 4/4 变红还原（上一轮运行，本轮小改动未改门禁断言）。
 - [x] macOS Sparkle 2 自动更新 + 公证 DMG 打包脚本：Sparkle SPM（仅 macOS target，from 2.11.1）+ macOS Info.plist `SUFeedURL`/`SUPublicEDKey`/`SUEnableAutomaticChecks`/`SUScheduledCheckInterval`/`SUAllowsAutomaticUpdates`，`MacUpdater.swift`（`SPUStandardUpdaterController(startingUpdater: true)`）与 app 菜单「检查更新…」，`scripts/mac_release.sh`（默认 Debug 校验；`--release` 归档/Developer ID 导出/DMG/公证/staple/spctl/appcast；`--upload` 才 scp 到 VPS）。机器证明：xcodegen 生成的 Info.plist 键、macOS/iOS 构建、G8、`bash -n scripts/mac_release.sh`、G7 逻辑/源码断言；人工：真实公证/上传/首个 appcast 发布与首次启动更新体验。
 - [x] **v0.1.0 首版可用里程碑（2026-12-26）**：iOS 首版已上传 TestFlight（`0.1.0 (1)`，`VALID`）并完成内部试装；APNs 推送沙盒与**生产**投递均真机验证（`apns_sent status 200 http 2`）；macOS 首个公证 DMG + Sparkle appcast 已发布到 VPS；G0–G8 机器门禁全绿。
-- [ ] v0.1.0 之后的 backlog（非首版可用阻塞）：App Store 提交与素材（Privacy Manifest/隐私政策/截图/商店文案）、安全审查（日志脱敏/ATS/证书审计）、无障碍全审（VoiceOver 真机听测）、真机矩阵（中文 IME/键盘避让/HEIC/触觉/弱网/长会话压测/iPad/小屏）、静默推送服务端触发接线、macOS 通知与通知动作、Sparkle 端到端自动更新安装体验（旧版→新版）、质量债（TOTP、SSE ring buffer、Idempotency-Key、FaceID/TouchID、SQLite/图片磁盘缓存、诊断页、压测）、通知栏 APPROVE/DENY 真机点击验证。
+- [ ] v0.1.0 之后的 backlog（非首版可用阻塞）：App Store 提交与素材（Privacy Manifest/隐私政策/截图/商店文案）、安全审查（日志脱敏/ATS/证书审计）、无障碍人工听测（VoiceOver 真机；机器侧已加 `performAccessibilityAudit` + 对比度/点击区/动态字体探针）、真机矩阵（中文 IME/键盘避让/HEIC/触觉/弱网/长会话压测/iPad/小屏）、静默推送服务端触发接线、macOS 通知与通知动作、Sparkle 端到端自动更新安装体验（旧版→新版）、质量债（TOTP、SSE ring buffer、Idempotency-Key、FaceID/TouchID、SQLite/图片磁盘缓存、诊断页、压测）、通知栏 APPROVE/DENY 真机点击验证。
 - 非目标（2026-12-26）：Share Extension / App Intents、Live Activities、Widgets、App Group capability。
 
 ## 实施状态（2026-12-24，依据 `docs/NATIVE_GATES.md` 与工作区实现）
@@ -57,7 +57,7 @@
 
 | 任务 | 状态 | 现状 / 缺口 |
 |---|---|---|
-| 工程结构/CI/签名/TestFlight 通道 | ✅ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；CI 改为**本地跑**（`scripts/ci_local.sh`，原 `.github/workflows/native.yml` 已删除——GitHub hosted runner 反复排队失败/慢机 flaky，2026-12-26 用户决定）；ASC App 记录 `pi work`（SKU `pi-work-ios`，Apple ID `6852346010`）；**TestFlight 首版已上传并处理完成**（`0.1.0 (1)`，build id `e95df9be-c274-4bf8-8265-a34ba652721f`，`VALID`，`aps-environment=production`，`beta-reports-active=true`，Delivery UUID 同 build id），内部测试组 `pi work test`（`c8fcb906-fdfa-4148-9466-cbdece320d57`）已加入 `branch.wang@gmail.com` 并用邀请码在真机 TestFlight 安装成功 |
+| 工程结构/CI/签名/TestFlight 通道 | ✅ | XcodeGen 工程、真机自动签名、archive/app-store-connect 导出 IPA 已验证；CI 改为**本地跑**（`scripts/ci_local.sh`，支持 `--fast`/`--gates`；原 `.github/workflows/native.yml` 已删除——GitHub hosted runner 反复排队失败/慢机 flaky，2026-12-26 用户决定）；ASC App 记录 `pi work`（SKU `pi-work-ios`，Apple ID `6852346010`）；**TestFlight 首版已上传并处理完成**（`0.1.0 (1)`，build id `e95df9be-c274-4bf8-8265-a34ba652721f`，`VALID`，`aps-environment=production`，`beta-reports-active=true`，Delivery UUID 同 build id），内部测试组 `pi work test`（`c8fcb906-fdfa-4148-9466-cbdece320d57`）已加入 `branch.wang@gmail.com` 并用邀请码在真机 TestFlight 安装成功 |
 | 网络层（REST + SSE + 游标重连 + 幂等 + 场景切换） | ⚠️ | REST+SSE+指数退避重连已实现，G2 真实 HTTP/SSE 集成断言；幂等键未做 |
 | 认证/Keychain/配对/生物解锁 | ⚠️ | 配对 + Keychain 持久化（真机重启免登录）已验证；FaceID/TouchID 未做 |
 | 数据模型 + 事件 reducer | ✅ | `PiKit.Models`/`Cards` + `SessionViewModel`；PiKit 100 tests |
@@ -136,7 +136,7 @@
   - 真机中文 IME 组合输入、键盘避让细节、相册 HEIC 压缩上传、触觉、弱网、长时间稳定性、iPad/小屏；
   - 安全审查（日志脱敏/ATS 审计）、崩溃/诊断/Privacy Manifest/商店素材；
   - TestFlight 首版已上传并内部试装（2026-12-26）；正式两轮内测与 App Store 提交（素材/隐私/截图/审核）未开始。
-- **质量债/可选**：压测、CI 未覆盖 G1/G3/G4/G6/G7（`scripts/ci_local.sh` 只跑 viewer/ruff/G8/bridge/PiKit/双端构建）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
+- **质量债/可选**：压测、本地 CI 默认不含 G1/G3/G4/G6/G7（`scripts/ci_local.sh --gates` 可追加 `native_gate.sh` 全跑）、SSE ring buffer/幂等键、诊断页、SQLite/图片磁盘缓存、FaceID/TouchID。
 
 ## 剩余工作分工与最优开发计划（2026-12-24）
 
