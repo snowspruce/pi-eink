@@ -32,21 +32,23 @@ struct PiColorPair {
 }
 
 enum PiPalette {
-    // Three-level surface system (Web phone parity): page background -> card surface
-    // -> inset (code/input/options/table header). Code and inline-code share the inset
-    // level so a card never stacks more than two shades. Dark body stays deep charcoal
-    // #1c1c1e (never pure black). Secondary text stays >= 4.5:1 on all three surfaces.
-    static let background = PiColorPair(light: 0xFFFFFF, dark: 0x1C1C1E)
-    static let surface = PiColorPair(light: 0xF2F2F7, dark: 0x2C2C2E)
-    static let elevated = PiColorPair(light: 0xECECF0, dark: 0x242426)
-    static let codeBackground = PiColorPair(light: 0xECECF0, dark: 0x242426)
-    static let inlineCodeBackground = PiColorPair(light: 0xECECF0, dark: 0x242426)
+    // Three-level surface system (semantic roles parity with Web phone): page background
+    // -> card surface -> inset (code/input/options/table header). Code and inline-code
+    // share the inset level so a card never stacks more than two shades. Dark surfaces
+    // are neutral charcoal #161616/#242424/#1E1E1E (never pure black, no blue-tinted
+    // Apple grays). Secondary text stays >= 4.5:1 on all three surfaces.
+    // DESIGN.md token table and G8 assert these exact values — keep all three in sync.
+    static let background = PiColorPair(light: 0xFFFFFF, dark: 0x161616)
+    static let surface = PiColorPair(light: 0xF2F2F7, dark: 0x242424)
+    static let elevated = PiColorPair(light: 0xECECF0, dark: 0x1E1E1E)
+    static let codeBackground = PiColorPair(light: 0xECECF0, dark: 0x1E1E1E)
+    static let inlineCodeBackground = PiColorPair(light: 0xECECF0, dark: 0x1E1E1E)
     // Table horizontal rules need stronger separation than quiet blockquote/compaction
     // hairlines (~2.8–4.1:1 against page/card/inset); documented in DESIGN.md.
     static let tableSeparator = PiColorPair(light: 0x8E8E93, dark: 0x7A7A7A)
-    static let separator = PiColorPair(light: 0xD1D1D6, dark: 0x38383A)
-    static let primaryText = PiColorPair(light: 0x1C1C1E, dark: 0xECECF0)
-    static let secondaryText = PiColorPair(light: 0x636366, dark: 0x98989D)
+    static let separator = PiColorPair(light: 0xD1D1D6, dark: 0x3A3A3A)
+    static let primaryText = PiColorPair(light: 0x1C1C1E, dark: 0xECECEC)
+    static let secondaryText = PiColorPair(light: 0x636366, dark: 0x9C9C9C)
     static let accent = PiColorPair(light: 0x0066CC, dark: 0x4DA3FF)
     // On-color pairs guarantee >= 4.5:1 against their filled background in BOTH modes:
     // dark blue accent in light mode takes white text; light blue accent in dark mode
@@ -157,13 +159,13 @@ enum PiContrast {
         return (hi + 0.05) / (lo + 0.05)
     }
 
+    /// Derived from `PiPalette` so probes can never drift from the rendered tokens.
     static func backgroundHex(dark: Bool, surface: Bool) -> UInt32 {
-        if dark { return surface ? 0x242424 : 0x161616 }
-        return surface ? 0xF2F2F7 : 0xFFFFFF
+        (surface ? PiPalette.surface : PiPalette.background).hex(dark: dark)
     }
 
     static func elevatedHex(dark: Bool) -> UInt32 {
-        dark ? 0x1E1E1E : 0xECECF0
+        PiPalette.elevated.hex(dark: dark)
     }
 
     static func minimumRatio(for pair: PiColorPair, dark: Bool) -> Double {

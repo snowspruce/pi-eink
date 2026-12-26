@@ -10,6 +10,7 @@ frozen component set:
   - no ad-hoc border strokes outside Markdown tables/blockquote and the transient
     macOS drop-target highlight.
 """
+import json
 import re
 import sys
 from pathlib import Path
@@ -61,6 +62,81 @@ def swift_files():
 
 def rel(path):
     return path.relative_to(SHARED).as_posix()
+
+
+TOKEN_TO_PALETTE = {
+    "piBackground": "background",
+    "piSurface": "surface",
+    "piElevated": "elevated",
+    "piCodeBackground": "codeBackground",
+    "piInlineCodeBackground": "inlineCodeBackground",
+    "piSeparator": "separator",
+    "piTableSeparator": "tableSeparator",
+    "piTextPrimary": "primaryText",
+    "piTextSecondary": "secondaryText",
+    "piAccent": "accent",
+    "piOnAccent": "onAccent",
+    "piSuccess": "success",
+    "piOnSuccess": "onSuccess",
+    "piWarning": "warning",
+    "piOnWarning": "onWarning",
+    "piDanger": "danger",
+    "piOnDanger": "onDanger",
+    "piInfo": "info",
+}
+
+LEGACY_PATTERNS = {
+    "padding": re.compile(r"\.padding\([0-9]|\.padding\(\.[a-z]+, [0-9]"),
+    "spacing": re.compile(r"spacing:\s*[0-9]"),
+    "semantic_font": re.compile(
+        r"\.font\(\.(?:headline|subheadline|title|body|caption|footnote|callout|largeTitle|title2|title3)"),
+}
+
+
+def parse_palette(text):
+    """name -> (light_hex, dark_hex) from Color+DS.swift PiPalette."""
+    out = {}
+    for name, light, dark in re.findall(
+            r"static let (\w+) = PiColorPair\(light: 0x([0-9A-Fa-f]{6}), dark: 0x([0-9A-Fa-f]{6})\)", text):
+        out[name] = (int(light, 16), int(dark, 16))
+    return out
+
+
+def parse_design_tokens(design_text):
+    """palette_name -> (light_hex, dark_hex) parsed from the DESIGN.md token table."""
+    out = {}
+    for line in design_text.splitlines():
+        if not line.startswith("|") or "Color.pi" not in line:
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        names = re.findall(r"pi[A-Z]\w*", cells[0])
+        lights = [int(h, 16) for h in re.findall(r"#([0-9A-Fa-f]{6})", cells[1])]
+        darks = [int(h, 16) for h in re.findall(r"#([0-9A-Fa-f]{6})", cells[2])]
+        if len(names) != len(lights) or len(names) != len(darks):
+            continue
+        for name, light, dark in zip(names, lights, darks):
+            key = TOKEN_TO_PALETTE.get(name)
+            if key:
+                out[key] = (light, dark)
+    return out
+
+
+def luminance(hex_value):
+    def channel(v):
+        c = v / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r = (hex_value >> 16) & 0xFF
+    g = (hex_value >> 8) & 0xFF
+    b = hex_value & 0xFF
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def contrast_ratio(a, b):
+    la, lb = luminance(a), luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
 
 
 def main():
@@ -219,6 +295,75 @@ def main():
     pi_app = (SHARED / "PiApp.swift").read_text(encoding="utf-8")
     check("RootView does not override button foreground globally",
           ".tint(Color.piAccent)\n        .foregroundStyle(Color.piTextPrimary)" not in pi_app)
+
+    # --- Palette single source of truth: DESIGN.md <-> Color+DS.swift PiPalette ---
+    color_swift = (DS / "Tokens/Color+DS.swift").read_text(encoding="utf-8")
+    palette = parse_palette(color_swift)
+    doc_tokens = parse_design_tokens(design)
+    missing_doc = sorted(set(TOKEN_TO_PALETTE.values()) - set(doc_tokens))
+    check("DESIGN.md documents every palette token", not missing_doc, str(missing_doc))
+    mismatches = []
+    for name in sorted(TOKEN_TO_PALETTE.values()):
+        actual = palette.get(name)
+        documented = doc_tokens.get(name)
+        if actual != documented:
+            mismatches.append("%s doc=%s code=%s" % (
+                name,
+                "/".join("%06X" % v for v in documented) if documented else "missing",
+                "/".join("%06X" % v for v in actual) if actual else "missing",
+            ))
+    check("DESIGN.md token table matches Color+DS.swift PiPalette", not mismatches, "; ".join(mismatches))
+
+    contrast_body = color_swift.split("enum PiContrast", 1)[1] if "enum PiContrast" in color_swift else ""
+    check("PiContrast derives from PiPalette (no literal hex)",
+          bool(contrast_body) and not re.search(r"0x[0-9A-Fa-f]{6}", contrast_body))
+    agents_bg = "%06X" % palette.get("background", (0, 0))[1]
+    check("AGENTS.md dark background hex matches PiPalette (#%s)" % agents_bg,
+          agents_bg.lower() in agents.lower())
+
+    # WCAG AA (>= 4.5:1) recomputed from the real palette hex for both modes.
+    for name in ("secondaryText", "success", "warning", "danger", "info"):
+        if name not in palette:
+            check("contrast %s defined" % name, False, "missing from PiPalette")
+            continue
+        worst = float("inf")
+        worst_at = ""
+        for mode, idx in (("light", 0), ("dark", 1)):
+            fg = palette[name][idx]
+            for surface_name in ("background", "surface", "elevated"):
+                r = contrast_ratio(fg, palette[surface_name][idx])
+                if r < worst:
+                    worst, worst_at = r, "%s/%s" % (mode, surface_name)
+        check("contrast %s >= 4.5:1 on page/surface/inset" % name, worst >= 4.5,
+              "%.2f at %s" % (worst, worst_at))
+    for bg_name, fg_name in (("accent", "onAccent"), ("success", "onSuccess"),
+                             ("warning", "onWarning"), ("danger", "onDanger")):
+        if bg_name not in palette or fg_name not in palette:
+            check("button contrast %s/%s defined" % (bg_name, fg_name), False, "missing from PiPalette")
+            continue
+        worst = min(
+            contrast_ratio(palette[fg_name][idx], palette[bg_name][idx]) for idx in (0, 1)
+        )
+        check("button contrast %s/%s >= 4.5:1" % (bg_name, fg_name), worst >= 4.5, "%.2f" % worst)
+
+    # --- Legacy ratchet: raw numeric style counts may only decrease ---
+    baseline_path = ROOT / "scripts/gates/design_legacy_baseline.json"
+    check("legacy style baseline exists", baseline_path.exists())
+    if baseline_path.exists():
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8")).get("files", {})
+        regressions = []
+        for path in files:
+            r = rel(path)
+            if r.startswith("DesignSystem/"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            allowed = baseline.get(r, {})
+            for key, pattern in LEGACY_PATTERNS.items():
+                count = len(pattern.findall(text))
+                limit = int(allowed.get(key, 0))
+                if count > limit:
+                    regressions.append("%s:%s %d>%d" % (r, key, count, limit))
+        check("legacy raw spacing/semantic-font counts do not increase", not regressions, str(regressions))
 
     if FAILURES:
         print("G8 FAILED: %d checks failed" % len(FAILURES))

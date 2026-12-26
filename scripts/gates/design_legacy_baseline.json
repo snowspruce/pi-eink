@@ -1,0 +1,75 @@
+{
+  "note": "G8 legacy style ratchet baseline: raw numeric padding/spacing and semantic system fonts outside DesignSystem. Counts may only decrease; edit this file only to lower numbers or after deleting a file.",
+  "files": {
+    "CardsView.swift": {
+      "padding": 10,
+      "spacing": 28,
+      "semantic_font": 19
+    },
+    "ComposerView.swift": {
+      "padding": 15,
+      "spacing": 9,
+      "semantic_font": 7
+    },
+    "FullscreenImageView.swift": {
+      "padding": 3,
+      "spacing": 1,
+      "semantic_font": 1
+    },
+    "HomeView.swift": {
+      "padding": 0,
+      "spacing": 10,
+      "semantic_font": 7
+    },
+    "MacHomeView.swift": {
+      "padding": 8,
+      "spacing": 7,
+      "semantic_font": 8
+    },
+    "MarkdownText.swift": {
+      "padding": 9,
+      "spacing": 5,
+      "semantic_font": 0
+    },
+    "MessageRowView.swift": {
+      "padding": 5,
+      "spacing": 9,
+      "semantic_font": 6
+    },
+    "ModelPickerSheet.swift": {
+      "padding": 0,
+      "spacing": 1,
+      "semantic_font": 4
+    },
+    "PairView.swift": {
+      "padding": 2,
+      "spacing": 5,
+      "semantic_font": 3
+    },
+    "PiApp.swift": {
+      "padding": 0,
+      "spacing": 1,
+      "semantic_font": 0
+    },
+    "QueueSheet.swift": {
+      "padding": 5,
+      "spacing": 12,
+      "semantic_font": 4
+    },
+    "SessionView.swift": {
+      "padding": 3,
+      "spacing": 13,
+      "semantic_font": 1
+    },
+    "SettingsView.swift": {
+      "padding": 2,
+      "spacing": 2,
+      "semantic_font": 20
+    },
+    "TranscriptView.swift": {
+      "padding": 11,
+      "spacing": 6,
+      "semantic_font": 2
+    }
+  }
+}

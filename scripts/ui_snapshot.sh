@@ -16,6 +16,13 @@ OUT="${PI_UI_SHOT_DIR:-/tmp/pi-ui-shots/$STAMP}"
 DERIVED="${PI_UI_SHOT_DERIVED:-/tmp/pi-ui-shots-dd}"
 mkdir -p "$OUT"
 
+# Pixel assertions read the palette from the single source of truth (G8 keeps
+# Color+DS.swift and DESIGN.md in sync); a stale hex is rejected explicitly.
+COLOR_DS="$ROOT/client/Apps/Shared/DesignSystem/Tokens/Color+DS.swift"
+LIGHT_BG_HEX="$(python3 -c 'import re,sys; t=open(sys.argv[1]).read(); m=re.search(r"static let background = PiColorPair\(light: 0x([0-9A-Fa-f]{6}), dark: 0x([0-9A-Fa-f]{6})\)", t); print(m.group(1))' "$COLOR_DS")"
+DARK_BG_HEX="$(python3 -c 'import re,sys; t=open(sys.argv[1]).read(); m=re.search(r"static let background = PiColorPair\(light: 0x([0-9A-Fa-f]{6}), dark: 0x([0-9A-Fa-f]{6})\)", t); print(m.group(2))' "$COLOR_DS")"
+OLD_DARK_BG_HEX="1C1C1E 2C2C2E 242426"
+
 SIM_ID="${PI_SIM_ID:-$(xcrun simctl list devices booted 2>/dev/null | grep -E 'iPhone.*\(Booted\)' | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1 || true)}"
 if [ -z "$SIM_ID" ]; then
   xcrun simctl boot 'iPhone 17 Pro' >/dev/null 2>&1 || true
@@ -83,9 +90,11 @@ launch() {
 launch
 sleep 4
 xcrun simctl io "$SIM_ID" screenshot "$OUT/light.png" >/dev/null 2>&1
+python3 scripts/gates/check_ui_pixels.py "$OUT/light.png" "$LIGHT_BG_HEX"
 xcrun simctl ui "$SIM_ID" appearance dark >/dev/null 2>&1
 sleep 2
 xcrun simctl io "$SIM_ID" screenshot "$OUT/dark.png" >/dev/null 2>&1
+python3 scripts/gates/check_ui_pixels.py "$OUT/dark.png" "$DARK_BG_HEX" $OLD_DARK_BG_HEX
 curl --noproxy "*" -fsS -m 2 -X POST -H 'Content-Type: application/json' \
   --data '{"idle":false}' http://127.0.0.1:8138/__control/set >/dev/null 2>&1 || true
 sleep 3

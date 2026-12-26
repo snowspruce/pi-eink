@@ -80,12 +80,12 @@ python3 scripts/gates/mutate_check.py  # 突变验证：改坏必须变红
 
 - **Read `DESIGN.md` first.** It is the design contract: semantic colors, typography, spacing/radii, surfaces/borders, motion, Do/Don't, and the component index.
 - **Use the frozen DesignSystem only**: `client/Apps/Shared/DesignSystem/`
-  - `Tokens/`: `Color+DS.swift`, `Typography.swift`, `Spacing.swift`, `Motion.swift`
-  - `Styles/`: `ViewStyles.swift` (`dsSurface`, `dsField`), `ButtonStyles.swift` (`DSTextActionButtonStyle`)
-  - `Components/`: `Card.swift` (`DSCard`), `ChatRoleHeader.swift` (`DSChatRoleHeader`), `Buttons.swift` (`DSActionButton`), `Badges.swift`, `StateViews.swift`
+  - `Tokens/`: `Color+DS.swift` (the single source of truth for palette hex + `PiContrast`), `Typography.swift`, `Spacing.swift`, `Elevation.swift`, `Motion.swift`
+  - `Styles/`: `ViewStyles.swift` (`dsSurface`, `dsField`), `ButtonStyles.swift` (`DSTextActionButtonStyle`, `DSFilledButtonStyle`, `DSSecondaryButtonStyle`, `DSQuietButtonStyle`)
+  - `Components/`: `Card.swift` (`DSCard`), `ChatRoleHeader.swift` (`DSChatRoleHeader`), `Buttons.swift` (`DSActionButton`), `Badges.swift`, `StateViews.swift`, `Icon.swift` (`DSIcon`/`DSIconView`/`DSLabel`), `SheetScaffold.swift` (`DSSheetScaffold`), `Rows.swift` (`DSListRow`/`DSFormRow`/`DSSectionHeader`), `Banner.swift` (`DSBanner`), `InputField.swift` (`DSInputField`), `MediaPlaceholder.swift` (`DSMediaPlaceholder`), `ToastView.swift` (`DSToastView`)
 - **禁止新建样式**: do not add raw hex colors, `UIColor`/system surface colors, new font sizes, new corner radii, new borders/strokes/shadows, or new generic button/card/bubble/empty/loading/error components in feature files. Compose existing DS tokens/components only. Never use system `.buttonStyle(.bordered/.borderedProminent)` or rely on inherited `.foregroundStyle` for filled button labels; pass explicit `onTint` (`piOnAccent`/`piOnSuccess`/`piOnWarning`/`piOnDanger`).
 - If a genuinely new token or component is required: update `DESIGN.md`, add it to `DesignSystem/` (single implementation), migrate the call site, and run the gates. Feature-specific layout in feature files is allowed only when it composes DS tokens/components.
-- Style rules currently enforced by convention + G8 (`scripts/gates/g8_design_system.py`, if present): no decorative strokes except Markdown tables/blockquote/rules/required hairlines; dark background must be `Color.piBackground` (`#1C1C1E`, never pure black); bottom area stays lightweight (compact actions/status + unified pill composer; Stop and Send share one button).
+- Style rules currently enforced by convention + G8 (`scripts/gates/g8_design_system.py`, if present): no decorative strokes except Markdown tables/blockquote/rules/required hairlines; dark background must be `Color.piBackground` (`#161616`, neutral charcoal, never pure black); bottom area stays lightweight (compact actions/status + unified pill composer; Stop and Send share one button).
 - Keep 44pt touch targets, Dynamic Type (`piFont`/`PiFontMetrics`), Reduce Motion, and zh/en localization (`Localization.swift`).
 - Verify UI changes with:
   - `scripts/ui_snapshot.sh` → inspect `/tmp/pi-ui-shots/<stamp>/{light,dark,dark_busy,markdown_light,markdown_dark}.png` with the `read` tool;

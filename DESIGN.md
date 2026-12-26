@@ -13,7 +13,7 @@
 ## Design principles
 
 1. **Lightweight**: the app is a thin remote for pi; avoid heavy toolbars, chrome, borders, shadows and extra rows.
-2. **Web mobile parity**: same semantic palette, compact chat transcript, dot-matrix running marks, markdown rendering. Dark mode is deep charcoal, never pure black.
+2. **Web mobile parity**: same semantic roles, compact chat transcript, dot-matrix running marks, markdown rendering. Dark mode is neutral charcoal (`#161616` / `#242424` / `#1E1E1E`), never pure black; the legacy Web phone CSS still uses blue-tinted `#1c1c1e` — native is the neutral-charcoal reference.
 3. **Conversation rows (Web mobile pattern)**: each user/assistant message is a left-aligned role pill (`DSChatRoleHeader`: avatar icon + name `你/You` or `助手/Assistant`; user accent fill with contrast-audited `piOnAccent`, agent elevated pill; running agent shows tinted pill with the 4×3 dot matrix inside the pill) followed by content on the next line — no right-aligned user bubble. Content blocks use Markdown rendering; thinking/tool details stay hidden.
 4. **Calm surfaces**: no decorative strokes/borders. Color and surface contrast carry hierarchy; tables, blockquote bars, markdown rules and required hairlines are the only exceptions.
 5. **Accessible by default**: 44pt minimum touch targets, WCAG AA secondary text (>= 4.5:1), Dynamic Type clamped by `PiFontMetrics`, Reduce Motion honored.
@@ -45,7 +45,7 @@ Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusiv
 Rules:
 - Never use `Color.black`, `.systemBackground`, `.systemGroupedBackground` or literal RGB for app surfaces.
 - Never use pure black or blue-tinted dark gray for the dark background; dark background = `Color.piBackground` (`#161616`, neutral charcoal).
-- `PiContrast` + DEBUG `a11y.bg.*` probes guard background hex values in G3.
+- `PiPalette` is the single source of truth: `PiContrast` derives its backgrounds from it, G8 asserts the table above matches `Color+DS.swift` and recomputes WCAG ratios, and G3 `a11y.bg.*` / G8 visual loop sample the actual rendered screenshot.
 
 ### Typography — `Typography.swift`
 
@@ -138,7 +138,7 @@ Existing feature views still contain some legacy numeric/ad-hoc spacing from bef
 ## Visual verification loop
 
 No dedicated screenshot MCP server is configured. The equivalent agent loop is:
-1. `scripts/ui_snapshot.sh` — starts the deterministic fixture, builds/installs `PiApp` on the booted iPhone Simulator, captures light / dark / dark-busy screenshots into `/tmp/pi-ui-shots/<stamp>/`.
+1. `scripts/ui_snapshot.sh` — starts the deterministic fixture, builds/installs `PiApp` on the booted iPhone Simulator, captures light / dark / dark-busy screenshots into `/tmp/pi-ui-shots/<stamp>/`, and pixel-asserts the rendered page background (`scripts/gates/check_ui_pixels.py`: expected palette hex present, stale `#1C1C1E` rejected).
 2. Open the PNGs with the agent `read` tool to inspect layout/colors; iterate.
 3. Run `scripts/native_gate.sh` (includes G3 simulator XCUITest + G0–G7) and `scripts/native_device_gate.sh` (G5a real iPhone) before commit.
 
