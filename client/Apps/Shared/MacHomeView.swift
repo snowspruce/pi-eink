@@ -505,11 +505,6 @@ struct MacProjectPane: View {
                             .accessibilityIdentifier("mac.project.newSession.error")
                         }
                     }
-                    if project.live, let liveId = project.sessionId, !liveId.isEmpty {
-                        Section {
-                            row(id: liveId, title: project.name, subtitle: settings.t("project.liveNow"))
-                        }
-                    }
                     Section {
                         if sessions.isEmpty && !isLoading {
                             Text(settings.mt("mac.project.empty"))
@@ -573,26 +568,11 @@ struct MacProjectPane: View {
         .accessibilityIdentifier("project.newSession")
     }
 
-    @ViewBuilder
-    private func row(id: String, title: String, subtitle: String? = nil, summary: SessionSummary? = nil) -> some View {
+    private func row(id: String, title: String, summary: SessionSummary) -> some View {
         Button {
             onOpen(id, title)
         } label: {
-            if let summary {
-                SessionRow(session: summary, settings: settings)
-            } else {
-                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                    Text(title.isEmpty ? settings.t("project.untitled") : title)
-                        .font(piFont(15, weight: .medium, scale: scale))
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(piFont(12, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
+            SessionRow(session: summary, settings: settings)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("session.\(id)")

@@ -382,24 +382,6 @@ struct ProjectSessionsView: View {
                                 .listRowBackground(Color.piBackground)
                                 .listRowSeparator(.hidden)
                         }
-                        if project.live, let liveId = project.sessionId, !liveId.isEmpty {
-                            Section {
-                                NavigationLink(value: HomeRoute.session(id: liveId, title: project.name)) {
-                                    HStack(spacing: DSSpacing.md) {
-                                        DSIconView(icon: .live, size: .regular)
-                                            .foregroundStyle(Color.piAccent)
-                                        Text(settings.t("project.liveNow"))
-                                            .font(piFont(15, weight: .medium, scale: scale))
-                                            .foregroundStyle(Color.piTextPrimary)
-                                        Spacer(minLength: 0)
-                                    }
-                                    .frame(minHeight: DSHitTarget.minimum)
-                                    .accessibilityElement(children: .combine)
-                                }
-                                .listRowBackground(Color.piBackground)
-                                .listRowSeparatorTint(Color.piSeparator)
-                            }
-                        }
                         Section {
                             ForEach(sessions) { session in
                                 NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
@@ -551,17 +533,16 @@ struct SessionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            HStack(spacing: DSSpacing.sm) {
-                if session.live {
-                    Circle()
-                        .fill(Color.piSuccess)
-                        .frame(width: 8, height: 8)
-                }
+            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
                 Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
                     .font(piFont(15, weight: .medium, scale: scale))
                     .lineLimit(2)
                 if session.live {
-                    LiveBadge(text: settings.t("home.live"))
+                    Text(settings.t("project.session.live"))
+                        .font(piFont(12, weight: .semibold, scale: scale))
+                        .foregroundStyle(Color.piSuccess)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("session.live.\(session.id)")
                 }
             }
             HStack(spacing: DSSpacing.md) {
@@ -577,7 +558,7 @@ struct SessionRow: View {
                         .foregroundStyle(Color.piTextSecondary)
                 }
                 if let port = session.port {
-                    Text(":\(port)")
+                    Text(verbatim: ":\(port)")
                         .font(piFont(12, scale: scale).monospacedDigit())
                         .foregroundStyle(Color.piTextSecondary)
                 }
