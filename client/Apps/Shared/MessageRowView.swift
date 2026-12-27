@@ -45,6 +45,7 @@ struct MessageRow: View, Equatable {
     let runningActivityStartedAt: Int?
     let artifacts: [TurnArtifact]
     let onOpenActivity: (() -> Void)?
+    let onOpenDocument: ((String) -> Void)?
 
     init(
         message: Message,
@@ -54,7 +55,8 @@ struct MessageRow: View, Equatable {
         runningActivityKind: String = "",
         runningActivityStartedAt: Int? = nil,
         artifacts: [TurnArtifact] = [],
-        onOpenActivity: (() -> Void)? = nil
+        onOpenActivity: (() -> Void)? = nil,
+        onOpenDocument: ((String) -> Void)? = nil
     ) {
         self.message = message
         self.sessionId = sessionId
@@ -64,6 +66,7 @@ struct MessageRow: View, Equatable {
         self.runningActivityStartedAt = runningActivityStartedAt
         self.artifacts = artifacts
         self.onOpenActivity = onOpenActivity
+        self.onOpenDocument = onOpenDocument
     }
 
     static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
@@ -90,7 +93,8 @@ struct MessageRow: View, Equatable {
                     runningActivityKind: runningActivityKind,
                     runningActivityStartedAt: runningActivityStartedAt,
                     artifacts: artifacts,
-                    onOpenActivity: onOpenActivity
+                    onOpenActivity: onOpenActivity,
+                    onOpenDocument: onOpenDocument
                 )
             } else {
                 EmptyView()
@@ -149,6 +153,7 @@ struct AssistantMessageView: View {
     var runningActivityStartedAt: Int? = nil
     var artifacts: [TurnArtifact] = []
     var onOpenActivity: (() -> Void)? = nil
+    var onOpenDocument: ((String) -> Void)? = nil
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -168,7 +173,8 @@ struct AssistantMessageView: View {
                     artifacts: artifacts,
                     messageId: message.id,
                     sessionId: sessionId,
-                    scale: scale
+                    scale: scale,
+                    onOpenDocument: onOpenDocument
                 )
             }
             if let elapsedMs = message.elapsedMs, elapsedMs >= 0 {

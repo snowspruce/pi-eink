@@ -419,3 +419,4 @@ scripts/native_device_gate.sh
 - **会话隐藏尾部回填修复（2026-12-27）**：G3 新增 `testNativeE2EHiddenToolTailBackfillsVisibleHistory`（110 hidden rows + busy → 自动加载更早历史、user header、无 empty state、`agent.working` 4.5s passed）；`testNativeE2EFlow` 62.6s passed；G8 113、iOS build passed。
 - **焦点固定 + Mac 工作台（2026-12-27）**：`GET /workbench?focus=`；G1 365/365、viewer 497、PiKit 135 + workbench focus 集成、G8 113、iOS/macOS build、G3 Workbench 26.8s、G7 OK。
 - **焦点固定 + Mac 工作台 G5a（2026-12-27）**：端口空闲复跑 `scripts/native_device_gate.sh` → `/tmp/pi-native-device-logs/20261227-204649`：**30 tests / 18 skipped / 0 failures（431.7s）**，G5a OK。
+- **重命名错误反馈/产出物打开/活动卡去 icon（2026-12-27）**：G3 ExecutionDetailAndArtifacts（18.7s，含 artifact 点击打开 file.text）、RenameSession（20.9s）、Flow（61.3s）passed；G8 113、iOS/macOS build 通过；生产 viewer 需重启到最新 rev 才提供 `/sessions/{sid}/title`。

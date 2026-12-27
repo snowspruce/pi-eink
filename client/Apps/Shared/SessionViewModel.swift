@@ -963,10 +963,11 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    /// Rename the session via `POST /sessions/<id>/title` (empty clears the custom name);
-    /// returns true on success and refreshes the snapshot so the shown title updates.
-    func renameSession(_ raw: String) async -> Bool {
-        guard !sending else { return false }
+    /// Rename the session via `POST /sessions/<id>/title` (empty clears the custom name).
+    /// Returns nil on success, or an inline error message for the rename sheet; never
+    /// relies on the session toast, which is hidden behind the presented sheet.
+    func renameSession(_ raw: String) async -> String? {
+        guard !sending else { return settings.t("session.rename.busy") }
         sending = true
         defer { sending = false }
         do {
@@ -979,11 +980,20 @@ final class SessionViewModel: ObservableObject {
                     : String(format: settings.t("session.rename.savedTo"), shown as NSString),
                 style: .success
             )
-            return true
+            return nil
         } catch {
-            if APIErrorMessage.isCancellation(error) { return false }
-            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
-            return false
+            if APIErrorMessage.isCancellation(error) { return nil }
+            if let apiError = error as? APIError {
+                switch apiError.statusCode {
+                case 404, 501:
+                    return settings.t("session.rename.unsupported")
+                case 409:
+                    return settings.t("session.rename.notLive")
+                default:
+                    break
+                }
+            }
+            return APIErrorMessage.describe(error, settings: settings)
         }
     }
 

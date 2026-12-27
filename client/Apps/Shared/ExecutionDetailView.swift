@@ -197,6 +197,7 @@ struct TurnArtifactsView: View {
     let messageId: String
     let sessionId: String
     let scale: CGFloat
+    var onOpenDocument: ((String) -> Void)? = nil
 
     @EnvironmentObject private var settings: AppSettings
 
@@ -224,8 +225,13 @@ struct TurnArtifactsView: View {
                     )
                     .accessibilityIdentifier("artifact.image.\(index)")
                 case .document(let path):
-                    documentRow(path: path)
-                        .accessibilityIdentifier("artifact.document.\(index)")
+                    Button {
+                        onOpenDocument?(path)
+                    } label: {
+                        documentRow(path: path)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("artifact.document.\(index)")
                 }
             }
         }
@@ -256,10 +262,14 @@ struct TurnArtifactsView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
+            DSIconView(icon: .chevronRight, size: .tiny)
+                .foregroundStyle(Color.piTextSecondary)
+                .padding(.top, DSSpacing.xxs)
         }
         .padding(DSSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .dsSurface(Color.piElevated, cornerRadius: DSRadius.sm)
+        .contentShape(Rectangle())
     }
 }
 

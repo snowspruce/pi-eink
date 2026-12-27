@@ -169,6 +169,7 @@ class Fixture:
         # Files for the native file-browser tests (kept small and deterministic).
         (self.project_dir / "README.md").write_text("# Demo\n\nfixture file\n")
         (self.project_dir / "notes.txt").write_text("hello notes\n")
+        (self.project_dir / "report.md").write_text("# Report\n\nfixture report\n")
         (self.project_dir / "src").mkdir(exist_ok=True)
         (self.project_dir / "src" / "main.py").write_text("print('demo')\n")
         for extra in ("alpha", "zeta"):

@@ -750,12 +750,12 @@ final class NativeE2ETests: XCTestCase {
             ["type": "message", "id": "turn-a", "timestamp": 1700000101000,
              "message": ["role": "assistant", "content": [
                 ["type": "thinking", "thinking": "DETAIL_THINKING"] as [String: Any],
-                ["type": "toolCall", "name": "write", "arguments": ["path": "/repo/report.md"]] as [String: Any],
+                ["type": "toolCall", "name": "write", "arguments": ["path": "report.md"]] as [String: Any],
                 ["type": "text", "text": "Final reply for artifacts"] as [String: Any],
              ] as [Any]]],
             ["type": "message", "id": "turn-t", "timestamp": 1700000102000,
              "message": ["role": "toolResult", "toolName": "write", "isError": false, "content": [
-                ["type": "text", "text": "DETAIL_TOOL_OUTPUT Successfully wrote to /repo/report.md"] as [String: Any],
+                ["type": "text", "text": "DETAIL_TOOL_OUTPUT Successfully wrote to report.md"] as [String: Any],
                 ["type": "image", "data": tinyPNG, "mimeType": "image/png"] as [String: Any],
              ] as [Any]]],
         ]
@@ -806,9 +806,16 @@ final class NativeE2ETests: XCTestCase {
                       "artifacts section missing on final reply")
         XCTAssertTrue(reveal(app, "artifact.document.0", timeout: 10).exists,
                       "document artifact card missing")
+        waitForText(app, containing: "report.md", timeout: 10)
+        tap(descendant(app, "artifact.document.0"), in: app)
+        XCTAssertTrue(waitForElement(app, "file.text", timeout: 15).exists,
+                      "tapping a document artifact should open the file preview")
+        waitForText(app, containing: "fixture report", timeout: 10)
+        tap(waitForElement(app, "file.done", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "file.done").exists },
+                      "file preview sheet should dismiss")
         XCTAssertTrue(reveal(app, "artifact.image.1", timeout: 15).exists,
                       "tool-result image artifact missing")
-        waitForText(app, containing: "report.md", timeout: 10)
     }
 
     /// Right-edge user-input minimap: one rounded tick per human input; touching a

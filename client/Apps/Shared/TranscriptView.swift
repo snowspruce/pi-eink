@@ -53,6 +53,7 @@ struct TranscriptScrollView: View {
     let onOpenBgLog: (PiKit.BackgroundTask) -> Void
     let onOpenActivity: () -> Void
     let onOpenFilesSwipe: (() -> Void)?
+    let onOpenDocument: ((String) -> Void)?
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -85,12 +86,14 @@ struct TranscriptScrollView: View {
         vm: SessionViewModel,
         onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in },
         onOpenActivity: @escaping () -> Void = {},
-        onOpenFilesSwipe: (() -> Void)? = nil
+        onOpenFilesSwipe: (() -> Void)? = nil,
+        onOpenDocument: ((String) -> Void)? = nil
     ) {
         self.vm = vm
         self.onOpenBgLog = onOpenBgLog
         self.onOpenActivity = onOpenActivity
         self.onOpenFilesSwipe = onOpenFilesSwipe
+        self.onOpenDocument = onOpenDocument
         if #available(iOS 18.0, macOS 15.0, *) {
             _modernScrollAPI = State(initialValue: true)
         }
@@ -128,7 +131,8 @@ struct TranscriptScrollView: View {
                                     runningActivityKind: activityKind,
                                     runningActivityStartedAt: vm.busySinceMs,
                                     artifacts: message.id == finalAssistantId ? artifacts : [],
-                                    onOpenActivity: onOpenActivity
+                                    onOpenActivity: onOpenActivity,
+                                    onOpenDocument: onOpenDocument
                                 )
                                 .equatable()
                                 .id(message.id)
@@ -1161,22 +1165,6 @@ struct RunningActivityLine: View {
         }
     }
 
-    private var phaseIcon: DSIcon {
-        switch resolvedKind {
-        case "tool":
-            let name = toolName.lowercased()
-            if name.contains("bash") || name.contains("shell") || name.contains("bg_") { return .terminal }
-            if name.contains("read") || name.contains("write") || name.contains("edit") || name.contains("file") { return .docText }
-            if name.contains("grep") || name.contains("find") || name.contains("search") || name.contains("web") { return .search }
-            if name.contains("photo") || name.contains("image") || name.contains("camera") { return .photo }
-            if name.contains("workflow") || name.contains("subagent") || name.contains("todo") || name.contains("task") { return .flowchart }
-            return .play
-        case "text": return .textBubble
-        case "thinking": return .sparkle
-        default: return .cpu
-        }
-    }
-
     private var toolParts: (name: String, detail: String) {
         guard !normalized.isEmpty else { return ("", "") }
         let pieces = normalized.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
@@ -1202,9 +1190,6 @@ struct RunningActivityLine: View {
 
     private var activityContent: some View {
         HStack(alignment: .top, spacing: DSSpacing.md) {
-            DSIconView(icon: phaseIcon, size: .small, weight: .semibold)
-                .foregroundStyle(Color.piAccent)
-                .frame(width: 18, height: 18)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: DSSpacing.sm) {
                     Text(phaseTitle)

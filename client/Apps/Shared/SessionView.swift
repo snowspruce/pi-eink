@@ -20,6 +20,7 @@ struct SessionView: View {
     @State private var showSettings = false
     @State private var showFiles = false
     @State private var showRename = false
+    @State private var artifactDocument: ArtifactDocument?
     @State private var showQueue = false
     @State private var showExecutionDetail = false
     #if os(macOS)
@@ -62,6 +63,9 @@ struct SessionView: View {
             },
             onOpenFilesSwipe: {
                 showFiles = true
+            },
+            onOpenDocument: { path in
+                openDocumentArtifact(path)
             }
         )
             .environmentObject(vm.imageLoader)
@@ -172,6 +176,15 @@ struct SessionView: View {
                 }
                 .environmentObject(settings)
                 .sheetSizing(minWidth: 420, minHeight: 220)
+            }
+            .sheet(item: $artifactDocument) { document in
+                FileContentView(
+                    api: vm.api,
+                    projectPath: sessionProjectPath,
+                    entry: document.entry
+                )
+                .environmentObject(settings)
+                .sheetSizing(minWidth: 460, minHeight: 560)
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView(
@@ -396,6 +409,34 @@ struct SessionView: View {
         let project = vm.sessionInfo.project.trimmingCharacters(in: .whitespacesAndNewlines)
         if !project.isEmpty { return project }
         return vm.sessionInfo.cwd.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Open a document artifact from the final assistant reply in the same file preview
+    /// used by the project file browser. Relative paths resolve against the session
+    /// project; absolute paths must stay inside that project (server enforces containment).
+    private func openDocumentArtifact(_ rawPath: String) {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let rootPath = URL(fileURLWithPath: sessionProjectPath).standardizedFileURL.path
+        guard !rootPath.isEmpty else { return }
+        let relative: String
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            let absolute = URL(fileURLWithPath: expanded).standardizedFileURL.path
+            guard absolute.hasPrefix(rootPath + "/") else {
+                vm.toast = ToastMessage(text: settings.t("artifact.open.outside"), style: .error)
+                return
+            }
+            relative = String(absolute.dropFirst(rootPath.count + 1))
+        } else {
+            relative = trimmed.hasPrefix("./") ? String(trimmed.dropFirst(2)) : trimmed
+        }
+        guard !relative.isEmpty else { return }
+        let name = (relative as NSString).lastPathComponent
+        artifactDocument = ArtifactDocument(
+            id: relative,
+            entry: FileEntry(name: name.isEmpty ? relative : name, path: relative)
+        )
     }
 
     private var renameToolbarButton: some View {
@@ -793,4 +834,9 @@ struct SessionBottomBar: View {
                 .foregroundStyle(Color.piTextSecondary)
         }
     }
+}
+
+private struct ArtifactDocument: Identifiable {
+    let id: String
+    let entry: FileEntry
 }
