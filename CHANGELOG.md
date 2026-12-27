@@ -31,6 +31,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **human input 时间戳（2026-12-27）**：`UserMessageView` 在 user 消息内容下方显示输入时间（`user.time.<messageId>`；今天 `HH:mm`、今年 `MM-dd HH:mm`、更早 `yyyy-MM-dd HH:mm`，11pt 等宽数字 `piTextSecondary`），数据取 `Message.timestamp`；新增 PiKit `TimeFormatting.messageTimestamp`（含单测）与 `AppFormatting.messageTime`；DESIGN.md 同步；G3 Flow 增加 `user.time.m1` 断言。
+
 - **G1 门禁适配智能推送（2026-12-27）**：fixture 启动 viewer 时设 `PI_PUSH_DELAY_SECONDS=0`/`PI_PUSH_REMIND_SECONDS=9999`（gate 同 poll flush 延迟聚合，不触发提醒干扰一次性断言），G1 新增 `completed bg is a digest payload`（`digest:true`/`count:1`）。
 
 - **智能 APNs 推送（2026-12-27）**：`viewer/push.py` 按重要性分流——立即（`approval`/`ask`/`bg` 失败）；延迟聚合 45s（`bg` 成功→「N 个后台任务完成」、新增 `intercom` 事件源→「N 条新消息」，首次启用对历史只记基线不补推）；`approval`/`ask` 超 60s 仍未处理再推一次提醒（`reminder:true`、「仍未处理 ·」前缀，每事件一次）；**不自动审批/不自动选问卷**（safety-gate 90s 超时=拒绝不变）。状态持久化到 `push-sent.json`（delayed/seen/reminded/intercom_seen/intercom_ready）；env `PI_PUSH_DELAY_SECONDS`/`PI_PUSH_REMIND_SECONDS` 可调。测试：viewer test_push +3（15 tests）。

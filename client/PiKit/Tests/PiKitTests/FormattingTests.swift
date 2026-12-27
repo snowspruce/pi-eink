@@ -35,6 +35,21 @@ final class FormattingTests: XCTestCase {
         XCTAssertEqual(TimeFormatting.runningElapsed(startMilliseconds: 5_000, nowMilliseconds: 4_000), 0)
     }
 
+    func testMessageTimestampTodayOlderAndPreviousYear() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 15, minute: 0))!
+        let today = cal.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 9, minute: 5))!
+        let older = cal.date(from: DateComponents(year: 2026, month: 1, day: 3, hour: 22, minute: 30))!
+        let prev = cal.date(from: DateComponents(year: 2025, month: 11, day: 9, hour: 7, minute: 8))!
+        func ms(_ date: Date) -> Int { Int(date.timeIntervalSince1970 * 1000) }
+        XCTAssertEqual(TimeFormatting.messageTimestamp(milliseconds: ms(today), now: now, calendar: cal), "09:05")
+        XCTAssertEqual(TimeFormatting.messageTimestamp(milliseconds: ms(older), now: now, calendar: cal), "01-03 22:30")
+        XCTAssertEqual(TimeFormatting.messageTimestamp(milliseconds: ms(prev), now: now, calendar: cal), "2025-11-09 07:08")
+        XCTAssertEqual(TimeFormatting.messageTimestamp(milliseconds: nil, now: now, calendar: cal), "")
+        XCTAssertEqual(TimeFormatting.messageTimestamp(milliseconds: 0, now: now, calendar: cal), "")
+    }
+
     func testUsageFormatting() {
         XCTAssertEqual(UsageFormatting.tokens(0), "")
         XCTAssertEqual(UsageFormatting.tokens(-10), "")

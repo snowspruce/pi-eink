@@ -53,6 +53,12 @@ enum AppFormatting {
         Int(Date().timeIntervalSince1970 * 1000)
     }
 
+    /// Timestamp shown under a human input message (`HH:mm` today, `MM-dd HH:mm` older,
+    /// `yyyy-MM-dd HH:mm` previous years).
+    static func messageTime(_ milliseconds: Int?) -> String {
+        TimeFormatting.messageTimestamp(milliseconds: milliseconds)
+    }
+
     /// 5 s-bucketed duration string (`MM:SS`).
     static func duration(milliseconds: Int) -> String {
         TimeFormatting.elapsed(milliseconds: TimeFormatting.floorToRunningBucket(milliseconds: milliseconds))

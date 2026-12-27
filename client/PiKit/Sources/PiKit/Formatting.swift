@@ -32,6 +32,29 @@ public enum TimeFormatting {
         guard let start = startMilliseconds, start > 0 else { return 0 }
         return floorToRunningBucket(milliseconds: max(0, nowMilliseconds - start))
     }
+
+    /// Human-input timestamp shown under the message: `HH:mm` today, `MM-dd HH:mm`
+    /// earlier this year, `yyyy-MM-dd HH:mm` before that. 24h clock, digits only so the
+    /// zh/en rendering is identical. Empty when the timestamp is missing/<=0.
+    public static func messageTimestamp(milliseconds: Int?, now: Date = Date(),
+                                         calendar: Calendar = .current) -> String {
+        guard let ms = milliseconds, ms > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = calendar.timeZone
+        clock.dateFormat = "HH:mm"
+        let time = clock.string(from: date)
+        if calendar.isDate(date, inSameDayAs: now) {
+            return time
+        }
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.timeZone = calendar.timeZone
+        day.dateFormat = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+            ? "MM-dd" : "yyyy-MM-dd"
+        return day.string(from: date) + " " + time
+    }
 }
 
 /// Token/cost/context formatting shared by cards and the session footer.

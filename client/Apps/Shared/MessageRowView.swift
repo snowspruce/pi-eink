@@ -126,6 +126,13 @@ struct UserMessageView: View {
                 nameIdentifier: "user.header.\(message.id)"
             )
             BlocksView(message: message, sessionId: sessionId, scale: scale)
+            let timeText = AppFormatting.messageTime(message.timestamp)
+            if !timeText.isEmpty {
+                Text(timeText)
+                    .font(piFont(11, scale: scale).monospacedDigit())
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("user.time.\(message.id)")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
