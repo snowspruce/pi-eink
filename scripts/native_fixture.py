@@ -752,6 +752,10 @@ class Fixture:
                 "EINK_APNS_ENV": "sandbox",
                 "EINK_APNS_HOST": "http://%s:%d" % (self.bind_host, self.apns_port),
                 "EINK_APNS_POLL_INTERVAL": "0.5",
+                # Gate-driven: flush delayed digests (bg completed / intercom) in the same
+                # poll so G1 can assert them without waiting out the production window.
+                "PI_PUSH_DELAY_SECONDS": "0",
+                "PI_PUSH_REMIND_SECONDS": "9999",
             }
         env.update(apns_env)
         log_path = self.home / "viewer.log"
