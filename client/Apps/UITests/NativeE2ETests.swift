@@ -1352,6 +1352,24 @@ final class NativeE2ETests: XCTestCase {
         }, "model button should show the switched model: \(descendant(app, "session.model").label)")
     }
 
+    func testNativeE2ESessionRunningBadge() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        setFixtureState(["idle": false])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        let projectRow = descendant(app, "project.demo")
+        XCTAssertTrue(waitUntil(timeout: 30) { projectRow.exists }, "home should list the demo project")
+        tap(projectRow, in: app)
+        let badge = waitForElement(app, "session.running.\(Fixture.sessionId)", timeout: 20)
+        XCTAssertTrue(badge.exists, "busy session row should show the animated running badge")
+        XCTAssertTrue(badge.label.contains("Running"),
+                      "running badge label should name the state: \(badge.label)")
+    }
+
     func testNativeE2ERenameSession() throws {
         if !isDeviceFixtureMode { resetFixture() }
         let app = XCUIApplication()
