@@ -824,6 +824,8 @@ class LiveActions(unittest.TestCase):
                 "model": "openai/gpt",
                 "thinking": "medium",
                 "context": {"tokens": 10, "window": 100, "percent": 10},
+                "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image",
+                              "queue", "phase", "steer", "trust", "title"],
             },
             "/queue": {"items": [{"i": 1, "text": "queued", "at": 123}],
                        "pending": False, "armed": True},
@@ -909,6 +911,38 @@ class LiveActions(unittest.TestCase):
             token=TOKEN, body={"title": "  "})
         self.assertEqual(status, 200, data[:200])
         self.assertEqual(json.loads(data)["name"], "")
+
+    def test_rename_without_title_feature_returns_501_unsupported(self):
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched.pop("features", None)
+        ApiBridge.routes["/state"] = patched
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/title" % self.SID, "POST",
+                token=TOKEN, body={"title": "x"}, headers={"X-Eink-Lang": "en"})
+            self.assertEqual(status, 501, data[:200])
+            payload = json.loads(data)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["error"], "unsupported")
+            self.assertIn("reload", payload["msg"])
+            self.assertFalse(any(r["path"] == "/act/title" for r in ApiBridge.seen))
+        finally:
+            ApiBridge.routes["/state"] = original
+
+    def test_rename_maps_old_bridge_404_to_501_unsupported(self):
+        ApiBridge.routes["/act/title"] = (404, b"<html>unknown_action</html>")
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/title" % self.SID, "POST",
+                token=TOKEN, body={"title": "x"})
+            self.assertEqual(status, 501, data[:200])
+            payload = json.loads(data)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["error"], "unsupported")
+            self.assertNotIn("<html", payload["msg"])
+        finally:
+            ApiBridge.routes.pop("/act/title", None)
 
     def test_rename_of_non_live_session_is_409(self):
         ApiBridge.seen = []

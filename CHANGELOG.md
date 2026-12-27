@@ -78,6 +78,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **重命名失败诊断修复（2026-12-27）**：根因是 live 会话的 bridge 加载的是 18:09 前的旧扩展（无 `/act/title`），viewer 把 bridge 404 HTML 原样代理，App 一律映射成「服务端或扩展版本过旧」。修复：bridge `BRIDGE_FEATURES` 加 `title`（`/state.features`）；viewer `POST /sessions/{sid}/title` 先查 `features` 缺 `title` 或 bridge 返回 404/501 → 501 `{ok:false,error:"unsupported",msg:提示重载扩展}`；App 错误分类 501=扩展过旧 / 404=会话不存在（新文案 `session.rename.notFound`）/ 409=非 live；fixture features 补 `title`；bridge/viewer 单测 + NATIVE_API_V1.md 同步。
+
 - **workflow 卡片改为流程化布局（2026-12-27）**：`WorkflowTreeView` 重排——head 行（轨道节点 mark + 名称·完成数 + 统计）→ 轨道上的进度条 `DSProgressBar`（`workflow.<i>.head.progress`）与阶段流条 `DSPhaseFlowStrip`（`workflow.<i>.flow`，build → test → review，运行中 accent 胶囊、完成 ✓、失败 ✗、待定圆点）→ 每 phase 一个轨道行（`DSFlowRow`/`DSFlowRail`，运行中 phase 标题 accent、运行段虚线下流）→ 展开的 agents 收进 `DSFlowPanel`（`piElevated`、`DSRadius.sm`，每行前置 `DSFlowTick` 短横线挂接）。轨道线色：completed/failed 用 `piTableSeparator`、pending `piSeparator`、running `piAccent` 流动虚线（Reduce Motion 冻结）。新增 DS 组件文件 `DesignSystem/Components/WorkflowFlow.swift`；现有 `workflow.*` 标识与文案全部保留；DESIGN.md 同步；G3 `testNativeE2EWorkflowCard` 增加流条与进度条断言。
 
 - **会话列表执行中动效（2026-12-27）**：`LiveBadge` 新增 `animated`（`SessionRow` 的 busy 胶囊启用）；前导指示从静态圆点改为 `DSSquareDotMatrix`（3×3 方形点阵，1.2s 左→右扫描）；文字缩放 > 1.3×（点阵放不下胶囊）回退 `DSBreathingDot`（6pt 圆点 0.3↔1.0 呼吸 1.2s）；Reduce Motion 两者冻结。DESIGN.md 同步；G3 新增 `testNativeE2ESessionRunningBadge`（busy fixture 下项目会话行显示 Running 徽章）。

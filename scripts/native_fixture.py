@@ -207,7 +207,7 @@ class Fixture:
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
             "spawn": True, "image": True, "armed": 0, "uiPrompt": None,
             "protocol": 2,
-            "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust"],
+            "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title"],
             "phase": "idle", "compactError": None, "trusted": True,
             "resources": {"tools": 3, "toolsAvailable": 4, "commands": 5, "skills": 1, "prompts": 2},
             "legacyBridge": False, "legacySuggest": False,
