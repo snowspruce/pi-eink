@@ -856,8 +856,13 @@ def main():
                and r["body"].get("taskId") == "bg-push-1"]
     check("watcher pushes completed background task", len(bg_hits) >= 1, len(captured))
     bg_body = bg_hits[0].get("body", {}) if bg_hits else {}
+    # The fixture shares one fake bridge across its sessions, so the same completed
+    # task can be seen once per live session -> aggregate count is >= 1.
     check("completed bg is a digest payload",
-          bg_body.get("digest") is True and bg_body.get("count") == 1, bg_body)
+          bg_body.get("digest") is True
+          and isinstance(bg_body.get("count"), int) and bg_body["count"] >= 1
+          and "后台任务完成" in str(bg_body.get("aps", {}).get("alert", {}).get("title") or ""),
+          bg_body)
 
     # unregister stops delivery. Drain the watcher's in-flight poll after clearing
     # the fixture state (poll interval is 0.5s): otherwise a bg send started before
