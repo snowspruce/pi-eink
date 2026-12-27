@@ -424,7 +424,8 @@
         "messageId": {"type": "string"},
         "bodyText": {"type": "string"},
         "replyCommand": {"type": "string"},
-        "expectsReply": {"type": "boolean"}
+        "expectsReply": {"type": "boolean"},
+        "replied": {"type": "boolean"}
       },
       "additionalProperties": false
     },

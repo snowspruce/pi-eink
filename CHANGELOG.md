@@ -1,3 +1,6 @@
+- **Intercom「等待回复」徽标按真实回复状态清除（2026-12-27）**
+  - 根因：iOS 只读 `intercom_message.details.expectsReply`，而 pi-intercom 回复记录在同会话后续 `custom/intercom_sent`（`data.message.replyTo` = ask id），不会改写原消息；徽标永久停留。
+  - 修复：viewer/api 从活动分支扫描 `intercom_sent.data.message.replyTo`，为匹配的 `intercom_message` details 下发 `replied: true`；PiKit `IntercomMessageDetails.replied`（缺省 false）；App 在 `note.expectsReply && !note.replied` 时才显示「等待回复」。契约/ schema/OpenAPI/NATIVE_API_V1 同步；viewer 新增 replied 匹配/非匹配/噪声单测，PiKit 覆盖 replied 解码与历史缺省；G3 CardsMediaParity 新增 replied 卡片不显示徽标断言。
 - **首页工作台独立审查修复（2026-12-27）**
   - 服务端：`/workbench` 最近会话缓存改为按 `(SESSIONS, roots)` 分键 + 锁内 single-flight；`POST /projects/roots` 调 `clear_api_caches()`；固定焦点不再局限于 12 条缓存（按会话文件解析并校验 main session + roots）；固定在 attention 的会话不作为 focus（避免与「需要你」重复，pin 保留到不再等待后生效）；updatedAt 排序改为解析 epoch；补单测（pin 超出 12 条、缓存分键/清空、roots POST 清缓存）。
   - iOS：首页进入前台/从会话返回立即刷新并仅在前台轮询；连续 ≥2 次静默刷新失败显示 `home.workbench.stale` 横幅；手动刷新显示进度并禁用；`home.focus.switch` 补 44pt 最小宽度；focus 为 nil 时仍保留焦点分区头/切换入口并显示 `home.focus.none`；焦点选择器补选中 trait/value 与时间副标题；`session.focus` 可把当前会话固定/取消为工作台焦点（与 picker/首页共享 `pi.workbench.focusSessionId`，登出清理，过期 pin 自动丢弃）；attention 卡改用 `DSCard`；Projects 新搜索查询先清旧结果避免失败时残留，`initialSearch` 延时自动聚焦；ProjectSessions 刷新错误在列表内显示横幅。

@@ -421,3 +421,9 @@ scripts/native_device_gate.sh
 - **焦点固定 + Mac 工作台 G5a（2026-12-27）**：端口空闲复跑 `scripts/native_device_gate.sh` → `/tmp/pi-native-device-logs/20261227-204649`：**30 tests / 18 skipped / 0 failures（431.7s）**，G5a OK。
 - **重命名错误反馈/产出物打开/活动卡去 icon（2026-12-27）**：G3 ExecutionDetailAndArtifacts（18.7s，含 artifact 点击打开 file.text）、RenameSession（20.9s）、Flow（61.3s）passed；G8 113、iOS/macOS build 通过；生产 viewer 需重启到最新 rev 才提供 `/sessions/{sid}/title`。
 - **最新版本真机 G5a（2026-12-27）**：`scripts/native_device_gate.sh` → `/tmp/pi-native-device-logs/20261227-211651`：**30 tests / 18 skipped / 0 failures（436.4s）**；真机通过 Flow / RenameSession / WorkflowCard / CardsMediaParity / DynamicTypeAndMotion / FileBrowser / ModelPicker / NewSession / SwipeBack 等；控制面用例按设计 skipped。
+
+### Intercom「等待回复」徽标修复（2026-12-27）
+
+- 根因：iOS `IntercomMessageNote` 只读 `details.expectsReply`（或 legacy `replyCommand`），而 pi-intercom 的回复记录在同会话后续 `custom(customType=intercom_sent)`，`data.message.replyTo` 指向原 ask id，不会改写原 `intercom_message`；徽标永久停留。
+- 修复：`viewer/api.py` 新增 `_intercom_replied_ids`（扫描活动分支 `custom/intercom_sent` 的 `data.message.replyTo`），匹配到的 `intercom_message` details 下发 `replied: true`；`IntercomMessageDetails`（schema/PiKit/OpenAPI/NATIVE_API_V1）新增可选 `replied`（缺省 false）；App 仅在 `expectsReply && !replied` 时显示「等待回复」徽标。真实会话 `01a2992d` 的已回复 ask（`b10d3171…`、`81285771…`）解析为 `replied=true`。
+- 测试：`viewer/test_api.py` 新增 replied 匹配/不回匹配/噪声单测；`viewer/test_contract.py` schema 校验 `replied` 类型；PiKit `ModelsTests` 覆盖 `replied` 解码与历史缺省；G3 `CardsMediaParity` 新增 `note-intercom-replied` 卡片不显示徽标断言（同时把 `note-link` 断言移回顶部顺序，避免新增卡片后 LazyVStack 回收导致误报）。验证：viewer **503 tests OK**、PiKit **135 tests（19 skipped）**、ruff、`scripts/ci_local.sh --fast` → `CI LOCAL OK`（日志 `/tmp/pi-ci-local/20261227-230929`）、定向 G3 `testNativeE2ECardsMediaParity` passed（49.5s，日志 `/tmp/pi-intercom-g3.log`）。

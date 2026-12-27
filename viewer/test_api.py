@@ -463,6 +463,33 @@ class NoteDetailsApi(unittest.TestCase):
         rows[0]["details"] = {}
         self.assertNotIn("details", self.messages(rows)[0])
 
+    def test_intercom_replied_flag_matches_reply_to_ask_id(self):
+        ask = {"type": "custom_message", "id": "n1", "timestamp": 1,
+               "customType": "intercom_message", "display": True,
+               "content": "**From peer** (/repo)\n\nbody",
+               "details": {"from": {"name": "peer", "cwd": "/repo"},
+                           "message": {"id": "ask-id", "expectsReply": True,
+                                       "content": {"text": "body"}},
+                           "replyCommand": "intercom({ action: \"reply\", replyTo: \"ask-id\" })"}}
+        reply_to_other = {"type": "custom", "id": "r0", "timestamp": 2,
+                          "customType": "intercom_sent",
+                          "data": {"to": "peer", "message": {"text": "other", "replyTo": "other-id"},
+                                   "messageId": "reply-0", "timestamp": 2}}
+        details = self.messages([ask, reply_to_other])[0]["details"]
+        self.assertNotIn("replied", details)
+        reply = {"type": "custom", "id": "r1", "timestamp": 3,
+                 "customType": "intercom_sent",
+                 "data": {"to": "peer", "message": {"text": "answer", "replyTo": "ask-id"},
+                          "messageId": "reply-1", "timestamp": 3}}
+        details = self.messages([ask, reply])[0]["details"]
+        self.assertTrue(details.get("replied"))
+        self.assertTrue(details.get("expectsReply"))
+        # A non-reply custom entry cannot resolve the ask.
+        noise = {"type": "custom", "id": "r2", "timestamp": 4,
+                 "customType": "other", "data": {"message": {"replyTo": "ask-id"}}}
+        details = self.messages([ask, noise])[0]["details"]
+        self.assertNotIn("replied", details)
+
 
 class LoadingOptimizationsRegression(unittest.TestCase):
     """Regression coverage for snapshot approval caching, subagent dirs, seq scoping,

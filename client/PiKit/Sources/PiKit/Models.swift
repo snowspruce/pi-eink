@@ -826,6 +826,7 @@ public struct IntercomMessageDetails: Codable, Sendable, Equatable, Hashable {
     public var bodyText: String?
     public var replyCommand: String?
     public var expectsReply: Bool
+    public var replied: Bool
 
     public init(
         fromName: String? = nil,
@@ -833,7 +834,8 @@ public struct IntercomMessageDetails: Codable, Sendable, Equatable, Hashable {
         messageId: String? = nil,
         bodyText: String? = nil,
         replyCommand: String? = nil,
-        expectsReply: Bool = false
+        expectsReply: Bool = false,
+        replied: Bool = false
     ) {
         self.fromName = fromName
         self.fromCwd = fromCwd
@@ -841,10 +843,11 @@ public struct IntercomMessageDetails: Codable, Sendable, Equatable, Hashable {
         self.bodyText = bodyText
         self.replyCommand = replyCommand
         self.expectsReply = expectsReply
+        self.replied = replied
     }
 
     private enum CodingKeys: String, CodingKey {
-        case fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply
+        case fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply, replied
     }
 
     public init(from decoder: Decoder) throws {
@@ -855,6 +858,7 @@ public struct IntercomMessageDetails: Codable, Sendable, Equatable, Hashable {
         self.bodyText = container.optionalString(.bodyText)
         self.replyCommand = container.optionalString(.replyCommand)
         self.expectsReply = container.bool(.expectsReply, default: false)
+        self.replied = container.bool(.replied, default: false)
     }
 }
 
@@ -866,14 +870,15 @@ public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
     case intercom(IntercomMessageDetails)
 
     private enum CodingKeys: String, CodingKey {
-        case runs, fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply
+        case runs, fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply, replied
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if container.hasValue(.fromName) || container.hasValue(.fromCwd)
             || container.hasValue(.messageId) || container.hasValue(.bodyText)
-            || container.hasValue(.replyCommand) || container.hasValue(.expectsReply) {
+            || container.hasValue(.replyCommand) || container.hasValue(.expectsReply)
+            || container.hasValue(.replied) {
             self = .intercom(try IntercomMessageDetails(from: decoder))
         } else if container.hasValue(.runs) {
             self = .subagentNotify(try SubagentNotifyDetails(from: decoder))

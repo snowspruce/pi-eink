@@ -356,12 +356,15 @@ class ValidatorSelfTest(unittest.TestCase):
             "fromName": "peer", "fromCwd": "/repo", "messageId": "mid",
             "bodyText": "Pick one\n\n- A\n- B",
             "replyCommand": "intercom({ action: \"reply\" })", "expectsReply": True,
+            "replied": True,
         })
         self.assertEqual(self.validator.validate(intercom, "Message"), [])
         intercom_leak = dict(base_message, details={"fromName": "peer", "pid": 42})
         self.assertTrue(self.validator.validate(intercom_leak, "Message"))
         intercom_type = dict(base_message, details={"fromName": "peer", "expectsReply": "yes"})
         self.assertTrue(self.validator.validate(intercom_type, "Message"))
+        intercom_replied_type = dict(base_message, details={"fromName": "peer", "replied": "yes"})
+        self.assertTrue(self.validator.validate(intercom_replied_type, "Message"))
         # Whitelist: undeclared details/run fields and wrong types are rejected.
         leaky = dict(base_message, details={"status": "completed", "sessionValue": "leak"})
         self.assertTrue(self.validator.validate(leaky, "Message"))

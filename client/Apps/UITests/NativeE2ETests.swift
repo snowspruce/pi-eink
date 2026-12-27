@@ -544,6 +544,7 @@ final class NativeE2ETests: XCTestCase {
           {"id": "note-md", "role": "note", "customType": "other-note", "text": "## MdHeading\\n\\n- bullet-alpha\\n- bullet-beta\\n\\n| ColA | ColB |\\n| --- | --- |\\n| cellA | cellB |\\n\\n> quoted-line\\n\\n---\\n\\n~~old~~ **bolded** `inline_code`"},
           {"id": "note-workflow", "role": "note", "customType": "workflow", "text": "Workflow finished: demo"},
           {"id": "note-intercom", "role": "note", "customType": "intercom_message", "text": "**From peer** (/repo/peer)\\n\\n_id 1111 \\u00b7 seq 1\\n\\nOLD_PREVIEW_BODY", "details": {"fromName": "peer", "fromCwd": "/repo/peer", "bodyText": "INTERCOM_BODY_MARKER\\n\\n- Option A\\n- Option B", "expectsReply": true}},
+          {"id": "note-intercom-replied", "role": "note", "customType": "intercom_message", "text": "**From peer** (/repo/peer)\\n\\n_id 3333 \\u00b7 seq 1\\n\\nREPLIED_BODY_MARKER", "details": {"fromName": "peer", "fromCwd": "/repo/peer", "messageId": "3333", "bodyText": "REPLIED_BODY_MARKER", "expectsReply": true, "replied": true}},
           {"id": "note-intercom-legacy", "role": "note", "customType": "intercom_message", "text": "**From legacy** (/repo/legacy)\\n\\nTo reply, use the intercom tool: intercom({ action: \\"reply\\", message: \\"...\\" })\\n\\n_id 2222 \\u00b7 seq 1\\n\\nLEGACY_BODY_MARKER\\n\\n- Legacy Option"},
           {"id": "note-control", "role": "note", "customType": "subagent_control_notice", "text": "Subagent needs attention: worker"}
         ]
@@ -605,6 +606,11 @@ final class NativeE2ETests: XCTestCase {
             XCTAssertTrue(waitUntil(timeout: 10) { openedURL.exists && openedURL.label.contains("https://example.com/x") },
                           "external link did not reach the browser opener: \(openedURL.label)")
         }
+
+        // Unknown customType keeps the generic fallback instead of being dropped.
+        let fallbackTitle = reveal(app, "note.title.note-link", timeout: 15)
+        XCTAssertTrue(fallbackTitle.label.contains("other-note"),
+                      "unknown customType should keep the generic note fallback: \(fallbackTitle.label)")
 
         // background-task-notification structured card: status/name/id/exit/output/error.
         let bgStatus = reveal(app, "note.background.status.note-bg-1", timeout: 15)
@@ -710,6 +716,12 @@ final class NativeE2ETests: XCTestCase {
                        "intercom raw markdown envelope leaked into the card")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "OLD_PREVIEW_BODY")).firstMatch.exists,
                        "structured intercom details must take precedence over the legacy text preview")
+        let repliedTitle = reveal(app, "note.title.note-intercom-replied", timeout: 10)
+        XCTAssertEqual(repliedTitle.label, "Intercom message", "replied intercom note title: \(repliedTitle.label)")
+        XCTAssertTrue(revealStaticText(app, label: "REPLIED_BODY_MARKER", timeout: 10),
+                      "replied intercom body missing")
+        XCTAssertFalse(descendant(app, "note.intercom.reply.note-intercom-replied").exists,
+                       "replied intercom note must not show the waiting-reply badge")
         let legacyTitle = reveal(app, "note.title.note-intercom-legacy", timeout: 10)
         XCTAssertEqual(legacyTitle.label, "Intercom message", "legacy intercom note title: \(legacyTitle.label)")
         XCTAssertTrue(revealStaticText(app, label: "LEGACY_BODY_MARKER", timeout: 10),
@@ -720,10 +732,6 @@ final class NativeE2ETests: XCTestCase {
                       "legacy reply instruction should mark the note reply-requested")
         let controlTitle = reveal(app, "note.title.note-control", timeout: 10)
         XCTAssertEqual(controlTitle.label, "Subagent attention", "control note title: \(controlTitle.label)")
-        let fallbackTitle = reveal(app, "note.title.note-link", timeout: 10)
-        XCTAssertTrue(fallbackTitle.label.contains("other-note"),
-                      "unknown customType should keep the generic note fallback: \(fallbackTitle.label)")
-
         // Composer attachment menu exposes Files (camera item only when hardware exists).
         let attach = waitForElement(app, "composer.attach", timeout: 10)
         tap(attach, in: app)

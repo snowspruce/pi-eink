@@ -825,8 +825,35 @@ def _perf_log(srv, kind: str, **fields) -> None:
         pass
 
 
+def _intercom_replied_ids(srv, rows: list) -> set:
+    """Ask message IDs answered by an intercom reply in this session.
+
+    pi-intercom records an incoming ask as a custom_message/intercom_message note and
+    records the recipient's reply as a separate custom/intercom_sent entry whose
+    `data.message.replyTo` is the ask message id. The original note is immutable in
+    JSONL, so derive the resolved state here for the native client badge.
+    """
+    replied = set()
+    for row in rows:
+        if not isinstance(row, dict) or row.get("type") != "custom":
+            continue
+        if srv.as_text(row.get("customType") or "") != "intercom_sent":
+            continue
+        data = row.get("data")
+        if not isinstance(data, dict):
+            continue
+        message = data.get("message")
+        if not isinstance(message, dict):
+            continue
+        reply_to = srv.as_text(message.get("replyTo") or "")
+        if reply_to:
+            replied.add(reply_to)
+    return replied
+
+
 def _messages_from_rows(srv, rows: list, sid: str) -> list:
     out = []
+    replied_intercom_ids = _intercom_replied_ids(srv, rows)
     # Start of the current turn (first user message after the previous turn ended), used
     # to report how long the assistant took to finish that turn.
     turn_start = None
@@ -885,6 +912,10 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
                 "customType": custom_type, "text": text, "blocks": blocks,
             }
             details = _note_details(srv, custom_type, row.get("details"))
+            if details and custom_type == "intercom_message":
+                message_id = details.get("messageId")
+                if isinstance(message_id, str) and message_id in replied_intercom_ids:
+                    details["replied"] = True
             if details:
                 item["details"] = details
             out.append(item)

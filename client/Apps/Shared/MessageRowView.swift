@@ -630,6 +630,7 @@ struct IntercomMessageNote: Equatable {
     let bodyText: String
     let replyCommand: String
     let expectsReply: Bool
+    let replied: Bool
 
     static func from(details: IntercomMessageDetails?, text: String) -> IntercomMessageNote {
         if let details {
@@ -640,7 +641,8 @@ struct IntercomMessageNote: Equatable {
                 fromCwd: details.fromCwd ?? fallback.fromCwd,
                 bodyText: structuredBody.isEmpty ? (fallback.bodyText.isEmpty ? text : fallback.bodyText) : structuredBody,
                 replyCommand: details.replyCommand ?? fallback.replyCommand,
-                expectsReply: details.expectsReply || !(details.replyCommand ?? "").isEmpty || fallback.expectsReply
+                expectsReply: details.expectsReply || !(details.replyCommand ?? "").isEmpty || fallback.expectsReply,
+                replied: details.replied
             )
         }
         return parsedLegacy(text)
@@ -683,7 +685,8 @@ struct IntercomMessageNote: Equatable {
             fromCwd: fromCwd,
             bodyText: body,
             replyCommand: replyCommand,
-            expectsReply: !replyCommand.isEmpty
+            expectsReply: !replyCommand.isEmpty,
+            replied: false
         )
     }
 }
@@ -715,7 +718,7 @@ private struct IntercomMessageNoteCard: View {
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .accessibilityIdentifier("note.title.\(messageId)")
-                if note.expectsReply {
+                if note.expectsReply && !note.replied {
                     StatusBadge(text: settings.t("note.intercom.replyExpected"), color: .piWarning)
                         .accessibilityIdentifier("note.intercom.reply.\(messageId)")
                 }

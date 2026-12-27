@@ -92,7 +92,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
    `role=note` 附带 `customType` 与 `text`（如 `subagent-notify`、`background-task-notification`、其它可见 custom_message）。
    `role=compaction` 用于压缩与分支摘要条目：附带可选 `compaction` 元数据对象 `{kind:"compaction|branchSummary", tokensBefore?:int, firstKeptEntryId?:string, fromId?:string}`（旧 server 无该字段，`blocks` 内仍是摘要文本）；JSONL `type="branch_summary"` 条目同样转为 `role="compaction"` + `kind:"branchSummary"` 并带 `fromId`，只出现在活动分支上。
    `role=assistant` 附带 `stopReason`（`stop|toolUse|error|aborted|length`，取 jsonl 的 `message.stopReason`）；干净结束（`stopReason=stop`）的那条 assistant 消息额外附带 `elapsedMs`（= 该轮首条 user 消息 timestamp 到本条 timestamp 的毫秒差，轮内工具调用时间计入；`error/aborted/length` 或缺失 timestamp 不下发）。
-   `background-task-notification`、`subagent-notify` 与 `intercom_message` 还可附带结构化 `details`（白名单字段，未知/空/非法值省略；其它 customType 不下发 `details`；老会话可能缺失，客户端必须容忍缺字段）。`intercom_message` 的 `IntercomMessageDetails` 字段：`fromName` / `fromCwd` / `messageId` / `bodyText`（取自 `details.bodyText`，缺省回退 `message.content.text`）/ `replyCommand` / `expectsReply`（布尔）；App 用它渲染发送者、完整 Markdown 正文（含结构化问卷选项）与「等待回复」徽标，不再使用 280 字纯文本预览：
+   `background-task-notification`、`subagent-notify` 与 `intercom_message` 还可附带结构化 `details`（白名单字段，未知/空/非法值省略；其它 customType 不下发 `details`；老会话可能缺失，客户端必须容忍缺字段）。`intercom_message` 的 `IntercomMessageDetails` 字段：`fromName` / `fromCwd` / `messageId` / `bodyText`（取自 `details.bodyText`，缺省回退 `message.content.text`）/ `replyCommand` / `expectsReply`（布尔）/ `replied`（布尔，可选；同会话后续存在 `custom(customType="intercom_sent")` 且 `data.message.replyTo == messageId` 的回复时为 `true`，缺省视为未回复，App 据此隐藏「等待回复」徽标；旧无 details 行不回填）；App 用它渲染发送者、完整 Markdown 正文（含结构化问卷选项）与「等待回复」徽标，不再使用 280 字纯文本预览：
 ```json
 {"id":"n1","role":"note","timestamp":1700000004000,
  "customType":"background-task-notification","text":"completed download pkg",
@@ -103,7 +103,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```
    - `details`（background）：`status`/`name`/`id`/`outputPath`/`command`/`error`（非空字符串）、`exitCode`（整数，`0` 合法）、`startTime`/`endTime`（毫秒时间戳，正数才下发）、`durationMs`（≥0；源 details 无该字段时由 `endTime-startTime` 派生，负值/缺失省略）。
    - `details`（subagent）：`runs: [{agent, status, durationMs?}]`；`agent` 缺省 `"subagent"`、`status` 缺省 `"completed"`，`durationMs` 为 ≥0 时下发；`runId`/`sessionValue`/`childRuns` 等未声明字段不会透传。
-   - `details`（intercom）：`fromName`/`fromCwd`/`messageId`/`bodyText`/`replyCommand` 为非空字符串，`expectsReply` 为布尔；`from`/`message` 内 pid/model/attachments 等会话内部字段不会透传。
+   - `details`（intercom）：`fromName`/`fromCwd`/`messageId`/`bodyText`/`replyCommand` 为非空字符串，`expectsReply`/`replied` 为布尔（`replied` 仅在匹配到回复时为 `true`，否则省略）；`from`/`message` 内 pid/model/attachments 等会话内部字段不会透传。
 ```json
 {"id":"n2","role":"note","timestamp":1700000005000,
  "customType":"subagent-notify","text":"Background task completed: **reviewer**",

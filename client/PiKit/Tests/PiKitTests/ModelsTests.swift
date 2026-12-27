@@ -311,7 +311,7 @@ final class ModelsTests: XCTestCase {
         {"id":"n3b","role":"note","customType":"intercom_message","text":"raw",
          "details":{"fromName":"peer","fromCwd":"/repo","messageId":"mid",
                     "bodyText":"Pick one\n\n- A\n- B","replyCommand":"intercom({ action: \"reply\" })",
-                    "expectsReply":true,"unknownKey":"leak"}}
+                    "expectsReply":true,"replied":true,"unknownKey":"leak"}}
         """#)
         guard case .intercom(let intercomDetails)? = intercom.details else {
             return XCTFail("expected intercom details")
@@ -322,10 +322,21 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(intercomDetails.bodyText, "Pick one\n\n- A\n- B")
         XCTAssertEqual(intercomDetails.replyCommand, "intercom({ action: \"reply\" })")
         XCTAssertTrue(intercomDetails.expectsReply)
+        XCTAssertTrue(intercomDetails.replied)
         let intercomRoundtrip = try JSONDecoder().decode(
             Message.self, from: try JSONEncoder().encode(intercom)
         )
         XCTAssertEqual(intercomRoundtrip, intercom)
+        // Historical details without `replied` must default to false.
+        let legacyIntercom = try decode(Message.self, #"""
+        {"id":"n3c","role":"note","customType":"intercom_message","text":"raw",
+         "details":{"fromName":"peer","messageId":"mid","expectsReply":true}}
+        """#)
+        guard case .intercom(let legacyDetails)? = legacyIntercom.details else {
+            return XCTFail("expected intercom details")
+        }
+        XCTAssertTrue(legacyDetails.expectsReply)
+        XCTAssertFalse(legacyDetails.replied)
 
         // Absent / null / malformed details must never fail Message decoding.
         let missing = try decode(Message.self, #"{"id":"n4","role":"note","text":"plain"}"#)
