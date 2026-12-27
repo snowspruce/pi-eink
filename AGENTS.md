@@ -66,6 +66,16 @@ python3 scripts/gates/mutate_check.py  # 突变验证：改坏必须变红
 - 门禁证据：G0–G8 看 `scripts/native_gate.sh` 日志，G5a 看 `scripts/native_device_gate.sh` 日志；真机锁屏/不可达导致的失败不得声称通过。已知环境问题（如 fixture 端口冲突）修复后必须重跑取单份全绿日志。
 - 配置/插件/pi 升级/新机安装规则见全局 `AGENTS.md` 的「仓库与 pi 环境版本管理」与 `pi-config/README.md`；凭据、sessions、`~/.pi/eink`、APNs 私钥永不入库。
 
+## 硬约束（踩坑固化）
+
+- **launchd env 不重读**：`launchctl kickstart -k` 不会重读 plist 的 `EnvironmentVariables`；改 `EINK_APNS_ENV` 等必须 `launchctl bootout gui/501/com.wangke.pi-eink && launchctl bootstrap gui/501 ~/Library/LaunchAgents/com.wangke.pi-eink.plist`，重启后核对 `rev:` 等于 HEAD 与 `server.log` 的 `push: enabled (env=…)`。
+- **`aps-environment` 唯一来源是 `client/project.yml` 的 `entitlements.properties`**（xcodegen 会重写 `PiApp.entitlements`）；改 `project.yml` 或新增文件后必须 `cd client && xcodegen generate`，不要手改 `project.pbxproj`。
+- **发布以服务端回读为准**：iOS 上传后必须用 ASC API 回读 `processingState VALID`、版本/build、`usesNonExemptEncryption=false`，`altool` 的 `UPLOAD SUCCEEDED` 只是起点；macOS 公证/Sparkle 以 `scripts/mac_release.sh` 输出 `RELEASE OK` + 线上 appcast/DMG 200 为准。发布步骤见 `.agents/skills/pi-work-release/SKILL.md`。
+- **凭据只写路径/Key ID**，永不入库/进日志；锁屏/无人值守公证用 `PI_NOTARY_KEY_PATH`/`PI_NOTARY_KEY_ID`/`PI_NOTARY_ISSUER`（钥匙串 profile `pi-eink-notary` 在锁屏会话不可读）。公网明文 HTTP 配对会被 `ServerURLPolicy` 拒绝（仅 HTTPS 或本地/私网 HTTP 允许）。
+- **并行会话只提交自己的文件**：多会话共享工作区时用 `git add <自己的路径>`，禁止 `git add -A`/`git commit -a`；并发跑 UI 门禁/截图会抢 8137/8138 与模拟器，用 `PI_GATE_SIM='iPhone 17'` 换模拟器（端口占用 `native_gate.sh` 直接 exit 2），结论必须来自单份全绿日志。
+- **pi 语义已定，别在客户端重造**：`runPhase`（`agent_end`≠settle，只有 `agent_settled` 回 idle）、`deliverAs=steer` vs 排队、`active_branch_rows` 会话树活动分支、compaction/branch_summary、`trusted`/`resources` 都以 `viewer/server.py` + `docs/NATIVE_API_V1.md` + schema 为准；改语义前先读 `docs/NATIVE_GATES.md` 的「Pi 语义对齐 P0」并同步 bridge/viewer/PiKit/App/schema。
+- **开发避坑清单与发版手册**：`.agents/skills/pi-work-ios-dev/SKILL.md`、`.agents/skills/pi-work-release/SKILL.md`（按需读，不要凭记忆重复踩坑）。
+
 ## 改动的常见落点错配
 
 - 改字段/接口时两端一起搜：`viewer/api.py`（Python/serde 名）↔ `client/PiKit/Sources/PiKit/Models.swift`
