@@ -147,6 +147,16 @@ struct SessionView: View {
                     .environmentObject(app)
                     .sheetSizing(minWidth: 460, minHeight: 520)
             }
+            #if os(iOS)
+            .navigationDestination(isPresented: $showFiles) {
+                FileBrowserView(
+                    api: vm.api,
+                    projectPath: sessionProjectPath,
+                    title: settings.t("session.files")
+                )
+                .environmentObject(settings)
+            }
+            #else
             .sheet(isPresented: $showFiles) {
                 FileBrowserView(
                     api: vm.api,
@@ -157,6 +167,7 @@ struct SessionView: View {
                 .environmentObject(settings)
                 .sheetSizing(minWidth: 460, minHeight: 560)
             }
+            #endif
             .sheet(isPresented: $showSettings) {
                 SettingsView(
                     sessionMaintenance: SessionMaintenance(
@@ -314,8 +325,8 @@ struct SessionView: View {
             HStack(spacing: 0) {
                 queueToolbarButton
                 shareToolbarButton
-                filesToolbarButton
                 if showsDebugSettingsHook { settingsToolbarButton }
+                filesToolbarButton
             }
         }
         .padding(.horizontal, DSSpacing.sm)
@@ -392,7 +403,7 @@ struct SessionView: View {
         Button {
             showFiles = true
         } label: {
-            DSIconView(icon: .folder, size: .control)
+            DSIconView(icon: .docText, size: .control)
                 .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
                 .contentShape(Rectangle())
         }
@@ -418,8 +429,8 @@ struct SessionView: View {
                 #endif
 
                 shareToolbarButton
-                filesToolbarButton
                 if showsDebugSettingsHook { settingsToolbarButton }
+                filesToolbarButton
             }
         }
     }

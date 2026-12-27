@@ -1667,7 +1667,7 @@ final class NativeE2ETests: XCTestCase {
         tap(descendant(app, "files.entry.src/main.py"), in: app)
         XCTAssertTrue(waitForElement(app, "file.text", timeout: 15).exists, "python file content missing")
         tap(waitForElement(app, "file.done", timeout: 10), in: app)
-        tap(waitForElement(app, "files.done", timeout: 10), in: app)
+        tap(waitForElement(app, "files.back", timeout: 10), in: app)
     }
 
     private func waitForElement(

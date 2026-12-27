@@ -413,6 +413,16 @@ struct ProjectSessionsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .edgeSwipeBack()
         #endif
+        #if os(iOS)
+        .navigationDestination(isPresented: $showFiles) {
+            FileBrowserView(
+                api: api,
+                projectPath: project.path,
+                title: project.name.isEmpty ? settings.t("session.files") : project.name
+            )
+            .environmentObject(settings)
+        }
+        #else
         .sheet(isPresented: $showFiles) {
             FileBrowserView(
                 api: api,
@@ -422,6 +432,7 @@ struct ProjectSessionsView: View {
             .environmentObject(settings)
             .sheetSizing(minWidth: 460, minHeight: 560)
         }
+        #endif
         .task {
             if !hasLoaded { await load() }
             // Session status (running / finished) is server-derived; poll while the list
@@ -452,17 +463,6 @@ struct ProjectSessionsView: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
             Button {
-                showFiles = true
-            } label: {
-                DSIconView(icon: .folder, size: .control)
-                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.piTextPrimary)
-            .accessibilityLabel(settings.t("session.files"))
-            .accessibilityIdentifier("project.files")
-            Button {
                 Task { await load() }
             } label: {
                 DSIconView(icon: .refresh, size: .control)
@@ -472,6 +472,17 @@ struct ProjectSessionsView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Color.piTextPrimary)
             .accessibilityLabel(settings.t("common.refresh"))
+            Button {
+                showFiles = true
+            } label: {
+                DSIconView(icon: .docText, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("session.files"))
+            .accessibilityIdentifier("project.files")
         }
         .padding(.horizontal, DSSpacing.sm)
         .frame(minHeight: DSHitTarget.minimum)

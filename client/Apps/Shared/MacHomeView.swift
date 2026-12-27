@@ -529,21 +529,21 @@ struct MacProjectPane: View {
         .toolbar {
             ToolbarItem {
                 Button {
-                    showFiles = true
-                } label: {
-                    DSIconView(icon: .folder)
-                }
-                .accessibilityLabel(settings.t("session.files"))
-                .accessibilityIdentifier("mac.project.files")
-            }
-            ToolbarItem {
-                Button {
                     Task { await load() }
                 } label: {
                     DSIconView(icon: .refresh)
                 }
                 .accessibilityLabel(settings.mt("mac.project.refresh"))
                 .accessibilityIdentifier("mac.project.refresh")
+            }
+            ToolbarItem {
+                Button {
+                    showFiles = true
+                } label: {
+                    DSIconView(icon: .docText)
+                }
+                .accessibilityLabel(settings.t("session.files"))
+                .accessibilityIdentifier("mac.project.files")
             }
         }
         .sheet(isPresented: $showFiles) {

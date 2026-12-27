@@ -32,6 +32,32 @@ struct FileBrowserView: View {
     }
 
     var body: some View {
+        browserChrome
+            .task(id: path) { await load() }
+            .sheet(item: $openEntry) { entry in
+                FileContentView(api: api, projectPath: projectPath, entry: entry)
+                    .environmentObject(settings)
+                    .sheetSizing(minWidth: 460, minHeight: 560)
+            }
+    }
+
+    @ViewBuilder
+    private var browserChrome: some View {
+        #if os(iOS)
+        VStack(spacing: .zero) {
+            filesHeader
+            VStack(spacing: DSSpacing.xxs) {
+                pathBar
+                content
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.piBackground.ignoresSafeArea())
+        }
+        .background(Color.piBackground.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .edgeSwipeBack()
+        #else
         DSSheetScaffold(
             title: title.isEmpty ? settings.t("files.title") : title,
             doneTitle: settings.t("common.done"),
@@ -42,13 +68,32 @@ struct FileBrowserView: View {
                 content
             }
             .background(Color.piBackground.ignoresSafeArea())
-            .task(id: path) { await load() }
-            .sheet(item: $openEntry) { entry in
-                FileContentView(api: api, projectPath: projectPath, entry: entry)
-                    .environmentObject(settings)
-                    .sheetSizing(minWidth: 460, minHeight: 560)
-            }
         }
+        #endif
+    }
+
+    private var filesHeader: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Button {
+                dismiss()
+            } label: {
+                DSIconView(icon: .chevronLeft, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("common.back"))
+            .accessibilityIdentifier("files.back")
+            Text(title.isEmpty ? settings.t("files.title") : title)
+                .font(piFont(17, weight: .semibold, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(minHeight: DSHitTarget.minimum)
+        .background(Color.piBackground)
     }
 
     private var pathBar: some View {
