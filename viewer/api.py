@@ -643,6 +643,9 @@ def clear_api_caches() -> None:
         _SNAPSHOT_CACHE.clear()
     with _SEQ_LOCK:
         _SEQ_STATE.clear()
+    with _WORKBENCH_RECENT_LOCK:
+        _WORKBENCH_RECENT_CACHE["at"] = 0.0
+        _WORKBENCH_RECENT_CACHE["rows"] = []
 
 
 def _input_outline_from_rows(srv, rows: list) -> list:
@@ -1422,21 +1425,86 @@ def _projects(srv, q=None) -> dict:
     }
 
 
+_WORKBENCH_RECENT_LOCK = threading.Lock()
+_WORKBENCH_RECENT_CACHE = {"at": 0.0, "rows": []}
+_WORKBENCH_RECENT_TTL = 10.0
+_WORKBENCH_RECENT_LIMIT = 12
+
+
+def _workbench_recent_rows(srv) -> list:
+    """Recent main-session rows for the workbench, cached for 10s.
+
+    The global session index walk is the expensive part of an unfiltered `/sessions`
+    listing; home polls every 2s for live bridge state but dead/recent history only
+    changes slowly. Live sessions are overlaid from the live bridge list on each call,
+    so this cache never hides a running session's waiting/busy state.
+    """
+    now = time.monotonic()
+    with _WORKBENCH_RECENT_LOCK:
+        if now - _WORKBENCH_RECENT_CACHE["at"] < _WORKBENCH_RECENT_TTL:
+            return [dict(row) for row in _WORKBENCH_RECENT_CACHE["rows"]]
+    roots = srv.project_roots()
+    candidates = []
+    for path in srv.session_index().values():
+        if not srv.session_is_main(path):
+            continue
+        meta = srv.session_meta(path)
+        sid = srv.as_text(meta.get("id") or "")
+        if not sid:
+            continue
+        cwd = srv.as_text(meta.get("cwd") or "")
+        if not srv.is_main_workdir(cwd, roots):
+            continue
+        try:
+            mtime = path.stat().st_mtime
+        except Exception:
+            continue
+        candidates.append((mtime, path, sid, meta, cwd))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    rows = []
+    for mtime, path, sid, meta, cwd in candidates[:_WORKBENCH_RECENT_LIMIT]:
+        _remember_session_path(srv, sid, path)
+        title, message_count = _session_summary(srv, path, sid, meta)
+        rows.append({
+            "id": sid,
+            "project": cwd,
+            "cwd": cwd,
+            "title": title,
+            "live": False,
+            "port": None,
+            "busy": False,
+            "waiting": "",
+            "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+            "messageCount": message_count,
+            "projectName": (Path(cwd).name if cwd else "") or cwd,
+        })
+    with _WORKBENCH_RECENT_LOCK:
+        _WORKBENCH_RECENT_CACHE["at"] = now
+        _WORKBENCH_RECENT_CACHE["rows"] = rows
+    return [dict(row) for row in rows]
+
+
 def _workbench(srv, caps: str = "full") -> dict:
     """Home workbench summary: attention (approval/ask/ui), current focus, recent.
 
-    Reuses the project-less `/sessions` aggregation (live bridges + recent main
-    session files) and adds the project display name for cross-project rows.
+    Live sessions are read on every call (so waiting/busy state is fresh), while dead
+    history comes from a short-lived recent cache. Focus is only chosen from live
+    sessions when any live session exists; if every live session needs attention the
+    focus is omitted rather than pointing at an unrelated old session.
     """
-    payload = _sessions(srv, "", caps)
-    sessions = []
-    for raw in payload.get("sessions") or []:
-        if not isinstance(raw, dict):
-            continue
+    def decorate(raw):
         item = dict(raw)
         cwd = srv.as_text(item.get("cwd") or item.get("project") or "")
         item["projectName"] = (Path(cwd).name if cwd else "") or cwd
-        sessions.append(item)
+        return item
+
+    live_payload = _sessions(srv, "", caps, include_dead=False)
+    live_rows = [decorate(raw) for raw in (live_payload.get("sessions") or [])
+                 if isinstance(raw, dict)]
+    live_ids = {s.get("id") for s in live_rows}
+    dead_rows = [decorate(raw) for raw in _workbench_recent_rows(srv)
+                 if isinstance(raw, dict) and raw.get("id") not in live_ids]
+    sessions = live_rows + dead_rows
 
     priority = {"approval": 0, "ask": 1, "ui": 2}
 
@@ -1451,13 +1519,11 @@ def _workbench(srv, caps: str = "full") -> dict:
     attention.sort(key=lambda s: priority.get(s.get("waiting"), 99))
     attention_ids = {s.get("id") for s in attention}
 
-    live_focus = [
-        s for s in sessions
-        if s.get("live") and s.get("id") not in attention_ids
-    ]
-    other_focus = [s for s in sessions if s.get("id") not in attention_ids]
-    pool = live_focus or other_focus
-    focus = max(pool, key=stamp) if pool else None
+    if live_rows:
+        focus_pool = [s for s in live_rows if s.get("id") not in attention_ids]
+    else:
+        focus_pool = [s for s in dead_rows if s.get("id") not in attention_ids]
+    focus = max(focus_pool, key=stamp) if focus_pool else None
 
     taken = set(attention_ids)
     if focus is not None:
@@ -1520,7 +1586,7 @@ def _waiting_kind(srv, port, state, caps, pending) -> str:
     return ""
 
 
-def _sessions(srv, project: str, caps: str = "full") -> dict:
+def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True) -> dict:
     live = srv.live_bridges()
     roots = srv.project_roots()
     try:
@@ -1579,6 +1645,8 @@ def _sessions(srv, project: str, caps: str = "full") -> dict:
             "messageCount": message_count,
         })
         seen.add(sid)
+    if not include_dead:
+        return {"sessions": out[:50]}
     dead = []
     candidates = None
     if want:

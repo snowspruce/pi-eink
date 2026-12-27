@@ -1786,9 +1786,42 @@ final class NativeE2ETests: XCTestCase {
         ])
         let attention = waitForElement(app, "home.attention.\(Fixture.sessionId)", timeout: 15)
         XCTAssertTrue(attention.exists, "waiting session should surface in Needs you")
+        if #available(iOS 17.0, *) {
+            try auditCurrentScreenAccessibility(app, context: "workbench")
+        }
         tap(attention, in: app)
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 20).exists,
                       "tapping an attention item should open the session")
+    }
+
+    @available(iOS 17.0, *)
+    private func auditCurrentScreenAccessibility(
+        _ app: XCUIApplication,
+        context: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        var enforced: [String] = []
+        var ignored: [String] = []
+        try app.performAccessibilityAudit(for: Self.enforcedAuditTypes) { issue in
+            let element = issue.element
+            let frame = element?.frame ?? .zero
+            let detail = "\(issue.compactDescription) | id=\(element?.identifier ?? "") | label=\(element?.label ?? "") | frame=\(Int(frame.width))x\(Int(frame.height))"
+            let type = issue.auditType
+            let isStaticText = element?.elementType == .staticText
+            if type.contains(.dynamicType)
+                || type.contains(.textClipped)
+                || type.contains(.contrast)
+                || (type.contains(.hitRegion) && isStaticText) {
+                ignored.append(detail)
+                return true
+            }
+            enforced.append(detail)
+            return true
+        }
+        XCTAssertTrue(enforced.isEmpty,
+                      "\(context) accessibility audit findings:\n" + enforced.joined(separator: "\n"),
+                      file: file, line: line)
     }
 
     /// Workbench home keeps projects on a secondary page. Navigate there and wait for

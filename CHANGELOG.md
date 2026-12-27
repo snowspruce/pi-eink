@@ -1,3 +1,8 @@
+- **工作台 MVP 审查修复（2026-12-27）**
+  - 焦点语义：`/workbench` 有 live 会话时只从 live 中选焦点（优先非 attention）；所有 live 都在「需要你」时 `focus=null`，不再错误回退到无关历史会话；仅完全无 live 会话时才回退最近会话。同步 G1 `uiPrompt` 断言要求 `focus is None`，viewer `WorkbenchApi` 单测改为 attention-only 无死会话焦点 + no-live 回退两个场景。
+  - 轮询性能：`_sessions(..., include_dead=False)` 供 workbench 只读 live bridges；历史/最近 dead 行改由 `_workbench_recent_rows` 做 10s TTL 缓存（只对最近 12 个候选解析 summary，live 行每次覆盖；`clear_api_caches` 会清缓存），2s 轮询不再触发全量 session index walk。
+  - UI：首帧 loading 条件改为 `!hasLoaded && error == nil`，避免闪现空态；`另有 N 项待处理` 改为可点击展开/收起全部 attention（`home.attention.more`，新增 `home.workbench.lessAttention` zh/en）。
+  - 测试：G3 `testNativeE2EWorkbench` 增加 Workbench 屏 `performAccessibilityAudit`（15.8s passed）；G1 363/363（同一断言加入 focus nil）；viewer 496 tests OK；iOS build passed；DESIGN/NATIVE_API 文档同步。
 - **首页工作台 MVP（2026-12-27）**
   - 服务端：新增 `GET /api/v1/workbench`（`_workbench`，复用 `/sessions` 聚合）：`attention`（approval > ask > ui，只读 caps 隐藏 approval/ask）、`focus`（最近活跃的非 attention live 会话，否则最近非 attention 会话）、`recent`（排除 attention/focus 后最多 5 条）；每行附 `projectName`。同步 OpenAPI + JSON Schema（`WorkbenchResponse`、`SessionSummary.projectName`）+ docs/NATIVE_API_V1 + 契约/API 单测；G1 扩充至 **363/363**（含 workbench schema/focus/attention/projectName/recent）。
   - PiKit：`SessionSummary.projectName`（缺省兼容空串）、`WorkbenchResponse`、`APIClient.workbench()`；Models/Integration 单测覆盖。

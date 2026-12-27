@@ -1879,8 +1879,12 @@ class WorkbenchApi(unittest.TestCase):
              "live": False, "port": None, "busy": False, "waiting": "",
              "updatedAt": "2026-12-27T07:00:00Z", "messageCount": 0},
         ]
-        with mock.patch.object(server.api, "_sessions", return_value={"sessions": rows}):
+        live = rows[:4]
+        dead = rows[4:]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": live}) as sessions, \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=dead):
             out = server.api._workbench(server, "full")
+        self.assertEqual(sessions.call_args.kwargs.get("include_dead"), False)
         self.assertEqual([s["id"] for s in out["attention"]],
                          ["b-approval", "c-ask", "a-ui"])
         self.assertEqual(out["focus"]["id"], "d-focus")
@@ -1888,22 +1892,62 @@ class WorkbenchApi(unittest.TestCase):
         self.assertEqual([s["id"] for s in out["recent"]], ["e-recent", "f-recent2"])
         self.assertEqual(out["recent"][0]["projectName"], "e")
 
-    def test_workbench_falls_back_to_recent_without_live_focus(self):
-        rows = [
+    def test_workbench_attention_only_has_no_dead_focus(self):
+        live = [
             {"id": "a", "cwd": "/work/a", "project": "/work/a", "title": "a",
              "live": True, "port": 1, "busy": False, "waiting": "ask",
+             "updatedAt": "2026-12-27T10:00:00Z", "messageCount": 1},
+        ]
+        dead = [
+            {"id": "b", "cwd": "/work/b", "project": "/work/b", "title": "b",
+             "live": False, "port": None, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T09:00:00Z", "messageCount": 0},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": live}), \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=dead):
+            out = server.api._workbench(server, "full")
+        self.assertEqual([s["id"] for s in out["attention"]], ["a"])
+        self.assertIsNone(out["focus"])
+        self.assertEqual([s["id"] for s in out["recent"]], ["b"])
+
+    def test_workbench_no_live_session_falls_back_to_recent_focus(self):
+        dead = [
+            {"id": "a", "cwd": "/work/a", "project": "/work/a", "title": "a",
+             "live": False, "port": None, "busy": False, "waiting": "",
              "updatedAt": "2026-12-27T10:00:00Z", "messageCount": 1},
             {"id": "b", "cwd": "/work/b", "project": "/work/b", "title": "b",
              "live": False, "port": None, "busy": False, "waiting": "",
              "updatedAt": "2026-12-27T09:00:00Z", "messageCount": 0},
         ]
-        with mock.patch.object(server.api, "_sessions", return_value={"sessions": rows}):
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": []}), \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=dead):
             out = server.api._workbench(server, "full")
-        self.assertEqual([s["id"] for s in out["attention"]], ["a"])
-        self.assertEqual(out["focus"]["id"], "b")
-        self.assertEqual(out["recent"], [])
+        self.assertEqual(out["attention"], [])
+        self.assertEqual(out["focus"]["id"], "a")
+        self.assertEqual([s["id"] for s in out["recent"]], ["b"])
 
     def test_workbench_empty_sessions(self):
-        with mock.patch.object(server.api, "_sessions", return_value={"sessions": []}):
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": []}), \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=[]):
             out = server.api._workbench(server, "readonly")
         self.assertEqual(out, {"attention": [], "focus": None, "recent": []})
+
+    def test_workbench_recent_rows_cache_and_live_overlay(self):
+        server.api.clear_api_caches()
+        rows = [
+            {"id": "live", "cwd": "/work/live", "project": "/work/live", "title": "live",
+             "live": True, "port": 1, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T10:00:00Z", "messageCount": 1},
+        ]
+        dead = [
+            {"id": "dead", "cwd": "/work/dead", "project": "/work/dead", "title": "dead",
+             "live": False, "port": None, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T09:00:00Z", "messageCount": 0},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": rows}) as sessions, \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=dead):
+            out = server.api._workbench(server, "full")
+        self.assertTrue(sessions.called)
+        self.assertEqual(out["focus"]["id"], "live")
+        self.assertEqual([s["id"] for s in out["recent"]], ["dead"])
+        self.assertEqual(out["recent"][0]["projectName"], "dead")

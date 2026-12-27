@@ -60,6 +60,8 @@ struct WorkbenchHomeView: View {
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
+    @Environment(\.piReduceMotion) private var reduceMotion
+    @State private var expandedAttention = false
 
     private let rowInsets = EdgeInsets(
         top: DSSpacing.xs,
@@ -70,7 +72,7 @@ struct WorkbenchHomeView: View {
 
     var body: some View {
         Group {
-            if vm.isLoading && !vm.hasLoaded {
+            if !vm.hasLoaded && vm.error == nil {
                 LoadingStateView(text: settings.t("home.workbench.loading"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.piBackground.ignoresSafeArea())
@@ -106,7 +108,10 @@ struct WorkbenchHomeView: View {
 
             if !vm.attention.isEmpty {
                 Section {
-                    ForEach(Array(vm.attention.prefix(3).enumerated()), id: \.element.id) { item in
+                    let shownAttention = expandedAttention
+                        ? vm.attention
+                        : Array(vm.attention.prefix(3))
+                    ForEach(Array(shownAttention.enumerated()), id: \.element.id) { item in
                         Button {
                             onOpenSession(item.element)
                         } label: {
@@ -119,13 +124,31 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.attention.\(item.element.id)")
                     }
                     if vm.attention.count > 3 {
-                        Text(String(format: settings.t("home.workbench.moreAttention"),
-                                    vm.attention.count - 3))
-                            .font(piFont(11, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                            .listRowBackground(Color.piBackground)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(rowInsets)
+                        Button {
+                            withAnimation(reduceMotion ? nil : DSMotion.standard) {
+                                expandedAttention.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: DSSpacing.sm) {
+                                Text(expandedAttention
+                                     ? settings.t("home.workbench.lessAttention")
+                                     : String(format: settings.t("home.workbench.moreAttention"),
+                                              vm.attention.count - 3))
+                                    .font(piFont(12, weight: .medium, scale: scale))
+                                    .foregroundStyle(Color.piAccent)
+                                Spacer(minLength: 0)
+                                DSIconView(icon: expandedAttention ? .chevronUp : .chevronDown,
+                                           size: .tiny)
+                                    .foregroundStyle(Color.piAccent)
+                            }
+                            .frame(minHeight: DSHitTarget.minimum)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(rowInsets)
+                        .accessibilityIdentifier("home.attention.more")
                     }
                 } header: {
                     DSSectionHeader(title: settings.t("home.workbench.attention"))

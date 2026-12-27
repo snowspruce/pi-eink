@@ -473,7 +473,8 @@ def main():
     status, _h, _raw, wb_ui = request(base, "/api/v1/workbench", token=device)
     check("workbench uiPrompt attention",
           status == 200 and any(s.get("id") == sid and s.get("waiting") == "ui"
-                                for s in (wb_ui or {}).get("attention", [])),
+                                for s in (wb_ui or {}).get("attention", []))
+          and (wb_ui or {}).get("focus") is None,
           wb_ui)
     validate_contract("contract workbench uiPrompt schema", wb_ui, "WorkbenchResponse")
     control(control_url, "/__control/set", "POST", {"uiPrompt": None})
