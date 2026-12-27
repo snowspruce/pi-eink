@@ -567,44 +567,30 @@ struct SessionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+            HStack(alignment: .center, spacing: DSSpacing.sm) {
                 Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
                     .font(piFont(15, weight: .medium, scale: scale))
                     .lineLimit(2)
+                    .layoutPriority(1)
                 if session.live {
                     if !session.waiting.isEmpty {
-                        Circle()
-                            .fill(Color.piWarning)
-                            .frame(width: 8, height: 8)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
-                        Text(waitingLabel(session.waiting))
-                            .font(piFont(12, weight: .semibold, scale: scale))
-                            .foregroundStyle(Color.piWarning)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("session.waiting.\(session.id)")
-                    } else if session.busy {
-                        DSRunningDots(
-                            identifier: "session.running.dots.\(session.id)",
-                            scale: 1,
-                            accessibilityLabel: settings.t("project.session.running")
+                        LiveBadge(
+                            text: waitingLabel(session.waiting),
+                            color: .piWarning
                         )
-                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 * scale }
-                        Text(settings.t("project.session.running"))
-                            .font(piFont(12, weight: .semibold, scale: scale))
-                            .foregroundStyle(Color.piAccent)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("session.running.\(session.id)")
+                        .accessibilityIdentifier("session.waiting.\(session.id)")
+                    } else if session.busy {
+                        LiveBadge(
+                            text: settings.t("project.session.running"),
+                            color: .piAccent
+                        )
+                        .accessibilityIdentifier("session.running.\(session.id)")
                     } else {
-                        Text(settings.t("project.session.live"))
-                            .font(piFont(12, weight: .semibold, scale: scale))
-                            .foregroundStyle(Color.piSuccess)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("session.live.\(session.id)")
-                        Circle()
-                            .fill(Color.piInfo)
-                            .frame(width: 8, height: 8)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
-                            .accessibilityIdentifier("session.done.\(session.id)")
+                        LiveBadge(
+                            text: settings.t("project.session.live"),
+                            color: .piSuccess
+                        )
+                        .accessibilityIdentifier("session.live.\(session.id)")
                     }
                 }
             }

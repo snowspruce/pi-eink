@@ -16,22 +16,28 @@ struct StatusBadge: View {
     }
 }
 
+/// Unified capsule status badge for live projects/sessions. Leading dot and label
+/// share `.center` alignment so the dot always sits before the text and vertically
+/// centered, regardless of Dynamic Type / app scale.
 struct LiveBadge: View {
     let text: String
+    var color: Color = .piSuccess
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(spacing: DSSpacing.xs) {
+        HStack(alignment: .center, spacing: DSSpacing.xs) {
             Circle()
-                .fill(Color.piSuccess)
+                .fill(color)
                 .frame(width: 6, height: 6)
             Text(text)
                 .font(piFont(11, weight: .bold, scale: scale))
-                .foregroundStyle(Color.piSuccess)
+                .foregroundStyle(color)
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, DSSpacing.sm)
         .padding(.vertical, DSSpacing.xxs)
-        .background(Color.piSuccess.opacity(0.14))
+        .background(color.opacity(0.14))
         .clipShape(Capsule())
     }
 }
