@@ -1353,7 +1353,10 @@ final class NativeE2ETests: XCTestCase {
     }
 
     func testNativeE2ESessionRunningBadge() throws {
-        if !isDeviceFixtureMode { resetFixture() }
+        if isDeviceFixtureMode {
+            throw XCTSkip("running badge drives the simulator fixture control plane")
+        }
+        resetFixture()
         setFixtureState(["idle": false])
         let app = XCUIApplication()
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
