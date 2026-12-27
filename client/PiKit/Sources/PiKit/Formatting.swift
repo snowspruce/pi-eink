@@ -40,20 +40,18 @@ public enum TimeFormatting {
                                          calendar: Calendar = .current) -> String {
         guard let ms = milliseconds, ms > 0 else { return "" }
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-        let clock = DateFormatter()
-        clock.locale = Locale(identifier: "en_US_POSIX")
-        clock.timeZone = calendar.timeZone
-        clock.dateFormat = "HH:mm"
-        let time = clock.string(from: date)
+        // Pure component math: no DateFormatter allocation per row (this runs while
+        // scrolling the transcript), thread-safe, and locale-independent digits.
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         if calendar.isDate(date, inSameDayAs: now) {
             return time
         }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.timeZone = calendar.timeZone
-        day.dateFormat = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-            ? "MM-dd" : "yyyy-MM-dd"
-        return day.string(from: date) + " " + time
+        let sameYear = parts.year == calendar.component(.year, from: now)
+        let day = sameYear
+            ? String(format: "%02d-%02d", parts.month ?? 1, parts.day ?? 1)
+            : String(format: "%04d-%02d-%02d", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
+        return day + " " + time
     }
 }
 

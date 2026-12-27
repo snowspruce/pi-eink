@@ -31,7 +31,7 @@ All notable changes to this project. The format follows
 
 ### Changed
 
-- **human input 时间戳（2026-12-27）**：`UserMessageView` 在 user 消息内容下方显示输入时间（`user.time.<messageId>`；今天 `HH:mm`、今年 `MM-dd HH:mm`、更早 `yyyy-MM-dd HH:mm`，11pt 等宽数字 `piTextSecondary`），数据取 `Message.timestamp`；新增 PiKit `TimeFormatting.messageTimestamp`（含单测）与 `AppFormatting.messageTime`；DESIGN.md 同步；G3 Flow 增加 `user.time.m1` 断言。
+- **human input 时间戳（2026-12-27）**：`UserMessageView` 在 user 消息内容下方显示输入时间（`user.time.<messageId>`；今天 `HH:mm`、今年 `MM-dd HH:mm`、更早 `yyyy-MM-dd HH:mm`，11pt 等宽数字 `piTextSecondary`），数据取 `Message.timestamp`；新增 PiKit `TimeFormatting.messageTimestamp`（含单测；纯 Calendar 组件拼串，不用 DateFormatter，滚动时零分配）与 `AppFormatting.messageTime`；DESIGN.md 同步；G3 Flow 增加 `user.time.m1` 断言。
 
 - **G1 门禁适配智能推送（2026-12-27）**：fixture 启动 viewer 时设 `PI_PUSH_DELAY_SECONDS=0`/`PI_PUSH_REMIND_SECONDS=9999`（gate 同 poll flush 延迟聚合，不触发提醒干扰一次性断言），G1 新增 `completed bg is a digest payload`（`digest:true`/`count:1`）。
 
