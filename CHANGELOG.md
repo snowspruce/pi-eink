@@ -1,3 +1,8 @@
+- **会话详情隐藏尾部自动补历史（2026-12-27）**
+  - 根因：长回合的尾部 100 条消息可能全是隐藏的 tool/assistant（toolResult/toolCall/thinking-only），`visibleMessages` 为空，但 `vm.messages` 非空且 `hasMoreHistory=true`；界面同时显示「加载更早消息」和「还没有消息」，且 `WorkingAgentRow` 被放在 `visible` 非空分支里导致忙碌态消失。
+  - 修复：`SessionViewModel` 新增可见性回填——检测 `messages` 非空但无可见内容且有更早历史时，串行自动 `loadOlder()`（最多 6 页/次，带 serial 防取消击穿与 exhaustion 防重复扫描；stop/epoch/退出 detached 时重置）；`TranscriptView` 在回填中显示 `transcript.loadingOlder`，真正只有隐藏内容时显示 `session.hiddenOnly.*`，`.empty` 仅在 `messages.isEmpty` 时显示；`WorkingAgentRow` 提升到 `visible` 判断之外，忙碌会话即使当前页全隐藏也显示工作行。
+  - 测试：G3 新增 `testNativeE2EHiddenToolTailBackfillsVisibleHistory`（root user + 110 hidden messages + idle=false → 自动加载历史、显示 user header、无 empty state、有 `agent.working`；4.5s passed）；`testNativeE2EFlow` 回归通过（62.6s）；G8 113、iOS build passed；新增 `session.hiddenOnly.*` 中英文案，DESIGN 同步。
+  - 说明：截图右侧贴边 `<` 胶囊不在 App 源码覆盖层中（疑似系统 AssistiveTouch/侧边悬浮），与本次会话消息加载 bug 无关。
 - **工作台 MVP 审查修复（2026-12-27）**
   - 焦点语义：`/workbench` 有 live 会话时只从 live 中选焦点（优先非 attention）；所有 live 都在「需要你」时 `focus=null`，不再错误回退到无关历史会话；仅完全无 live 会话时才回退最近会话。同步 G1 `uiPrompt` 断言要求 `focus is None`，viewer `WorkbenchApi` 单测改为 attention-only 无死会话焦点 + no-live 回退两个场景。
   - 轮询性能：`_sessions(..., include_dead=False)` 供 workbench 只读 live bridges；历史/最近 dead 行改由 `_workbench_recent_rows` 做 10s TTL 缓存（只对最近 12 个候选解析 summary，live 行每次覆盖；`clear_api_caches` 会清缓存），2s 轮询不再触发全量 session index walk。

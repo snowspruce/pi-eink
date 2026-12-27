@@ -133,14 +133,14 @@ struct TranscriptScrollView: View {
                                 .equatable()
                                 .id(message.id)
                             }
-                            if vm.showsLiveTailState && vm.sessionInfo.busy && runningAssistantId == nil {
-                                WorkingAgentRow(
-                                    activity: activityText,
-                                    activityKind: activityKind,
-                                    startedAtMs: vm.busySinceMs,
-                                    onOpenActivity: onOpenActivity
-                                )
-                            }
+                        }
+                        if vm.showsLiveTailState && vm.sessionInfo.busy && runningAssistantId == nil {
+                            WorkingAgentRow(
+                                activity: activityText,
+                                activityKind: activityKind,
+                                startedAtMs: vm.busySinceMs,
+                                onOpenActivity: onOpenActivity
+                            )
                         }
                         if vm.showsLiveTailState {
                             RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
@@ -729,6 +729,18 @@ struct TranscriptScrollView: View {
                 Task { await vm.retry() }
             }
             .padding(.top, 32)
+        } else if !vm.messages.isEmpty {
+            if vm.isLoadingOlder || vm.isBackfillingVisibility {
+                LoadingStateView(text: settings.t("transcript.loadingOlder"))
+                    .padding(.top, DSSpacing.xxl)
+            } else {
+                EmptyStateView(
+                    icon: .textBubble,
+                    title: settings.t("session.hiddenOnly.title"),
+                    message: settings.t("session.hiddenOnly.message")
+                )
+                .padding(.top, DSSpacing.xxl)
+            }
         } else {
             EmptyStateView(
                 icon: .textBubble,

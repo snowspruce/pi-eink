@@ -1754,6 +1754,44 @@ final class NativeE2ETests: XCTestCase {
                       "files.back at root should return to the session")
     }
 
+    /// A long single turn can fill the 100-message tail page with hidden tool/thinking
+    /// rows. The viewer must auto-load older pages until a visible message is present
+    /// instead of showing the "no messages yet" empty state.
+    func testNativeE2EHiddenToolTailBackfillsVisibleHistory() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("hidden-tail backfill probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        var rows: [[String: Any]] = [[
+            "type": "message",
+            "id": "hidden-root-user",
+            "timestamp": 1_700_000_000_000,
+            "message": ["role": "user", "content": [["type": "text", "text": "root visible prompt"]]],
+        ]]
+        for index in 0..<110 {
+            rows.append([
+                "type": "message",
+                "id": "hidden-\(index)",
+                "timestamp": 1_700_000_001_000 + index,
+                "message": ["role": "assistant", "content": [["type": "thinking", "thinking": "hidden"]]],
+            ])
+        }
+        setFixtureState(["replaceRows": rows, "idle": false])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        waitForText(app, containing: "root visible prompt", timeout: 30)
+        XCTAssertFalse(descendant(app, "state.empty").exists,
+                       "hidden-only tail must backfill visible history, not show empty state")
+        XCTAssertTrue(descendant(app, "user.header.hidden-root-user").exists,
+                      "backfilled user turn should be visible with its role header")
+        XCTAssertTrue(descendant(app, "agent.working").exists,
+                      "busy hidden-only turn should show the working agent row")
+    }
+
     func testNativeE2EWorkbench() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("workbench attention probe drives the simulator fixture control plane")

@@ -42,6 +42,9 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingOlder = false
     @Published private(set) var hasMoreHistory = false
+    /// True while auto-loading hidden (tool/thinking-only) older pages to reach
+    /// visible transcript content.
+    @Published private(set) var isBackfillingVisibility = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var busyAction: String?
     @Published private(set) var sending = false
@@ -92,6 +95,10 @@ final class SessionViewModel: ObservableObject {
     private var persistTask: Task<Void, Never>?
     private var persistPending = false
     private var lastPersistAt = Date.distantPast
+    private var visibilityBackfillTask: Task<Void, Never>?
+    private var visibilityBackfillSerial = 0
+    private var visibilityBackfillExhausted = false
+    private static let visibilityBackfillMaxPages = 6
     private var artifactCacheKey = ""
     private var artifactCache: [TurnArtifact] = []
 
@@ -131,6 +138,7 @@ final class SessionViewModel: ObservableObject {
     func start() async {
         guard !started else { return }
         started = true
+        visibilityBackfillExhausted = false
         if snapshot == nil {
             isLoading = true
             await loadCached()
@@ -147,6 +155,11 @@ final class SessionViewModel: ObservableObject {
     func stop() {
         streamTask?.cancel()
         streamTask = nil
+        visibilityBackfillSerial += 1
+        visibilityBackfillTask?.cancel()
+        visibilityBackfillTask = nil
+        isBackfillingVisibility = false
+        visibilityBackfillExhausted = false
         if persistPending {
             persistTask?.cancel()
             persistTask = nil
@@ -285,6 +298,7 @@ final class SessionViewModel: ObservableObject {
             }
             hasMoreHistory = page.nextBefore != nil
             rebuildMessages()
+            scheduleVisibilityBackfillIfNeeded()
 
             let pageCopy = page
             let sid = sessionId
@@ -387,6 +401,8 @@ final class SessionViewModel: ObservableObject {
         isDetachedAtLiveTail = false
         rebuildMessages()
         updateHistoryFlag(tailCount: tailMessages.count)
+        visibilityBackfillExhausted = false
+        scheduleVisibilityBackfillIfNeeded()
     }
 
     private func outlineItem(for message: Message) -> SessionInputOutline? {
@@ -507,6 +523,11 @@ final class SessionViewModel: ObservableObject {
                 hasNewerHistory = false
                 hasNewLiveWhileDetached = false
                 isDetachedAtLiveTail = false
+                visibilityBackfillSerial += 1
+                visibilityBackfillTask?.cancel()
+                visibilityBackfillTask = nil
+                isBackfillingVisibility = false
+                visibilityBackfillExhausted = false
                 inputOutlineSupported = true
                 Task { await refreshInputOutline() }
                 if !snap.cursor.isEmpty {
@@ -611,6 +632,9 @@ final class SessionViewModel: ObservableObject {
             }
         }
         syncOutlineAfterSnapshot(incoming)
+        if !isDetachedWindow {
+            scheduleVisibilityBackfillIfNeeded()
+        }
 
         if lastEventId == nil, !snap.cursor.isEmpty {
             lastEventId = snap.cursor
@@ -720,6 +744,46 @@ final class SessionViewModel: ObservableObject {
             hasMoreHistory = tailCount >= Self.pageSize
         } else {
             hasMoreHistory = true
+        }
+    }
+
+    /// A long single turn can fill the last page with hidden tool/assistant rows
+    /// (thinking/toolCall/toolResult). Without backfilling, the app shows the "no
+    /// messages yet" empty state while the session is actually busy and has history.
+    private func scheduleVisibilityBackfillIfNeeded() {
+        guard started, !isDetachedWindow, !isLoadingOlder,
+              !isBackfillingVisibility, !visibilityBackfillExhausted,
+              hasMoreHistory, !messages.isEmpty,
+              !messages.contains(where: { $0.hasVisibleContent }) else { return }
+        visibilityBackfillSerial += 1
+        let serial = visibilityBackfillSerial
+        isBackfillingVisibility = true
+        visibilityBackfillTask = Task { [weak self] in
+            guard let self else { return }
+            await self.backfillVisibleHistory()
+            guard self.visibilityBackfillSerial == serial else { return }
+            self.isBackfillingVisibility = false
+            self.visibilityBackfillTask = nil
+        }
+    }
+
+    private func backfillVisibleHistory() async {
+        for _ in 0..<Self.visibilityBackfillMaxPages {
+            if Task.isCancelled { return }
+            guard !isDetachedWindow, !isLoadingOlder, hasMoreHistory,
+                  !messages.isEmpty,
+                  !messages.contains(where: { $0.hasVisibleContent }) else { return }
+            let countBefore = messages.count
+            await loadOlder()
+            if Task.isCancelled { return }
+            if messages.contains(where: { $0.hasVisibleContent }) { return }
+            if messages.count <= countBefore {
+                visibilityBackfillExhausted = true
+                return
+            }
+        }
+        if !messages.contains(where: { $0.hasVisibleContent }) {
+            visibilityBackfillExhausted = true
         }
     }
 
