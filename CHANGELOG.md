@@ -73,6 +73,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **workflow 卡片改为流程化布局（2026-12-27）**：`WorkflowTreeView` 重排——head 行（轨道节点 mark + 名称·完成数 + 统计）→ 轨道上的进度条 `DSProgressBar`（`workflow.<i>.head.progress`）与阶段流条 `DSPhaseFlowStrip`（`workflow.<i>.flow`，build → test → review，运行中 accent 胶囊、完成 ✓、失败 ✗、待定圆点）→ 每 phase 一个轨道行（`DSFlowRow`/`DSFlowRail`，运行中 phase 标题 accent、运行段虚线下流）→ 展开的 agents 收进 `DSFlowPanel`（`piElevated`、`DSRadius.sm`，每行前置 `DSFlowTick` 短横线挂接）。轨道线色：completed/failed 用 `piTableSeparator`、pending `piSeparator`、running `piAccent` 流动虚线（Reduce Motion 冻结）。新增 DS 组件文件 `DesignSystem/Components/WorkflowFlow.swift`；现有 `workflow.*` 标识与文案全部保留；DESIGN.md 同步；G3 `testNativeE2EWorkflowCard` 增加流条与进度条断言。
+
 - **会话列表执行中动效（2026-12-27）**：`LiveBadge` 新增 `animated`（`SessionRow` 的 busy 胶囊启用）；前导指示从静态圆点改为 `DSSquareDotMatrix`（3×3 方形点阵，1.2s 左→右扫描）；文字缩放 > 1.3×（点阵放不下胶囊）回退 `DSBreathingDot`（6pt 圆点 0.3↔1.0 呼吸 1.2s）；Reduce Motion 两者冻结。DESIGN.md 同步；G3 新增 `testNativeE2ESessionRunningBadge`（busy fixture 下项目会话行显示 Running 徽章）。
 
 - **会话自定义标题（2026-12-27）**：pi 会话标题来自 transcript 里的 `session_info` entry（`pi.setSessionName` 追加，latest wins、空名清除）；本轮修复 `session_meta` 只扫前 60 行读不到后置 name 的问题——新增 `server.session_name`（尾读缓存）与 `server.session_title`（自定义名 > 最后一条 user 提问 > 首条用户消息），`/sessions`、`/version`、snapshot `session.title` 统一走它。新增 `POST /api/v1/sessions/{sid}/title`（full caps；转发 live bridge `/act/title` → `pi.setSessionName`，空白折叠/≤120 字，空串清除；非 live 409 `not_live`；旧 bridge 501）与 bridge `/act/title`（含单测）。PiKit `setSessionTitle` + `SessionTitleResult`（含单测）。App 会话页 toolbar 新增「重命名」（`session.rename`，只读隐藏）→ `SessionRenameSheet`（DSSheetScaffold + DSInputField，空=恢复默认）；fixture 支持 `/act/title` 追加 `session_info`；docs/NATIVE_API_V1.md + openapi + schemas + DESIGN 同步。
