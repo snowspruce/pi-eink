@@ -1,7 +1,7 @@
 # App Store 元数据（pi work，iOS）
 
 > 机器事实源：`docs/appstore/metadata.json`（zh-Hans / en-US 文案，长度见下）；App Store Connect App ID `6852346010`，Bundle ID `com.wangke.pi.app`，SKU `pi-work-ios`，主语言 `zh-Hans`。
-> 当前 ASC 状态：App Store 版本 `1.0`（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`），已上传 TestFlight build `0.1.1 (2)`。**提交前需把版本号与待提交 build 对齐（建议 0.1.2 build 3，并新建/修改 versionString）**。
+> 当前 ASC 状态：App Store 版本 **`0.1.2`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，已绑定 build 3），TestFlight 已上传 `0.1.2 (3)`（`VALID`，内部组 `pi work test` 自动含 build 3）；**尚未提交 App Review**。
 
 ## 基本信息
 | 字段 | zh-Hans | en-US |
@@ -71,10 +71,10 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - `appInfoLocalizations`：
   - zh-Hans（id `26b2ef98-4fc5-4bd1-9139-f8ee7bf3f01d`）：`subtitle="远程看板与控制 pi 会话"`、`privacyPolicyUrl=https://eink.blueberry.cafe/privacy.html`
   - en-US（新建 id `60a1e511-590c-48e1-a015-80dd050ffdda`）：`name="pi work"`、`subtitle="Second screen for pi sessions"`、`privacyPolicyUrl` 同上
-- `appStoreVersionLocalizations`（版本 `1.0` id `fba72560-326c-41ce-900f-1a2337eb9848`）：
+- `appStoreVersionLocalizations`（版本 `0.1.2` id `fba72560-326c-41ce-900f-1a2337eb9848`）：
   - zh-Hans（`cac2ec92-…`）与 en-US（`02a0ad04-…`，预存在）已写入 `description` / `keywords` / `marketingUrl` / `promotionalText` / `supportUrl`。
   - `whatsNew` 被 ASC API 以 `409 STATE_ERROR: Attribute 'whatsNew' cannot be edited at this time` 拒绝（首个版本/当前状态限制）；首版可不填或后续在网页填写，文案已在 `docs/appstore/metadata.json` 备好。
-- 其余（主要/次要分类、年龄分级问卷、App 隐私标签、截图上传、build 绑定、版本号对齐 1.0 vs 0.1.x、App Review 演示凭据）需在 ASC 网页或后续提交步骤完成。
+- 其余（主要/次要分类、年龄分级问卷、App 隐私标签、截图上传、App Review 演示凭据、提交审核）需在 ASC 网页或后续提交步骤完成。版本号/绑定 build 已完成：`0.1.2` + build 3（2026-12-28）。
 ## 提交前剩余清单（2026-12-27 状态）
 - [x] `PrivacyInfo.xcprivacy`（Data Not Collected / Tracking=false / UserDefaults CA92.1）已打包 iOS+macOS（G0 `g0_privacy_manifest`/`g0_privacy_bundles`）
 - [x] `InfoPlist.strings` en/zh-Hans（显示名 pi work、相机/相册/本地网络用途）+ `NSLocalNetworkUsageDescription`
@@ -85,5 +85,5 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - [ ] **App Review 演示服务器**：公网可达、只含 fixture/demo 会话的 viewer + 只读主令牌，填入上方评审备注（不要用生产 token）——需人工部署/提供
 - [ ] ASC 网页：主要分类 Developer Tools / 次要 Productivity；年龄分级问卷（建议 4+，Messaging and Chat=Yes，Unrestricted Web Access=No）；App 隐私标签「Data Not Collected」；价格 Free、无 IAP；可用地区；发布方式（手动/自动）
 - [ ] ASC 截图上传：`build/appstore/screenshots/iphone69/{zh,en}`（≥3 张，1320×2868）+ `ipad13/{zh,en}`（≥3 张，2064×2752）
-- [ ] 版本对齐：ASC App Store 版本当前为 `1.0`（PREPARE_FOR_SUBMISSION）；建议改为 `0.1.2` 并上传新 build（含 P0 客户端改动）后附加到该版本
+- [x] 版本对齐（2026-12-28）：ASC App Store 版本已改为 `0.1.2`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.2 (3)` `VALID` build（Delivery UUID `c6207658-00de-4511-8c85-b906bc0c9560`）
 - [ ] 提交审核（App Review 备注粘贴上方文案）
