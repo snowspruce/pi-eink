@@ -215,8 +215,8 @@
     },
     "SessionSummary": {
       "type": "object",
-      "required": ["id", "project", "cwd", "title", "live", "port", "updatedAt",
-                   "messageCount"],
+      "required": ["id", "project", "cwd", "title", "live", "port", "busy", "waiting",
+                   "updatedAt", "messageCount"],
       "properties": {
         "id": {"type": "string"},
         "project": {"type": "string"},
@@ -224,6 +224,8 @@
         "title": {"type": "string"},
         "live": {"type": "boolean"},
         "port": {"type": ["integer", "null"]},
+        "busy": {"type": "boolean"},
+        "waiting": {"type": "string", "enum": ["", "approval", "ask", "ui"]},
         "updatedAt": {"type": "string"},
         "messageCount": {"type": "integer", "minimum": 0}
       },

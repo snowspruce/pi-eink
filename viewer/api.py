@@ -1201,9 +1201,42 @@ def _project_session_files(srv, cwd: str) -> list:
     return files
 
 
-def _sessions(srv, project: str) -> dict:
+def _waiting_kind(srv, port, state, caps, pending) -> str:
+    """What the session is blocked on: "approval" | "ask" | "ui" | "".
+
+    Only live sessions can wait. Read-only devices cannot see or answer approval/ask
+    cards (snapshot hides them for caps != full), so those kinds are only reported to
+    full-caps clients; the uiPrompt banner is visible to everyone.
+    """
+    if not port or not isinstance(state, dict):
+        return ""
+    if caps == "full":
+        try:
+            if isinstance(pending, dict) and srv.pending_owned_by(port, pending):
+                return "approval"
+        except Exception:
+            pass
+        raw_ask = state.get("ask")
+        if isinstance(raw_ask, list):
+            for item in raw_ask:
+                if not isinstance(item, dict) or not item.get("toolCallId"):
+                    continue
+                questions = item.get("questions")
+                if isinstance(questions, list) and any(isinstance(q, dict) for q in questions):
+                    return "ask"
+    prompt = state.get("uiPrompt")
+    if isinstance(prompt, dict) and prompt.get("active") is not False:
+        return "ui"
+    return ""
+
+
+def _sessions(srv, project: str, caps: str = "full") -> dict:
     live = srv.live_bridges()
     roots = srv.project_roots()
+    try:
+        pending = srv.pending_approval()
+    except Exception:
+        pending = None
     want = _real(project) if project else ""
     if want and (srv.is_temp_dir(want, roots) or srv.is_worktree_dir(want)):
         return {"sessions": []}
@@ -1238,13 +1271,20 @@ def _sessions(srv, project: str) -> dict:
         else:
             title = srv.as_text(meta.get("first") or "")
             message_count = 0
+        port = _int(info.get("port")) or None
+        # Short timeout: the list is polled every 2s by the apps, and one dead bridge
+        # must not stall the other sessions' rows for a full second each.
+        state = srv.agent_state(port, timeout=0.25) if port else None
+        waiting = _waiting_kind(srv, port, state, caps, pending)
         out.append({
             "id": sid,
             "project": cwd,
             "cwd": cwd,
             "title": title,
             "live": True,
-            "port": _int(info.get("port")) or None,
+            "port": port,
+            "busy": bool(state) and state.get("idle") is False,
+            "waiting": waiting,
             "updatedAt": srv.as_text(info.get("updatedAt") or ""),
             "messageCount": message_count,
         })
@@ -1288,6 +1328,8 @@ def _sessions(srv, project: str) -> dict:
             "title": title,
             "live": False,
             "port": None,
+            "busy": False,
+            "waiting": "",
             "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
             "messageCount": message_count,
         })
@@ -1558,7 +1600,7 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
         return
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]
-        _send_json(handler, 200, _sessions(srv, project))
+        _send_json(handler, 200, _sessions(srv, project, caps))
         return
     if len(parts) >= 3 and parts[0] == "sessions":
         sid = parts[1]

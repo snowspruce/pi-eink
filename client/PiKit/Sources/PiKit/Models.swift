@@ -149,6 +149,9 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
     public var title: String
     public var live: Bool
     public var port: Int?
+    public var busy: Bool
+    /// What a live session is blocked on: "approval" | "ask" | "ui" | "".
+    public var waiting: String
     public var updatedAt: String
     public var messageCount: Int
 
@@ -159,6 +162,8 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         title: String = "",
         live: Bool = false,
         port: Int? = nil,
+        busy: Bool = false,
+        waiting: String = "",
         updatedAt: String = "",
         messageCount: Int = 0
     ) {
@@ -168,12 +173,14 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         self.title = title
         self.live = live
         self.port = port
+        self.busy = busy
+        self.waiting = waiting
         self.updatedAt = updatedAt
         self.messageCount = messageCount
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, project, cwd, title, live, port, updatedAt, messageCount
+        case id, project, cwd, title, live, port, busy, waiting, updatedAt, messageCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -184,6 +191,8 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         self.title = container.string(.title)
         self.live = container.bool(.live, default: false)
         self.port = container.optionalInt(.port)
+        self.busy = container.bool(.busy, default: false)
+        self.waiting = container.optionalString(.waiting) ?? ""
         self.updatedAt = container.string(.updatedAt)
         self.messageCount = container.int(.messageCount, default: 0)
     }

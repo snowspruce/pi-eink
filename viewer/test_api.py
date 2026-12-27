@@ -629,6 +629,80 @@ class LiveActions(unittest.TestCase):
             "POST", token=TOKEN, body={})
         self.assertEqual(status, 404)
 
+    def test_sessions_list_reports_busy_for_live_session(self):
+        def fetch():
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]), \
+                 mock.patch.object(server, "is_temp_dir", lambda path, roots=None: False), \
+                 mock.patch.object(server, "is_worktree_dir", lambda path: False), \
+                 mock.patch.object(server, "is_main_workdir",
+                                   lambda cwd, roots=None: True):
+                status, data, _h = api_request(
+                    self.viewer.port,
+                    "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
+                    token=TOKEN)
+            self.assertEqual(status, 200, data[:200])
+            return next(item for item in json.loads(data)["sessions"]
+                        if item["id"] == self.SID)
+
+        row = fetch()
+        self.assertTrue(row["live"])
+        self.assertTrue(row["busy"])
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["idle"] = True
+        ApiBridge.routes["/state"] = patched
+        try:
+            row = fetch()
+            self.assertTrue(row["live"])
+            self.assertFalse(row["busy"])
+        finally:
+            ApiBridge.routes["/state"] = original
+
+    def test_sessions_list_reports_waiting_kind(self):
+        def fetch():
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]), \
+                 mock.patch.object(server, "is_temp_dir", lambda path, roots=None: False), \
+                 mock.patch.object(server, "is_worktree_dir", lambda path: False), \
+                 mock.patch.object(server, "is_main_workdir",
+                                   lambda cwd, roots=None: True):
+                status, data, _h = api_request(
+                    self.viewer.port,
+                    "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
+                    token=TOKEN)
+            self.assertEqual(status, 200, data[:200])
+            return next(item for item in json.loads(data)["sessions"]
+                        if item["id"] == self.SID)
+
+        # The fixture bridge state carries an open ask questionnaire.
+        self.assertEqual(fetch()["waiting"], "ask")
+        with mock.patch.object(server, "pending_approval", lambda: {"id": "p1", "at": 1}), \
+             mock.patch.object(server, "pending_owned_by", lambda port, data: True):
+            self.assertEqual(fetch()["waiting"], "approval")
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["ask"] = []
+        ApiBridge.routes["/state"] = patched
+        try:
+            self.assertEqual(fetch()["waiting"], "")
+            patched["uiPrompt"] = {"active": True, "kind": "confirm", "title": "Confirm"}
+            ApiBridge.routes["/state"] = dict(patched)
+            self.assertEqual(fetch()["waiting"], "ui")
+        finally:
+            ApiBridge.routes["/state"] = original
+
+    def test_waiting_kind_hides_approval_and_ask_from_readonly(self):
+        waiting = server.api._waiting_kind
+        ask_state = {"idle": True,
+                     "ask": [{"toolCallId": "tc1", "questions": [{"question": "Q"}]}]}
+        with mock.patch.object(server, "pending_owned_by", lambda port, data: True):
+            self.assertEqual(waiting(server, 8012, ask_state, "full", {"id": "p1"}), "approval")
+            self.assertEqual(waiting(server, 8012, ask_state, "readonly", {"id": "p1"}), "")
+        self.assertEqual(waiting(server, 8012, ask_state, "full", None), "ask")
+        self.assertEqual(waiting(server, 8012, ask_state, "readonly", None), "")
+        ui_state = {"idle": True, "uiPrompt": {"active": True}}
+        self.assertEqual(waiting(server, 8012, ui_state, "readonly", None), "ui")
+        self.assertEqual(waiting(server, 0, ask_state, "full", None), "")
+
     def test_version_overview_marks_legacy_bridge_and_reloads_idle(self):
         original = ApiBridge.routes["/state"]
         patched = dict(original)

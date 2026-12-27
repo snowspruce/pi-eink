@@ -1951,7 +1951,7 @@ def bridge_queue(port: int = 0):
     return data["items"], bool(data.get("pending")), bool(data.get("armed", True))
 
 
-def agent_state(port: int = 0):
+def agent_state(port: int = 0, timeout: float = 1.0):
     """Ask the bridge whether the agent is running. None when unavailable."""
     if port <= 0:
         return None  # reading a session that has no bridge: never claim it is busy
@@ -1959,7 +1959,7 @@ def agent_state(port: int = 0):
         req = urllib.request.Request("http://127.0.0.1:%d/state" % (port or bridge_port()),  # noqa: S310 - loopback bridge url, built here
                                      headers={"Cookie": "%s=%s" % (COOKIE, token()),
                                               "User-Agent": "viewer"})
-        with _bridge_opener().open(req, timeout=1.0) as resp:
+        with _bridge_opener().open(req, timeout=timeout) as resp:
             return json.loads(resp.read())
     except Exception:
         return None
