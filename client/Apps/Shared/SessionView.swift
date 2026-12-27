@@ -60,6 +60,7 @@ struct SessionView: View {
                 bgLogTask = task
             },
             onOpenActivity: {
+                vm.isExecutionDetailPresented = true
                 showExecutionDetail = true
             },
             onOpenFilesSwipe: {
@@ -102,6 +103,7 @@ struct SessionView: View {
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] == "execution" {
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    vm.isExecutionDetailPresented = true
                     showExecutionDetail = true
                 }
                 #endif
@@ -121,7 +123,8 @@ struct SessionView: View {
                     app.unregisterRunningSession(token: runningToken)
                 }
                 #endif
-                if !showExecutionDetail && !showQueue && !showSettings && bgLogTask == nil {
+                if !showExecutionDetail && !vm.isExecutionDetailPresented
+                    && !showQueue && !showSettings && bgLogTask == nil {
                     vm.stop()
                 }
             }
@@ -212,13 +215,17 @@ struct SessionView: View {
                     .sheetSizing(minWidth: 460, minHeight: 520)
             }
             #if os(iOS)
-            .fullScreenCover(isPresented: $showExecutionDetail) {
+            .fullScreenCover(isPresented: $showExecutionDetail, onDismiss: {
+                vm.isExecutionDetailPresented = false
+            }) {
                 ExecutionDetailView(vm: vm)
                     .environmentObject(settings)
                     .environmentObject(vm.imageLoader)
             }
             #else
-            .sheet(isPresented: $showExecutionDetail) {
+            .sheet(isPresented: $showExecutionDetail, onDismiss: {
+                vm.isExecutionDetailPresented = false
+            }) {
                 ExecutionDetailView(vm: vm)
                     .environmentObject(settings)
                     .environmentObject(vm.imageLoader)

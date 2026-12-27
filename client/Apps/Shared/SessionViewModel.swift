@@ -65,6 +65,11 @@ final class SessionViewModel: ObservableObject {
     /// messages are appended into the visible window and live agent UI stays active.
     @Published private(set) var isDetachedAtLiveTail = false
 
+    /// Reference flag read from `SessionView.onDisappear` closures: a fullScreenCover
+    /// presentation can fire onDisappear with a stale captured `showExecutionDetail`
+    /// value; stopping SSE there mutates state mid-transition and cancels the cover.
+    var isExecutionDetailPresented = false
+
     /// Whether the transcript should show live agent/activity/cards for the
     /// currently visible messages (true when live, or a detached window at the tail).
     var showsLiveTailState: Bool { !isDetachedWindow || isDetachedAtLiveTail }
