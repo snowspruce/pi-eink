@@ -19,6 +19,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **草稿持久化审查补强（2026-12-27）**：`ComposerView` 监听 `scenePhase`，离开前台（inactive/background）立即取消去抖并落盘草稿，覆盖后台挂起/被杀前最后一次输入的窗口。
+
 - **输入框草稿持久化（2026-12-27）**：`ComposerView` 的未发送文本按会话保存（PiKit 新增 `ComposerDraftStore`，`UserDefaults` 键 `pi.composerDraft.<sessionId>`，空白草稿删键、超长截到 20000）；输入 300ms 去抖写入，视图出现/App 重启后恢复，发送成功显式清除、离开页面立即落盘。测试：PiKit 新增 `ComposerDraftStoreTests` 5 条。
 
 - **发布 0.1.1（2026-12-27）**：iOS **0.1.1 (build 2)** 已上传 TestFlight（Delivery UUID / build id `42048192-3aea-42af-94c8-68239d304938`，`processingState VALID`，`usesNonExemptEncryption=false`，内部组 `pi work test` 已含 build 2；IPA 校验 `0.1.1 (2)`、`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`、profile `PiWork Prod Store`）；macOS **0.1.1 (build 101)** 已发版（`scripts/mac_release.sh --release --upload --version 0.1.1`，公证 Accepted `fe3ea17b-b362-41fd-8f9b-b5796eab6a00`、staple/spctl 通过，线上 `appcast.xml` 已列 0.1.1 / `sparkle:version 101` / `PiApp-0.1.1.dmg` 200）。`scripts/mac_release.sh` 新增 headless 公证：`PI_NOTARY_KEY_PATH`+`PI_NOTARY_KEY_ID`+`PI_NOTARY_ISSUER` 直接用 ASC API key，不依赖钥匙串 profile（锁屏/无人值守可用）。`testNativeE2EAccessibilityAudit`/`SettingsPageAudit` 改为只跑可强制审计类别（`hitRegion`/`elementDetection`/`sufficientElementDescription`/`trait`/`action`/`parentChild`），修掉 `VStack` 长会话页 20s 审计看门狗超时（会话页 5.1s、设置页 10.0s 通过），保留对端长会话首屏修复。验证：`ci_local.sh` 的 viewer/ruff/G8(104)/bridge/PiKit/双端构建全 PASS；`native_gate` 在 release HEAD 上 G0/G1(325/325)/G2(116)/G3(19 tests 0 failures)/G4(10/10)/G6(29/29)/G8(104) 通过，**G7 因当前 Mac 锁屏**（`CGSSessionScreenIsLocked=True`）无法通过依赖焦点/键窗口的 live probe（逻辑 harness/源码契约/构建/菜单审计均通过；`9b1b138` 后无 macOS 专属代码变更，最近一次 G7 全绿在 `d509406`）。期间 G1 `no APNs delivery after unregister`、G4 SSE 首帧读超时各偶发一次，单独重跑均通过。

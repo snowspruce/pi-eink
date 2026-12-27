@@ -14,6 +14,7 @@ struct ComposerView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var text: String = ""
     @State private var pickerItem: PhotosPickerItem?
@@ -86,6 +87,13 @@ struct ComposerView: View {
             scheduleDraftSave(newValue)
         }
         .onAppear { restoreDraft() }
+        .onChange(of: scenePhase) { _, phase in
+            // Leaving the foreground may precede a suspension/kill: flush the debounced
+            // draft right away so the last keystrokes survive.
+            guard phase != .active else { return }
+            draftSaveTask?.cancel()
+            ComposerDraftStore.save(text, sessionId: vm.sessionId)
+        }
         .onChange(of: pickerItem) { _, newItem in
             guard let newItem else { return }
             Task { await loadPickedItem(newItem) }
