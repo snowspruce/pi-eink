@@ -49,7 +49,7 @@ struct SettingsView: View {
             doneIdentifier: "settings.done"
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: DSSpacing.xl) {
+                VStack(alignment: .leading, spacing: DSSpacing.xxl) {
                     appearanceSection
                     versionSection
                     if let sessionMaintenance {
@@ -64,7 +64,7 @@ struct SettingsView: View {
                     aboutSection
                 }
                 .padding(.horizontal, DSSpacing.gutter)
-                .padding(.top, DSSpacing.sm)
+                .padding(.top, DSSpacing.md)
                 .padding(.bottom, DSSpacing.xxl)
             }
             .toastOverlay($toast)
@@ -102,16 +102,22 @@ struct SettingsView: View {
         }
     }
 
-    /// Consistent settings section: caption header with a small gap, then 44pt rows
-    /// stacked without ad-hoc spacing so every section shares one rhythm.
+    /// Consistent settings section: caption header, then grouped rows on a single
+    /// `piSurface` panel. The panel gives dense option clusters a clear edge and
+    /// breathing room without adding borders or nested cards.
     private func settingsSection<Content: View>(
         _ title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
             DSSectionHeader(title: title)
-                .padding(.bottom, DSSpacing.xs)
-            content()
+            VStack(alignment: .leading, spacing: 0) {
+                content()
+            }
+            .padding(.horizontal, DSSpacing.lg)
+            .padding(.vertical, DSSpacing.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
         }
     }
 
@@ -439,7 +445,7 @@ struct SettingsView: View {
                 .font(piFont(13, design: .monospaced, scale: scale))
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 64, maxHeight: 88)
-                .dsField(minHeight: 72, horizontalPadding: DSSpacing.md, background: .piSurface)
+                .dsField(minHeight: 72, horizontalPadding: DSSpacing.md, background: .piElevated)
                 .disabled(app.isReadOnly)
                 .accessibilityIdentifier("settings.roots.editor")
                 .overlay(alignment: .topLeading) {

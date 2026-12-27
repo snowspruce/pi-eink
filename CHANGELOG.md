@@ -1,3 +1,7 @@
+- **会话列表标题与设置页信息密度（2026-12-27）**
+  - 会话列表：`SessionRow` 标题 15 medium → 17 semibold，行最小高度 44 → 48，保持时间/消息数/端口 12pt 等宽元数据；Live/运行中/待审批胶囊同排显示。
+  - 设置页：`settingsSection` 改为 `DSSectionHeader` + 分组 `piSurface` 面板（连续圆角 14、内边距 12/4、分区间距 18→24）；面板内 `DSFormRow` 最小高度 44→48；项目根目录编辑框改用面板内 inset `piElevated`；不再无边界平铺成一片，也不需要边框/嵌套卡片。
+  - DESIGN.md 更新 Settings / dense forms 规范与 DSFormRow 48pt；截图 `/tmp/pi-design-polish-shots/settings_dark.png`；G3 `testNativeE2EFlow`（57.5s）、`testNativeE2ESettingsPageAudit`（10.2s）通过；G8 113、macOS build 通过。
 - **整体视觉打磨（2026-12-27）**
   - 设计令牌/组件：`DSListRow` 标题统一 15pt medium，新增 `titleSize`/`titleDesign` 参数（模型 ID 使用 14pt 等宽）；`DSSectionHeader` 增加 0.4 tracking；`InfoCard` 右侧统计数字等宽。
   - 页面：Home 标题增加等宽项目计数、项目路径改 11.5pt 等宽、行标题 16 semibold；ProjectSessions 头部增加项目路径等宽副标题、移除会话行里的原始 session ID 行；Pair 统一 22pt 根标题、字段标签 12 semibold/输入 16pt/48pt 字段、隐私提示加锁图标；Queue 正文 15pt、序号/时间等宽；ModelPicker 模型 ID 等宽 14pt 且连续相同 provider 只显示一次、计数等宽；FileBrowser 路径栏等宽；ExecutionDetail 步骤卡增加等宽序号（01–05）；MacProjectPane 分区头使用 `DSSectionHeader`。

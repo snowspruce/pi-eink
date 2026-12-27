@@ -156,6 +156,6 @@ struct DSFormRow<Content: View>: View {
             Spacer(minLength: 0)
             content()
         }
-        .frame(minHeight: DSHitTarget.minimum)
+        .frame(minHeight: 48)
     }
 }

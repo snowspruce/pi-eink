@@ -597,7 +597,7 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             HStack(alignment: .center, spacing: DSSpacing.sm) {
                 Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
-                    .font(piFont(15, weight: .medium, scale: scale))
+                    .font(piFont(17, weight: .semibold, scale: scale))
                     .lineLimit(2)
                     .layoutPriority(1)
                 if session.live {
@@ -642,7 +642,7 @@ struct SessionRow: View {
             }
             .monospacedDigit()
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: 48)
         .accessibilityElement(children: .combine)
     }
 }
