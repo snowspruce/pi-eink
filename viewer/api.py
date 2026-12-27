@@ -1615,7 +1615,9 @@ def _files_listing(srv, q):
                 if entry.name in _FILE_SKIP:
                     continue
                 try:
-                    is_dir = entry.is_dir(follow_symlinks=False)
+                    # Follow symlinks so a linked directory is browsable (the realpath
+                    # containment check in _file_target still refuses escapes on open).
+                    is_dir = entry.is_dir(follow_symlinks=True)
                     st = entry.stat(follow_symlinks=False)
                 except OSError:
                     continue

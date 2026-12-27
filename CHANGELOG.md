@@ -19,6 +19,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **文件浏览器审查修复 2（2026-12-27）**：列目录对 symlink 跟随解析（`is_dir(follow_symlinks=True)`），指向 root 内的目录链接可浏览、指向外部的仍被 `realpath` 围栏 400 拒绝（`test_symlinked_directory_is_browsable_but_escape_is_refused`）。
+
 - **文件浏览器审查修复（2026-12-27）**：iOS 右缘左滑热区按 `bottomPanelHeight`（PreferenceKey 测量）停在输入框之上，不再遮挡发送按钮；`FileContentView` 对 >64KiB 文本/Markdown 降级纯文本等宽渲染（避免 512KiB 高亮卡主线程），图片解码失败显示错误（`files.image.failed`）而非无限 Loading；`FileBrowserView` 切目录失败清空旧列表、`ByteCountFormatter` 复用单例。
 
 - **文件浏览器（2026-12-27）**：新增 `GET /api/v1/files`（`os.scandir` 列目录、目录优先、跳过 `.git`、上限 1000、`realpath` 围栏 + `project_roots` 白名单）与 `GET /api/v1/file`（文本 512KiB 截断 + language；图片 `&raw=1` 返回字节；二进制仅元信息）；PiKit 新增 `FileEntry`/`FileListing`/`FileContent` + `files`/`file`/`fileRaw`；Swift 新增 `FileBrowserView`/`FileContentView`（复用 `CodeBlockView` 高亮、`MarkdownTextView`、`DSListRow`/`DSSheetScaffold`，不引第三方高亮/图片库）。入口：会话详情页右上角「设置」改为「文件」（设置仅保留首页；E2E 用 DEBUG `PI_E2E_SETTINGS_HOOK` 保留旧用例），项目会话列表页（iOS/macOS）新增文件按钮，iOS 右边缘 24pt 左滑打开。测试：viewer `FileBrowserApi` 10 条、contract/openapi/schemas 同步、PiKit 模型；fixture 增加 demo 文件与 `testNativeE2EFileBrowser`。

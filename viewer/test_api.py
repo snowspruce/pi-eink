@@ -139,6 +139,8 @@ class FileBrowserApi(unittest.TestCase):
         (root / "bin.dat").write_bytes(b"\x00\x01\x02")
         (root / "pixel.png").write_bytes(base64.b64decode(PNG_B64))
         (root / "big.txt").write_text("a" * (server.api._FILE_TEXT_MAX + 10))
+        os.symlink(str(root / "src"), str(root / "srclink"))
+        os.symlink("/etc", str(root / "etclink"))
         cls.patch = [
             mock.patch.object(server, "project_roots", lambda: [cls.tmp]),
             mock.patch.object(server, "is_temp_dir", lambda path, roots=None: False),
@@ -168,7 +170,8 @@ class FileBrowserApi(unittest.TestCase):
         self.assertEqual(status, 200, data[:200])
         listing = json.loads(data)
         names = [e["name"] for e in listing["entries"]]
-        self.assertEqual(names[0], "src")
+        self.assertEqual(listing["entries"][0]["kind"], "dir")
+        self.assertLess(names.index("src"), names.index("README.md"))
         self.assertNotIn(".git", names)
         self.assertIn("README.md", names)
         self.assertEqual(listing["path"], "")
@@ -223,6 +226,18 @@ class FileBrowserApi(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("Content-Type"), "image/png")
         self.assertEqual(raw, base64.b64decode(PNG_B64))
+
+    def test_symlinked_directory_is_browsable_but_escape_is_refused(self):
+        status, data, _h = self.get(self.files_url(project=self.tmp))
+        self.assertEqual(status, 200)
+        by_name = {e["name"]: e for e in json.loads(data)["entries"]}
+        self.assertEqual(by_name["srclink"]["kind"], "dir")
+        status, data, _h = self.get(self.files_url(project=self.tmp, path="srclink"))
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual([e["name"] for e in json.loads(data)["entries"]], ["main.py"])
+        status, data, _h = self.get(self.files_url(project=self.tmp, path="etclink"))
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(data)["error"], "outside_project")
 
     def test_path_escapes_are_refused(self):
         status, data, _h = self.get(self.files_url(project=self.tmp, path="../../etc"))
