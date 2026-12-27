@@ -458,6 +458,59 @@ def main():
           status == 200 and (snap_cleared or {}).get("session", {}).get("waitingForUser") is None,
           (snap_cleared or {}).get("session", {}).get("waitingForUser"))
     roles = [m["role"] for m in snap["messages"]]
+    # --- P0 semantics: runPhase / trusted / resources / branching / compaction meta
+    control(control_url, "/__control/set", "POST", {
+        "phase": "compacting", "trusted": False,
+        "resources": {"tools": 3, "toolsAvailable": 4, "commands": 6,
+                      "skills": 1, "prompts": 2},
+    })
+    status, _h, _raw, snap_p0 = request(
+        base, "/api/v1/sessions/%s/snapshot?limit=50" % sid, token=device)
+    session_p0 = snap_p0.get("session", {}) if isinstance(snap_p0, dict) else {}
+    check("snapshot exposes runPhase from bridge", status == 200
+          and session_p0.get("runPhase") == "compacting", session_p0.get("runPhase"))
+    check("snapshot exposes project trust", session_p0.get("trusted") is False,
+          session_p0.get("trusted"))
+    check("snapshot exposes resource counts", session_p0.get("resources") == {
+        "tools": 3, "toolsAvailable": 4, "commands": 6, "skills": 1, "prompts": 2,
+    }, session_p0.get("resources"))
+    check("linear session branching defaults",
+          session_p0.get("branching") == {"count": 1, "points": [], "summaries": 0},
+          session_p0.get("branching"))
+    validate_contract("contract snapshot p0 schema", snap_p0, "Snapshot")
+    control(control_url, "/__control/set", "POST", {
+        "phase": "idle", "trusted": True,
+        "resources": {"tools": 3, "toolsAvailable": 4, "commands": 5,
+                      "skills": 1, "prompts": 2},
+    })
+    branched_sid = state.get("branchedSessionId")
+    check("fixture provides branched session id", bool(branched_sid), branched_sid)
+    status, _h, _raw, snap_branch = request(
+        base, "/api/v1/sessions/%s/snapshot?limit=50" % branched_sid, token=device)
+    check("branched snapshot 200", status == 200, status)
+    validate_contract("contract branched snapshot schema", snap_branch, "Snapshot")
+    branch_session = snap_branch.get("session", {})
+    check("branched session reports tree metadata", branch_session.get("branching") == {
+        "count": 2, "points": ["br-a1"], "summaries": 1,
+    }, branch_session.get("branching"))
+    branch_ids = [m.get("id") for m in snap_branch.get("messages", [])]
+    check("snapshot keeps only active branch messages", branch_ids == [
+        "br-u1", "br-a1", "br-sum", "br-u2b", "br-a2b", "br-cmp", "br-u3", "br-a3",
+    ], branch_ids)
+    by_id = {m.get("id"): m for m in snap_branch.get("messages", [])}
+    check("compaction message exposes metadata", by_id.get("br-cmp", {}).get("compaction") == {
+        "kind": "compaction", "tokensBefore": 42000, "firstKeptEntryId": "br-u2b",
+    }, by_id.get("br-cmp", {}).get("compaction"))
+    check("branch summary message exposes metadata", by_id.get("br-sum", {}).get("compaction") == {
+        "kind": "branchSummary", "fromId": "br-a2a",
+    }, by_id.get("br-sum", {}).get("compaction"))
+    status, _h, _raw, branch_inputs = request(
+        base, "/api/v1/sessions/%s/inputs" % branched_sid, token=device)
+    previews = [i.get("preview") for i in branch_inputs.get("inputs", [])] if status == 200 else []
+    check("inputs follow the active branch only", status == 200
+          and "Active branch question" in previews
+          and "Abandoned branch question" not in previews, previews)
+
     check("snapshot roles", roles == ["user", "assistant", "tool", "note", "note"], roles)
     assistant = [m for m in snap["messages"] if m["role"] == "assistant"][0]
     kinds = [b.get("type") for b in assistant["blocks"]]
@@ -536,6 +589,9 @@ def main():
                                     token=device)
     check("suggest proxy", status == 200
           and any(i.get("text") == "/model" for i in sug.get("items", [])), sug)
+    check("suggest command item carries builtin group",
+          any(i.get("text") == "/model" and i.get("group") == "builtin"
+              for i in sug.get("items", [])), sug)
     validate_contract("contract suggest schema", sug, "SuggestResponse")
     status, _h, _raw, sug_models = request(
         base, "/api/v1/sessions/%s/suggest?q=%%2Fmodel%%20" % sid, token=device)
@@ -559,6 +615,9 @@ def main():
           and sug_page2.get("offset") == 20 and sug_page2.get("hasMore") is False
           and any(str(t).endswith("fixture/model-25") for t in page2_texts)
           and len(sug_page2.get("items", [])) == 5, sug_page2)
+    check("suggest model items carry model group",
+          all(i.get("group") == "model" for i in sug_page2.get("items", []) if i.get("text")),
+          sug_page2)
     status, _h, _raw, hist = request(base, "/api/v1/sessions/%s/history" % sid, token=device)
     check("history proxy", status == 200 and isinstance(hist.get("items"), list)
           and any("Native E2E Session" in str(x) for x in hist["items"]), hist)
@@ -735,6 +794,24 @@ def main():
     actions = control(control_url, "/__control/actions")["actions"]
     check("bridge saw say image/mime", actions and actions[0]["fields"].get("image") == PNG_B64
           and actions[0]["fields"].get("mime") == "image/png", actions)
+    control(control_url, "/__control/actions")
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
+                                     token=device, body={"text": "steer-now",
+                                                         "deliverAs": "steer"})
+    check("post message steer deliverAs", status == 200 and data.get("ok") is True
+          and "插话" in str(data.get("msg", "")), data)
+    actions = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw say deliverAs steer", len(actions) == 1
+          and actions[0]["action"] == "say"
+          and actions[0]["fields"].get("text") == "steer-now"
+          and actions[0]["fields"].get("deliverAs") == "steer", actions)
+    control(control_url, "/__control/actions")
+    status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
+                                     token=device, body={"text": "x", "deliverAs": "teleport"})
+    check("invalid deliverAs 400", status == 400 and data.get("ok") is False, data)
+    validate_contract("contract invalid deliverAs schema", data, "ErrorResponse")
+    check("invalid deliverAs never reaches bridge",
+          control(control_url, "/__control/actions")["actions"] == [])
 
     status, _h, _raw, data = request(base, "/api/v1/sessions/%s/messages" % sid, "POST",
                                      token=device, body={"text": "bad", "image": PNG_B64,
