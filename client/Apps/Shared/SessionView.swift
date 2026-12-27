@@ -19,6 +19,7 @@ struct SessionView: View {
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
     @State private var showQueue = false
+    @State private var showExecutionDetail = false
     #if os(macOS)
     /// Owner token for the MenuBarExtra running-session registry (one per window, so a
     /// duplicate window closing never removes a session another window still shows).
@@ -49,9 +50,15 @@ struct SessionView: View {
     }
 
     var body: some View {
-        TranscriptScrollView(vm: vm) { task in
-            bgLogTask = task
-        }
+        TranscriptScrollView(
+            vm: vm,
+            onOpenBgLog: { task in
+                bgLogTask = task
+            },
+            onOpenActivity: {
+                showExecutionDetail = true
+            }
+        )
             .environmentObject(vm.imageLoader)
             .background(Color.piBackground.ignoresSafeArea())
             #if os(iOS)
@@ -131,6 +138,20 @@ struct SessionView: View {
                     .environmentObject(settings)
                     .sheetSizing(minWidth: 460, minHeight: 520)
             }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $showExecutionDetail) {
+                ExecutionDetailView(vm: vm)
+                    .environmentObject(settings)
+                    .environmentObject(vm.imageLoader)
+            }
+            #else
+            .sheet(isPresented: $showExecutionDetail) {
+                ExecutionDetailView(vm: vm)
+                    .environmentObject(settings)
+                    .environmentObject(vm.imageLoader)
+                    .sheetSizing(minWidth: 520, minHeight: 520)
+            }
+            #endif
             .toastOverlay($vm.toast)
             .overlay(alignment: .topLeading) { debugLinkProbeOverlay }
             .macSessionFocusedCommands(macSessionActions)

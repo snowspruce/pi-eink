@@ -191,7 +191,7 @@ def write_session(sid, cwd, rows):
     path = server.SESSIONS / "--contract-test--" / (sid + ".jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
-    server.ROWS_CACHE[:] = [None, [], {}]
+    server.clear_rows_cache()
     server.SESSION_META_CACHE.clear()
     return path
 
@@ -763,7 +763,7 @@ class ContractFixtureTest(unittest.TestCase):
                 "message": {"role": "assistant",
                             "content": [{"type": "text", "text": "contract update"}]},
             }) + "\n")
-        server.ROWS_CACHE[:] = [None, [], {}]
+        server.clear_rows_cache()
         server.SESSION_META_CACHE.clear()
         update = read_sse_event(res)
         self.assertIsNotNone(update)

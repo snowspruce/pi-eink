@@ -183,6 +183,7 @@ class Fixture:
         self.actions = []
         self.queue = []
         self.pending = None
+        self.extra_rows = []
         self.state = self.baseline_state()
         self.apns_requests = []
         self.apns_reply = {"status": 200, "reason": ""}
@@ -297,6 +298,18 @@ class Fixture:
         self.session_path.write_text(
             "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
 
+    def write_main_session(self):
+        rows = []
+        for row in BASE_ROWS:
+            copy = json.loads(json.dumps(row))
+            if copy.get("type") == "session":
+                copy["cwd"] = str(self.project_dir)
+            rows.append(copy)
+        for row in self.extra_rows:
+            if isinstance(row, dict):
+                rows.append(json.loads(json.dumps(row)))
+        self.write_session_rows(rows)
+
     def _reset_locked(self, first=False):
         self.actions = []
         self.queue = []
@@ -322,13 +335,8 @@ class Fixture:
             pending_file.unlink()
         except FileNotFoundError:
             pass
-        rows = []
-        for row in BASE_ROWS:
-            copy = json.loads(json.dumps(row))
-            if copy.get("type") == "session":
-                copy["cwd"] = str(self.project_dir)
-            rows.append(copy)
-        self.write_session_rows(rows)
+        self.extra_rows = []
+        self.write_main_session()
         devices_file = self.eink_dir / "devices.json"
         devices_file.write_text(json.dumps({"devices": DEVICE_BASELINE}, ensure_ascii=False, indent=2))
         try:
@@ -385,6 +393,10 @@ class Fixture:
             if "uiPrompt" in patch:
                 prompt = patch["uiPrompt"]
                 self.state["uiPrompt"] = prompt if isinstance(prompt, dict) else None
+            if "sessionRows" in patch:
+                rows = patch["sessionRows"]
+                self.extra_rows = rows if isinstance(rows, list) else []
+                self.write_main_session()
             if "approval" in patch:
                 approval = patch["approval"]
                 pending_file = self.eink_dir / "pending.json"

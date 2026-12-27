@@ -53,6 +53,8 @@ final class SessionViewModel: ObservableObject {
 
     private var olderMessages: [Message] = []
     private var tailMessages: [Message] = []
+    private var appliedSnapshotEpoch = ""
+    private var appliedSnapshotSeq = 0
     private var loadedAllOlder = false
     private var streamTask: Task<Void, Never>?
     private var started = false
@@ -262,6 +264,20 @@ final class SessionViewModel: ObservableObject {
     // MARK: - Snapshot application
 
     private func applySnapshot(_ snap: SessionSnapshot, persist: Bool = true) {
+        let incomingEpoch = snap.runtime.epoch
+        let incomingSeq = snap.runtime.seq
+        if !incomingEpoch.isEmpty {
+            if incomingEpoch == appliedSnapshotEpoch, incomingSeq > 0, incomingSeq < appliedSnapshotSeq {
+                // A slower REST/SSE response from the same viewer epoch is stale; do
+                // not let it overwrite a newer snapshot (e.g. drop a newly appended msg).
+                return
+            }
+            if incomingEpoch != appliedSnapshotEpoch {
+                appliedSnapshotEpoch = incomingEpoch
+                appliedSnapshotSeq = 0
+            }
+            if incomingSeq > appliedSnapshotSeq { appliedSnapshotSeq = incomingSeq }
+        }
         let wasBusy = sessionInfo.busy
         snapshot = snap
         if sessionInfo != snap.session { sessionInfo = snap.session }
@@ -407,7 +423,7 @@ final class SessionViewModel: ObservableObject {
         let sid = self.sessionId
         let initialLastId = lastEventId
         streamTask = Task { [weak self] in
-            let stream = api.events(sessionId: sid, lastEventId: initialLastId)
+            let stream = api.events(sessionId: sid, lastEventId: initialLastId, limit: Self.pageSize)
             do {
                 for try await event in stream {
                     if Task.isCancelled { break }

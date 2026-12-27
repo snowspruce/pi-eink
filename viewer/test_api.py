@@ -105,7 +105,7 @@ def write_session(sid, cwd, rows):
     path = server.SESSIONS / "--api-test--" / (sid + ".jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
-    server.ROWS_CACHE[:] = [None, [], {}]
+    server.clear_rows_cache()
     server.SESSION_META_CACHE.clear()
     return path
 
@@ -119,7 +119,7 @@ def cleanup_session(path):
         path.parent.rmdir()
     except OSError:
         pass
-    server.ROWS_CACHE[:] = [None, [], {}]
+    server.clear_rows_cache()
     server.SESSION_META_CACHE.clear()
 
 
@@ -336,6 +336,8 @@ class SessionApi(unittest.TestCase):
         self.assertEqual(snap["runtime"]["usage"], session["usage"])
         self.assertIsInstance(snap["runtime"]["seq"], int)
         self.assertEqual(snap["cursor"], str(snap["runtime"]["seq"]))
+        self.assertIsInstance(snap["runtime"]["epoch"], str)
+        self.assertTrue(snap["runtime"]["epoch"])
         self.assertEqual(set(snap["cards"]),
                          {"ask", "approval", "queue", "todos", "bg", "workflows", "subagents"})
         self.assertIsNone(snap["cards"]["approval"])
@@ -1120,7 +1122,7 @@ class EventsStream(unittest.TestCase):
                 "type": "message", "id": "s2", "timestamp": 1700000002000,
                 "message": {"role": "assistant", "content": [{"type": "text", "text": "two"}]},
             }) + "\n")
-        server.ROWS_CACHE[:] = [None, [], {}]
+        server.clear_rows_cache()
         server.SESSION_META_CACHE.clear()
 
         second = read_event()

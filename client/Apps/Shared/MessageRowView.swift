@@ -43,6 +43,8 @@ struct MessageRow: View, Equatable {
     let runningActivity: String?
     let runningActivityKind: String
     let runningActivityStartedAt: Int?
+    let artifacts: [TurnArtifact]
+    let onOpenActivity: (() -> Void)?
 
     init(
         message: Message,
@@ -50,7 +52,9 @@ struct MessageRow: View, Equatable {
         scale: CGFloat,
         runningActivity: String? = nil,
         runningActivityKind: String = "",
-        runningActivityStartedAt: Int? = nil
+        runningActivityStartedAt: Int? = nil,
+        artifacts: [TurnArtifact] = [],
+        onOpenActivity: (() -> Void)? = nil
     ) {
         self.message = message
         self.sessionId = sessionId
@@ -58,6 +62,8 @@ struct MessageRow: View, Equatable {
         self.runningActivity = runningActivity
         self.runningActivityKind = runningActivityKind
         self.runningActivityStartedAt = runningActivityStartedAt
+        self.artifacts = artifacts
+        self.onOpenActivity = onOpenActivity
     }
 
     static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
@@ -67,6 +73,7 @@ struct MessageRow: View, Equatable {
             && lhs.runningActivity == rhs.runningActivity
             && lhs.runningActivityKind == rhs.runningActivityKind
             && lhs.runningActivityStartedAt == rhs.runningActivityStartedAt
+            && lhs.artifacts == rhs.artifacts
     }
 
     var body: some View {
@@ -81,7 +88,9 @@ struct MessageRow: View, Equatable {
                     scale: scale,
                     runningActivity: runningActivity,
                     runningActivityKind: runningActivityKind,
-                    runningActivityStartedAt: runningActivityStartedAt
+                    runningActivityStartedAt: runningActivityStartedAt,
+                    artifacts: artifacts,
+                    onOpenActivity: onOpenActivity
                 )
             } else {
                 EmptyView()
@@ -131,6 +140,8 @@ struct AssistantMessageView: View {
     let runningActivity: String?
     var runningActivityKind: String = ""
     var runningActivityStartedAt: Int? = nil
+    var artifacts: [TurnArtifact] = []
+    var onOpenActivity: (() -> Void)? = nil
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -145,11 +156,20 @@ struct AssistantMessageView: View {
                 runningLabel: settings.t("cards.running")
             )
             BlocksView(message: message, sessionId: sessionId, scale: scale)
+            if !artifacts.isEmpty {
+                TurnArtifactsView(
+                    artifacts: artifacts,
+                    messageId: message.id,
+                    sessionId: sessionId,
+                    scale: scale
+                )
+            }
             if let runningActivity {
                 RunningActivityLine(
                     activity: runningActivity,
                     kind: runningActivityKind,
-                    startedAtMs: runningActivityStartedAt
+                    startedAtMs: runningActivityStartedAt,
+                    onTap: onOpenActivity
                 )
             }
         }

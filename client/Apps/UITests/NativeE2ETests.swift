@@ -718,6 +718,64 @@ final class NativeE2ETests: XCTestCase {
         }
     }
 
+    /// Running activity card opens the execution detail page (thinking + tool calls
+    /// + tool results), and final assistant reply renders turn artifacts (tool-result
+    /// images and written documents) inline.
+    func testNativeE2EExecutionDetailAndArtifacts() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("execution detail drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let sessionRows: [[String: Any]] = [
+            ["type": "message", "id": "turn-u", "timestamp": 1700000100000,
+             "message": ["role": "user", "content": [["type": "text", "text": "Build report"] as [String: Any]]]],
+            ["type": "message", "id": "turn-a", "timestamp": 1700000101000,
+             "message": ["role": "assistant", "content": [
+                ["type": "thinking", "thinking": "DETAIL_THINKING"] as [String: Any],
+                ["type": "toolCall", "name": "write", "arguments": ["path": "/repo/report.md"]] as [String: Any],
+                ["type": "text", "text": "Final reply for artifacts"] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "turn-t", "timestamp": 1700000102000,
+             "message": ["role": "toolResult", "toolName": "write", "isError": false, "content": [
+                ["type": "text", "text": "DETAIL_TOOL_OUTPUT Successfully wrote to /repo/report.md"] as [String: Any],
+                ["type": "image", "data": tinyPNG, "mimeType": "image/png"] as [String: Any],
+             ] as [Any]]],
+        ]
+        setFixtureState(["idle": false, "sessionRows": sessionRows])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        // Tapping the running activity card opens the execution trace page.
+        let card = reveal(app, "activity.card", timeout: 20)
+        tap(card, in: app)
+        XCTAssertTrue(reveal(app, "execution.detail", timeout: 15).exists)
+        XCTAssertTrue(reveal(app, "execution.step.thinking.think-turn-a-0", timeout: 15).exists,
+                      "assistant thinking step missing")
+        XCTAssertTrue(reveal(app, "execution.step.toolCall.call-turn-a-1", timeout: 15).exists,
+                      "tool call step missing")
+        XCTAssertTrue(reveal(app, "execution.step.toolResult.result-turn-t", timeout: 15).exists,
+                      "tool result step missing")
+        waitForText(app, containing: "DETAIL_TOOL_OUTPUT", timeout: 10)
+        tap(waitForElement(app, "activity.detail.close", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "execution.detail").exists },
+                      "execution detail page should close")
+
+        // Final reply shows tool-result images and written documents as artifacts.
+        XCTAssertTrue(reveal(app, "artifacts.section.turn-a", timeout: 15).exists,
+                      "artifacts section missing on final reply")
+        XCTAssertTrue(reveal(app, "artifact.document.0", timeout: 10).exists,
+                      "document artifact card missing")
+        XCTAssertTrue(reveal(app, "artifact.image.1", timeout: 15).exists,
+                      "tool-result image artifact missing")
+        waitForText(app, containing: "report.md", timeout: 10)
+    }
+
     func testNativeE2EModelPickerReloadLegacyBridge() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("legacy bridge reload probe drives the simulator fixture control plane")

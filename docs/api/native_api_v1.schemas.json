@@ -496,7 +496,8 @@
         "activity": {"type": "string"},
         "activityKind": {"type": "string", "enum": ["", "tool", "thinking", "text"]},
         "usage": {"$ref": "#/$defs/Usage"},
-        "seq": {"type": "integer", "minimum": 1}
+        "seq": {"type": "integer", "minimum": 1},
+        "epoch": {"type": "string"}
       },
       "additionalProperties": false
     },

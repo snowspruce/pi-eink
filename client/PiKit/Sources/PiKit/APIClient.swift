@@ -373,7 +373,7 @@ public final class APIClient: @unchecked Sendable {
 
     // MARK: - SSE
 
-    public func events(sessionId: String, lastEventId: String? = nil) -> AsyncThrowingStream<SessionEvent, Error> {
+    public func events(sessionId: String, lastEventId: String? = nil, limit: Int = 100) -> AsyncThrowingStream<SessionEvent, Error> {
         let apiBase = Self.normalizeBaseURL(baseURL)
         let urlSession = self.urlSession
         let tokenStore = self.tokenStore
@@ -387,6 +387,7 @@ public final class APIClient: @unchecked Sendable {
                     retryPolicy: retryPolicy,
                     sessionId: sessionId,
                     initialLastEventId: lastEventId,
+                    limit: limit,
                     continuation: continuation
                 )
             }
@@ -649,6 +650,7 @@ public final class APIClient: @unchecked Sendable {
         retryPolicy: SSERetryPolicy,
         sessionId: String,
         initialLastEventId: String?,
+        limit: Int,
         continuation: AsyncThrowingStream<SessionEvent, Error>.Continuation
     ) async {
         var lastId = initialLastEventId
@@ -661,7 +663,8 @@ public final class APIClient: @unchecked Sendable {
                     apiBase: apiBase,
                     token: token,
                     sessionId: sessionId,
-                    lastEventId: lastId
+                    lastEventId: lastId,
+                    limit: limit
                 )
                 let (bytes, response) = try await urlSession.bytes(for: request)
                 guard let http = response as? HTTPURLResponse else {
@@ -755,11 +758,16 @@ public final class APIClient: @unchecked Sendable {
         apiBase: URL,
         token: String?,
         sessionId: String,
-        lastEventId: String?
+        lastEventId: String?,
+        limit: Int
     ) throws -> URLRequest {
         var url = apiBase
         for component in ["sessions", Self.escapePathComponent(sessionId), "events"] {
             url.appendPathComponent(component)
+        }
+        if var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.queryItems = [URLQueryItem(name: "limit", value: String(max(1, min(200, limit))))]
+            if let withQuery = components.url { url = withQuery }
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"

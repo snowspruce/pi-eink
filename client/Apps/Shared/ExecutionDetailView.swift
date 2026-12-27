@@ -1,0 +1,519 @@
+import SwiftUI
+import PiKit
+import Foundation
+
+/// One artifact produced during the current turn (shown below the final reply).
+struct TurnArtifact: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case image(entryId: String, blockIndex: Int, mime: String, url: String)
+        case document(path: String)
+    }
+
+    let id: String
+    let kind: Kind
+
+    var displayName: String {
+        switch kind {
+        case .image:
+            return ""
+        case .document(let path):
+            return URL(fileURLWithPath: path).lastPathComponent.isEmpty
+                ? path
+                : URL(fileURLWithPath: path).lastPathComponent
+        }
+    }
+
+    var documentPath: String? {
+        if case .document(let path) = kind { return path }
+        return nil
+    }
+}
+
+enum TurnArtifactExtractor {
+    static let documentExtensions: Set<String> = [
+        "md", "markdown", "txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "csv", "html", "htm", "rtf", "epub", "pages", "numbers", "key",
+    ]
+    private static let pathKeys: Set<String> = [
+        "path", "file", "filepath", "file_path", "filename", "file_name",
+        "target", "output", "outputpath", "output_path", "destination", "dest",
+    ]
+    private static let commandKeys: Set<String> = ["command", "cmd", "script"]
+    private static let producingTools: Set<String> = [
+        "write", "edit", "bash", "shell", "exec", "bg_run", "create_file", "apply_patch",
+    ]
+
+    private static let pathRegex: NSRegularExpression? = {
+        let pattern = #"(?<![\w./:-])((?:~|\.{1,2})?/?[\w./~-]*[\w-]\.(?:md|markdown|txt|pdf|docx?|xlsx?|pptx?|csv|html?|rtf|epub|pages|numbers|key))"#
+        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }()
+
+    /// Collect images/documents from the messages of the turn that ends at
+    /// `finalAssistantId`: tool-result images rendered inline, plus document file
+    /// paths from write/edit/bash tool calls, tool results and the final reply text.
+    static func artifacts(from messages: [Message], finalAssistantId: String?) -> [TurnArtifact] {
+        guard let finalId = finalAssistantId,
+              let finalIndex = messages.firstIndex(where: { $0.id == finalId }) else {
+            return []
+        }
+        var start = 0
+        if let userIndex = messages[..<finalIndex].lastIndex(where: { $0.role == .user }) {
+            start = userIndex
+        }
+        var out: [TurnArtifact] = []
+        var seenImages = Set<String>()
+        var seenDocs = Set<String>()
+        for message in messages[start...] {
+            switch message.role {
+            case .assistant:
+                for block in message.blocks {
+                    if case .toolCall(_, let arguments) = block {
+                        extractPaths(fromToolArguments: arguments, into: &out, seen: &seenDocs)
+                    } else if message.id == finalId, case .text(let text) = block {
+                        extractPaths(fromText: text, into: &out, seen: &seenDocs)
+                    }
+                }
+            case .tool:
+                var hasImage = false
+                for (index, block) in message.blocks.enumerated() {
+                    switch block {
+                    case .image(let mime, let url):
+                        hasImage = true
+                        let key = "\(message.id)#\(index)"
+                        guard seenImages.insert(key).inserted else { continue }
+                        out.append(TurnArtifact(
+                            id: key,
+                            kind: .image(entryId: message.id, blockIndex: index, mime: mime, url: url)
+                        ))
+                    case .text(let text):
+                        if producingTools.contains((message.name ?? "").lowercased()) {
+                            extractPaths(fromText: text, into: &out, seen: &seenDocs)
+                        }
+                    default:
+                        break
+                    }
+                }
+                _ = hasImage
+            default:
+                break
+            }
+            if out.count >= 16 { break }
+        }
+        return Array(out.prefix(12))
+    }
+
+    private static func extractPaths(fromToolArguments arguments: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+        let trimmed = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = trimmed.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) {
+            collectPaths(fromJSON: json, into: &into, seen: &seen)
+        }
+        // Arguments may not be strict JSON; scan the raw string too.
+        collectPathTokens(fromText: trimmed, into: &into, seen: &seen)
+    }
+
+    private static func collectPaths(fromJSON value: Any, pathKey: String = "", into: inout [TurnArtifact], seen: inout Set<String>) {
+        if let string = value as? String {
+            let key = pathKey.lowercased()
+            if pathKeys.contains(key) {
+                if isDocumentPath(string) {
+                    addDocument(string, into: &into, seen: &seen)
+                } else {
+                    extractPaths(fromText: string, into: &into, seen: &seen)
+                }
+            } else if commandKeys.contains(key) {
+                extractPaths(fromText: string, into: &into, seen: &seen)
+            }
+            return
+        }
+        if let array = value as? [Any] {
+            for item in array { collectPaths(fromJSON: item, pathKey: pathKey, into: &into, seen: &seen) }
+            return
+        }
+        if let dict = value as? [String: Any] {
+            for (key, item) in dict {
+                collectPaths(fromJSON: item, pathKey: key, into: &into, seen: &seen)
+            }
+        }
+    }
+
+    private static func extractPaths(fromText text: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+        collectPathTokens(fromText: text, into: &into, seen: &seen)
+    }
+
+    private static func collectPathTokens(fromText text: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+        guard !text.isEmpty, let regex = pathRegex else { return }
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        for match in matches where match.numberOfRanges > 1 {
+            let candidate = ns.substring(with: match.range(at: 1))
+            guard !candidate.contains("://"), !candidate.hasPrefix("http") else { continue }
+            addDocument(candidate, into: &into, seen: &seen)
+        }
+    }
+
+    private static func isDocumentPath(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("://"), !trimmed.contains("\n") else { return false }
+        return documentExtensions.contains((trimmed as NSString).pathExtension.lowercased())
+    }
+
+    private static func addDocument(_ raw: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+        let trimmed = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(
+            CharacterSet(charactersIn: "()[]{}<>\"'`,;:"
+        )))
+        guard isDocumentPath(trimmed) else { return }
+        guard seen.insert(trimmed).inserted else { return }
+        into.append(TurnArtifact(id: "doc-\(trimmed)", kind: .document(path: trimmed)))
+    }
+}
+
+/// Artifacts block rendered below the final assistant reply.
+struct TurnArtifactsView: View {
+    let artifacts: [TurnArtifact]
+    let messageId: String
+    let sessionId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(spacing: DSSpacing.xs) {
+                DSIconView(icon: .tray, size: .tiny)
+                    .foregroundStyle(Color.piTextSecondary)
+                Text(settings.t("assistant.artifacts"))
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            ForEach(Array(artifacts.enumerated()), id: \.element.id) { index, artifact in
+                switch artifact.kind {
+                case .image(let entryId, let blockIndex, let mime, let url):
+                    AttachmentImageView(
+                        sessionId: sessionId,
+                        entryId: entryId,
+                        blockIndex: blockIndex,
+                        mime: mime,
+                        url: url,
+                        scale: scale
+                    )
+                    .accessibilityIdentifier("artifact.image.\(index)")
+                case .document(let path):
+                    documentRow(path: path)
+                        .accessibilityIdentifier("artifact.document.\(index)")
+                }
+            }
+        }
+        .padding(DSSpacing.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("artifacts.section.\(messageId)")
+    }
+
+    private func documentRow(path: String) -> some View {
+        let name = URL(fileURLWithPath: path).lastPathComponent.isEmpty
+            ? path
+            : URL(fileURLWithPath: path).lastPathComponent
+        return HStack(alignment: .top, spacing: DSSpacing.sm) {
+            DSIconView(icon: .docText, size: .regular)
+                .foregroundStyle(Color.piAccent)
+                .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text(name)
+                    .font(piFont(14, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(2)
+                Text(path)
+                    .font(piFont(11, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(DSSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piElevated, cornerRadius: DSRadius.sm)
+    }
+}
+
+private struct ExecutionImage: Identifiable, Equatable {
+    let id: String
+    let entryId: String
+    let blockIndex: Int
+    let mime: String
+    let url: String
+}
+
+private struct ExecutionStep: Identifiable {
+    enum Kind {
+        case prompt(String)
+        case thinking(String)
+        case reply(String)
+        case toolCall(name: String, arguments: String)
+        case toolResult(name: String, isError: Bool, text: String, images: [ExecutionImage])
+    }
+
+    let id: String
+    let kind: Kind
+}
+
+/// Full-screen execution trace for the current/last turn: assistant thinking,
+/// tool calls and tool results (including tool-result images). Opened by tapping the
+/// running activity card below the assistant.
+struct ExecutionDetailView: View {
+    @ObservedObject var vm: SessionViewModel
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var imageLoader: ImageLoader
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        DSSheetScaffold(
+            title: settings.t("activity.detail.title"),
+            cancelTitle: settings.t("common.close"),
+            cancelIdentifier: "activity.detail.close"
+        ) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DSSpacing.lg) {
+                    if vm.sessionInfo.busy {
+                        runningHeader
+                    }
+                    if steps.isEmpty {
+                        EmptyStateView(
+                            icon: .terminal,
+                            title: settings.t("execution.empty"),
+                            message: settings.t("execution.empty.message")
+                        )
+                        .padding(.top, DSSpacing.xxl)
+                    } else {
+                        ForEach(steps) { step in
+                            stepView(step)
+                        }
+                    }
+                }
+                .padding(.horizontal, DSSpacing.gutter)
+                .padding(.vertical, DSSpacing.md)
+                .frame(maxWidth: PiLayout.regularMaxContentWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .defaultScrollAnchor(vm.sessionInfo.busy ? .bottom : .top)
+            .accessibilityIdentifier("execution.detail")
+        }
+    }
+
+    private var runningHeader: some View {
+        HStack(alignment: .top, spacing: DSSpacing.sm) {
+            DSIconView(icon: .cpu, size: .small)
+                .foregroundStyle(Color.piAccent)
+                .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text(settings.t("execution.running"))
+                    .font(piFont(12, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                if !vm.sessionInfo.activity.isEmpty {
+                    Text(vm.sessionInfo.activity)
+                        .font(piFont(12, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+            if let start = vm.busySinceMs, start > 0 {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let nowMs = Int(context.date.timeIntervalSince1970 * 1000)
+                    Text(TimeFormatting.elapsed(milliseconds: max(0, nowMs - start)))
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+            }
+        }
+        .padding(DSSpacing.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+        .accessibilityIdentifier("execution.running")
+    }
+
+    private var steps: [ExecutionStep] {
+        let messages = vm.messages
+        guard !messages.isEmpty else { return [] }
+        var start = 0
+        if let userIndex = messages.lastIndex(where: { $0.role == .user }) {
+            start = userIndex
+        }
+        var out: [ExecutionStep] = []
+        for message in messages[start...] {
+            switch message.role {
+            case .user:
+                let text = message.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    out.append(ExecutionStep(id: "prompt-\(message.id)", kind: .prompt(text)))
+                }
+            case .assistant:
+                for (index, block) in message.blocks.enumerated() {
+                    switch block {
+                    case .thinking(let text):
+                        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            out.append(ExecutionStep(id: "think-\(message.id)-\(index)", kind: .thinking(trimmed)))
+                        }
+                    case .toolCall(let name, let arguments):
+                        out.append(ExecutionStep(
+                            id: "call-\(message.id)-\(index)",
+                            kind: .toolCall(name: name, arguments: arguments)
+                        ))
+                    case .text(let text):
+                        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            out.append(ExecutionStep(id: "reply-\(message.id)-\(index)", kind: .reply(trimmed)))
+                        }
+                    case .image, .unknown:
+                        break
+                    }
+                }
+            case .tool:
+                let text = message.blocks.compactMap { block -> String? in
+                    if case .text(let value) = block { return value }
+                    return nil
+                }.joined(separator: "\n")
+                var images: [ExecutionImage] = []
+                for (index, block) in message.blocks.enumerated() {
+                    if case .image(let mime, let url) = block {
+                        images.append(ExecutionImage(
+                            id: "\(message.id)-\(index)",
+                            entryId: message.id,
+                            blockIndex: index,
+                            mime: mime,
+                            url: url
+                        ))
+                    }
+                }
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty {
+                    out.append(ExecutionStep(
+                        id: "result-\(message.id)",
+                        kind: .toolResult(
+                            name: message.name ?? "",
+                            isError: message.isError,
+                            text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                            images: images
+                        )
+                    ))
+                }
+            default:
+                break
+            }
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private func stepView(_ step: ExecutionStep) -> some View {
+        switch step.kind {
+        case .prompt(let text):
+            stepCard(icon: .personFill, title: settings.t("execution.prompt"), identifier: "execution.step.prompt") {
+                Text(text)
+                    .font(piFont(14, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .textSelection(.enabled)
+            }
+        case .thinking(let text):
+            stepCard(icon: .sparkle, title: settings.t("execution.thinking"), identifier: "execution.step.thinking.\(step.id)") {
+                Text(clipped(text, limit: 6000))
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .textSelection(.enabled)
+            }
+        case .reply(let text):
+            stepCard(icon: .textBubble, title: settings.t("execution.reply"), identifier: "execution.step.reply.\(step.id)") {
+                MarkdownTextView(text: clipped(text, limit: 6000), scale: scale)
+            }
+        case .toolCall(let name, let arguments):
+            stepCard(icon: .terminal, title: settings.t("execution.toolCall"), identifier: "execution.step.toolCall.\(step.id)") {
+                VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                    Text(name.isEmpty ? "tool" : name)
+                        .font(piFont(12, weight: .semibold, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piAccent)
+                    if !arguments.isEmpty {
+                        Text(clipped(arguments, limit: 6000))
+                            .font(piFont(12, design: .monospaced, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .textSelection(.enabled)
+                            .padding(DSSpacing.md)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .dsSurface(Color.piElevated, cornerRadius: DSRadius.sm)
+                    }
+                }
+            }
+        case .toolResult(let name, let isError, let text, let images):
+            stepCard(
+                icon: .terminal,
+                title: settings.t("execution.toolResult"),
+                identifier: "execution.step.toolResult.\(step.id)",
+                badge: isError ? settings.t("execution.error") : nil
+            ) {
+                VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                    if !name.isEmpty {
+                        Text(name)
+                            .font(piFont(12, weight: .semibold, design: .monospaced, scale: scale))
+                            .foregroundStyle(isError ? Color.piDanger : Color.piAccent)
+                    }
+                    if !text.isEmpty {
+                        Text(clipped(text, limit: 6000))
+                            .font(piFont(12, design: .monospaced, scale: scale))
+                            .foregroundStyle(isError ? Color.piDanger : Color.piTextSecondary)
+                            .textSelection(.enabled)
+                            .padding(DSSpacing.md)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .dsSurface(Color.piElevated, cornerRadius: DSRadius.sm)
+                    }
+                    ForEach(images) { image in
+                        AttachmentImageView(
+                            sessionId: vm.sessionId,
+                            entryId: image.entryId,
+                            blockIndex: image.blockIndex,
+                            mime: image.mime,
+                            url: image.url,
+                            scale: scale
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func stepCard<Content: View>(
+        icon: DSIcon,
+        title: String,
+        identifier: String,
+        badge: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(spacing: DSSpacing.xs) {
+                DSIconView(icon: icon, size: .tiny)
+                    .foregroundStyle(Color.piTextSecondary)
+                Text(title)
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                if let badge {
+                    StatusBadge(text: badge, color: .piDanger)
+                }
+                Spacer(minLength: 0)
+            }
+            content()
+        }
+        .padding(DSSpacing.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func clipped(_ text: String, limit: Int) -> String {
+        text.count > limit ? String(text.prefix(limit)) + "…" : text
+    }
+}

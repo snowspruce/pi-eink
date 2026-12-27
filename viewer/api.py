@@ -359,7 +359,7 @@ def _session_summary(srv, path, sid: str, meta: dict) -> tuple:
     if cached is not None:
         return cached
     rows, _totals = srv.load_rows(path)
-    messages = _messages_from_rows(srv, rows, sid)
+    messages = _messages_for_path(srv, path, rows, sid)
     title = srv.session_last_user(path) or srv.as_text(meta.get("first") or "")
     value = (title, len(messages))
     if len(_SESSION_SUMMARY_CACHE) > 512:
@@ -621,6 +621,49 @@ def _note_details(srv, custom_type: str, raw):
     return None
 
 
+_MESSAGES_CACHE: dict = {}
+_MESSAGES_CACHE_MAX = 4
+_MESSAGES_CACHE_LOCK = threading.Lock()
+_PERF_SLOW_MS = 100.0
+
+
+def _messages_for_path(srv, path, rows: list, sid: str) -> list:
+    """Converted messages cached by (path, mtime_ns/size, sid); pure helper above
+    stays available for synthetic rows/tests. Bounded to a few sessions."""
+    if path is None:
+        return _messages_from_rows(srv, rows, sid)
+    try:
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return _messages_from_rows(srv, rows, sid)
+    key = (str(path), stamp, sid)
+    with _MESSAGES_CACHE_LOCK:
+        hit = _MESSAGES_CACHE.get(key)
+        if hit is not None:
+            _MESSAGES_CACHE.pop(key)
+            _MESSAGES_CACHE[key] = hit
+            return hit
+    messages = _messages_from_rows(srv, rows, sid)
+    with _MESSAGES_CACHE_LOCK:
+        if len(_MESSAGES_CACHE) >= _MESSAGES_CACHE_MAX and key not in _MESSAGES_CACHE:
+            _MESSAGES_CACHE.pop(next(iter(_MESSAGES_CACHE)), None)
+        _MESSAGES_CACHE[key] = messages
+    return messages
+
+
+def _perf_log(srv, kind: str, **fields) -> None:
+    try:
+        log_path = getattr(srv, "API_PERF_LOG", None)
+        if log_path is None:
+            log_path = Path(str(getattr(srv, "DIAG_LOG", Path.home() / ".pi/eink/diag.log"))).parent / "api-perf.log"
+        parts = " ".join("%s=%s" % (k, str(v).replace("\t", " ").replace("\n", " ")) for k, v in fields.items())
+        line = "%s\t%s\t%s" % (time.strftime("%Y-%m-%d %H:%M:%S"), kind, parts)
+        srv.append_bounded(Path(str(log_path)), line, limit=512 * 1024)
+    except Exception:
+        pass
+
+
 def _messages_from_rows(srv, rows: list, sid: str) -> list:
     out = []
     for index, row in enumerate(rows):
@@ -843,16 +886,17 @@ def _session_meta_fields(srv, sid: str, path):
     return cwd, cwd, title
 
 
-def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
-    path = _resolve_path(srv, sid)
+def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> dict:
+    pf = prefetched if isinstance(prefetched, dict) else {}
+    path = pf["path"] if "path" in pf else _resolve_path(srv, sid)
     if path is not None:
         rows, totals = srv.load_rows(path)
     else:
         rows, totals = [], srv.usage_totals([])
-    info = srv.live_bridges().get(sid)
+    info = pf["info"] if "info" in pf else srv.live_bridges().get(sid)
     live = isinstance(info, dict)
-    port = srv.bridge_port_for(sid)
-    state = srv.agent_state(port) if port else None
+    port = pf["port"] if "port" in pf else srv.bridge_port_for(sid)
+    state = pf["state"] if "state" in pf else (srv.agent_state(port) if port else None)
     busy = bool(state) and state.get("idle") is False
     activity, activity_kind = srv.running_activity_info(rows) if busy else ("", "")
     waiting_for_user = None
@@ -888,7 +932,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
         context = {"tokens": 0, "window": 0, "percent": 0}
     queue_items = []
     if port:
-        got = srv.bridge_queue(port)
+        got = pf["queue"] if "queue" in pf else srv.bridge_queue(port)
         if got is not None:
             queue_items = [_normalize_queue_item(srv, item)
                            for item in got[0] if isinstance(item, dict)]
@@ -897,12 +941,12 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
     else:
         queued = len(queue_items)
     pending = bool((state or {}).get("pending")) if state else False
-    all_messages = _messages_from_rows(srv, rows, sid)
+    all_messages = _messages_for_path(srv, path, rows, sid)
     messages = all_messages[-limit:] if limit > 0 else all_messages
-    workflows = srv.active_workflows(sid)
+    workflows = pf["workflows"] if "workflows" in pf else srv.active_workflows(sid)
     if not isinstance(workflows, list):
         workflows = []
-    subagents = srv.subagent_runs(path)
+    subagents = pf["subagents"] if "subagents" in pf else srv.subagent_runs(path)
     if not isinstance(subagents, list):
         subagents = []
     cards = {
@@ -926,6 +970,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str) -> dict:
     runtime = {
         "busy": busy, "activity": activity, "activityKind": activity_kind,
         "usage": dict(usage),
+        "epoch": str(getattr(srv, "VIEWER_EPOCH", "")),
     }
     return {"session": session, "messages": messages, "runtime": runtime, "cards": cards}
 
@@ -958,12 +1003,85 @@ def _raise_seq(sid: str, floor: int) -> None:
             state["seq"] = floor
 
 
+_SNAPSHOT_CACHE: dict = {}
+_SNAPSHOT_CACHE_MAX = 64
+_SNAPSHOT_LOCK = threading.Lock()
+
+
+def _file_stamp(path):
+    if path is None:
+        return None
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _snapshot_fingerprint(srv, sid, path, info, port, state, queue_raw, workflows, subagents):
+    """Cheap change key for the per-session snapshot cache.
+
+    Covers the session JSONL, pending approval file, live bridge state/queue,
+    workflow state and subagent status output. If none changed, SSE polling can
+    reuse the previous payload/digest without rebuilding all messages/cards.
+    """
+    parts = {
+        "file": _file_stamp(path),
+        "pending": _file_stamp(Path(str(getattr(srv, "PENDING_FILE", "")))) if getattr(srv, "PENDING_FILE", None) else None,
+        "live": bool(isinstance(info, dict)),
+        "cwd": info.get("cwd") if isinstance(info, dict) else None,
+        "sessionFile": info.get("sessionFile") if isinstance(info, dict) else None,
+        "port": port,
+        "state": state,
+        "queue": queue_raw,
+        "workflows": workflows,
+        "subagents": subagents,
+    }
+    raw = json.dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def _snapshot_payload(srv, sid: str, limit: int, caps: str):
-    content = _snapshot_content(srv, sid, limit, caps)
-    digest = _digest(content)
+    started = time.monotonic()
+    path = _resolve_path(srv, sid)
+    info = srv.live_bridges().get(sid)
+    port = srv.bridge_port_for(sid)
+    state = srv.agent_state(port) if port else None
+    queue_raw = srv.bridge_queue(port) if port else None
+    workflows = srv.active_workflows(sid)
+    if not isinstance(workflows, list):
+        workflows = []
+    subagents = srv.subagent_runs(path)
+    if not isinstance(subagents, list):
+        subagents = []
+    fp = _snapshot_fingerprint(
+        srv, sid, path, info, port, state, queue_raw, workflows, subagents
+    )
+    key = (str(srv.SESSIONS), sid, int(limit), str(caps))
+    with _SNAPSHOT_LOCK:
+        cached = _SNAPSHOT_CACHE.get(key)
+    cache_state = "hit"
+    if cached is not None and cached[0] == fp:
+        content = cached[1]
+        digest = cached[2]
+    else:
+        cache_state = "miss"
+        content = _snapshot_content(srv, sid, limit, caps, prefetched={
+            "path": path, "info": info, "port": port, "state": state,
+            "queue": queue_raw, "workflows": workflows, "subagents": subagents,
+        })
+        digest = _digest(content)
+        with _SNAPSHOT_LOCK:
+            if len(_SNAPSHOT_CACHE) >= _SNAPSHOT_CACHE_MAX and key not in _SNAPSHOT_CACHE:
+                _SNAPSHOT_CACHE.pop(next(iter(_SNAPSHOT_CACHE)), None)
+            _SNAPSHOT_CACHE[key] = (fp, content, digest)
     seq = _sync_seq(sid, digest)
     content["runtime"]["seq"] = seq
     content["cursor"] = str(seq)
+    elapsed_ms = (time.monotonic() - started) * 1000.0
+    if elapsed_ms >= _PERF_SLOW_MS:
+        _perf_log(srv, "snapshot", sid=sid[:8], ms="%.1f" % elapsed_ms,
+                  cache=cache_state, limit=limit, msgs=len(content.get("messages") or []))
     return content, digest, seq
 
 
@@ -1182,7 +1300,7 @@ def _messages_page(srv, sid: str, limit: int, before: str) -> dict:
         rows, _totals = srv.load_rows(path)
     else:
         rows = []
-    messages = _messages_from_rows(srv, rows, sid)
+    messages = _messages_for_path(srv, path, rows, sid)
     total = len(messages)
     end = total
     if before:

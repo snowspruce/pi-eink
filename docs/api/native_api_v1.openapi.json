@@ -572,7 +572,7 @@
       "get": {
         "operationId": "streamEvents",
         "summary": "SSE stream: immediate snapshot event, then update on digest change, 15s ping",
-        "description": "Structured SSE frames are documented by SseEvent in native_api_v1.schemas.json: `event: snapshot|update`, `id: <seq>`, `data: <Snapshot>`. Optional Last-Event-ID raises the seq floor; reconnect always receives a full snapshot.",
+        "description": "Structured SSE frames are documented by SseEvent in native_api_v1.schemas.json: `event: snapshot|update`, `id: <seq>`, `data: <Snapshot>`. `limit` defaults to 50 (1-200); clients use 100 to align with snapshot. Optional Last-Event-ID raises the seq floor; reconnect always receives a full snapshot. Snapshot `runtime.epoch` changes when the viewer process restarts; clients use (epoch, seq) to drop stale snapshots.",
         "parameters": [
           {"$ref": "#/components/parameters/sid"},
           {"$ref": "#/components/parameters/limit50"},

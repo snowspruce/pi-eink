@@ -56,7 +56,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
     "waitingForUser": null,
     "caps":"full","usage":{"input":0,"output":0}},
   "messages": [Message],
-  "runtime": {"seq":12,"busy":false,"activity":"","activityKind":"","usage":{"input":0,"output":0}},
+  "runtime": {"seq":12,"busy":false,"activity":"","activityKind":"","usage":{"input":0,"output":0},"epoch":"<viewer process epoch>"},
   "cards": {"ask":[],"approval":null,"queue":[],"todos":[],"bg":[],"workflows":[],"subagents":[]},
   "cursor": "12"
 }
@@ -110,11 +110,12 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - 失败处理：发送全程 best-effort，异常不拖垮 watcher/调用方；APNs `410` 或 `BadDeviceToken`/`Unregistered`/`DeviceTokenNotForTopic`/`ExpiredToken` → 清掉该设备 `pushToken`/`pushPlatform` 并置 `pushEnabled=false`（设备仍配对，客户端可重新注册）。结构化日志写 `~/.pi/eink/push.log`（一行一条 JSON：`apns_sent`/`apns_http1_ok`/`apns_failed`/`apns_token_cleared`/`apns_rate_limited`/`push_enabled`/`push_disabled`，只带 token 的 8 位 sha256 指纹 `tokenFp`，**不含 token 正文**）；HTTP/1.1 成功响应单独记 `apns_http1_ok`（说明没走上 HTTP/2，线上应当视为异常）。
 
 ## 实时事件（SSE）
-- `GET /sessions/{sid}/events`，`Accept: text/event-stream`，可选 `Last-Event-ID`。
+- `GET /sessions/{sid}/events?limit=100`，`Accept: text/event-stream`，可选 `Last-Event-ID`；`limit` 缺省 50（1–200），客户端统一传 100 与 `/snapshot?limit=100` 对齐。
   连接立即发 `event: snapshot`（同 `/snapshot` 的 payload，`id: <seq>`）。
-  之后轮询（≤1s 检测变化）只在内容 digest 变化时发 `event: update`（payload 同 snapshot），`id: <seq>` 递增。
+  之后轮询（≤1s 检测变化）只在内容 digest 变化时发 `event: update`（payload 同 snapshot），`id: <seq>` 递增；服务端按 session 指纹缓存未变化的 snapshot，避免每 0.5s 重建消息/摘要。
   每 15s 发 `: ping\n\n`；断开退出线程。
   payload 内 `cursor` 与事件 `id` 一致；重连总是先收到当前完整 snapshot，因此天然可恢复/去重。实现见 `viewer/api.py`（`Last-Event-ID` 仅用于抬高 seq floor，不做事件 ring buffer 重放）。
+  `runtime.epoch` 是 viewer 进程重启会变化的 epoch，客户端必须按 `(epoch, seq)` 单调判断丢弃过期的 REST/SSE snapshot；旧 server 缺 `epoch` 时保持兼容不丢弃。慢 snapshot（>100ms）写入 `~/.pi/eink/api-perf.log`（`sid/ms/cache/limit/msgs`，有界轮转）。
 
 ## 动作
 - `POST /sessions/{sid}/messages` JSON `{"text":"...","image":"<base64>?","mime":"image/jpeg?"}` →

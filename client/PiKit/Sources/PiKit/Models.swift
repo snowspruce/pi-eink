@@ -352,23 +352,27 @@ public struct RuntimeInfo: Codable, Sendable, Equatable, Hashable {
     public var activity: String
     public var activityKind: String
     public var usage: Usage
+    /// Viewer process epoch paired with `seq`; a viewer restart resets seq.
+    public var epoch: String
 
     public init(
         seq: Int = 0,
         busy: Bool = false,
         activity: String = "",
         activityKind: String = "",
-        usage: Usage = Usage()
+        usage: Usage = Usage(),
+        epoch: String = ""
     ) {
         self.seq = seq
         self.busy = busy
         self.activity = activity
         self.activityKind = activityKind
         self.usage = usage
+        self.epoch = epoch
     }
 
     private enum CodingKeys: String, CodingKey {
-        case seq, busy, activity, activityKind, usage
+        case seq, busy, activity, activityKind, usage, epoch
     }
 
     public init(from decoder: Decoder) throws {
@@ -378,6 +382,7 @@ public struct RuntimeInfo: Codable, Sendable, Equatable, Hashable {
         self.activity = container.string(.activity)
         self.activityKind = container.string(.activityKind)
         self.usage = (try? container.decode(Usage.self, forKey: .usage)) ?? Usage()
+        self.epoch = container.optionalString(.epoch) ?? ""
     }
 }
 

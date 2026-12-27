@@ -51,6 +51,7 @@ private struct ScrollFollowModifier: ViewModifier {
 struct TranscriptScrollView: View {
     @ObservedObject var vm: SessionViewModel
     let onOpenBgLog: (PiKit.BackgroundTask) -> Void
+    let onOpenActivity: () -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -69,9 +70,14 @@ struct TranscriptScrollView: View {
 
     private let bottomID = "pi.transcript.bottom"
 
-    init(vm: SessionViewModel, onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in }) {
+    init(
+        vm: SessionViewModel,
+        onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in },
+        onOpenActivity: @escaping () -> Void = {}
+    ) {
         self.vm = vm
         self.onOpenBgLog = onOpenBgLog
+        self.onOpenActivity = onOpenActivity
         if #available(iOS 18.0, macOS 15.0, *) {
             _modernScrollAPI = State(initialValue: true)
         }
@@ -85,23 +91,30 @@ struct TranscriptScrollView: View {
                 horizontalSizeClass: hSize,
                 verticalSizeClass: vSize
             )
+            let visible = visibleMessages
+            let finalAssistantId = visible.last(where: { $0.role == .assistant })?.id
+            let artifacts = finalAssistantId.map {
+                TurnArtifactExtractor.artifacts(from: vm.messages, finalAssistantId: $0)
+            } ?? []
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
+                    LazyVStack(alignment: .leading, spacing: 32) {
                         if vm.hasMoreHistory && !vm.messages.isEmpty {
                             loadOlderRow(proxy: proxy)
                         }
-                        if visibleMessages.isEmpty {
+                        if visible.isEmpty {
                             emptyOrLoadingState
                         } else {
-                            ForEach(visibleMessages) { message in
+                            ForEach(visible) { message in
                                 MessageRow(
                                     message: message,
                                     sessionId: vm.sessionId,
                                     scale: scale,
                                     runningActivity: message.id == runningAssistantId ? activityText : nil,
                                     runningActivityKind: activityKind,
-                                    runningActivityStartedAt: vm.busySinceMs
+                                    runningActivityStartedAt: vm.busySinceMs,
+                                    artifacts: message.id == finalAssistantId ? artifacts : [],
+                                    onOpenActivity: onOpenActivity
                                 )
                                 .equatable()
                                 .id(message.id)
@@ -110,7 +123,8 @@ struct TranscriptScrollView: View {
                                 WorkingAgentRow(
                                     activity: activityText,
                                     activityKind: activityKind,
-                                    startedAtMs: vm.busySinceMs
+                                    startedAtMs: vm.busySinceMs,
+                                    onOpenActivity: onOpenActivity
                                 )
                             }
                         }
@@ -134,6 +148,7 @@ struct TranscriptScrollView: View {
                     )
                 }
                 .coordinateSpace(name: "pi.transcript")
+                .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .modifier(
                     ScrollFollowModifier(
@@ -183,7 +198,17 @@ struct TranscriptScrollView: View {
                         handleScrollEnded()
                     }
                 }
+                .onAppear {
+                    lastSeenTailId = vm.messages.last?.id
+                }
                 .onChange(of: vm.messages.last) { _, newLast in
+                    // Initial load is anchored by `.defaultScrollAnchor(.bottom)`;
+                    // calling scrollTo(bottomID) while LazyVStack heights are still
+                    // estimated can land in a blank virtual gap on long sessions.
+                    if lastSeenTailId == nil {
+                        lastSeenTailId = newLast?.id
+                        return
+                    }
                     if isFollowing && !userScrolling {
                         proxy.scrollTo(bottomID, anchor: .bottom)
                     } else if !isFollowing, let newLast, newLast.id != lastSeenTailId {
@@ -460,6 +485,27 @@ struct TranscriptScrollView: View {
 }
 
 
+private struct ActivityTapModifier: ViewModifier {
+    let onTap: (() -> Void)?
+    let hint: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let onTap {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onTap)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(Text(hint))
+                .accessibilityAction { onTap() }
+                .accessibilityIdentifier("activity.card")
+        } else {
+            content
+        }
+    }
+}
+
 /// Live “what is the agent doing now” strip under the assistant message/header.
 /// Shows a phase (thinking / executing a tool / responding), animated pulse dots,
 /// wall-clock elapsed time, and a one-line detail. Reduce Motion freezes the dots.
@@ -467,6 +513,7 @@ struct RunningActivityLine: View {
     let activity: String
     var kind: String = ""
     var startedAtMs: Int? = nil
+    var onTap: (() -> Void)? = nil
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -532,6 +579,14 @@ struct RunningActivityLine: View {
     }
 
     var body: some View {
+        activityContent
+            .modifier(ActivityTapModifier(
+                onTap: onTap,
+                hint: settings.t("activity.detail.hint")
+            ))
+    }
+
+    private var activityContent: some View {
         HStack(alignment: .top, spacing: DSSpacing.md) {
             DSIconView(icon: phaseIcon, size: .small, weight: .semibold)
                 .foregroundStyle(Color.piAccent)
@@ -548,6 +603,11 @@ struct RunningActivityLine: View {
                     elapsedView
                 }
                 detailRow
+            }
+            if onTap != nil {
+                DSIconView(icon: .chevronRight, size: .tiny)
+                    .foregroundStyle(Color.piTextSecondary)
+                    .padding(.top, DSSpacing.xxs)
             }
         }
         .padding(.horizontal, DSSpacing.lg)
@@ -640,6 +700,7 @@ struct WorkingAgentRow: View {
     let activity: String
     var activityKind: String = ""
     var startedAtMs: Int? = nil
+    var onOpenActivity: (() -> Void)? = nil
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
 
@@ -652,7 +713,12 @@ struct WorkingAgentRow: View {
                 running: true,
                 dotsIdentifier: "activity.dots"
             )
-            RunningActivityLine(activity: activity, kind: activityKind, startedAtMs: startedAtMs)
+            RunningActivityLine(
+                activity: activity,
+                kind: activityKind,
+                startedAtMs: startedAtMs,
+                onTap: onOpenActivity
+            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

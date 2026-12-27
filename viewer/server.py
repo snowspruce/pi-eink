@@ -69,6 +69,10 @@ HISTORY_FILE = Path.home() / ".pi/eink/history.json"
 # pi-extensible-workflows 的 run 目录：<home>/.pi/workflows/projects/<proj>/sessions/<sid>/runs/<runId>/summary.json
 WORKFLOWS_DIR = Path.home() / ".pi/workflows/projects"
 ACCESS_LOG = Path.home() / ".pi/eink/access.log"   # one line per page view, not per poll  # sessionId -> commands sent from the box
+API_PERF_LOG = Path.home() / ".pi/eink/api-perf.log"
+# Stable per-process epoch: snapshot seq resets when the viewer restarts; clients use
+# (epoch, seq) together to reject stale REST/SSE snapshots without sticking after reset.
+VIEWER_EPOCH = "%d-%s" % (int(time.time() * 1000), os.urandom(4).hex())
 # Where "+ new session" may start one: the sub-directories listed here, plus any
 # directory that already runs pi. Mirrors the bridge's EINK_PROJECT_ROOTS gate - the
 # bridge refuses a dir outside it, so the page must not offer one.
@@ -1909,8 +1913,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # never follow a bridge redirect: it would carry the token
 
 
+_BRIDGE_OPENER = None
+_BRIDGE_OPENER_LOCK = threading.Lock()
+
+
 def _bridge_opener():
-    return urllib.request.build_opener(_NoRedirect)
+    """Shared loopback opener: bypass env proxies (127.0.0.1 must never go through
+    HTTP_PROXY), never follow redirects, and avoid rebuilding SSL contexts per call."""
+    global _BRIDGE_OPENER
+    if _BRIDGE_OPENER is None:
+        with _BRIDGE_OPENER_LOCK:
+            if _BRIDGE_OPENER is None:
+                _BRIDGE_OPENER = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({}), _NoRedirect)
+    return _BRIDGE_OPENER
 
 
 def bridge_queue(port: int = 0):
@@ -4063,14 +4079,30 @@ def _cached_json(path: Path, cache: dict):
     return data
 
 
+_SUBAGENT_DIRS_CACHE: dict = {"at": 0.0, "key": None, "dirs": []}
+_SUBAGENT_DIRS_TTL = 15.0
+
+
 def _subagent_temp_dirs() -> list:
-    dirs = []
+    """pi-subagents temp roots. The old glob over $TMPDIR scanned ~192k entries on
+    every snapshot/SSE poll; the real path is deterministic (`pi-subagents-uid-<uid>`),
+    and we also cache the resolution briefly to absorb the remaining variance."""
     env = (os.environ.get("PI_SUBAGENTS_TEMP_ROOT") or "").strip()
+    now = time.monotonic()
+    cache = _SUBAGENT_DIRS_CACHE
+    if cache.get("key") == env and now - float(cache.get("at") or 0) < _SUBAGENT_DIRS_TTL:
+        return list(cache.get("dirs") or [])
+    dirs = []
     if env:
         dirs.append(Path(env) / "async-subagent-runs")
     try:
         base = Path(tempfile.gettempdir())
-        dirs.extend(p / "async-subagent-runs" for p in base.glob("pi-subagents-*"))
+        uid = os.getuid() if hasattr(os, "getuid") else None
+        if uid is not None:
+            dirs.append(base / ("pi-subagents-uid-%d" % uid))
+        else:
+            # Non-POSIX fallback (Windows): old prefix scan is rare and cached below.
+            dirs.extend(p / "async-subagent-runs" for p in base.glob("pi-subagents-*"))
     except Exception:
         pass
     seen, out = set(), []
@@ -4083,7 +4115,10 @@ def _subagent_temp_dirs() -> list:
             out.append(d)
         except Exception:
             pass
-    return out
+    cache["at"] = now
+    cache["key"] = env
+    cache["dirs"] = out
+    return list(out)
 
 
 def _subagent_state_style(state: str) -> tuple:
@@ -4357,21 +4392,40 @@ def as_text(value) -> str:
         return str(value)
 
 
-ROWS_CACHE = [None, [], {}]   # (path, mtime, size) -> rows, usage totals
+ROWS_CACHE: dict = {}          # (path, mtime_ns, size) -> (rows, totals, file_size)
+_ROWS_CACHE_MAX_ENTRIES = 6
+_ROWS_CACHE_MAX_BYTES = 256 * 1024 * 1024
+_ROWS_CACHE_BYTES = 0
+_ROWS_CACHE_LOCK = threading.Lock()
 ROW_HTML = {}                 # (path, row id, timestamp, flags) -> (key, html) or False
 
 
+def clear_rows_cache() -> None:
+    global _ROWS_CACHE_BYTES
+    with _ROWS_CACHE_LOCK:
+        ROWS_CACHE.clear()
+        _ROWS_CACHE_BYTES = 0
+
+
 def load_rows(path: Path):
-    """Parsed rows + usage totals, cached by (path, mtime, size). Session files
-    are append-only; the page re-renders on every poll, and a 12MB session costs
-    ~150ms to walk from scratch."""
+    """Parsed rows + usage totals, bounded LRU cached by (path, mtime_ns, size).
+
+    Session files are append-only; a busy 90MB session costs ~0.2s to parse. The
+    previous single-slot cache thrashed whenever two sessions or /messages and
+    /snapshot alternated; keep a few entries under a total source-byte budget.
+    """
+    global _ROWS_CACHE_BYTES
     try:
         st = path.stat()
     except Exception:
         return [], usage_totals([])
-    key = (str(path), st.st_mtime, st.st_size)
-    if ROWS_CACHE[0] == key:
-        return ROWS_CACHE[1], ROWS_CACHE[2]
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    with _ROWS_CACHE_LOCK:
+        hit = ROWS_CACHE.get(key)
+        if hit is not None:
+            ROWS_CACHE.pop(key)
+            ROWS_CACHE[key] = hit
+            return hit[0], hit[1]
     rows = []
     with path.open("r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -4385,9 +4439,22 @@ def load_rows(path: Path):
             if isinstance(row, dict):
                 rows.append(row)
     totals = usage_totals(rows)
-    # one slice assignment, not three writes: a reader in another thread must not
-    # see key of X with the rows of Y
-    ROWS_CACHE[:] = [key, rows, totals]
+    size = int(st.st_size)
+    with _ROWS_CACHE_LOCK:
+        old = ROWS_CACHE.pop(key, None)
+        if old is not None:
+            _ROWS_CACHE_BYTES -= int(old[2])
+        ROWS_CACHE[key] = (rows, totals, size)
+        _ROWS_CACHE_BYTES += size
+        while len(ROWS_CACHE) > 1 and (
+            len(ROWS_CACHE) > _ROWS_CACHE_MAX_ENTRIES
+            or _ROWS_CACHE_BYTES > _ROWS_CACHE_MAX_BYTES
+        ):
+            victim = next(iter(ROWS_CACHE))
+            if victim == key:
+                break
+            _rows_v, _totals_v, size_v = ROWS_CACHE.pop(victim)
+            _ROWS_CACHE_BYTES -= int(size_v)
     return rows, totals
 
 
