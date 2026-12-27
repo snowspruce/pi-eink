@@ -38,6 +38,22 @@ struct ModelPickerSheet: View {
     @State private var loadGeneration = 0
 
     private let pageSize = 20
+    /// pi thinking levels, rising order (pi-agent-core `ThinkingLevel`).
+    static let thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+    private var currentThinking: String {
+        vm.sessionInfo.thinking.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var canSetThinking: Bool {
+        vm.sessionInfo.live && vm.sessionInfo.canWrite
+    }
+
+    private func thinkingLabel(_ level: String) -> String {
+        let key = "thinking.level.\(level)"
+        let label = settings.t(key)
+        return label == key ? level : label
+    }
 
     var body: some View {
         DSSheetScaffold(
@@ -46,6 +62,7 @@ struct ModelPickerSheet: View {
             doneIdentifier: "model.done"
         ) {
             VStack(spacing: 0) {
+                thinkingRow
                 searchBar
                 content
             }
@@ -58,6 +75,32 @@ struct ModelPickerSheet: View {
             }
             .onDisappear { searchTask?.cancel() }
         }
+    }
+
+    /// pi's thinking strength (native `/thinking`). TUI-only command, but the bridge
+    /// answers `/thinking <level>` via pi.setThinkingLevel and clamps to the model.
+    private var thinkingRow: some View {
+        DSMenuRow(
+            title: settings.t("session.thinking.title"),
+            value: canSetThinking ? thinkingLabel(currentThinking) : "\u{2014}"
+        ) {
+            ForEach(Self.thinkingLevels, id: \.self) { level in
+                Button {
+                    guard canSetThinking, level != currentThinking else { return }
+                    PlatformHaptics.play(.light, tag: "session.thinking.select")
+                    Task { _ = await vm.setThinking(level) }
+                } label: {
+                    Text(level == currentThinking
+                         ? "\(thinkingLabel(level)) \u{2713}"
+                         : thinkingLabel(level))
+                }
+                .disabled(!canSetThinking)
+            }
+        }
+        .padding(.horizontal, DSSpacing.gutter)
+        .frame(minHeight: DSHitTarget.minimum)
+        .accessibilityIdentifier("thinking.menu")
+        .accessibilityLabel(String(format: settings.t("session.thinking.label"), thinkingLabel(currentThinking)))
     }
 
     private var searchBar: some View {

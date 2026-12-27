@@ -136,13 +136,18 @@ const modelListText = (list: any[], lang: Lang, cap = 8): string => {
 
 // Built-in commands handled inside the TUI; an extension can never invoke them.
 const TUI_ONLY_COMMANDS = new Set([
-	"settings", "tree", "thinking", "scoped-models", "export", "import",
+	"settings", "tree", "scoped-models", "export", "import",
 	"share", "bug", "copy", "name", "session", "changelog", "hotkeys", "fork",
 	"clone", "trust", "login", "logout", "resume",
 	// no in-process implementation any more: a new session is a new window, and a
 	// spawned process is not something an extension command can do
 	"new",
 ]);
+
+// pi's thinking levels, in rising order (see pi-agent-core ThinkingLevel). `/thinking`
+// is TUI-only, but the extension API exposes pi.getThinkingLevel/setThinkingLevel, so
+// the bridge answers `/thinking [level]` itself instead of refusing it.
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 const MAX_LISTEN_ATTEMPTS = 4;
 // Binding the live bridge's port only works on the first try in practice; the
@@ -541,6 +546,11 @@ const TEXT: Record<string, [string, string]> = {
 	model_missing: ["没有这个模型：%s（发 /model 看列表）", "No such model: %s (send /model for the list)"],
 	model_more: [" …+%s 个（/model <provider> 看该家全部）", " ...+%s more (/model <provider> to list them)"],
 	model_provider: ["%s 的模型（%s 个）：%s", "%s models (%s): %s"],
+	thinking_now: ["当前思考强度 %s（可选：%s）", "Current thinking %s (options: %s)"],
+	thinking_set: ["思考强度已切为 %s", "Thinking level set to %s"],
+	thinking_clamped: ["思考强度已切为 %s（%s 不被当前模型支持，已限制）",
+		"Thinking level set to %s (%s unsupported by this model, clamped)"],
+	thinking_bad: ["不支持的思考强度：%s（可选：%s）", "Unsupported thinking level: %s (options: %s)"],
 	// Desc of the slash candidates, and the two facts the /model argument list has to
 	// say out loud: which one is in use, and that the list was cut.
 	suggest_model: ["切换模型（再点一次列表里的那个）", "Switch model (tap the one in the list)"],
@@ -680,6 +690,15 @@ export default function einkBridge(pi: ExtensionAPI) {
 	let modelView: any[] = [];
 	let ctx: ExtensionContext | null = null;
 	let heartbeat: ReturnType<typeof setInterval> | null = null;
+	/** Current effective thinking level (`off`…`max`), preferring the extension API. */
+	const thinkingLevelNow = (liveCtx: any): string => {
+		try {
+			const level = (pi as any).getThinkingLevel?.() ?? liveCtx?.thinkingLevel;
+			return typeof level === "string" ? level : "";
+		} catch {
+			return "";
+		}
+	};
 	// The queue used to be pumped by `agent_settled` alone, so an item added while the
 	// session was busy for a reason that ends without a run — an explicit `/compact` in
 	// flight makes `isIdle()` false via `isCompacting`, and compaction finishing fires no
@@ -1445,6 +1464,33 @@ export default function einkBridge(pi: ExtensionAPI) {
 						}
 						reply(res, "say", tt(lang, ok ? "model_set" : "model_noauth", modelLabel(picked)),
 							req, ok ? 200 : 400);
+						return;
+					}
+					if (name === "thinking") {
+						// pi's `/thinking` picker is TUI-only, but the extension API can read and set
+						// the level directly; the value is clamped to the current model's capability.
+						const cur = thinkingLevelNow(ctx) || tt(lang, "unknown");
+						const options = THINKING_LEVELS.join(" / ");
+						if (!rest) {
+							reply(res, "say", tt(lang, "thinking_now", cur, options), req);
+							return;
+						}
+						const want = rest.toLowerCase();
+						if (!THINKING_LEVELS.includes(want)) {
+							reply(res, "say", tt(lang, "thinking_bad", rest, options), req, 400);
+							return;
+						}
+						let applied = want;
+						try {
+							pi.setThinkingLevel(want as any);
+							applied = thinkingLevelNow(ctx) || want;
+						} catch (err) {
+							reply(res, "say", tt(lang, "failed", String(err)), req, 400);
+							return;
+						}
+						reply(res, "say", applied === want
+							? tt(lang, "thinking_set", applied)
+							: tt(lang, "thinking_clamped", applied, want), req);
 						return;
 					}
 					if (TUI_ONLY_COMMANDS.has(name)) {
