@@ -238,11 +238,13 @@ def main():
     check("DS fade mask modifier defined",
           "func dsVerticalFadeMask" in styles_src)
     check("DS chrome fades used by SessionView.swift",
-          "DSChromeFades(" in session_src)
-    check("DSChromeFades defined in DesignSystem",
-          "struct DSChromeFades" in styles_src
-          and "orientation: .topOpaque" in styles_src
-          and "orientation: .bottomOpaque" in styles_src)
+          "DSVerticalFade(" in session_src
+          and "orientation: .topOpaque" in session_src
+          and "orientation: .bottomOpaque" in session_src)
+    check("DSVerticalFade orientations defined in DesignSystem",
+          "struct DSVerticalFade" in styles_src
+          and "case topOpaque" in styles_src
+          and "case bottomOpaque" in styles_src)
     check("DS rail fade mask used by TranscriptView.swift",
           "dsVerticalFadeMask" in transcript_src)
     gradient_bad = []

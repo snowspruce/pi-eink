@@ -438,7 +438,8 @@ struct SettingsView: View {
             TextEditor(text: $rootsText)
                 .font(piFont(13, design: .monospaced, scale: scale))
                 .scrollContentBackground(.hidden)
-                .dsField(minHeight: 96, horizontalPadding: DSSpacing.md, background: .piSurface)
+                .frame(minHeight: 64, maxHeight: 88)
+                .dsField(minHeight: 72, horizontalPadding: DSSpacing.md, background: .piSurface)
                 .disabled(app.isReadOnly)
                 .accessibilityIdentifier("settings.roots.editor")
                 .overlay(alignment: .topLeading) {

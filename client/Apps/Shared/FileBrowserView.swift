@@ -56,7 +56,7 @@ struct FileBrowserView: View {
         .background(Color.piBackground.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .edgeSwipeBack()
+        .edgeSwipeBack(onBack: goBack)
         #else
         DSSheetScaffold(
             title: title.isEmpty ? settings.t("files.title") : title,
@@ -72,10 +72,18 @@ struct FileBrowserView: View {
         #endif
     }
 
+    private func goBack() {
+        if !path.isEmpty {
+            path = parentPath
+        } else {
+            dismiss()
+        }
+    }
+
     private var filesHeader: some View {
         HStack(spacing: DSSpacing.xs) {
             Button {
-                dismiss()
+                goBack()
             } label: {
                 DSIconView(icon: .chevronLeft, size: .control)
                     .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
@@ -83,7 +91,7 @@ struct FileBrowserView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.piTextPrimary)
-            .accessibilityLabel(settings.t("common.back"))
+            .accessibilityLabel(path.isEmpty ? settings.t("common.back") : settings.t("files.up"))
             .accessibilityIdentifier("files.back")
             Text(title.isEmpty ? settings.t("files.title") : title)
                 .font(piFont(17, weight: .semibold, scale: scale))
@@ -98,19 +106,6 @@ struct FileBrowserView: View {
 
     private var pathBar: some View {
         HStack(spacing: DSSpacing.xs) {
-            if !path.isEmpty {
-                Button {
-                    path = parentPath
-                } label: {
-                    DSIconView(icon: .chevronLeft, size: .small, weight: .semibold)
-                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.piTextPrimary)
-                .accessibilityLabel(settings.t("files.up"))
-                .accessibilityIdentifier("files.up")
-            }
             Text(path.isEmpty ? currentName : path)
                 .font(piFont(12, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
@@ -159,6 +154,7 @@ struct FileBrowserView: View {
                     entryRow(entry)
                         .listRowBackground(Color.piBackground)
                         .listRowSeparatorTint(Color.piSeparator)
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in DSSpacing.xxl }
                 }
             } footer: {
                 if listing?.truncated == true {

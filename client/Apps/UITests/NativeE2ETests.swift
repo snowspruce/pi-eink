@@ -1667,7 +1667,13 @@ final class NativeE2ETests: XCTestCase {
         tap(descendant(app, "files.entry.src/main.py"), in: app)
         XCTAssertTrue(waitForElement(app, "file.text", timeout: 15).exists, "python file content missing")
         tap(waitForElement(app, "file.done", timeout: 10), in: app)
+        // In a subdirectory the header back pops one level instead of exiting the browser.
         tap(waitForElement(app, "files.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "files.entry.README.md", timeout: 15).exists,
+                      "files.back should return from src/ to the project root")
+        tap(waitForElement(app, "files.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 15).exists,
+                      "files.back at root should return to the session")
     }
 
     private func waitForElement(

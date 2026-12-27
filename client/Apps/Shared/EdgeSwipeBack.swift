@@ -5,6 +5,7 @@ import SwiftUI
 /// so vertical scrolling elsewhere is untouched.
 private struct EdgeSwipeBackModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
+    var onBack: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .leading) {
@@ -18,7 +19,7 @@ private struct EdgeSwipeBackModifier: ViewModifier {
                             let dx = value.translation.width
                             let dy = value.translation.height
                             guard dx > 80, abs(dx) > abs(dy) * 1.5 else { return }
-                            dismiss()
+                            if let onBack { onBack() } else { dismiss() }
                         }
                 )
         }
@@ -26,7 +27,7 @@ private struct EdgeSwipeBackModifier: ViewModifier {
 }
 
 extension View {
-    func edgeSwipeBack() -> some View {
-        modifier(EdgeSwipeBackModifier())
+    func edgeSwipeBack(onBack: (() -> Void)? = nil) -> some View {
+        modifier(EdgeSwipeBackModifier(onBack: onBack))
     }
 }

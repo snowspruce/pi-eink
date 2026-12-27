@@ -21,8 +21,6 @@ struct SessionView: View {
     @State private var showFiles = false
     @State private var showQueue = false
     @State private var showExecutionDetail = false
-    @State private var headerBottom: CGFloat = 0
-    @State private var bottomPanelTop: CGFloat = .greatestFiniteMagnitude
     #if os(macOS)
     /// Owner token for the MenuBarExtra running-session registry (one per window, so a
     /// duplicate window closing never removes a session another window still shows).
@@ -67,15 +65,6 @@ struct SessionView: View {
         )
             .environmentObject(vm.imageLoader)
             .background(Color.piBackground.ignoresSafeArea())
-            // Functional chrome fades sit ABOVE the scroll content but BELOW the
-            // safeAreaInset header/bottom controls, so the gradient can extend under
-            // the nav/model text+icons while those controls stay sharp above it.
-            .overlay(alignment: .topLeading) {
-                DSChromeFades(
-                    headerBottom: headerBottom,
-                    bottomPanelTop: bottomPanelTop
-                )
-            }
             #if os(iOS)
             .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
@@ -85,14 +74,16 @@ struct SessionView: View {
                     compactHeader
                     topBanner
                 }
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: SessionHeaderBottomKey.self,
-                            value: geo.frame(in: .named("sessionRoot")).maxY
-                        )
-                    }
-                )
+                .background(Color.piBackground.ignoresSafeArea(edges: .top))
+                .overlay(alignment: .bottom) {
+                    DSVerticalFade(
+                        orientation: .topOpaque,
+                        height: DSFade.chromeHeight - DSFade.chromeOverlap
+                    )
+                    .offset(y: DSFade.chromeHeight - DSFade.chromeOverlap)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
             }
             #else
             .navigationTitle(titleText)
@@ -102,6 +93,12 @@ struct SessionView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
             .task {
                 await vm.start()
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] == "execution" {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    showExecutionDetail = true
+                }
+                #endif
             }
             #if os(macOS)
             .onAppear { registerRunningSession() }
@@ -205,13 +202,6 @@ struct SessionView: View {
                     .sheetSizing(minWidth: 520, minHeight: 520)
             }
             #endif
-            .coordinateSpace(name: "sessionRoot")
-            .onPreferenceChange(SessionHeaderBottomKey.self) { height in
-                if abs(headerBottom - height) > 0.5 { headerBottom = height }
-            }
-            .onPreferenceChange(SessionBottomPanelTopKey.self) { top in
-                if abs(bottomPanelTop - top) > 0.5 { bottomPanelTop = top }
-            }
             .toastOverlay($vm.toast)
             .overlay(alignment: .topLeading) { debugLinkProbeOverlay }
             .macSessionFocusedCommands(macSessionActions)
@@ -584,28 +574,16 @@ struct SessionView: View {
             ))
             .frame(maxWidth: .infinity)
         }
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(
-                    key: SessionBottomPanelTopKey.self,
-                    value: geo.frame(in: .named("sessionRoot")).minY
-                )
-            }
-        )
-    }
-}
-
-private struct SessionHeaderBottomKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-private struct SessionBottomPanelTopKey: PreferenceKey {
-    static var defaultValue: CGFloat = .greatestFiniteMagnitude
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = min(value, nextValue())
+        .background(Color.piBackground.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) {
+            DSVerticalFade(
+                orientation: .bottomOpaque,
+                height: DSFade.chromeHeight - DSFade.chromeOverlap
+            )
+            .offset(y: -(DSFade.chromeHeight - DSFade.chromeOverlap))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 
