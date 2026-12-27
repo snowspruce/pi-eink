@@ -1445,6 +1445,37 @@ final class NativeE2ETests: XCTestCase {
         return element.exists
     }
 
+    /// Composer drafts are persisted per session (UserDefaults) and survive a full app
+    /// relaunch; sending clears the stored draft.
+    func testNativeE2EComposerDraftSurvivesRelaunch() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let draft = "DraftPersistE2E"
+        func launch() -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+            app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+            app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+            app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launch()
+            if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+            return app
+        }
+        var app = launch()
+        let editor = waitForElement(app, "composer.editor", timeout: 30)
+        XCTAssertTrue(editor.exists, "composer editor missing")
+        tap(editor, in: app)
+        editor.typeText(draft)
+        // Draft save is debounced (300 ms); let it flush before killing the app.
+        Thread.sleep(forTimeInterval: 0.8)
+        app.terminate()
+        app = launch()
+        let restored = waitForElement(app, "composer.editor", timeout: 30)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            let value = (restored.value as? String) ?? ""
+            return value.contains(draft)
+        }, "draft should be restored after relaunch, got: \(String(describing: restored.value))")
+    }
+
     private func waitForElement(
         _ app: XCUIApplication,
         _ identifier: String,

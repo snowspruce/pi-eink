@@ -14,6 +14,7 @@ struct ComposerView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var text: String = ""
     @State private var pickerItem: PhotosPickerItem?
@@ -31,6 +32,7 @@ struct ComposerView: View {
     @State private var isFileImporterPresented = false
     @State private var isDropTargeted = false
     @State private var ingestGeneration = 0
+    @State private var draftSaveTask: Task<Void, Never>?
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -82,6 +84,15 @@ struct ComposerView: View {
         .padding(.bottom, DSSpacing.md)
         .onChange(of: text) { _, newValue in
             scheduleSuggestions(for: newValue)
+            scheduleDraftSave(newValue)
+        }
+        .onAppear { restoreDraft() }
+        .onChange(of: scenePhase) { _, phase in
+            // Leaving the foreground may precede a suspension/kill: flush the debounced
+            // draft right away so the last keystrokes survive.
+            guard phase != .active else { return }
+            draftSaveTask?.cancel()
+            ComposerDraftStore.save(text, sessionId: vm.sessionId)
         }
         .onChange(of: pickerItem) { _, newItem in
             guard let newItem else { return }
@@ -89,6 +100,8 @@ struct ComposerView: View {
         }
         .onDisappear {
             suggestTask?.cancel()
+            draftSaveTask?.cancel()
+            ComposerDraftStore.save(text, sessionId: vm.sessionId)
         }
         .overlay { dropOverlay }
         .onDrop(of: [UTType.image.identifier, UTType.fileURL.identifier], isTargeted: $isDropTargeted) { providers in
@@ -630,6 +643,22 @@ struct ComposerView: View {
         editorFocused = true
     }
 
+    /// Restores an unsent draft after a view refresh or app relaunch (per session).
+    private func restoreDraft() {
+        guard text.isEmpty else { return }
+        let saved = ComposerDraftStore.load(sessionId: vm.sessionId)
+        if !saved.isEmpty { text = saved }
+    }
+
+    private func scheduleDraftSave(_ value: String) {
+        draftSaveTask?.cancel()
+        draftSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            ComposerDraftStore.save(value, sessionId: vm.sessionId)
+        }
+    }
+
     private func send() async {
         guard !vm.sending, !isProcessingImage else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -654,6 +683,8 @@ struct ComposerView: View {
         if ok {
             PlatformHaptics.play(.success, tag: "send")
             text = ""
+            draftSaveTask?.cancel()
+            ComposerDraftStore.clear(sessionId: vm.sessionId)
             clearImage()
             suggestions = []
             suggestTask?.cancel()

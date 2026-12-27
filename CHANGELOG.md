@@ -19,6 +19,10 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **草稿持久化审查补强（2026-12-27）**：`ComposerView` 监听 `scenePhase`，离开前台（inactive/background）立即取消去抖并落盘草稿，覆盖后台挂起/被杀前最后一次输入的窗口。
+
+- **输入框草稿持久化（2026-12-27）**：`ComposerView` 的未发送文本按会话保存（PiKit 新增 `ComposerDraftStore`，`UserDefaults` 键 `pi.composerDraft.<sessionId>`，空白草稿删键、超长截到 20000）；输入 300ms 去抖写入，视图出现/App 重启后恢复，发送成功显式清除、离开页面立即落盘。测试：PiKit 新增 `ComposerDraftStoreTests` 5 条。
+
 - **模型选择弹窗支持思考强度（2026-12-27）**：`ModelPickerSheet` 搜索栏上方固定一行 `DSMenuRow`（`thinking.menu`），列出 pi 原生 thinking levels（off/minimal/low/medium/high/xhigh/max，本地化 `thinking.level.*`），当前值取 snapshot `session.thinking`；离线/只读时禁用；选择后经 `SessionViewModel.setThinking` 发送 `/thinking <level>`。bridge（`extensions/eink-bridge.ts`）把原本拒绝的 TUI-only `/thinking` 自己拦下，读/设 `pi.getThinkingLevel`/`pi.setThinkingLevel` 并报告模型 clamp 后的实际值（`/thinking` 无参数返回当前值与可选项，非法值 400）；`native_fixture.py` 同步模拟 `/thinking`；`NATIVE_API_V1.md`/`DESIGN.md` 同步。测试：bridge 新增 /thinking 用例（原 TUI-only用例改用 /tree）。
 
 - **assistant 每轮完成用时（2026-12-27）**：`_messages_from_rows` 为 assistant 消息下发 `stopReason`（jsonl `message.stopReason`），并对 `stopReason=stop` 的干净结束消息附加 `elapsedMs`（本轮首条 user 消息 timestamp → 本条 timestamp，工具调用时间计入；`toolUse/error/aborted/length` 不产生，error/aborted 关闭本轮）；`Message` schema/文档、PiKit `Message.stopReason/elapsedMs` 同步；`AssistantMessageView` 在回复/产出物下方以 12pt secondary 展示本地化「用时 X/ Took X」（`assistant.elapsed`，`AppFormatting.turnElapsed` 支持 s/m/h；`accessibilityIdentifier` `assistant.elapsed.<id>`）。测试：viewer `test_assistant_turn_elapsed_from_user_start`、PiKit `testMessageStopReasonAndElapsedDecoding`。
