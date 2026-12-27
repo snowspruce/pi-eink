@@ -37,9 +37,9 @@ Typography/metrics (all scale through `piFont`/`PiFontMetrics`, body 17pt, app s
 - **Tables**: custom `MarkdownTableLayout` (`Layout`): ≤4 columns fit the available width
   (weighted columns with a minimum readable width); ≥5 columns scroll horizontally with
   natural column widths. Cells are top-leading, row height is the tallest cell, header uses
-  `piElevated` only behind cell content, no vertical lines and no outer border; horizontal
-  rules use `piTableSeparator` (header 1pt, rows 0.75pt, no line after last row). Table font
-  is 15pt.
+  `piElevated` only behind cell content, no vertical lines and no outer border; no rule under
+  the header (its fill separates it), every data row carries a 0.75pt bottom rule in
+  `piTableSeparator` including the last row (all rules are bottom rules). Table font is 15pt.
 - **Blockquotes**: `piSeparator` leading bar (no fills), secondary text, scaled line spacing
   and padding.
 - **Code blocks**: language label (11pt monospaced) + 44pt copy button; code monospaced 14pt,

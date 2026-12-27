@@ -1011,14 +1011,18 @@ private struct MarkdownTableView: View {
             metrics: m
         ) {
             ForEach(0..<cols, id: \.self) { col in
-                cell(header(col), header: true, showBottomLine: true)
+                // Header has its own `piElevated` fill: no rule under it (a rule there read
+                // like a stray top-line on the first data row).
+                cell(header(col), header: true, showBottomLine: false)
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { item in
                 ForEach(0..<cols, id: \.self) { col in
+                    // Bottom rule on every data row, including the last (table ends on its
+                    // own rule instead of floating without a baseline).
                     cell(
                         row(item.offset, col),
                         header: false,
-                        showBottomLine: item.offset < rows.count - 1
+                        showBottomLine: true
                     )
                 }
             }
@@ -1052,7 +1056,7 @@ private struct MarkdownTableView: View {
                 if showBottomLine {
                     Rectangle()
                         .fill(Color.piTableSeparator)
-                        .frame(height: header ? 1 : 0.75)
+                        .frame(height: 0.75)
                 }
             }
     }

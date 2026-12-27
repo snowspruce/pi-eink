@@ -19,6 +19,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **Markdown 表格横线改为行底下横线（2026-12-27）**：`MarkdownTableView` 去掉表头下的 1pt 线（表头靠 `piElevated` 填充区分），每个数据行（含最后一行）底部画 0.75pt `piTableSeparator` 下横线；`DESIGN.md`/`docs/MARKDOWN_STYLE.md` 同步。
+
 - **草稿持久化审查补强（2026-12-27）**：`ComposerView` 监听 `scenePhase`，离开前台（inactive/background）立即取消去抖并落盘草稿，覆盖后台挂起/被杀前最后一次输入的窗口。
 
 - **输入框草稿持久化（2026-12-27）**：`ComposerView` 的未发送文本按会话保存（PiKit 新增 `ComposerDraftStore`，`UserDefaults` 键 `pi.composerDraft.<sessionId>`，空白草稿删键、超长截到 20000）；输入 300ms 去抖写入，视图出现/App 重启后恢复，发送成功显式清除、离开页面立即落盘。测试：PiKit 新增 `ComposerDraftStoreTests` 5 条。
