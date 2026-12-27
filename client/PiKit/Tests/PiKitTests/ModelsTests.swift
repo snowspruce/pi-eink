@@ -2,18 +2,30 @@ import XCTest
 @testable import PiKit
 
 final class ModelsTests: XCTestCase {
+    /// Mirrors the private `SessionsResponse` wire shape from `APIClient`.
+    private struct SessionListPage: Decodable { let sessions: [SessionSummary] }
+
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
     func testSessionSummaryDecodesBusyAndDefaultsMissingToFalse() throws {
         let json = #"{"sessions":[{"id":"s1","project":"/p","cwd":"/p","title":"T","live":true,"port":8012,"busy":true,"updatedAt":"2026-12-27T00:00:00Z","messageCount":2},{"id":"s2","project":"/p","cwd":"/p","title":"U","live":false,"port":null,"updatedAt":"","messageCount":0}]}"#
-        let response = try decode(SessionsResponse.self, json)
+        let response = try decode(SessionListPage.self, json)
         XCTAssertEqual(response.sessions.count, 2)
         XCTAssertTrue(response.sessions[0].busy)
         XCTAssertTrue(response.sessions[0].live)
         XCTAssertFalse(response.sessions[1].busy)
         XCTAssertFalse(response.sessions[1].live)
+        // `waiting` is optional on the wire: missing -> "" (older server).
+        XCTAssertEqual(response.sessions[0].waiting, "")
+    }
+
+    func testSessionSummaryDecodesWaitingKind() throws {
+        let json = #"{"sessions":[{"id":"s1","project":"/p","cwd":"/p","title":"T","live":true,"port":8012,"busy":false,"waiting":"approval","updatedAt":"","messageCount":0},{"id":"s2","project":"/p","cwd":"/p","title":"Q","live":true,"port":8013,"busy":true,"waiting":"ask","updatedAt":"","messageCount":0}]}"#
+        let response = try decode(SessionListPage.self, json)
+        XCTAssertEqual(response.sessions[0].waiting, "approval")
+        XCTAssertEqual(response.sessions[1].waiting, "ask")
     }
 
     func testVersionInfoDecodesProtocolAndSessions() throws {

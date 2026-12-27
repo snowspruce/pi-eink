@@ -537,6 +537,13 @@ struct SessionRow: View {
     let settings: AppSettings
     @Environment(\.appScale) private var scale
 
+    /// "approval" / "ask" / "ui" -> localized label; unknown kinds fall back to raw.
+    private func waitingLabel(_ kind: String) -> String {
+        let key = "session.waiting.\(kind)"
+        let label = settings.t(key)
+        return label == key ? kind : label
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
@@ -544,7 +551,17 @@ struct SessionRow: View {
                     .font(piFont(15, weight: .medium, scale: scale))
                     .lineLimit(2)
                 if session.live {
-                    if session.busy {
+                    if !session.waiting.isEmpty {
+                        Circle()
+                            .fill(Color.piWarning)
+                            .frame(width: 8, height: 8)
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
+                        Text(waitingLabel(session.waiting))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piWarning)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("session.waiting.\(session.id)")
+                    } else if session.busy {
                         DSRunningDots(
                             identifier: "session.running.dots.\(session.id)",
                             scale: 1,

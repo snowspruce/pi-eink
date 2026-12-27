@@ -1201,6 +1201,35 @@ def _project_session_files(srv, cwd: str) -> list:
     return files
 
 
+def _waiting_kind(srv, sid: str, port, state) -> str:
+    """What the session is blocked on: "approval" | "ask" | "ui" | "".
+
+    Only live sessions can wait: approval comes from pending.json but must be owned by
+    this bridge's port (same ownership check the cards use), ask/uiPrompt come from the
+    bridge /state.
+    """
+    if not port or not isinstance(state, dict):
+        return ""
+    try:
+        pending = srv.pending_approval()
+        if isinstance(pending, dict) and srv.pending_owned_by(port, pending):
+            return "approval"
+    except Exception:
+        pass
+    raw_ask = state.get("ask")
+    if isinstance(raw_ask, list) and raw_ask:
+        try:
+            boxes = srv.ask_boxes(state, sid, "full", "en")
+        except Exception:
+            boxes = []
+        if any(str(key).startswith("ask:") for key, _html in boxes):
+            return "ask"
+    prompt = state.get("uiPrompt")
+    if isinstance(prompt, dict) and prompt.get("active") is not False:
+        return "ui"
+    return ""
+
+
 def _sessions(srv, project: str) -> dict:
     live = srv.live_bridges()
     roots = srv.project_roots()
@@ -1242,6 +1271,7 @@ def _sessions(srv, project: str) -> dict:
         # Short timeout: the list is polled every 2s by the apps, and one dead bridge
         # must not stall the other sessions' rows for a full second each.
         state = srv.agent_state(port, timeout=0.25) if port else None
+        waiting = _waiting_kind(srv, sid, port, state)
         out.append({
             "id": sid,
             "project": cwd,
@@ -1250,6 +1280,7 @@ def _sessions(srv, project: str) -> dict:
             "live": True,
             "port": port,
             "busy": bool(state) and state.get("idle") is False,
+            "waiting": waiting,
             "updatedAt": srv.as_text(info.get("updatedAt") or ""),
             "messageCount": message_count,
         })
@@ -1294,6 +1325,7 @@ def _sessions(srv, project: str) -> dict:
             "live": False,
             "port": None,
             "busy": False,
+            "waiting": "",
             "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
             "messageCount": message_count,
         })
