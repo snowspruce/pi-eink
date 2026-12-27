@@ -353,6 +353,7 @@ final class AppModel: ObservableObject {
         try? tokenStore.deleteToken()
         try? configStore.clear()
         UserDefaults.standard.set(previous, forKey: Self.lastServerKey)
+        UserDefaults.standard.removeObject(forKey: WorkbenchViewModel.focusDefaultsKey)
         lastServerString = previous
         deviceId = nil
         caps = nil

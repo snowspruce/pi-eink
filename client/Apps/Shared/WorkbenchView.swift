@@ -13,8 +13,9 @@ final class WorkbenchViewModel: ObservableObject {
     @Published private(set) var hasLoaded = false
     @Published private(set) var pinnedFocusId = ""
 
-    private static let focusDefaultsKey = "pi.workbench.focusSessionId"
+    static let focusDefaultsKey = "pi.workbench.focusSessionId"
     private var loadGeneration = 0
+    private var consecutiveFailures = 0
 
     init(api: APIClient) {
         self.api = api
@@ -52,19 +53,36 @@ final class WorkbenchViewModel: ObservableObject {
                 isLoading = false
             }
         }
+        let storedFocus = UserDefaults.standard.string(forKey: Self.focusDefaultsKey) ?? ""
+        if storedFocus != pinnedFocusId {
+            pinnedFocusId = storedFocus
+        }
         do {
             let focusQuery = pinnedFocusId.isEmpty ? nil : pinnedFocusId
             let workbench = try await api.workbench(focus: focusQuery)
             guard generation == loadGeneration else { return }
+            if !pinnedFocusId.isEmpty {
+                let stillVisible = workbench.focus?.id == pinnedFocusId
+                    || workbench.attention.contains(where: { $0.id == pinnedFocusId })
+                    || workbench.recent.contains(where: { $0.id == pinnedFocusId })
+                if !stillVisible {
+                    // The pinned session was deleted/left the configured roots and
+                    // the server fell back to auto focus; drop the stale client pin.
+                    pinnedFocusId = ""
+                    UserDefaults.standard.removeObject(forKey: Self.focusDefaultsKey)
+                }
+            }
             attention = workbench.attention
             focus = workbench.focus
             recent = workbench.recent
             error = nil
             hasLoaded = true
+            consecutiveFailures = 0
         } catch {
             guard generation == loadGeneration else { return }
             if APIErrorMessage.isCancellation(error) { return }
-            if !silent || !hasLoaded {
+            consecutiveFailures += 1
+            if !silent || !hasLoaded || consecutiveFailures >= 2 {
                 self.error = error
             }
         }
@@ -126,12 +144,35 @@ struct WorkbenchHomeView: View {
         }
     }
 
+    private var focusSectionHeader: some View {
+        HStack(spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t("home.workbench.focus"))
+            Spacer(minLength: 0)
+            Button {
+                showFocusPicker = true
+            } label: {
+                HStack(spacing: DSSpacing.xxs) {
+                    Text(settings.t("home.workbench.switchFocus"))
+                        .font(piFont(11, weight: .semibold, scale: scale))
+                    DSIconView(icon: .chevronDown, size: .micro, weight: .semibold)
+                }
+                .foregroundStyle(Color.piAccent)
+                .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(settings.t("home.workbench.switchFocus"))
+            .accessibilityIdentifier("home.focus.switch")
+        }
+    }
+
     private var workbenchList: some View {
         List {
             if let error = vm.error, vm.hasLoaded {
                 DSBanner(
                     icon: .warning,
-                    text: APIErrorMessage.describe(error, settings: settings),
+                    text: String(format: settings.t("home.workbench.stale"),
+                                 APIErrorMessage.describe(error, settings: settings)),
                     color: .piWarning,
                     identifier: "home.workbench.error"
                 )
@@ -203,25 +244,19 @@ struct WorkbenchHomeView: View {
                     .listRowInsets(rowInsets)
                     .accessibilityIdentifier("home.focus")
                 } header: {
-                    HStack(spacing: DSSpacing.sm) {
-                        DSSectionHeader(title: settings.t("home.workbench.focus"))
-                        Spacer(minLength: 0)
-                        Button {
-                            showFocusPicker = true
-                        } label: {
-                            HStack(spacing: DSSpacing.xxs) {
-                                Text(settings.t("home.workbench.switchFocus"))
-                                    .font(piFont(11, weight: .semibold, scale: scale))
-                                DSIconView(icon: .chevronDown, size: .micro, weight: .semibold)
-                            }
-                            .foregroundStyle(Color.piAccent)
-                            .frame(minHeight: DSHitTarget.minimum)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(settings.t("home.workbench.switchFocus"))
-                        .accessibilityIdentifier("home.focus.switch")
-                    }
+                    focusSectionHeader
+                }
+            } else if !vm.attention.isEmpty || !vm.recent.isEmpty {
+                Section {
+                    Text(settings.t("home.workbench.focus.none"))
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(rowInsets)
+                        .accessibilityIdentifier("home.focus.none")
+                } header: {
+                    focusSectionHeader
                 }
             }
 
@@ -290,35 +325,35 @@ struct WorkbenchAttentionCard: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(alignment: .top, spacing: DSSpacing.md) {
-            DSIconView(icon: waitIcon, size: .regular)
-                .foregroundStyle(Color.piWarning)
-            VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                HStack(spacing: DSSpacing.sm) {
-                    LiveBadge(text: waitLabel, color: .piWarning)
-                    Text(projectName)
-                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(timeText)
-                        .font(piFont(11, design: .monospaced, scale: scale))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.piTextSecondary)
+        DSCard(padding: DSSpacing.lg, cornerRadius: DSRadius.card) {
+            HStack(alignment: .top, spacing: DSSpacing.md) {
+                DSIconView(icon: waitIcon, size: .regular)
+                    .foregroundStyle(Color.piWarning)
+                VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                    HStack(spacing: DSSpacing.sm) {
+                        LiveBadge(text: waitLabel, color: .piWarning)
+                        Text(projectName)
+                            .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(timeText)
+                            .font(piFont(11, design: .monospaced, scale: scale))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                    Text(title)
+                        .font(piFont(15, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
                 }
-                Text(title)
-                    .font(piFont(15, weight: .medium, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
+                DSIconView(icon: .chevronRight, size: .tiny)
+                    .foregroundStyle(Color.piTextSecondary)
+                    .padding(.top, DSSpacing.xs)
             }
-            DSIconView(icon: .chevronRight, size: .tiny)
-                .foregroundStyle(Color.piTextSecondary)
-                .padding(.top, DSSpacing.xs)
         }
-        .padding(DSSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -519,6 +554,8 @@ private struct FocusPickerSheet: View {
                     .buttonStyle(.plain)
                     .listRowBackground(Color.piBackground)
                     .listRowSeparatorTint(Color.piSeparator)
+                    .accessibilityAddTraits(pinnedEffective.isEmpty ? [.isSelected] : [])
+                    .accessibilityValue(pinnedEffective.isEmpty ? settings.t("home.workbench.focus.selected") : "")
                     .accessibilityIdentifier("home.focus.option.auto")
                 }
                 if !candidates.isEmpty {
@@ -531,7 +568,7 @@ private struct FocusPickerSheet: View {
                                     title: session.title.isEmpty
                                         ? settings.t("project.untitled")
                                         : session.title,
-                                    subtitle: WorkbenchFormatting.projectName(session),
+                                    subtitle: focusSubtitle(session),
                                     trailing: {
                                         if pinnedEffective == session.id {
                                             DSIconView(icon: .checkmark, size: .regular, weight: .semibold)
@@ -543,6 +580,8 @@ private struct FocusPickerSheet: View {
                             .buttonStyle(.plain)
                             .listRowBackground(Color.piBackground)
                             .listRowSeparatorTint(Color.piSeparator)
+                            .accessibilityAddTraits(pinnedEffective == session.id ? [.isSelected] : [])
+                            .accessibilityValue(pinnedEffective == session.id ? settings.t("home.workbench.focus.selected") : "")
                             .accessibilityIdentifier("home.focus.option.\(session.id)")
                         }
                     } header: {
@@ -558,6 +597,12 @@ private struct FocusPickerSheet: View {
 
     private func choose(_ id: String?) {
         onSelect(id)
+    }
+
+    private func focusSubtitle(_ session: SessionSummary) -> String {
+        let time = AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+        let project = WorkbenchFormatting.projectName(session)
+        return time.isEmpty ? project : "\(project) · \(time)"
     }
 }
 

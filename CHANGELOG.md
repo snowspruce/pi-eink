@@ -1,3 +1,8 @@
+- **首页工作台独立审查修复（2026-12-27）**
+  - 服务端：`/workbench` 最近会话缓存改为按 `(SESSIONS, roots)` 分键 + 锁内 single-flight；`POST /projects/roots` 调 `clear_api_caches()`；固定焦点不再局限于 12 条缓存（按会话文件解析并校验 main session + roots）；固定在 attention 的会话不作为 focus（避免与「需要你」重复，pin 保留到不再等待后生效）；updatedAt 排序改为解析 epoch；补单测（pin 超出 12 条、缓存分键/清空、roots POST 清缓存）。
+  - iOS：首页进入前台/从会话返回立即刷新并仅在前台轮询；连续 ≥2 次静默刷新失败显示 `home.workbench.stale` 横幅；手动刷新显示进度并禁用；`home.focus.switch` 补 44pt 最小宽度；focus 为 nil 时仍保留焦点分区头/切换入口并显示 `home.focus.none`；焦点选择器补选中 trait/value 与时间副标题；`session.focus` 可把当前会话固定/取消为工作台焦点（与 picker/首页共享 `pi.workbench.focusSessionId`，登出清理，过期 pin 自动丢弃）；attention 卡改用 `DSCard`；Projects 新搜索查询先清旧结果避免失败时残留，`initialSearch` 延时自动聚焦；ProjectSessions 刷新错误在列表内显示横幅。
+  - macOS：工作台行补 `.isSelected` trait；删除的已存项目自动回退工作台；logout/pair 重置 selection；多窗口通过每次 load 同步 pin key 保持一致；⌘N 在工作台优先取焦点会话项目；移除与 `.navigationTitle` 重复的页内标题。
+  - 验证：viewer **500 tests OK**；G1 **365/365**；G8 **113 checks**；iOS/macOS build 通过；G3 `testNativeE2EWorkbench` 38.8s passed（新增 `session.focus` 固定 + picker 选中断言）；全量 G0–G8 门禁见下方后续记录。
 - **重命名错误反馈 + 产出物可打开 + 移除活动卡 icon（2026-12-27）**
   - 重命名保存无反应根因：生产 viewer 仍是旧 rev `0fee364`（不含 `POST /sessions/{sid}/title`；该接口在 `7ffa571` 才加入 main），App 把错误 toast 画在 sheet 后面导致“点了保存没反应”；此外旧 pi 进程未加载新版 `/act/title` bridge。修复：`SessionViewModel.renameSession` 返回错误串，`SessionRenameSheet` 在输入框下内联显示错误（`session.rename.error`）与保存中状态（`session.rename.saving`），404/501 提示更新服务端/重载扩展，409 提示会话离线；成功路径不变。部署新版 viewer 并重启生产服务。
   - 产出物点击打开：`TurnArtifactsView` 文档行改为 Button（尾部 chevron），`SessionView` 解析产物路径（相对路径按会话项目、绝对/`~/` 必须在项目内，否则 toast `artifact.open.outside`）并弹出 `FileContentView`；fixture 新增 `report.md`；G3 `testNativeE2EExecutionDetailAndArtifacts` 增加点击 `artifact.document.0` 打开 `file.text` 断言。

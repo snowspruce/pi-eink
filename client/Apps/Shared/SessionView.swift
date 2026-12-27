@@ -23,6 +23,7 @@ struct SessionView: View {
     @State private var artifactDocument: ArtifactDocument?
     @State private var showQueue = false
     @State private var showExecutionDetail = false
+    @State private var isPinnedFocus = false
     #if os(macOS)
     /// Owner token for the MenuBarExtra running-session registry (one per window, so a
     /// duplicate window closing never removes a session another window still shows).
@@ -125,6 +126,7 @@ struct SessionView: View {
                 }
             }
             .onAppear {
+                isPinnedFocus = UserDefaults.standard.string(forKey: WorkbenchViewModel.focusDefaultsKey) == vm.sessionId
                 #if DEBUG
                 switch ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] {
                 case "queue": showQueue = true
@@ -336,6 +338,7 @@ struct SessionView: View {
             HStack(spacing: 0) {
                 queueToolbarButton
                 shareToolbarButton
+                focusToolbarButton
                 if showsDebugSettingsHook { settingsToolbarButton }
                 if vm.sessionInfo.canWrite { renameToolbarButton }
                 filesToolbarButton
@@ -439,6 +442,34 @@ struct SessionView: View {
         )
     }
 
+    private var focusToolbarButton: some View {
+        Button {
+            toggleFocusPin()
+        } label: {
+            DSIconView(icon: isPinnedFocus ? .pinFill : .pin, size: .control)
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isPinnedFocus ? Color.piAccent : Color.piTextPrimary)
+        .accessibilityLabel(settings.t(isPinnedFocus ? "session.focus.unpin" : "session.focus.pin"))
+        .accessibilityAddTraits(isPinnedFocus ? [.isSelected] : [])
+        .accessibilityIdentifier("session.focus")
+    }
+
+    private func toggleFocusPin() {
+        let defaults = UserDefaults.standard
+        if isPinnedFocus {
+            defaults.removeObject(forKey: WorkbenchViewModel.focusDefaultsKey)
+            isPinnedFocus = false
+            vm.toast = ToastMessage(text: settings.t("session.focus.unpinned"), style: .info)
+        } else {
+            defaults.set(vm.sessionId, forKey: WorkbenchViewModel.focusDefaultsKey)
+            isPinnedFocus = true
+            vm.toast = ToastMessage(text: settings.t("session.focus.pinned"), style: .success)
+        }
+    }
+
     private var renameToolbarButton: some View {
         Button {
             showRename = true
@@ -482,6 +513,7 @@ struct SessionView: View {
                 #endif
 
                 shareToolbarButton
+                focusToolbarButton
                 if showsDebugSettingsHook { settingsToolbarButton }
                 if vm.sessionInfo.canWrite { renameToolbarButton }
                 filesToolbarButton

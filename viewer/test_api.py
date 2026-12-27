@@ -5,6 +5,7 @@ real server.Handler so the `/api/` dispatch in server.py is covered too.
 """
 
 import base64
+import io
 import json
 import os
 import pathlib
@@ -1948,16 +1949,84 @@ class WorkbenchApi(unittest.TestCase):
             auto = server.api._workbench(server, "full")
         self.assertEqual(pinned_dead["focus"]["id"], "c")
         self.assertNotIn("c", [s["id"] for s in pinned_dead["recent"]])
-        self.assertEqual(pinned_attention["focus"]["id"], "b")
+        # A pinned waiting session is not duplicated as focus; it stays in attention
+        # and auto focus picks another live session (or None when all wait).
+        self.assertEqual(pinned_attention["focus"]["id"], "a")
         self.assertEqual([s["id"] for s in pinned_attention["attention"]], ["b"])
         self.assertEqual(stale["focus"]["id"], "a")
         self.assertEqual(auto["focus"]["id"], "a")
+
+    def test_project_roots_post_clears_workbench_cache(self):
+        with server.api._WORKBENCH_RECENT_LOCK:
+            server.api._WORKBENCH_RECENT_CACHE.update(
+                key=("stale",), at=time.monotonic(), rows=[{"id": "stale"}])
+        payload = json.dumps({"roots": ["/tmp"]}).encode()
+        handler = mock.Mock()
+        handler.headers = {"Content-Length": str(len(payload))}
+        handler.rfile = io.BytesIO(payload)
+        with mock.patch.object(server, "set_project_roots", return_value=(["/tmp"], None)), \
+             mock.patch.object(server.api, "_send_json"):
+            server.api._post_project_roots(handler, server, {"caps": "full"})
+        self.assertIsNone(server.api._WORKBENCH_RECENT_CACHE["key"])
+        self.assertEqual(server.api._WORKBENCH_RECENT_CACHE["rows"], [])
 
     def test_workbench_empty_sessions(self):
         with mock.patch.object(server.api, "_sessions", return_value={"sessions": []}), \
              mock.patch.object(server.api, "_workbench_recent_rows", return_value=[]):
             out = server.api._workbench(server, "readonly")
         self.assertEqual(out, {"attention": [], "focus": None, "recent": []})
+
+    def test_workbench_pinned_focus_resolves_beyond_recent_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / "s13.jsonl"
+            path.write_text("{}\n", encoding="utf-8")
+            srv = mock.Mock()
+            srv.SESSIONS = root / "sessions"
+            srv.project_roots.return_value = [str(root)]
+            srv.as_text.side_effect = lambda v: "" if v is None else str(v)
+            srv.live_bridges.return_value = {}
+            srv.session_is_main.return_value = True
+            srv.session_meta.return_value = {"id": "s13", "cwd": str(root)}
+            srv.is_main_workdir.return_value = True
+            dead = [{"id": "recent-1", "cwd": str(root), "project": str(root),
+                     "title": "recent", "live": False, "port": None, "busy": False,
+                     "waiting": "", "updatedAt": "2026-12-27T09:00:00Z", "messageCount": 0}]
+            with mock.patch.object(server.api, "_sessions", return_value={"sessions": []}), \
+                 mock.patch.object(server.api, "_workbench_recent_rows", return_value=dead), \
+                 mock.patch.object(server.api, "_resolve_path", return_value=path), \
+                 mock.patch.object(server.api, "_session_summary", return_value=("pinned", 2)):
+                out = server.api._workbench(srv, "full", "s13")
+            self.assertEqual(out["focus"]["id"], "s13")
+            self.assertEqual(out["focus"]["title"], "pinned")
+            self.assertFalse(out["focus"]["live"])
+            self.assertEqual([s["id"] for s in out["recent"]], ["recent-1"])
+
+    def test_workbench_recent_cache_isolated_by_roots_and_clearable(self):
+        server.api.clear_api_caches()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / "s1.jsonl"
+            path.write_text("{}\n", encoding="utf-8")
+            srv = mock.Mock()
+            srv.SESSIONS = root / "sessions"
+            srv.project_roots.return_value = [str(root)]
+            srv.as_text.side_effect = lambda v: "" if v is None else str(v)
+            srv.session_index.return_value = {"s1": path}
+            srv.session_is_main.return_value = True
+            srv.session_meta.return_value = {"id": "s1", "cwd": str(root)}
+            srv.is_main_workdir.side_effect = lambda cwd, roots: cwd in roots
+            with mock.patch.object(server.api, "_session_summary", return_value=("t", 1)):
+                first = server.api._workbench_recent_rows(srv)
+                self.assertEqual([r["id"] for r in first], ["s1"])
+                # A root change misses the cache key and re-filters candidates.
+                srv.project_roots.return_value = [str(root / "other")]
+                second = server.api._workbench_recent_rows(srv)
+                self.assertEqual(second, [])
+                self.assertIsNotNone(server.api._WORKBENCH_RECENT_CACHE["key"])
+            server.api.clear_api_caches()
+            self.assertIsNone(server.api._WORKBENCH_RECENT_CACHE["key"])
+            self.assertEqual(server.api._WORKBENCH_RECENT_CACHE["rows"], [])
 
     def test_workbench_recent_rows_cache_and_live_overlay(self):
         server.api.clear_api_caches()

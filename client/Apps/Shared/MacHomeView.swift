@@ -64,6 +64,16 @@ struct MacHomeView: View {
         .onChange(of: selection) { _, newValue in
             handleSelectionChange(newValue)
         }
+        .onChange(of: vm.projects.map(\.path)) { _, paths in
+            guard vm.hasLoaded, !vm.isLoading, vm.query.isEmpty else { return }
+            if case .project(let path)? = selection, !paths.contains(path) {
+                selection = .workbench
+            }
+        }
+        .onChange(of: app.sessionGeneration) { _, _ in
+            selection = .workbench
+            storedSelection = MacSelection.workbench.storageKey
+        }
         .task {
             consumePendingSession(app.pendingSessionId)
             restoreSelectionIfNeeded()
@@ -140,6 +150,7 @@ struct MacHomeView: View {
         .padding(.horizontal, DSSpacing.md)
         .padding(.bottom, DSSpacing.xs)
         .accessibilityLabel(settings.t("home.workbench"))
+        .accessibilityAddTraits(selection == .workbench ? [.isSelected] : [])
         .accessibilityIdentifier("mac.sidebar.workbench")
     }
 
@@ -463,6 +474,12 @@ struct MacHomeView: View {
            let match = vm.projects.first(where: { $0.path == path }) {
             return match
         }
+        if case .workbench? = selection, let focus = workbenchVM.focus {
+            let cwd = focus.project.isEmpty ? focus.cwd : focus.project
+            if let match = vm.projects.first(where: { $0.path == cwd }) {
+                return match
+            }
+        }
         if let live = vm.projects.first(where: { $0.live }) { return live }
         return vm.projects.first
     }
@@ -506,23 +523,12 @@ private struct MacWorkbenchDetail: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        VStack(spacing: .zero) {
-            HStack(spacing: DSSpacing.sm) {
-                Text(settings.t("home.workbench"))
-                    .font(piFont(22, weight: .bold, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, DSSpacing.gutter)
-            .padding(.top, DSSpacing.lg)
-            .padding(.bottom, DSSpacing.xs)
-            WorkbenchHomeView(
-                vm: workbenchVM,
-                onOpenSession: onOpenSession,
-                onOpenProjects: {},
-                showsProjectsEntry: false
-            )
-        }
+        WorkbenchHomeView(
+            vm: workbenchVM,
+            onOpenSession: onOpenSession,
+            onOpenProjects: {},
+            showsProjectsEntry: false
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.piBackground)
         .navigationTitle(settings.t("home.workbench"))

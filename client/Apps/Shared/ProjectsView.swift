@@ -41,6 +41,11 @@ struct ProjectsView: View {
         .edgeSwipeBack()
         #endif
         .task { await vm.loadIfNeeded() }
+        .task {
+            guard initialSearch else { return }
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            if !Task.isCancelled { searchFocused = true }
+        }
         .task(id: searchText) {
             let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed != vm.query else { return }

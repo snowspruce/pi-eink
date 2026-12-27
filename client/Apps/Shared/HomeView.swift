@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var path: [HomeRoute]
     @State private var showSettings = false
     @Environment(\.appScale) private var scale
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.piReduceMotion) private var reduceMotion
 
     init(api: APIClient) {
@@ -76,9 +77,9 @@ struct HomeView: View {
                 consumePendingSession(newValue)
             }
             .task { consumePendingSession(app.pendingSessionId) }
-            .task(id: path.count) {
-                guard path.isEmpty else { return }
-                await vm.loadIfNeeded()
+            .task(id: "\(path.count)-\(scenePhase == .active)") {
+                guard path.isEmpty, scenePhase == .active else { return }
+                await vm.load()
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
                     await vm.load(silent: true)
@@ -95,6 +96,7 @@ struct HomeView: View {
                 .font(piFont(22, weight: .bold, scale: scale))
                 .foregroundStyle(Color.piTextPrimary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: DSSpacing.sm)
             Button {
                 path.append(.projects(openSearch: true))
@@ -111,12 +113,20 @@ struct HomeView: View {
             Button {
                 Task { await vm.load() }
             } label: {
-                DSIconView(icon: .refresh, size: .control)
-                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                    .contentShape(Rectangle())
+                Group {
+                    if vm.isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        DSIconView(icon: .refresh, size: .control)
+                    }
+                }
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.piTextPrimary)
+            .disabled(vm.isLoading)
             .accessibilityLabel(settings.t("home.refresh"))
             .accessibilityIdentifier("home.refresh")
 
@@ -246,6 +256,16 @@ struct ProjectSessionsView: View {
                     }
                 } else {
                     List {
+                        if let error {
+                            DSBanner(
+                                icon: .warning,
+                                text: APIErrorMessage.describe(error, settings: settings),
+                                color: .piWarning,
+                                identifier: "project.sessions.error"
+                            )
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparator(.hidden)
+                        }
                         Section {
                             newSessionButton
                                 .listRowBackground(Color.piBackground)
@@ -435,7 +455,9 @@ struct ProjectSessionsView: View {
         defer { isLoading = false }
         do {
             let items = try await api.sessions(project: project.path)
-            sessions = items
+            if items != sessions {
+                sessions = items
+            }
             error = nil
             hasLoaded = true
         } catch {

@@ -10,6 +10,8 @@ enum DSIcon: String, CaseIterable {
     case share = "square.and.arrow.up"
     case queue = "list.bullet.rectangle"
     case search = "magnifyingglass"
+    case pin = "pin"
+    case pinFill = "pin.fill"
     case close = "xmark"
     case closeCircleFill = "xmark.circle.fill"
     case closeOctagon = "xmark.octagon"

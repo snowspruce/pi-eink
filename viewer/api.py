@@ -644,6 +644,7 @@ def clear_api_caches() -> None:
     with _SEQ_LOCK:
         _SEQ_STATE.clear()
     with _WORKBENCH_RECENT_LOCK:
+        _WORKBENCH_RECENT_CACHE["key"] = None
         _WORKBENCH_RECENT_CACHE["at"] = 0.0
         _WORKBENCH_RECENT_CACHE["rows"] = []
 
@@ -1426,73 +1427,109 @@ def _projects(srv, q=None) -> dict:
 
 
 _WORKBENCH_RECENT_LOCK = threading.Lock()
-_WORKBENCH_RECENT_CACHE = {"at": 0.0, "rows": []}
+_WORKBENCH_RECENT_CACHE = {"key": None, "at": 0.0, "rows": []}
 _WORKBENCH_RECENT_TTL = 10.0
 _WORKBENCH_RECENT_LIMIT = 12
 
 
 def _workbench_recent_rows(srv) -> list:
-    """Recent main-session rows for the workbench, cached for 10s.
+    """Recent main-session rows for the workbench, cached for 10s per (SESSIONS, roots).
 
     The global session index walk is the expensive part of an unfiltered `/sessions`
     listing; home polls every 2s for live bridge state but dead/recent history only
-    changes slowly. Live sessions are overlaid from the live bridge list on each call,
-    so this cache never hides a running session's waiting/busy state.
+    changes slowly. The lock is held while filling (single-flight) so concurrent
+    cold-cache requests do not walk the index repeatedly or overwrite a newer fill.
     """
-    now = time.monotonic()
+    roots = tuple(str(root) for root in srv.project_roots())
+    cache_key = (str(getattr(srv, "SESSIONS", "")), roots)
     with _WORKBENCH_RECENT_LOCK:
-        if now - _WORKBENCH_RECENT_CACHE["at"] < _WORKBENCH_RECENT_TTL:
+        if (_WORKBENCH_RECENT_CACHE["key"] == cache_key
+                and time.monotonic() - _WORKBENCH_RECENT_CACHE["at"] < _WORKBENCH_RECENT_TTL):
             return [dict(row) for row in _WORKBENCH_RECENT_CACHE["rows"]]
-    roots = srv.project_roots()
-    candidates = []
-    for path in srv.session_index().values():
-        if not srv.session_is_main(path):
-            continue
-        meta = srv.session_meta(path)
-        sid = srv.as_text(meta.get("id") or "")
-        if not sid:
-            continue
-        cwd = srv.as_text(meta.get("cwd") or "")
-        if not srv.is_main_workdir(cwd, roots):
-            continue
-        try:
-            mtime = path.stat().st_mtime
-        except Exception:
-            continue
-        candidates.append((mtime, path, sid, meta, cwd))
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    rows = []
-    for mtime, path, sid, meta, cwd in candidates[:_WORKBENCH_RECENT_LIMIT]:
-        _remember_session_path(srv, sid, path)
-        title, message_count = _session_summary(srv, path, sid, meta)
-        rows.append({
-            "id": sid,
-            "project": cwd,
-            "cwd": cwd,
-            "title": title,
-            "live": False,
-            "port": None,
-            "busy": False,
-            "waiting": "",
-            "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
-            "messageCount": message_count,
-            "projectName": (Path(cwd).name if cwd else "") or cwd,
-        })
-    with _WORKBENCH_RECENT_LOCK:
-        _WORKBENCH_RECENT_CACHE["at"] = now
+        candidates = []
+        for path in srv.session_index().values():
+            if not srv.session_is_main(path):
+                continue
+            meta = srv.session_meta(path)
+            sid = srv.as_text(meta.get("id") or "")
+            if not sid:
+                continue
+            cwd = srv.as_text(meta.get("cwd") or "")
+            if not srv.is_main_workdir(cwd, list(roots)):
+                continue
+            try:
+                mtime = path.stat().st_mtime
+            except Exception:
+                continue
+            candidates.append((mtime, path, sid, meta, cwd))
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        rows = []
+        for mtime, path, sid, meta, cwd in candidates[:_WORKBENCH_RECENT_LIMIT]:
+            _remember_session_path(srv, sid, path)
+            title, message_count = _session_summary(srv, path, sid, meta)
+            rows.append({
+                "id": sid,
+                "project": cwd,
+                "cwd": cwd,
+                "title": title,
+                "live": False,
+                "port": None,
+                "busy": False,
+                "waiting": "",
+                "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+                "messageCount": message_count,
+                "projectName": (Path(cwd).name if cwd else "") or cwd,
+            })
+        _WORKBENCH_RECENT_CACHE["key"] = cache_key
+        _WORKBENCH_RECENT_CACHE["at"] = time.monotonic()
         _WORKBENCH_RECENT_CACHE["rows"] = rows
-    return [dict(row) for row in rows]
+        return [dict(row) for row in rows]
 
+
+def _workbench_resolve_focus(srv, focus_id: str, roots: list, live_rows: list):
+    """Resolve an explicit pinned focus id even when it is older than the cached 12
+    recent rows. Returns a row dict or None if missing/outside roots/not a main session."""
+    if any(s.get("id") == focus_id for s in live_rows):
+        return next(s for s in live_rows if s.get("id") == focus_id)
+    if focus_id in srv.live_bridges():
+        return None
+    path = _resolve_path(srv, focus_id)
+    if path is None or not srv.session_is_main(path):
+        return None
+    meta = srv.session_meta(path)
+    sid = srv.as_text(meta.get("id") or "")
+    cwd = srv.as_text(meta.get("cwd") or "")
+    if sid != focus_id or not srv.is_main_workdir(cwd, roots):
+        return None
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    _remember_session_path(srv, sid, path)
+    title, message_count = _session_summary(srv, path, sid, meta)
+    return {
+        "id": sid,
+        "project": cwd,
+        "cwd": cwd,
+        "title": title,
+        "live": False,
+        "port": None,
+        "busy": False,
+        "waiting": "",
+        "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+        "messageCount": message_count,
+        "projectName": (Path(cwd).name if cwd else "") or cwd,
+    }
 
 def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
     """Home workbench summary: attention (approval/ask/ui), current focus, recent.
 
     Live sessions are read on every call (so waiting/busy state is fresh), while dead
-    history comes from a short-lived recent cache. A pinned `focus` session id wins
-    when it is present in the live/recent rows (falling back to auto when it is stale).
-    Otherwise focus is only chosen from live sessions when any live session exists; if
-    every live session needs attention the focus is omitted rather than pointing at an
-    unrelated old session.
+    history comes from a short-lived recent cache. A pinned `focus` session id is
+    resolved against live+recent rows and, if older than the cache window, from its
+    session file (still constrained to configured roots); a pinned attention session is
+    ignored as focus (it stays in attention and becomes focus again once resolved when
+    it is the auto pick). When every live session needs attention focus is None.
     """
     def decorate(raw):
         item = dict(raw)
@@ -1500,6 +1537,7 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
         item["projectName"] = (Path(cwd).name if cwd else "") or cwd
         return item
 
+    roots = srv.project_roots()
     live_payload = _sessions(srv, "", caps, include_dead=False)
     live_rows = [decorate(raw) for raw in (live_payload.get("sessions") or [])
                  if isinstance(raw, dict)]
@@ -1511,7 +1549,13 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
     priority = {"approval": 0, "ask": 1, "ui": 2}
 
     def stamp(item):
-        return srv.as_text(item.get("updatedAt") or "")
+        raw = srv.as_text(item.get("updatedAt") or "")
+        if not raw:
+            return 0.0
+        try:
+            return datetime.datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        except Exception:
+            return 0.0
 
     attention = [
         s for s in sessions
@@ -1522,8 +1566,10 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
     attention_ids = {s.get("id") for s in attention}
 
     focus_value = None
-    if focus:
+    if focus and focus not in attention_ids:
         focus_value = next((s for s in sessions if s.get("id") == focus), None)
+        if focus_value is None:
+            focus_value = _workbench_resolve_focus(srv, focus, roots, live_rows)
     if focus_value is None:
         if live_rows:
             focus_pool = [s for s in live_rows if s.get("id") not in attention_ids]
@@ -1540,7 +1586,6 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
         reverse=True,
     )[:5]
     return {"attention": attention[:20], "focus": focus_value, "recent": recent}
-
 
 def _project_session_files(srv, cwd: str) -> list:
     """Session files directly under the project's pi session directory.
@@ -2682,6 +2727,7 @@ def _post_project_roots(handler, srv, ident) -> None:
     if problem:
         _send_json(handler, 400, {"ok": False, "error": problem})
         return
+    clear_api_caches()
     _send_json(handler, 200, {"ok": True, "roots": cleaned})
 
 

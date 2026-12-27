@@ -1869,6 +1869,18 @@ final class NativeE2ETests: XCTestCase {
         tap(attention, in: app)
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 20).exists,
                       "tapping an attention item should open the session")
+        // The session header can pin this session as the workbench focus.
+        tap(waitForElement(app, "session.focus", timeout: 10), in: app)
+        tap(waitForElement(app, "session.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "home.focus.switch", timeout: 15).exists,
+                      "back from session should return to workbench")
+        tap(waitForElement(app, "home.focus.switch", timeout: 10), in: app)
+        let pinnedOption = waitForElement(app, "home.focus.option.\(Fixture.sessionId)", timeout: 10)
+        XCTAssertTrue(pinnedOption.isSelected,
+                      "session.focus should persist the pinned option in the focus picker")
+        tap(waitForElement(app, "home.focus.option.auto", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "focus.done").exists },
+                      "focus picker should dismiss after resetting to auto focus")
     }
 
     @available(iOS 17.0, *)

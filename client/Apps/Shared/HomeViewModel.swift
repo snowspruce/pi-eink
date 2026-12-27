@@ -16,8 +16,7 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var query = ""
     @Published private(set) var isLoading = false
     @Published private(set) var error: Error?
-
-    private var hasLoaded = false
+    @Published private(set) var hasLoaded = false
     private var loadGeneration = 0
 
     init(api: APIClient) {
@@ -30,10 +29,17 @@ final class HomeViewModel: ObservableObject {
     }
 
     func load(query: String? = nil) async {
+        let previousQuery = self.query
         if let query {
             self.query = query
         }
         let requestQuery = self.query
+        if requestQuery != previousQuery {
+            // A new search must not keep showing results for the old query if it fails
+            // or while it is loading; refresh of the same query keeps rows until done.
+            projects = []
+            error = nil
+        }
         loadGeneration += 1
         let generation = loadGeneration
         isLoading = true
@@ -49,7 +55,7 @@ final class HomeViewModel: ObservableObject {
             merge(page.projects)
             applyHeader(page)
             error = nil
-            hasLoaded = true
+            self.hasLoaded = true
         } catch {
             guard generation == loadGeneration else { return }
             if APIErrorMessage.isCancellation(error) { return }
