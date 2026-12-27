@@ -678,17 +678,30 @@ class LiveActions(unittest.TestCase):
         with mock.patch.object(server, "pending_approval", lambda: {"id": "p1", "at": 1}), \
              mock.patch.object(server, "pending_owned_by", lambda port, data: True):
             self.assertEqual(fetch()["waiting"], "approval")
-        with mock.patch.object(server, "ask_boxes", lambda *a, **kw: []):
-            self.assertEqual(fetch()["waiting"], "")
         original = ApiBridge.routes["/state"]
         patched = dict(original)
         patched["ask"] = []
-        patched["uiPrompt"] = {"active": True, "kind": "confirm", "title": "Confirm"}
         ApiBridge.routes["/state"] = patched
         try:
+            self.assertEqual(fetch()["waiting"], "")
+            patched["uiPrompt"] = {"active": True, "kind": "confirm", "title": "Confirm"}
+            ApiBridge.routes["/state"] = dict(patched)
             self.assertEqual(fetch()["waiting"], "ui")
         finally:
             ApiBridge.routes["/state"] = original
+
+    def test_waiting_kind_hides_approval_and_ask_from_readonly(self):
+        waiting = server.api._waiting_kind
+        ask_state = {"idle": True,
+                     "ask": [{"toolCallId": "tc1", "questions": [{"question": "Q"}]}]}
+        with mock.patch.object(server, "pending_owned_by", lambda port, data: True):
+            self.assertEqual(waiting(server, 8012, ask_state, "full", {"id": "p1"}), "approval")
+            self.assertEqual(waiting(server, 8012, ask_state, "readonly", {"id": "p1"}), "")
+        self.assertEqual(waiting(server, 8012, ask_state, "full", None), "ask")
+        self.assertEqual(waiting(server, 8012, ask_state, "readonly", None), "")
+        ui_state = {"idle": True, "uiPrompt": {"active": True}}
+        self.assertEqual(waiting(server, 8012, ui_state, "readonly", None), "ui")
+        self.assertEqual(waiting(server, 0, ask_state, "full", None), "")
 
     def test_version_overview_marks_legacy_bridge_and_reloads_idle(self):
         original = ApiBridge.routes["/state"]

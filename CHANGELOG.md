@@ -10,6 +10,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **waiting 审查修复（2026-12-27）**：`_waiting_kind` 只读 caps 不再报 `approval`/`ask`（与 snapshot 隐藏卡片一致，仅 `ui` 可见）；ask 判定改为轻量结构检查（不再为判空构造完整 HTML）；`pending_approval()` 在 `_sessions` 循环外读一次复用。测试：viewer `test_waiting_kind_hides_approval_and_ask_from_readonly`。
+
 - **会话列表待审批/待回答状态（2026-12-27）**：`GET /api/v1/sessions` 为 live 会话新增 `waiting`（`approval`（`pending.json` 且 `pending_owned_by` 该端口）> `ask`（`/state.ask` 且 `ask_boxes` 有效）> `ui`（`/state.uiPrompt` 活跃）> `""`；非 live 恒空）；PiKit `SessionSummary.waiting`；`SessionRow` 状态优先级改为 `waiting`（8pt `piWarning` 圆点 + `session.waiting.*` 文案）> 执行中动效 > 待命蓝点；schemas/`NATIVE_API_V1.md`/`DESIGN.md` 同步。APNs 推送不变（已覆盖 approval/ask）；intercom 推送未做（仅会话内卡片）。测试：viewer `test_sessions_list_reports_waiting_kind`、PiKit `testSessionSummaryDecodesWaitingKind`。
 
 - **会话列表状态分状态显示（2026-12-27）**：`GET /api/v1/sessions` 为 live 会话新增 `busy` 字段（bridge `/state` 的 `idle is False`，非 live 恒 false；`docs/api/native_api_v1.schemas.json` 与 `docs/NATIVE_API_V1.md` 同步）；PiKit `SessionSummary.busy`。`SessionRow`（iOS/macOS 共用）标题后状态改为三态：`live && busy` → `DSRunningDots` 动效（Reduce Motion 冻结）+ accent「执行中/Running」（`project.session.running`）；`live && !busy` → 保留 success「进行中/Live」+ 8pt `piInfo` 蓝色圆点（任务完成）；非 live 无状态。`DESIGN.md` 同步。测试：viewer 新增 `test_sessions_list_reports_busy_for_live_session`。
