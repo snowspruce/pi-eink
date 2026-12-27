@@ -159,6 +159,7 @@ STRINGS = {
     "workflow_waiting": ("%s · %s/%s 完成 · %s", "%s · %s/%s done · %s"),
     "compacted": ("\u4e0a\u4e0b\u6587\u5df2\u538b\u7f29", "context compacted"),
     "compacted_before": ("\uff08\u6b64\u524d %s tokens\uff09", " (%s tokens before)"),
+    "branch_summary": ("\u5206\u652f\u6458\u8981", "branch summary"),
     "no_sessions": ("(\u6ca1\u6709\u4f1a\u8bdd)", "(no sessions)"),
     "empty_value": ("(\u7a7a)", "(empty)"),
     "running_at": ("%s \u8fd0\u884c\u4e2d :%s", "%s running :%s"),
@@ -1504,6 +1505,7 @@ def past_user_messages(path: Path, limit: int = HISTORY_MAX) -> list:
     if path is None:
         return []
     rows, _totals = load_rows(path)
+    rows, _branch = active_branch_rows(rows)
     out = []
     for row in reversed(rows):
         if not isinstance(row, dict) or row.get("type") != "message":
@@ -4479,6 +4481,70 @@ _IMG_CACHE_MAX_BYTES = 32 * 1024 * 1024   # bound decoded bytes held in memory
 _IMG_MAX_B64 = 8_000_000                  # session blocks larger than this are not served
 
 
+
+def active_branch_rows(rows: list):
+    """(active_rows, branching_meta) for a Pi v2/v3 session tree.
+
+    Entries with `id`/`parentId` form a tree: the active branch walks from the last
+    appended entry (the leaf) to the root; linear/legacy files without `parentId`
+    return every row. Rows without an `id` attach to the preceding entry so migration
+    or metadata rows are not silently dropped. Shared by the e-ink/Web page and
+    `/api/v1` so every client shows the same active branch.
+    """
+    default_meta = {"count": 1, "points": [], "summaries": 0}
+    has_tree = any(isinstance(row, dict) and "parentId" in row for row in rows)
+    if not has_tree:
+        return rows, default_meta
+    items = []
+    prev = ""
+    for idx, row in enumerate(rows):
+        if not isinstance(row, dict) or row.get("type") == "session":
+            continue
+        rid = as_text(row.get("id") or "")
+        if rid:
+            items.append((rid, row))
+            prev = rid
+            continue
+        rid = "row-%d" % idx
+        attached = dict(row)
+        if prev:
+            attached["parentId"] = prev
+        items.append((rid, attached))
+        prev = rid
+    if not items:
+        return rows, default_meta
+    by_id = dict(items)
+    order = [rid for rid, _ in items]
+    children: dict = {}
+    for rid, row in items:
+        pid = row.get("parentId")
+        pid_text = as_text(pid) if pid is not None else ""
+        if pid_text:
+            children.setdefault(pid_text, []).append(rid)
+    chain = []
+    seen = set()
+    cur = order[-1]
+    while cur and cur in by_id and cur not in seen:
+        seen.add(cur)
+        chain.append(by_id[cur])
+        pid = by_id[cur].get("parentId")
+        cur = as_text(pid) if pid is not None else ""
+    chain.reverse()
+    if not chain:
+        return rows, default_meta
+    # Defensive: a single-root tree whose root is a compaction (or no fork at all)
+    # is a linear history with an unusual parent link, not a real branch.
+    if (not any(len(kids) > 1 for kids in children.values())
+            and as_text(chain[0].get("type") or "") == "compaction"):
+        return rows, default_meta
+    leaves = [rid for rid in order if not children.get(rid)]
+    active_ids = {as_text(row.get("id") or "") for row in chain}
+    points = [rid for rid in order if rid in active_ids and len(children.get(rid, [])) > 1]
+    summaries = sum(1 for row in chain if as_text(row.get("type") or "") == "branch_summary")
+    meta = {"count": max(1, len(leaves)), "points": points, "summaries": summaries}
+    return chain, meta
+
+
 def image_html_for_block(block: dict, block_index: int, row: dict, sid: str,
                          device: str, lang: str) -> str:
     """One ImageContent block -> phone thumbnail (/img) or e-ink placeholder."""
@@ -4579,12 +4645,12 @@ def row_html(path_key: str, row: dict, index: int, show_thinking: bool, show_too
 
 def build_row(row: dict, index: int, show_thinking: bool, show_tools: bool, lang: str = "",
               sid: str = "", device: str = "other"):
-    if row.get("type") == "compaction":
+    if row.get("type") in ("compaction", "branch_summary"):
         # raw history stays in the file after /compact, so mark the boundary:
         # without this the page silently keeps showing pre-compaction messages
         before = row.get("tokensBefore")
-        note = tr("compacted", lang)
-        if isinstance(before, int) and before > 0:
+        note = tr("branch_summary" if row.get("type") == "branch_summary" else "compacted", lang)
+        if row.get("type") == "compaction" and isinstance(before, int) and before > 0:
             note += tr("compacted_before", lang, human(before))
         return ("cmp-" + str(row.get("id") or index),
                 '<div class="msg mono dim">\u2014 %s \u2014</div>' % note)
@@ -5244,6 +5310,7 @@ def render(path: Path | None, limit: int, show_thinking: bool, show_tools: bool,
     except Exception:
         version = ()
 
+    rows, _branching = active_branch_rows(rows)
     out = []  # list of (key, html)
     for idx, row in enumerate(rows):
         res = row_html(path_key, row, idx, show_thinking, show_tools, version, lang, sid, kind)

@@ -349,6 +349,7 @@
         "text": {"type": "string"},
         "stopReason": {"type": "string"},
         "elapsedMs": {"type": "integer", "minimum": 0},
+        "compaction": {"$ref": "#/$defs/CompactionInfo"},
         "details": {
           "anyOf": [
             {"$ref": "#/$defs/BackgroundTaskDetails"},
@@ -356,6 +357,17 @@
             {"$ref": "#/$defs/IntercomMessageDetails"}
           ]
         }
+      },
+      "additionalProperties": false
+    },
+    "CompactionInfo": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["compaction", "branchSummary"]},
+        "tokensBefore": {"type": "integer", "minimum": 0},
+        "firstKeptEntryId": {"type": "string"},
+        "fromId": {"type": "string"}
       },
       "additionalProperties": false
     },
@@ -444,6 +456,10 @@
         "mime": {
           "type": "string",
           "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"]
+        },
+        "deliverAs": {
+          "type": "string",
+          "enum": ["steer", "followup", "follow-up", "queue"]
         }
       },
       "additionalProperties": false
@@ -546,8 +562,38 @@
         "queued": {"type": "integer", "minimum": 0},
         "pending": {"type": "boolean"},
         "waitingForUser": {"anyOf": [{"$ref": "#/$defs/WaitingForUser"}, {"type": "null"}]},
+        "runPhase": {
+          "type": "string",
+          "enum": ["idle", "running", "settling", "compacting", "retrying"]
+        },
+        "trusted": {"type": ["boolean", "null"]},
+        "resources": {
+          "anyOf": [{"$ref": "#/$defs/SessionResources"}, {"type": "null"}]
+        },
+        "branching": {"$ref": "#/$defs/SessionBranching"},
         "caps": {"$ref": "#/$defs/Caps"},
         "usage": {"$ref": "#/$defs/Usage"}
+      },
+      "additionalProperties": false
+    },
+    "SessionResources": {
+      "type": "object",
+      "properties": {
+        "tools": {"type": "integer", "minimum": 0},
+        "toolsAvailable": {"type": "integer", "minimum": 0},
+        "commands": {"type": "integer", "minimum": 0},
+        "skills": {"type": "integer", "minimum": 0},
+        "prompts": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "SessionBranching": {
+      "type": "object",
+      "required": ["count", "points", "summaries"],
+      "properties": {
+        "count": {"type": "integer", "minimum": 1},
+        "points": {"type": "array", "items": {"type": "string"}},
+        "summaries": {"type": "integer", "minimum": 0}
       },
       "additionalProperties": false
     },
@@ -738,7 +784,11 @@
       "properties": {
         "text": {"type": "string"},
         "desc": {"type": "string"},
-        "current": {"type": "boolean"}
+        "current": {"type": "boolean"},
+        "group": {
+          "type": "string",
+          "enum": ["builtin", "extension", "prompt", "skill", "model"]
+        }
       },
       "additionalProperties": false
     },

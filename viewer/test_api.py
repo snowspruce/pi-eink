@@ -1561,5 +1561,218 @@ class EventsStream(unittest.TestCase):
         conn.close()
 
 
+
+class P0RunPhaseBranchingApi(unittest.TestCase):
+    """runPhase / trust / resources / branch filtering / compaction metadata /
+    deliverAs passthrough / suggest groups."""
+
+    LIVE_SID = "bbbb1111-2222-3333-4444-555566667777"
+    BRANCH_SID = "bbbb1111-2222-3333-4444-555566668888"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bridge = ThreadingHTTPServer(("127.0.0.1", 0), ApiBridge)
+        cls.bridge_port = cls.bridge.server_address[1]
+        threading.Thread(target=cls.bridge.serve_forever, daemon=True).start()
+        cls.viewer = Viewer()
+        cls.tmp = tempfile.mkdtemp(prefix="pi-eink-p0-")
+        cls.live_rows = [
+            {"type": "session", "id": cls.LIVE_SID, "cwd": cls.tmp},
+            {"type": "message", "id": "m1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}},
+        ]
+        cls.live_path = write_session(cls.LIVE_SID, cls.tmp, cls.live_rows)
+        cls.branch_rows = [
+            {"type": "session", "version": 3, "id": cls.BRANCH_SID, "cwd": cls.tmp},
+            {"type": "message", "id": "br-u1", "parentId": None, "timestamp": 1700000200000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "Branch root question"}]}},
+            {"type": "message", "id": "br-a1", "parentId": "br-u1", "timestamp": 1700000201000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Common answer"}]}},
+            {"type": "message", "id": "br-u2a", "parentId": "br-a1", "timestamp": 1700000202000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "Abandoned branch question"}]}},
+            {"type": "message", "id": "br-a2a", "parentId": "br-u2a", "timestamp": 1700000203000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Abandoned branch reply"}]}},
+            {"type": "branch_summary", "id": "br-sum", "parentId": "br-a1", "fromId": "br-a2a",
+             "timestamp": 1700000204000, "summary": "## Goal\n- explored the abandoned branch"},
+            {"type": "message", "id": "br-u2b", "parentId": "br-sum", "timestamp": 1700000205000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "Active branch question"}]}},
+            {"type": "message", "id": "br-a2b", "parentId": "br-u2b", "timestamp": 1700000206000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Active branch reply"}]}},
+            {"type": "compaction", "id": "br-cmp", "parentId": "br-a2b", "timestamp": 1700000207000,
+             "summary": "## Goal\n- compacted active branch", "tokensBefore": 42000,
+             "firstKeptEntryId": "br-u2b"},
+            {"type": "message", "id": "br-u3", "parentId": "br-cmp", "timestamp": 1700000208000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "After compaction question"}]}},
+            {"type": "message", "id": "br-a3", "parentId": "br-u3", "timestamp": 1700000209000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Final active answer"}]}},
+        ]
+        cls.branch_path = write_session(cls.BRANCH_SID, cls.tmp, cls.branch_rows)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        cls.live = {
+            cls.LIVE_SID: {"pid": os.getpid(), "port": cls.bridge_port, "cwd": cls.tmp,
+                           "updatedAt": stamp},
+        }
+        cls.patch = mock.patch.object(server, "live_bridges", lambda: cls.live)
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+        cleanup_session(cls.live_path)
+        cleanup_session(cls.branch_path)
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        cls.viewer.close()
+        cls.bridge.shutdown()
+        cls.bridge.server_close()
+
+    def setUp(self):
+        ApiBridge.seen = []
+        ApiBridge.routes = {
+            "/state": {
+                "idle": False, "phase": "compacting", "compactError": "boom",
+                "trusted": False,
+                "resources": {"tools": 3, "toolsAvailable": 4, "commands": 6,
+                              "skills": 1, "prompts": 2},
+                "ask": [], "bg": [], "pending": False, "queued": 0,
+                "model": "openai/gpt", "thinking": "medium",
+                "context": {"tokens": 10, "window": 100, "percent": 10},
+            },
+            "/act/say": {"ok": True, "msg": "sent"},
+            "/suggest": {"items": [
+                {"text": "/compact", "desc": "compact", "current": False, "group": "builtin"},
+                {"text": "/review", "desc": "review", "current": False, "group": "prompt"},
+                {"text": "/model x", "desc": "model", "current": False, "group": "model"},
+                {"text": "/legacy", "desc": "no group", "current": False},
+            ]},
+        }
+
+    def snapshot(self, sid):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % sid, token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        return json.loads(data)
+
+    def test_snapshot_exposes_live_phase_trust_and_resources(self):
+        snap = self.snapshot(self.LIVE_SID)
+        session = snap["session"]
+        self.assertEqual(session["runPhase"], "compacting")
+        self.assertIs(session["trusted"], False)
+        self.assertEqual(session["resources"], {
+            "tools": 3, "toolsAvailable": 4, "commands": 6, "skills": 1, "prompts": 2,
+        })
+        # old bridge without the new fields falls back to busy-derived phase
+        original = ApiBridge.routes["/state"]
+        ApiBridge.routes["/state"] = {
+            "idle": False, "ask": [], "bg": [], "pending": False, "queued": 0,
+            "model": "openai/gpt", "thinking": "medium",
+            "context": {"tokens": 10, "window": 100, "percent": 10},
+        }
+        try:
+            legacy = self.snapshot(self.LIVE_SID)["session"]
+        finally:
+            ApiBridge.routes["/state"] = original
+        self.assertEqual(legacy["runPhase"], "running")
+        self.assertIsNone(legacy["trusted"])
+        self.assertIsNone(legacy["resources"])
+
+    def test_active_branch_filtering_and_summary_metadata(self):
+        snap = self.snapshot(self.BRANCH_SID)
+        session = snap["session"]
+        self.assertEqual(session["branching"]["count"], 2)
+        self.assertEqual(session["branching"]["points"], ["br-a1"])
+        self.assertEqual(session["branching"]["summaries"], 1)
+        ids = [m["id"] for m in snap["messages"]]
+        self.assertEqual(ids, ["br-u1", "br-a1", "br-sum", "br-u2b", "br-a2b", "br-cmp", "br-u3", "br-a3"])
+        self.assertNotIn("br-u2a", ids)
+        self.assertNotIn("br-a2a", ids)
+        by_id = {m["id"]: m for m in snap["messages"]}
+        self.assertEqual(by_id["br-cmp"]["role"], "compaction")
+        self.assertEqual(by_id["br-cmp"]["compaction"], {
+            "kind": "compaction", "tokensBefore": 42000, "firstKeptEntryId": "br-u2b",
+        })
+        self.assertIn("compacted active branch", by_id["br-cmp"]["text"])
+        self.assertEqual(by_id["br-sum"]["compaction"], {
+            "kind": "branchSummary", "fromId": "br-a2a",
+        })
+        self.assertIn("explored the abandoned branch", by_id["br-sum"]["text"])
+        # minimap inputs follow the active branch only
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/inputs" % self.BRANCH_SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:200])
+        previews = [i["preview"] for i in json.loads(data)["inputs"]]
+        self.assertIn("Active branch question", previews)
+        self.assertIn("After compaction question", previews)
+        self.assertIn("Branch root question", previews)
+        self.assertNotIn("Abandoned branch question", previews)
+
+    def test_linear_legacy_session_has_single_branch_and_no_compaction_meta(self):
+        snap = self.snapshot(self.LIVE_SID)
+        self.assertEqual(snap["session"]["branching"], {"count": 1, "points": [], "summaries": 0})
+        self.assertEqual([m["id"] for m in snap["messages"]], ["m1"])
+        self.assertNotIn("compaction", snap["messages"][0])
+
+    def test_message_deliver_as_passthrough_and_validation(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.LIVE_SID,
+            "POST", token=TOKEN, body={"text": "change direction", "deliverAs": "steer"})
+        self.assertEqual(status, 200, data[:200])
+        says = [r for r in ApiBridge.seen if r["path"] == "/act/say"]
+        self.assertEqual(len(says), 1)
+        form = urllib.parse.parse_qs(says[0]["body"])
+        self.assertEqual(form.get("deliverAs"), ["steer"])
+        self.assertEqual(form.get("text"), ["change direction"])
+        # followUp alias is accepted and forwarded verbatim for the bridge
+        ApiBridge.seen = []
+        status, _d, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.LIVE_SID,
+            "POST", token=TOKEN, body={"text": "later", "deliverAs": "followUp"})
+        self.assertEqual(status, 200)
+        form = urllib.parse.parse_qs(ApiBridge.seen[-1]["body"])
+        self.assertEqual(form.get("deliverAs"), ["followup"])
+        # invalid value is rejected before reaching the bridge
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.LIVE_SID,
+            "POST", token=TOKEN, body={"text": "x", "deliverAs": "teleport"})
+        self.assertEqual(status, 400)
+        self.assertFalse(json.loads(data)["ok"])
+        self.assertEqual(ApiBridge.seen, [])
+
+    def test_server_page_and_helpers_use_active_branch(self):
+        # Shared canonical tree walk: server page / history recall / api all agree.
+        active, meta = server.active_branch_rows(self.branch_rows)
+        self.assertEqual(meta, {"count": 2, "points": ["br-a1"], "summaries": 1})
+        active_ids = [row.get("id") for row in active]
+        self.assertEqual(active_ids, [
+            "br-u1", "br-a1", "br-sum", "br-u2b", "br-a2b", "br-cmp", "br-u3", "br-a3",
+        ])
+        self.assertNotIn("br-u2a", active_ids)
+        # Linear rows without parentId (even with id-less trailing rows) stay linear.
+        linear = [
+            {"type": "session", "id": "x", "cwd": "/p"},
+            {"type": "message", "id": "m1", "message": {"role": "user", "content": "hi"}},
+            {"type": "custom", "customType": "rpiv-todo-state", "data": {}},
+        ]
+        rows, linear_meta = server.active_branch_rows(linear)
+        self.assertIs(rows, linear)
+        self.assertEqual(linear_meta, {"count": 1, "points": [], "summaries": 0})
+        # Branch summary rows render as a divider instead of being dropped.
+        row_res = server.build_row({"type": "branch_summary", "id": "br-sum",
+                                    "parentId": "br-a1", "summary": "x"}, 0, False, False, lang="en")
+        self.assertTrue(row_res)
+        self.assertIn("branch summary", row_res[1])
+
+    def test_suggest_passthrough_group(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/suggest?q=/" % self.LIVE_SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:200])
+        items = json.loads(data)["items"]
+        groups = {item["text"]: item.get("group") for item in items}
+        self.assertEqual(groups["/compact"], "builtin")
+        self.assertEqual(groups["/review"], "prompt")
+        self.assertEqual(groups["/model x"], "model")
+        self.assertNotIn("group", items[3])
+
+
 if __name__ == "__main__":
     unittest.main()

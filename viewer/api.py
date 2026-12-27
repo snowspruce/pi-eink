@@ -637,6 +637,8 @@ def clear_api_caches() -> None:
         _MESSAGES_CACHE.clear()
     with _INPUTS_CACHE_LOCK:
         _INPUTS_CACHE.clear()
+    with _BRANCH_CACHE_LOCK:
+        _BRANCH_CACHE.clear()
     with _SNAPSHOT_LOCK:
         _SNAPSHOT_CACHE.clear()
     with _SEQ_LOCK:
@@ -699,6 +701,46 @@ def _input_outline_from_rows(srv, rows: list) -> list:
     return out
 
 
+_BRANCH_CACHE: dict = {}
+_BRANCH_CACHE_LOCK = threading.Lock()
+_BRANCH_CACHE_MAX = 16
+
+
+def _branch_info_from_rows(srv, rows: list):
+    """Active branch + metadata; canonical tree walk lives in viewer/server.py so the
+    e-ink/Web page and `/api/v1` always agree on which rows belong to the session."""
+    return srv.active_branch_rows(rows)
+
+
+def _branch_for_path(srv, path, rows: list):
+    if path is None:
+        return rows, {"count": 1, "points": [], "summaries": 0}
+    key_path = str(path)
+    stamps = getattr(srv, "ROWS_STAMPS", None)
+    stamp = stamps.get(key_path) if isinstance(stamps, dict) else None
+    if stamp is None:
+        try:
+            st = path.stat()
+            stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return _branch_info_from_rows(srv, rows)
+    key = (key_path, stamp)
+    with _BRANCH_CACHE_LOCK:
+        hit = _BRANCH_CACHE.get(key)
+        if hit is not None:
+            _BRANCH_CACHE.pop(key)
+            _BRANCH_CACHE[key] = hit
+            return hit
+    active_rows, meta = _branch_info_from_rows(srv, rows)
+    with _BRANCH_CACHE_LOCK:
+        for old_key in [k for k in _BRANCH_CACHE if k[0] == key_path and k != key]:
+            _BRANCH_CACHE.pop(old_key, None)
+        if len(_BRANCH_CACHE) >= _BRANCH_CACHE_MAX and key not in _BRANCH_CACHE:
+            _BRANCH_CACHE.pop(next(iter(_BRANCH_CACHE)), None)
+        _BRANCH_CACHE[key] = (active_rows, meta)
+    return active_rows, meta
+
+
 def _inputs_for_path(srv, path, rows: list, sid: str) -> list:
     if path is None:
         return _input_outline_from_rows(srv, rows)
@@ -718,7 +760,8 @@ def _inputs_for_path(srv, path, rows: list, sid: str) -> list:
             _INPUTS_CACHE.pop(key)
             _INPUTS_CACHE[key] = hit
             return hit
-    items = _input_outline_from_rows(srv, rows)
+    active_rows, _branch = _branch_for_path(srv, path, rows)
+    items = _input_outline_from_rows(srv, active_rows)
     with _INPUTS_CACHE_LOCK:
         for old_key in [k for k in _INPUTS_CACHE if k[0] == key_path and k != key]:
             _INPUTS_CACHE.pop(old_key, None)
@@ -753,7 +796,8 @@ def _messages_for_path(srv, path, rows: list, sid: str) -> list:
             _MESSAGES_CACHE.pop(key)
             _MESSAGES_CACHE[key] = hit
             return hit
-    messages = _messages_from_rows(srv, rows, sid)
+    active_rows, _branch = _branch_for_path(srv, path, rows)
+    messages = _messages_from_rows(srv, active_rows, sid)
     with _MESSAGES_CACHE_LOCK:
         # Keep at most one stamp per file so a busy append-only session cannot
         # evict other sessions while only its own old versions are replaced.
@@ -788,14 +832,35 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
         kind = row.get("type")
         entry_id = srv.as_text(row.get("id") or ("row-%d" % index))
         timestamp = _timestamp(row.get("timestamp"))
-        if kind == "compaction":
-            # Compaction ends the current turn boundary: an elapsed span measured from a
-            # pre-compaction user message would be nonsense.
+        if kind in ("compaction", "branch_summary"):
+            # Compaction / branch summaries end the current turn boundary: an elapsed
+            # span measured from a pre-... user message would be nonsense. Both carry a
+            # markdown summary; expose `compaction` metadata so the App can render a
+            # proper card (tokens before / first kept entry / source branch) instead of
+            # a one-line divider.
             turn_start = None
             text = _content_text(srv, row.get("summary") if row.get("summary") is not None
                                  else row.get("content"))
             blocks = [{"type": "text", "text": text}] if text else []
-            out.append({"id": entry_id, "role": "compaction", "timestamp": timestamp, "blocks": blocks})
+            info = {"kind": "compaction" if kind == "compaction" else "branchSummary"}
+            if kind == "compaction":
+                tokens_before = row.get("tokensBefore")
+                if isinstance(tokens_before, int) and not isinstance(tokens_before, bool) and tokens_before >= 0:
+                    info["tokensBefore"] = tokens_before
+                kept = srv.as_text(row.get("firstKeptEntryId") or "")
+                if kept:
+                    info["firstKeptEntryId"] = kept
+            else:
+                from_id = srv.as_text(row.get("fromId") or "")
+                if from_id:
+                    info["fromId"] = from_id
+            item = {
+                "id": entry_id, "role": "compaction", "timestamp": timestamp,
+                "blocks": blocks, "compaction": info,
+            }
+            if text:
+                item["text"] = text
+            out.append(item)
             continue
         if kind == "custom_message":
             custom_type = srv.as_text(row.get("customType") or "")
@@ -1073,6 +1138,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
     else:
         queued = len(queue_items)
     pending = bool((state or {}).get("pending")) if state else False
+    active_rows, branching = _branch_for_path(srv, path, rows)
     all_messages = _messages_for_path(srv, path, rows, sid)
     messages = all_messages[-limit:] if limit > 0 else all_messages
     workflows = pf["workflows"] if "workflows" in pf else srv.active_workflows(sid)
@@ -1085,18 +1151,36 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
         "ask": _ask_items(srv, state, sid, caps),
         "approval": _approval_card(srv, port, caps),
         "queue": queue_items,
-        "todos": _todo_tasks(srv, rows),
+        "todos": _todo_tasks(srv, active_rows),
         "bg": _normalize_bg(srv, (state or {}).get("bg")),
         "workflows": workflows,
         "subagents": subagents,
     }
+    raw_phase = srv.as_text((state or {}).get("phase") or "").strip().lower() if isinstance(state, dict) else ""
+    if raw_phase not in ("idle", "running", "settling", "compacting", "retrying"):
+        raw_phase = "running" if busy else "idle"
+    raw_trusted = (state or {}).get("trusted") if isinstance(state, dict) else None
+    trusted = raw_trusted if isinstance(raw_trusted, bool) else None
+    raw_resources = (state or {}).get("resources") if isinstance(state, dict) else None
+    resources = None
+    if isinstance(raw_resources, dict):
+        clean = {}
+        for key in ("tools", "toolsAvailable", "commands", "skills", "prompts"):
+            value = raw_resources.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                clean[key] = value
+        if clean:
+            resources = clean
     session = {
         "id": sid, "cwd": cwd, "project": project, "title": title,
         "live": live, "port": int(port) if port else None, "busy": busy,
         "activity": activity, "activityKind": activity_kind,
+        "runPhase": raw_phase,
         "model": model, "thinking": thinking,
         "context": context, "queued": queued, "pending": pending,
         "waitingForUser": waiting_for_user,
+        "trusted": trusted, "resources": resources,
+        "branching": branching,
         "caps": caps, "usage": usage,
     }
     runtime = {
@@ -1599,7 +1683,11 @@ def _suggest_response(srv, sid: str, query: str, offset=None, limit=None) -> dic
             current = current_raw
         else:
             current = desc.startswith("当前 \u00b7 ") or desc.lower().startswith("current \u00b7 ")
-        items.append({"text": srv.as_text(text), "desc": desc, "current": bool(current)})
+        entry = {"text": srv.as_text(text), "desc": desc, "current": bool(current)}
+        group = srv.as_text(item.get("group") or "").strip()
+        if group:
+            entry["group"] = group
+        items.append(entry)
     out = {"items": items}
     has_more = raw.get("hasMore")
     if isinstance(has_more, bool):
@@ -2171,6 +2259,16 @@ def _post_message(handler, srv, sid: str, lang: str) -> None:
     elif not text.strip():
         _error(handler, 400, "empty message", ok=False)
         return
+    deliver_raw = body.get("deliverAs")
+    if deliver_raw is not None and deliver_raw != "":
+        if not isinstance(deliver_raw, str):
+            _error(handler, 400, "invalid deliverAs", ok=False)
+            return
+        deliver = deliver_raw.strip().lower()
+        if deliver not in ("steer", "followup", "follow-up", "queue"):
+            _error(handler, 400, "invalid deliverAs", ok=False)
+            return
+        fields.append(("deliverAs", deliver))
     form = urlencode(fields).encode("utf-8")
     if len(form) > srv.SAY_BODY_MAX:
         _error(handler, 413, srv.tr("photo_big", lang), ok=False)

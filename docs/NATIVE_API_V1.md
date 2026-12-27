@@ -10,7 +10,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `docs/api/native_api_v1.schemas.json`：JSON Schema 2020-12 `$defs`，覆盖 `HealthResponse`、`PairRequest/Response`、`MeResponse`、`Device*`、`PushPlatform`/`PushRegisterRequest`/`PushRegisterResponse`、`ProjectsResponse`、`SessionsResponse`、`Snapshot`（`SessionState`/`Runtime`/`Cards` 及各卡片）、`Message`/`MessageBlock`、`PostMessageRequest`、`ActionRequest`（`AnswerActionRequest`/`BgkillActionRequest`/`QAddActionRequest`/`QEditActionRequest`/`QMoveActionRequest`/`EmptyActionRequest`）、`ActionResponse`、`ErrorResponse`、`SseEvent` 等。
 - `docs/api/native_api_v1.openapi.json`：OpenAPI 3.1.0；`servers: [{"url":"/api/v1"}]`，全局 `bearerAuth`（仅 `/health`、`/pair` 显式 `security: []`），每条路由的请求/响应 `$ref` 指向上述 `$defs`；`/sessions/{sid}/events` 标注 `text/event-stream`，`/sessions/{sid}/images/...` 标注 `image/*` binary。
 - 校验方式：`viewer/contract.py`（纯标准库 JSON Schema 子集校验器，含自身负例测试）在 `viewer/test_contract.py` 中对真实 viewer + fake bridge fixture 的 devices/projects/sessions/snapshot/actions/SSE 响应与动作请求体做 schema 校验；`scripts/gates/g1_api_e2e.py` 对 `scripts/native_fixture.py` 的实时响应追加同类契约断言。契约变更必须同步修改这两个文件 + `viewer/contract.py`（若用了新关键字）并跑门禁。
-- CI：`.github/workflows/native.yml` 运行 viewer tests（含契约测试）、`ruff check viewer/`、G8 设计系统守卫、`npm test`（bridge 扩展）、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build（G1/G3/G4/G6/G7 仍需本地 `scripts/native_gate.sh`）。
+- 本地 CI：`scripts/ci_local.sh`（GitHub Actions 已停用删除）运行 viewer tests（含契约测试）、`ruff check viewer/`、G8 设计系统守卫、`npm test`（bridge 扩展）、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build；`--gates` 追加 `scripts/native_gate.sh`（G0–G8）。
 
 ## 认证
 - `POST /pair` body `{"token":"<viewer master token>","name":"iPhone","readonly":true?}`
@@ -56,9 +56,12 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```json
 {
   "session": {"id":"...","cwd":"...","project":"...","title":"...","live":true,"port":8012,
-    "busy":false,"activity":"","activityKind":"","model":"provider/id","thinking":"medium",
+    "busy":false,"activity":"","activityKind":"","runPhase":"idle",
+    "model":"provider/id","thinking":"medium",
     "context":{"tokens":1,"window":100,"percent":1},"queued":0,"pending":false,
     "waitingForUser": null,
+    "trusted": true, "resources": {"tools":3,"toolsAvailable":4,"commands":6,"skills":1,"prompts":2},
+    "branching": {"count":1,"points":[],"summaries":0},
     "caps":"full","usage":{"input":0,"output":0}},
   "messages": [Message],
   "runtime": {"seq":12,"busy":false,"activity":"","activityKind":"","usage":{"input":0,"output":0},"epoch":"<viewer process epoch>"},
@@ -67,6 +70,10 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 }
 ```
 - `waitingForUser`：可选对象 `{active:true, kind:"select|confirm|input|editor|custom", title:"...", at?:ms}`，来自 bridge `/state.uiPrompt`（Pi 原生 `ui_prompt_start/ui_prompt_end` 生命周期的 observe-only 状态）；没有阻塞式 `ctx.ui` 对话框或旧 bridge 时为 `null`。**不可操作**：API 不提供该对象的 respond 路由，App 只显示「等待电脑端完成交互」横幅，不会伪造按钮。
+- `runPhase`：`idle|running|settling|compacting|retrying`，来自 bridge `/state.phase`（pi 生命周期事件：`agent_end` 只是 settling，只有 `agent_settled` 回到 idle；自动/手动压缩期间 `compacting`，overflow 压缩重试 `retrying`）。旧 bridge 缺该字段时 viewer 按 `busy ? "running" : "idle"` 兜底；App 用它区分「压缩中/重试中/收尾中」，不再把 settling 误判为空闲。
+- `trusted`：`bool|null`，来自 bridge `/state.trusted`（`ctx.isProjectTrusted()`）；旧 bridge 或无法判定时为 `null`。App 在会话页对 `false` 显示未信任警告横幅，会话设置页展示该行。
+- `resources`：`{tools?, toolsAvailable?, commands?, skills?, prompts?}`（可选，整对象为 `null` 时省略语义）；bridge 用 `pi.getActiveTools()/getAllTools()/getCommands()` 统计（5s TTL 缓存），App 在会话设置页展示「已加载资源」。
+- `branching`：`{count, points, summaries}`；viewer 按 JSONL v2/v3 的 `id/parentId` 从叶子（最后追加条目）回溯活动分支：`points` 是活动分支上的分叉条目 id（>1 子节点），`summaries` 是活动分支上的 `branch_summary` 条数，`count` 是叶子数（线性/旧 v1 文件无 `parentId` 时恒为 `{count:1,points:[],summaries:0}` 且不过滤）。`messages`/`inputs` 仅包含活动分支条目；被放弃分支不会串入时间线或 minimap。`count > 1` 时 App 显示会话分支提示横幅。
 - `activity` / `activityKind`：`activity` 保持 Web 端原有 `▸ ...` 单行文本；`activityKind` 为 `tool`（当前有未返回的 toolCall，`activity` 为工具名+参数摘要）、`thinking`（最新 thinking）、`text`（最新 assistant 文本）或 `""`（本轮尚未产出/空闲）。原生客户端用它渲染阶段文案（正在执行工具/正在思考/正在回复）与本地 elapsed，不再从字符串猜阶段。
 - `GET /sessions/{sid}/messages?limit=50&before=<messageId>` →
   `{"messages":[Message],"nextBefore":"<id or null>","nextAfter":"<id or null>","total":N}`（无 before 取尾部）
@@ -82,6 +89,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
    {"type":"image","mime":"image/jpeg","url":"/api/v1/sessions/<sid>/images/<messageId>/<blockIndex>"}]}
 ```
    `role=note` 附带 `customType` 与 `text`（如 `subagent-notify`、`background-task-notification`、其它可见 custom_message）。
+   `role=compaction` 用于压缩与分支摘要条目：附带可选 `compaction` 元数据对象 `{kind:"compaction|branchSummary", tokensBefore?:int, firstKeptEntryId?:string, fromId?:string}`（旧 server 无该字段，`blocks` 内仍是摘要文本）；JSONL `type="branch_summary"` 条目同样转为 `role="compaction"` + `kind:"branchSummary"` 并带 `fromId`，只出现在活动分支上。
    `role=assistant` 附带 `stopReason`（`stop|toolUse|error|aborted|length`，取 jsonl 的 `message.stopReason`）；干净结束（`stopReason=stop`）的那条 assistant 消息额外附带 `elapsedMs`（= 该轮首条 user 消息 timestamp 到本条 timestamp 的毫秒差，轮内工具调用时间计入；`error/aborted/length` 或缺失 timestamp 不下发）。
    `background-task-notification`、`subagent-notify` 与 `intercom_message` 还可附带结构化 `details`（白名单字段，未知/空/非法值省略；其它 customType 不下发 `details`；老会话可能缺失，客户端必须容忍缺字段）。`intercom_message` 的 `IntercomMessageDetails` 字段：`fromName` / `fromCwd` / `messageId` / `bodyText`（取自 `details.bodyText`，缺省回退 `message.content.text`）/ `replyCommand` / `expectsReply`（布尔）；App 用它渲染发送者、完整 Markdown 正文（含结构化问卷选项）与「等待回复」徽标，不再使用 280 字纯文本预览：
 ```json
@@ -103,7 +111,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```
    字段 schema 见 `docs/api/native_api_v1.schemas.json` 的 `BackgroundTaskDetails` / `SubagentNotifyDetails` / `SubagentNotifyRunDetails` / `IntercomMessageDetails`。
 - `GET /sessions/{sid}/images/{entryId}/{blockIndex}` → 原始图片字节 + 正确 `Content-Type`（鉴权 Bearer）。
-- `GET /sessions/{sid}/suggest?q=/mo&offset=0&limit=20` → `{"items":[{"text":"/model","desc":"...","current":false}],"total":25,"offset":0,"limit":20,"hasMore":true}`（透传 bridge `/suggest` 分页字段；旧 bridge 只有 `items` 时 `hasMore` 省略/视为 false）；`offset` 默认 0，`limit` 1–50 默认 20；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型；`/model ` 候选超过一页时客户端用 `offset` 继续加载（模型弹窗“加载更多”）。
+- `GET /sessions/{sid}/suggest?q=/mo&offset=0&limit=20` → `{"items":[{"text":"/model","desc":"...","current":false,"group":"builtin"}],"total":25,"offset":0,"limit":20,"hasMore":true}`（透传 bridge `/suggest` 分页字段；`group` 可选：`builtin|extension|prompt|skill|model`，bridge 按命令来源标注，旧 bridge 缺省时客户端不分组；旧 bridge 只有 `items` 时 `hasMore` 省略/视为 false）；`offset` 默认 0，`limit` 1–50 默认 20；带参数的候选优先返回可执行完整命令（如 `/model provider/id`），供客户端直接插入/切换模型；`/model ` 候选超过一页时客户端用 `offset` 继续加载（模型弹窗“加载更多”）。
 - `GET /sessions/{sid}/history` → `{"items":["..."]}`（history_list / past_user_messages 合并）。
 
 ## APNs 推送（服务端，W2 B）
@@ -133,10 +141,10 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   `runtime.epoch` 是 viewer 进程重启会变化的 epoch，客户端必须按 `(epoch, seq)` 单调判断丢弃过期的 REST/SSE snapshot；旧 server 缺 `epoch` 时保持兼容不丢弃。慢 snapshot（>100ms）写入 `~/.pi/eink/api-perf.log`（`sid/ms/cache/limit/msgs`，有界轮转）。
 
 ## 动作
-- `POST /sessions/{sid}/messages` JSON `{"text":"...","image":"<base64>?","mime":"image/jpeg?"}` →
-  转发 bridge `/act/say`（form `text`,`image`,`mime`），返回 bridge JSON `{ok,msg,...}` 同状态码。
+- `POST /sessions/{sid}/messages` JSON `{"text":"...","image":"<base64>?","mime":"image/jpeg?","deliverAs?":"steer|followup|follow-up|queue"}` →
+  转发 bridge `/act/say`（form `text`,`image`,`mime`,`deliverAs?`），返回 bridge JSON `{ok,msg,...}` 同状态码。`deliverAs` 缺省/`queue`/`followup` 保持原语义（空闲直发；忙时进入 App 可编辑的队列，等 run settle 后投递）；`deliverAs:"steer"` 在忙碌时由 bridge 调 `pi.sendUserMessage(..., {deliverAs:"steer"})`，在当前 assistant 回合结束后、下一次模型调用前送达（不进队列；空闲时等价普通发送）。非法 `deliverAs` 400 `{"ok":false,"error":"invalid deliverAs"}`，不触达 bridge。
   图片超限返回 413 JSON `{ok:false,msg:"..."}`。
-  slash 命令由 bridge 自己拦截：`/model <provider/id>` 切换模型；`/thinking <off|minimal|low|medium|high|xhigh|max>` 设置思考强度（pi 的 `/thinking` 是 TUI-only，但 bridge 调 `pi.setThinkingLevel` 实现，不支持的值被模型 clamp 后会在 `msg` 里报出实际生效值；无参数返回当前强度与可选列表；非法值 400）。思考强度也可从 snapshot `session.thinking` 读到当前值。
+  slash 命令由 bridge 自己拦截：`/model <provider/id>` 切换模型；`/compact [instructions]` 映射 `/eink:compact` 手动压缩上下文（busy 时 400 `busy_slash`）；`/reload` 重载扩展/配置；`/thinking <off|minimal|low|medium|high|xhigh|max>` 设置思考强度（pi 的 `/thinking` 是 TUI-only，但 bridge 调 `pi.setThinkingLevel` 实现，不支持的值被模型 clamp 后会在 `msg` 里报出实际生效值；无参数返回当前强度与可选列表；非法值 400）。思考强度也可从 snapshot `session.thinking` 读到当前值。
 - `POST /sessions/{sid}/actions/{action}` JSON：
   `action ∈ stop|continue|review|execute|status|approve|deny|bgkill|answer|qadd|qedit|qdel|qmove|qclear|qrun|reload`
   - `answer`: `{"toolCallId":"...","cancel":false,"answers":[{"questionIndex":0,"optionIndexes":[0],"text":""}]}`
