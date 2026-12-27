@@ -548,6 +548,7 @@
       "get": {
         "operationId": "getSnapshot",
         "summary": "Session runtime + tail messages + cards + seq cursor",
+        "description": "Snapshot `runtime.epoch` changes when the viewer process restarts; clients compare (epoch, seq) and discard stale same-epoch snapshots (older epoch responses are also stale). `cursor` equals `runtime.seq`; SSE `id` matches it.",
         "parameters": [
           {"$ref": "#/components/parameters/sid"},
           {"$ref": "#/components/parameters/limit50"}

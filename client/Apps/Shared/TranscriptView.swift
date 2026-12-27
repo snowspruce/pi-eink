@@ -57,6 +57,7 @@ struct TranscriptScrollView: View {
     @Environment(\.appScale) private var scale
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.piReduceMotion) private var reduceMotion
 
     @State private var isFollowing = true
     @State private var userScrolling = false
@@ -67,6 +68,8 @@ struct TranscriptScrollView: View {
     @State private var unreadWhileAway = false
     @State private var lastSeenTailId: String?
     @State private var modernScrollAPI = false
+    @State private var railActiveInputId: String?
+    @State private var railHideTask: Task<Void, Never>?
 
     private let bottomID = "pi.transcript.bottom"
 
@@ -94,9 +97,10 @@ struct TranscriptScrollView: View {
             let visible = visibleMessages
             let finalAssistantId = visible.last(where: { $0.role == .assistant })?.id
             let artifacts = finalAssistantId.map {
-                TurnArtifactExtractor.artifacts(from: vm.messages, finalAssistantId: $0)
+                vm.artifacts(forFinalAssistantId: $0)
             } ?? []
             ScrollViewReader { proxy in
+                ZStack(alignment: .trailing) {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 32) {
                         if vm.hasMoreHistory && !vm.messages.isEmpty {
@@ -148,7 +152,7 @@ struct TranscriptScrollView: View {
                     )
                 }
                 .coordinateSpace(name: "pi.transcript")
-                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(visible.isEmpty ? .top : .bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .modifier(
                     ScrollFollowModifier(
@@ -200,6 +204,9 @@ struct TranscriptScrollView: View {
                 }
                 .onAppear {
                     lastSeenTailId = vm.messages.last?.id
+                    railHideTask?.cancel()
+                    railHideTask = nil
+                    railActiveInputId = nil
                 }
                 .onChange(of: vm.messages.last) { _, newLast in
                     // Initial load is anchored by `.defaultScrollAnchor(.bottom)`;
@@ -238,6 +245,107 @@ struct TranscriptScrollView: View {
                             .frame(maxWidth: contentMax, alignment: .trailing)
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
+                }
+                .onDisappear {
+                    // Do not mutate @State here: presenting execution detail as a
+                    // fullScreenCover triggers onDisappear and a state update during
+                    // the transition cancels the presentation. Clear stale preview
+                    // state in onAppear instead; the 2s hide task still expires.
+                    railHideTask?.cancel()
+                }
+                if !userInputs.isEmpty {
+                    inputMinimap(proxy: proxy, viewport: outer.size)
+                }
+                }
+            }
+        }
+    }
+
+    // MARK: - User input minimap
+
+    private var userInputs: [Message] {
+        visibleMessages.filter { $0.role == .user }
+    }
+
+    /// Right-edge floating markers: one short rounded horizontal tick per human input.
+    /// Touch/drag previews that input; release scrolls to its message row. Visual ticks
+    /// are narrow, while the invisible rail keeps a 44pt touch target.
+    @ViewBuilder
+    private func inputMinimap(proxy: ScrollViewProxy, viewport: CGSize) -> some View {
+        let inputs = userInputs
+        let railHeight = UserInputMinimapMetrics.railHeight(viewportHeight: viewport.height)
+        let previewWidth = min(280, max(160, viewport.width - 72))
+        // Resolve by stable message id so loading older history (prepending messages)
+        // cannot shift the active preview to a different input.
+        let activeIndex = railActiveInputId.flatMap { id in
+            inputs.firstIndex(where: { $0.id == id })
+        }
+        ZStack(alignment: .trailing) {
+            if let index = activeIndex {
+                InputPreviewBubble(message: inputs[index], scale: scale, width: previewWidth)
+                    .padding(.trailing, UserInputMinimapMetrics.railWidth + DSSpacing.sm)
+                    .offset(y: UserInputMinimapMetrics.markerCenterY(
+                        index: index, count: inputs.count, railHeight: railHeight
+                    ) - railHeight / 2)
+                    .allowsHitTesting(false)
+            }
+            UserInputMinimapRail(
+                inputs: inputs,
+                railHeight: railHeight,
+                activeIndex: activeIndex,
+                scale: scale,
+                onChanged: { index in
+                    railHideTask?.cancel()
+                    railHideTask = nil
+                    guard inputs.indices.contains(index) else { return }
+                    let id = inputs[index].id
+                    if railActiveInputId != id {
+                        railActiveInputId = id
+                    }
+                },
+                onEnded: { index in
+                    railHideTask?.cancel()
+                    guard inputs.indices.contains(index) else { return }
+                    let input = inputs[index]
+                    railActiveInputId = input.id
+                    jumpToInput(input, proxy: proxy)
+                    railHideTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard !Task.isCancelled else { return }
+                        railActiveInputId = nil
+                        railHideTask = nil
+                    }
+                }
+            )
+        }
+        .frame(
+            width: activeIndex == nil
+                ? UserInputMinimapMetrics.railWidth
+                : previewWidth + UserInputMinimapMetrics.railWidth + DSSpacing.sm,
+            height: railHeight,
+            alignment: .trailing
+        )
+        .padding(.trailing, DSSpacing.xs)
+    }
+
+    private func jumpToInput(_ input: Message, proxy: ScrollViewProxy) {
+        setFollowing(false)
+        let target = input.id
+        let reduce = reduceMotion
+        // LazyVStack estimates unrealized row heights; a single scrollTo across
+        // very tall messages can land far off target. Re-issue after rows realize.
+        Task { @MainActor in
+            await Task.yield()
+            for attempt in 0..<4 {
+                if attempt > 0 {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                }
+                if attempt == 3 {
+                    piWithAnimation(reduce) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
+                } else {
+                    proxy.scrollTo(target, anchor: .top)
                 }
             }
         }
@@ -485,6 +593,167 @@ struct TranscriptScrollView: View {
 }
 
 
+private enum UserInputMinimapMetrics {
+    static let railWidth: CGFloat = DSHitTarget.minimum
+    static let trailingInset: CGFloat = DSSpacing.xs
+    static let markerWidth: CGFloat = 12
+    static let markerHeight: CGFloat = 3
+    static let activeMarkerWidth: CGFloat = 18
+    static let activeMarkerHeight: CGFloat = 4
+    static let minRailHeight: CGFloat = 88
+    static let maxRailHeight: CGFloat = 420
+
+    static func railHeight(viewportHeight: CGFloat) -> CGFloat {
+        let available = viewportHeight > 0 ? viewportHeight : 420
+        return max(minRailHeight, min(available * 0.52, maxRailHeight))
+    }
+
+    static func markerCenterY(index: Int, count: Int, railHeight: CGFloat) -> CGFloat {
+        guard count > 0 else { return railHeight / 2 }
+        return railHeight * (CGFloat(index) + 0.5) / CGFloat(count)
+    }
+}
+
+/// Interactive right-edge user-input navigator. The visible marks are short rounded
+/// horizontal lines; the whole 44pt × railHeight strip is the drag target.
+private struct UserInputMinimapRail: View {
+    let inputs: [Message]
+    let railHeight: CGFloat
+    let activeIndex: Int?
+    let scale: CGFloat
+    let onChanged: (Int) -> Void
+    let onEnded: (Int) -> Void
+
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            ForEach(Array(inputs.enumerated()), id: \.element.id) { index, input in
+                let active = index == activeIndex
+                let width = active
+                    ? UserInputMinimapMetrics.activeMarkerWidth
+                    : UserInputMinimapMetrics.markerWidth
+                let height = active
+                    ? UserInputMinimapMetrics.activeMarkerHeight
+                    : UserInputMinimapMetrics.markerHeight
+                Capsule(style: .continuous)
+                    .fill(active ? Color.piAccent : Color.piTextSecondary)
+                    .frame(width: width, height: height)
+                    .padding(.trailing, UserInputMinimapMetrics.trailingInset)
+                    .offset(y: UserInputMinimapMetrics.markerCenterY(
+                        index: index, count: inputs.count, railHeight: railHeight
+                    ) - height / 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(width: UserInputMinimapMetrics.railWidth, height: railHeight, alignment: .topTrailing)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { value in
+                    onChanged(index(for: value.location.y))
+                }
+                .onEnded { value in
+                    onEnded(index(for: value.location.y))
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(settings.t("transcript.inputRail.label")))
+        .accessibilityValue(Text(accessibilityPositionValue))
+        .accessibilityHint(Text(settings.t("transcript.inputRail.hint")))
+        .accessibilityIdentifier("transcript.inputRail")
+        .accessibilityAdjustableAction { direction in
+            guard !inputs.isEmpty else { return }
+            // Start before the first item: the first increment selects input 1
+            // instead of no-op'ing on the last item.
+            let base = activeIndex ?? -1
+            switch direction {
+            case .increment:
+                onEnded(min(base + 1, inputs.count - 1))
+            case .decrement:
+                onEnded(max(base - 1, 0))
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    private func index(for y: CGFloat) -> Int {
+        guard !inputs.isEmpty else { return 0 }
+        let clampedY = min(max(y, 0), railHeight)
+        let raw = (clampedY / max(railHeight, 1)) * CGFloat(inputs.count) - 0.5
+        return min(max(Int(raw.rounded()), 0), inputs.count - 1)
+    }
+
+    private var accessibilityPositionValue: String {
+        guard !inputs.isEmpty else { return "" }
+        let current = min(max((activeIndex ?? 0) + 1, 1), inputs.count)
+        return "\(current)/\(inputs.count)"
+    }
+}
+
+/// Floating preview of the currently touched user input.
+private struct InputPreviewBubble: View {
+    let message: Message
+    let scale: CGFloat
+    let width: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+
+    private var imageCount: Int {
+        message.blocks.reduce(into: 0) { count, block in
+            if case .image = block { count += 1 }
+        }
+    }
+
+    private var previewText: String {
+        let text = message.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { return text }
+        return imageCount > 0 ? settings.t("transcript.inputRail.imageOnly") : ""
+    }
+
+    private var isLikelyTruncated: Bool {
+        let lines = previewText.split(separator: "\n", omittingEmptySubsequences: false).count
+        return lines > 10 || previewText.count > 420
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            HStack(spacing: DSSpacing.xs) {
+                Text(settings.t("role.user"))
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                if imageCount > 0 {
+                    DSIconView(icon: .photo, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            Text(previewText)
+                .font(piFont(13, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(10)
+                .fixedSize(horizontal: false, vertical: true)
+            if isLikelyTruncated {
+                Text(settings.t("transcript.inputRail.previewTruncated"))
+                    .font(piFont(10, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(DSSpacing.cardInset)
+        .frame(width: width, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+        .dsShadow(DSShadow.floating)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(settings.t("role.user")): \(previewText)"))
+        .accessibilityIdentifier("transcript.inputPreview")
+    }
+}
+
 private struct ActivityTapModifier: ViewModifier {
     let onTap: (() -> Void)?
     let hint: String
@@ -612,7 +881,7 @@ struct RunningActivityLine: View {
         }
         .padding(.horizontal, DSSpacing.lg)
         .padding(.vertical, DSSpacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: DSHitTarget.minimum, alignment: .leading)
         .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
     }
 

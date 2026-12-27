@@ -109,10 +109,17 @@ struct SessionView: View {
             }
             #endif
             .onDisappear {
+                // Presenting the execution detail as a fullScreenCover can fire
+                // onDisappear on the presenter; keep the SSE stream alive while an
+                // overlay is up so the detail page truly updates live.
                 #if os(macOS)
-                app.unregisterRunningSession(token: runningToken)
+                if !showExecutionDetail {
+                    app.unregisterRunningSession(token: runningToken)
+                }
                 #endif
-                vm.stop()
+                if !showExecutionDetail && !showQueue && !showSettings && bgLogTask == nil {
+                    vm.stop()
+                }
             }
             .onAppear {
                 #if DEBUG

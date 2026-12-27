@@ -93,6 +93,8 @@ def validate_snapshot(snap, sid):
     runtime = snap["runtime"]
     check("runtime.busy bool", isinstance(runtime.get("busy"), bool))
     check("runtime.seq int", isinstance(runtime.get("seq"), int))
+    check("runtime.epoch non-empty string", isinstance(runtime.get("epoch"), str) and bool(runtime.get("epoch")))
+    check("cursor matches runtime.seq", snap["cursor"] == str(runtime.get("seq")))
     cards = snap["cards"]
     for key in ("ask", "approval", "queue", "todos", "bg", "workflows", "subagents"):
         check("cards.%s present" % key, key in cards)
@@ -854,13 +856,17 @@ def main():
                and r["body"].get("taskId") == "bg-push-1"]
     check("watcher pushes completed background task", len(bg_hits) >= 1, len(captured))
 
-    # unregister stops delivery
+    # unregister stops delivery. Drain the watcher's in-flight poll after clearing
+    # the fixture state (poll interval is 0.5s): otherwise a bg send started before
+    # the state clear can land after our capture reset and look like post-unregister
+    # delivery (flaky 2026-12-27 gate).
     control(control_url, "/__control/set", "POST", {"bg": [], "ask": []})
-    control(control_url, "/__control/apns", "DELETE")
+    time.sleep(1.2)
     status, _h, _raw, data = request(base, "/api/v1/devices/push", "DELETE", token=device)
     check("push unregister 200", status == 200
           and data.get("device", {}).get("pushEnabled") is False, (status, data))
     validate_contract("contract push unregister schema", data, "PushRegisterResponse")
+    control(control_url, "/__control/apns", "DELETE")
     control(control_url, "/__control/set", "POST", {
         "ask": [{"toolCallId": "ask-push-2", "at": 1700000000000,
                  "questions": ask_questions}],
