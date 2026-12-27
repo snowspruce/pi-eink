@@ -122,11 +122,15 @@ const pi = {
 		setThinking.push(level);
 		thinkingLevel = thinkingClamp(level);
 	},
+	setSessionName: (name) => {
+		setNames.push(name);
+	},
 };
 let setModels = [];
 let thinkingLevel = "high";
 let thinkingClamp = (level) => level;
 let setThinking = [];
+let setNames = [];
 
 const ctx = {
 	hasUI: false,
@@ -574,6 +578,30 @@ describe("eink bridge", () => {
 		assert.equal(bad.status, 400);
 		assert.equal(sent.length, 0, "/thinking must not go to the model as chat text");
 		thinkingClamp = (level) => level;
+	});
+
+	it("renames the session via pi.setSessionName and reports clearing", async () => {
+		setNames = [];
+		const res = await post("/act/title", "title=" + encodeURIComponent("  我的  会话\n标题 "));
+		assert.equal(res.status, 200);
+		assert.deepEqual(setNames, ["我的 会话 标题"]);
+		assert.match(res.json.msg, /我的 会话 标题/);
+		// over-long titles are clipped, newlines collapse to single spaces
+		const long = await post("/act/title", "title=" + encodeURIComponent("x".repeat(200)));
+		assert.equal(long.status, 200);
+		assert.equal(setNames[1].length, 120);
+		const cleared = await post("/act/title", "title=");
+		assert.equal(cleared.status, 200);
+		assert.equal(setNames[2], "");
+		assert.match(cleared.json.msg, /清除|cleared/);
+		const old = pi.setSessionName;
+		pi.setSessionName = undefined;
+		try {
+			const missing = await post("/act/title", "title=x");
+			assert.equal(missing.status, 501);
+		} finally {
+			pi.setSessionName = old;
+		}
 	});
 
 	it("still queues a skill command as a message while busy", async () => {

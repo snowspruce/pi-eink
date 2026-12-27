@@ -21,6 +21,7 @@
 		1904A3F604143FE05FB81B00 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23141DCDF2CA9D03308A3C98 /* ComposerView.swift */; };
 		191F9F07D2DF5AAAFAA64FD4 /* InputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83660BC8BA142759978E62DC /* InputField.swift */; };
 		1DC923936A70D6EEED98FAE3 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */; };
+		20D55DD42C540418DBC4ACE3 /* SessionRenameSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09CCBC83F441A7EF9DDFBEC9 /* SessionRenameSheet.swift */; };
 		220A9D8AD18812AE056B741A /* PlatformHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E32A82EB36A69962229BA2E /* PlatformHaptics.swift */; };
 		22BD90992611EF993F7545D1 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 258DF7E280C23190D8CCE3D1 /* PiApp.swift */; };
 		2534DB0139B2E4EC406847CB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C745DEBE1255952B2321785 /* AppSettings.swift */; };
@@ -102,6 +103,7 @@
 		B12D646C1BED6ADE78E5C91E /* PushNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */; };
 		B4B2588BEAE287EC77148790 /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83C9082EB2A8466A32FBEA7 /* Typography.swift */; };
 		B5EE4654523A1EEFD2DBD4F2 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
+		B62A0ACBE20F2C788860B388 /* SessionRenameSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09CCBC83F441A7EF9DDFBEC9 /* SessionRenameSheet.swift */; };
 		B879BFC6ADF6DAB64C8A9541 /* MediaPlaceholder.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6AE6366AE5820E018181FA2 /* MediaPlaceholder.swift */; };
 		B9AA1A87F3E6FCD6015057AD /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96591177799C01F93D638776 /* Errors.swift */; };
 		B9D091FB77D50D3A9A465A0F /* MessageRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFAA00705DC68CF01961B66A /* MessageRowView.swift */; };
@@ -145,6 +147,7 @@
 		04DC527E90A865387A01FF3C /* StateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateViews.swift; sourceTree = "<group>"; };
 		066F0A1530F0FFFDA41F6171 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		07BD4DF0DFF97C29413DCF15 /* NativeE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeE2ETests.swift; sourceTree = "<group>"; };
+		09CCBC83F441A7EF9DDFBEC9 /* SessionRenameSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRenameSheet.swift; sourceTree = "<group>"; };
 		1509F4777C475529CDC0DC3B /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
 		170B78EE13A6CA5203F14554 /* HomeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewModel.swift; sourceTree = "<group>"; };
 		1E3C94EC49193AD9DA1E5D28 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -311,6 +314,7 @@
 				01750E25093DD04060514244 /* PrivacyInfo.xcprivacy */,
 				5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */,
 				B43EC510BEA8D54B05826337 /* QueueSheet.swift */,
+				09CCBC83F441A7EF9DDFBEC9 /* SessionRenameSheet.swift */,
 				1509F4777C475529CDC0DC3B /* SessionView.swift */,
 				61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */,
 				AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */,
@@ -571,6 +575,7 @@
 				53805D5355E35E5C32403187 /* QueueSheet.swift in Sources */,
 				C067EEBCB76C1C255E11CAF1 /* Rows.swift in Sources */,
 				753A8FFD01CB7DDB3F5B2657 /* RunningDots.swift in Sources */,
+				B62A0ACBE20F2C788860B388 /* SessionRenameSheet.swift in Sources */,
 				5850963FB40E4125AA630C36 /* SessionView.swift in Sources */,
 				A665D0EB3235CCD3B25CF699 /* SessionViewModel.swift in Sources */,
 				5AA2C837A0EC66317D22C6FB /* SettingsView.swift in Sources */,
@@ -633,6 +638,7 @@
 				50E67FE6CEB310FACC977462 /* QueueSheet.swift in Sources */,
 				E8057A6260B88E58A26492F3 /* Rows.swift in Sources */,
 				D5F91A730E573C55B91A0DC7 /* RunningDots.swift in Sources */,
+				20D55DD42C540418DBC4ACE3 /* SessionRenameSheet.swift in Sources */,
 				93FB2DF5FD1541E8944DABA8 /* SessionView.swift in Sources */,
 				C60B832CEDD1A0D33A195AE9 /* SessionViewModel.swift in Sources */,
 				F2136345ECB0BD36A54E3E23 /* SettingsView.swift in Sources */,

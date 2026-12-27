@@ -1105,6 +1105,32 @@ public struct ActionPayload: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Response of `POST /api/v1/sessions/<id>/title`: `title` is what the pickers show
+/// after the change (the custom name, or the default fallback when it was cleared);
+/// `name` echoes the stored custom name ("" when cleared).
+public struct SessionTitleResult: Codable, Sendable, Equatable, Hashable {
+    public var ok: Bool
+    public var title: String
+    public var name: String?
+
+    public init(ok: Bool = true, title: String = "", name: String? = nil) {
+        self.ok = ok
+        self.title = title
+        self.name = name
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, title, name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = (try? container.decode(Bool.self, forKey: .ok)) ?? false
+        self.title = (try? container.decode(String.self, forKey: .title)) ?? ""
+        self.name = try? container.decodeIfPresent(String.self, forKey: .name)
+    }
+}
+
 public struct ActionResult: Codable, Sendable, Equatable, Hashable {
     public var ok: Bool
     public var msg: String

@@ -170,6 +170,34 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(body["caps"] as? String, "readonly")
     }
 
+    func testSetSessionTitlePostsBodyAndDecodesShownTitle() async throws {
+        MockURLProtocol.setHandler { _ in
+            MockURLProtocol.Response(json: #"{"ok":true,"title":"自定义标题","name":"自定义标题"}"#)
+        }
+        let (client, _) = TestEnv.makeClient()
+
+        let result = try await client.setSessionTitle(sessionId: "s-1", title: "  自定义标题 ")
+        XCTAssertEqual(result, SessionTitleResult(ok: true, title: "自定义标题", name: "自定义标题"))
+
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/api/v1/sessions/s-1/title")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer device-token")
+        let body = try bodyObject(0)
+        XCTAssertEqual(body.count, 1)
+        XCTAssertEqual(body["title"] as? String, "  自定义标题 ")
+
+        // clearing sends an empty title; the response carries the fallback shown title
+        MockURLProtocol.reset()
+        MockURLProtocol.setHandler { _ in
+            MockURLProtocol.Response(json: #"{"ok":true,"title":"last question","name":""}"#)
+        }
+        let cleared = try await client.setSessionTitle(sessionId: "s-1", title: "")
+        XCTAssertEqual(cleared.title, "last question")
+        XCTAssertEqual(cleared.name, "")
+    }
+
     func testSetDeviceCapsMissingDeviceThrowsDecodingError() async throws {
         MockURLProtocol.setHandler { _ in MockURLProtocol.Response(json: #"{"ok":true}"#) }
         let (client, _) = TestEnv.makeClient()

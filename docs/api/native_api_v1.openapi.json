@@ -634,6 +634,37 @@
         }
       }
     },
+    "/sessions/{sid}/title": {
+      "post": {
+        "operationId": "setSessionTitle",
+        "summary": "Set or clear the session's custom title (pi session_info name) through its live bridge",
+        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionTitleRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated title (what the pickers show)",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionTitleResult"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Readonly"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "502": {"$ref": "#/components/responses/BadGateway"}
+        }
+      }
+    },
     "/sessions/{sid}/events": {
       "get": {
         "operationId": "streamEvents",

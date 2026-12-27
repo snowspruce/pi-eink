@@ -710,6 +710,65 @@ def session_last_user(path: Path, chunk: int = 128 * 1024, budget: int = 1024 * 
     return text
 
 
+def session_name(path: Path, chunk: int = 128 * 1024, budget: int = 1024 * 1024) -> str:
+    """The custom session title (pi `session_info` name), or "" when unset/cleared.
+
+    pi appends a `session_info` entry every time the name changes (the latest one wins and
+    an empty name clears it), so a name set from the App (/rename, setSessionName) lands at
+    the tail of the transcript - after the 60-line head scan `session_meta` does. Read
+    backwards in chunks, like session_last_user.
+    """
+    key = "name:" + str(path)
+    try:
+        st = path.stat()
+    except Exception:
+        return ""
+    cached = SESSION_META_CACHE.get(key)
+    if cached and cached[0] == (st.st_mtime, st.st_size):
+        return cached[1]
+    found = None
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            end = fh.tell()
+            carry = b""
+            seen = 0
+            while end > 0 and seen < budget and found is None:
+                start = max(0, end - chunk)
+                fh.seek(start)
+                blob = fh.read(end - start)
+                seen += len(blob)
+                lines = (blob + carry).split(b"\n")
+                carry = lines[0] if start > 0 else b""
+                for raw in reversed(lines[1:] if start > 0 else lines):
+                    raw = raw.strip()
+                    if not raw:
+                        continue
+                    try:
+                        row = json.loads(raw.decode("utf-8", "replace"))
+                    except Exception:
+                        continue
+                    if isinstance(row, dict) and row.get("type") == "session_info":
+                        found = row
+                        break
+                end = start
+    except Exception:
+        found = None
+    name = " ".join(str(found.get("name") or "").split()) if found else ""
+    SESSION_META_CACHE[key] = ((st.st_mtime, st.st_size), name)
+    return name
+
+
+def session_title(path: Path, meta: dict = None) -> str:
+    """What the pickers show: the custom name when set, else the last question."""
+    name = session_name(path)
+    if name:
+        return name
+    if meta is None:
+        meta = session_meta(path)
+    return session_last_user(path) or str((meta or {}).get("first") or "")
+
+
 # One request resolves the same id several times (resolve_view -> session_selected ->
 # session_path_by_id, then newest_session -> session_path_by_id again). Each walk is a
 # directory listing plus a stat per file, so it is memoized for the duration of ONE

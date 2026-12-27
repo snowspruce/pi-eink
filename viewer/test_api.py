@@ -877,6 +877,83 @@ class LiveActions(unittest.TestCase):
         self.assertTrue(items[1]["current"])
         self.assertEqual(items[2], {"text": "/help", "desc": "help", "current": False})
 
+    def test_rename_posts_title_to_live_bridge_and_returns_shown_title(self):
+        ApiBridge.routes["/act/title"] = {"ok": True, "msg": "renamed"}
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/title" % self.SID, "POST",
+            token=TOKEN, body={"title": "  My  title\nnow "})
+        self.assertEqual(status, 200, data[:200])
+        payload = json.loads(data)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["name"], "My title now")
+        seen = ApiBridge.seen[-1]
+        self.assertEqual(seen["path"], "/act/title")
+        form = urllib.parse.parse_qs(seen["body"])
+        self.assertEqual(form["title"], ["My title now"])
+        # the viewer never writes the transcript itself: without a session_info entry
+        # the shown title still falls back to the last question
+        self.assertEqual(payload["title"], "hi")
+
+    def test_rename_rejects_oversize_and_invalid_payload(self):
+        for body in ({"title": "x" * (server.api._TITLE_MAX + 1)}, {"title": 5}, {},
+                     "not-an-object"):
+            ApiBridge.seen = []
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/title" % self.SID, "POST",
+                token=TOKEN, body=body)
+            self.assertEqual(status, 400, (body, data[:200]))
+            self.assertFalse(json.loads(data)["ok"])
+            self.assertEqual(ApiBridge.seen, [])
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/title" % self.SID, "POST",
+            token=TOKEN, body={"title": "  "})
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(json.loads(data)["name"], "")
+
+    def test_rename_of_non_live_session_is_409(self):
+        ApiBridge.seen = []
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/title" % "99991111-2222-3333-4444-555566667777",
+            "POST", token=TOKEN, body={"title": "x"})
+        self.assertEqual(status, 404)
+        self.assertFalse(json.loads(data)["ok"])
+        path = write_session("eeee1111-2222-3333-4444-555566667777", self.tmp, [
+            {"type": "session", "id": "eeee1111-2222-3333-4444-555566667777", "cwd": self.tmp},
+            {"type": "message", "id": "m1", "message": {"role": "user", "content": "hello"}},
+        ])
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/eeee1111-2222-3333-4444-555566667777/title",
+                "POST", token=TOKEN, body={"title": "x"})
+            self.assertEqual(status, 409)
+            self.assertEqual(json.loads(data)["error"], "not_live")
+            self.assertEqual(ApiBridge.seen, [])
+        finally:
+            cleanup_session(path)
+
+    def test_session_title_uses_latest_session_info_and_clears(self):
+        path = self.path
+        original = path.read_text()
+        try:
+            with path.open("a", encoding="utf-8") as fh:
+                for name in ("第一版", "自定义 标题"):
+                    fh.write(json.dumps({"type": "session_info", "id": "si-" + name,
+                                         "name": name}) + "\n")
+            server.SESSION_META_CACHE.clear()
+            self.assertEqual(server.session_name(path), "自定义 标题")
+            self.assertEqual(server.session_title(path), "自定义 标题")
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(data)["session"]["title"], "自定义 标题")
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "session_info", "id": "si-clear", "name": ""}) + "\n")
+            self.assertEqual(server.session_name(path), "")
+            self.assertEqual(server.session_title(path), "hi")
+        finally:
+            path.write_text(original)
+            server.SESSION_META_CACHE.clear()
+
     def test_answer_action_maps_json_to_bridge_form(self):
         body = {"toolCallId": "tc1", "cancel": False,
                 "answers": [{"questionIndex": 0, "optionIndexes": [0], "text": ""}]}

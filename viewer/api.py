@@ -360,7 +360,7 @@ def _session_summary(srv, path, sid: str, meta: dict) -> tuple:
         return cached
     rows, _totals = srv.load_rows(path)
     messages = _messages_for_path(srv, path, rows, sid)
-    title = srv.session_last_user(path) or srv.as_text(meta.get("first") or "")
+    title = srv.session_title(path, meta)
     value = (title, len(messages))
     if len(_SESSION_SUMMARY_CACHE) > 512:
         _SESSION_SUMMARY_CACHE.clear()
@@ -1077,7 +1077,7 @@ def _session_meta_fields(srv, sid: str, path):
     cwd = srv.as_text(meta.get("cwd") or (info.get("cwd") if isinstance(info, dict) else "") or "")
     title = ""
     if path is not None:
-        title = srv.session_last_user(path) or srv.as_text(meta.get("first") or "")
+        title = srv.session_title(path, meta)
     if not title:
         title = srv.as_text(meta.get("first") or "")
     return cwd, cwd, title
@@ -1826,9 +1826,7 @@ def _version_entries(srv) -> list:
         status = _bridge_protocol_status(srv, sid, info)
         if not status.get("port"):
             continue
-        title = srv.as_text(meta.get("first") or "")
-        if path is not None:
-            title = srv.session_last_user(path) or title
+        title = srv.session_title(path, meta) if path is not None else srv.as_text(meta.get("first") or "")
         item = {
             "id": sid,
             "title": title,
@@ -2324,6 +2322,45 @@ def _action_form(srv, action: str, body: dict):
     return None, None
 
 
+_TITLE_MAX = 120
+
+
+def _post_title(handler, srv, sid: str, lang: str) -> None:
+    """Set the session's display title through its live bridge (pi.setSessionName).
+
+    Append-only transcript: the bridge appends a `session_info` entry; an empty title
+    clears the custom name so the pickers fall back to the last question.
+    """
+    if not _session_valid(srv, sid):
+        _error(handler, 404, "session_not_found", ok=False)
+        return
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _error(handler, 413, srv.tr("body_too_big", lang), ok=False)
+        return
+    if err or not isinstance(body, dict) or not isinstance(body.get("title"), str):
+        _error(handler, 400, "invalid_title", ok=False)
+        return
+    title = " ".join(body["title"].split())
+    if len(title) > _TITLE_MAX:
+        _error(handler, 400, "title_too_long", ok=False)
+        return
+    port = srv.bridge_port_for(sid)
+    if not port:
+        _send_json(handler, 409, {"ok": False, "error": "not_live",
+                                  "msg": srv.tr("session_no_bridge", lang)})
+        return
+    data = urlencode([("title", title)]).encode("utf-8")
+    status, raw, _headers = _bridge_request(
+        srv, port, "POST", "/act/title", data=data, lang=lang)
+    if status >= 400:
+        _proxy_json(handler, srv, status, raw, lang, "title failed")
+        return
+    path = _resolve_path(srv, sid)
+    shown = srv.session_title(path) if path is not None else title
+    _send_json(handler, 200, {"ok": True, "title": shown, "name": title})
+
+
 def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     allowed = {
         "stop", "continue", "review", "execute", "status", "approve", "deny",
@@ -2666,6 +2703,9 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
             return
         if parts[2] == "resume":
             _post_resume(handler, srv, sid, lang)
+            return
+        if parts[2] == "title":
+            _post_title(handler, srv, sid, lang)
             return
     if len(parts) == 4 and parts[0] == "sessions" and parts[2] == "actions":
         _post_action(handler, srv, parts[1], parts[3], lang)

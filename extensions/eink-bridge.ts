@@ -486,6 +486,9 @@ const TEXT: Record<string, [string, string]> = {
 	queued_n: ["已排队（第 %s 条）", "Queued (#%s)"],
 	queue_full: ["排队最多 %s 条", "The queue holds at most %s"],
 	queue_started: ["已开始投递（一条一轮）", "Delivery started (one per run)"],
+	title_set: ["已重命名为 %s", "Renamed to %s"],
+	title_cleared: ["已清除自定义标题", "Custom title cleared"],
+	title_unsupported: ["当前 pi 版本不支持重命名", "This pi build cannot rename sessions"],
 	queue_cleared: ["已清空排队（%s 条）", "Cleared %s queued"],
 	queue_deleted: ["已删除第 %s 条", "Removed #%s"],
 	queue_edited: ["已修改第 %s 条", "Updated #%s"],
@@ -1422,6 +1425,19 @@ export default function einkBridge(pi: ExtensionAPI) {
 					.join("") + `<p><a href="${viewer}">${tt(lang, "back")}</a></p>`;
 				res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
 				res.end(html(tt(lang, "status_title"), body));
+				return;
+			}
+			if (action === "title") {
+				// pi stores the display name as an appended session_info entry (latest wins,
+				// empty clears); the viewer reads it back from the transcript tail.
+				const title = (new URLSearchParams(body).get("title") ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+				const setter = (pi as any).setSessionName;
+				if (typeof setter !== "function") {
+					reply(res, "title", tt(lang, "title_unsupported"), req, 501);
+					return;
+				}
+				setter.call(pi, title);
+				reply(res, "title", title ? tt(lang, "title_set", title) : tt(lang, "title_cleared"), req);
 				return;
 			}
 			if (action === "say") {

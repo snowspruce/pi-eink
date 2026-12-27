@@ -19,6 +19,7 @@ struct SessionView: View {
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
     @State private var showFiles = false
+    @State private var showRename = false
     @State private var showQueue = false
     @State private var showExecutionDetail = false
     #if os(macOS)
@@ -165,6 +166,13 @@ struct SessionView: View {
                 .sheetSizing(minWidth: 460, minHeight: 560)
             }
             #endif
+            .sheet(isPresented: $showRename) {
+                SessionRenameSheet(initialTitle: vm.sessionInfo.title) { title in
+                    await vm.renameSession(title)
+                }
+                .environmentObject(settings)
+                .sheetSizing(minWidth: 420, minHeight: 220)
+            }
             .sheet(isPresented: $showSettings) {
                 SettingsView(
                     sessionMaintenance: SessionMaintenance(
@@ -316,6 +324,7 @@ struct SessionView: View {
                 queueToolbarButton
                 shareToolbarButton
                 if showsDebugSettingsHook { settingsToolbarButton }
+                if vm.sessionInfo.canWrite { renameToolbarButton }
                 filesToolbarButton
             }
         }
@@ -389,6 +398,19 @@ struct SessionView: View {
         return vm.sessionInfo.cwd.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var renameToolbarButton: some View {
+        Button {
+            showRename = true
+        } label: {
+            DSIconView(icon: .pencil, size: .control)
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(settings.t("session.rename"))
+        .accessibilityIdentifier("session.rename")
+    }
+
     private var filesToolbarButton: some View {
         Button {
             showFiles = true
@@ -420,6 +442,7 @@ struct SessionView: View {
 
                 shareToolbarButton
                 if showsDebugSettingsHook { settingsToolbarButton }
+                if vm.sessionInfo.canWrite { renameToolbarButton }
                 filesToolbarButton
             }
         }

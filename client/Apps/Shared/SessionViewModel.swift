@@ -899,6 +899,30 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    /// Rename the session via `POST /sessions/<id>/title` (empty clears the custom name);
+    /// returns true on success and refreshes the snapshot so the shown title updates.
+    func renameSession(_ raw: String) async -> Bool {
+        guard !sending else { return false }
+        sending = true
+        defer { sending = false }
+        do {
+            let result = try await api.setSessionTitle(sessionId: sessionId, title: raw)
+            await refreshSnapshot(silent: true)
+            let shown = result.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            showToast(
+                shown.isEmpty
+                    ? settings.t("session.rename.saved")
+                    : String(format: settings.t("session.rename.savedTo"), shown as NSString),
+                style: .success
+            )
+            return true
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
+
     func setThinking(_ level: String) async -> Bool {
         let value = level.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !value.isEmpty, !sending else { return false }

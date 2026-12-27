@@ -930,6 +930,24 @@
         "data": {"$ref": "#/$defs/Snapshot"}
       },
       "additionalProperties": false
+    },
+    "SessionTitleRequest": {
+      "type": "object",
+      "required": ["title"],
+      "properties": {
+        "title": {"type": "string", "description": "New custom title (collapsed to single spaces, at most 120 chars); empty clears the custom name"}
+      },
+      "additionalProperties": false
+    },
+    "SessionTitleResult": {
+      "type": "object",
+      "required": ["ok", "title"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "title": {"type": "string", "description": "Title the pickers show after the change (custom name, or default when cleared)"},
+        "name": {"type": "string", "description": "Stored custom name, empty when cleared"}
+      },
+      "additionalProperties": true
     }
   }
 }

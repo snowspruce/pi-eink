@@ -1346,6 +1346,46 @@ final class NativeE2ETests: XCTestCase {
         }, "model button should show the switched model: \(descendant(app, "session.model").label)")
     }
 
+    func testNativeE2ERenameSession() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        let renameButton = waitForElement(app, "session.rename", timeout: 20)
+        XCTAssertTrue(renameButton.exists, "rename toolbar button missing")
+        tap(renameButton, in: app)
+        let input = waitForElement(app, "session.rename.input", timeout: 15)
+        XCTAssertTrue(input.exists, "rename input missing")
+        let existing = (input.value as? String) ?? ""
+        tap(input, in: app)
+        if !existing.isEmpty {
+            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        }
+        input.typeText("E2E Title")
+        tap(waitForElement(app, "session.rename.save", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { !descendant(app, "session.rename.input").exists },
+                      "rename sheet should dismiss after saving")
+
+        // back to the session list: the row picks up the custom title from the server
+        tap(waitForElement(app, "session.back", timeout: 10), in: app)
+        if waitForElement(app, "project.demo", timeout: 8).exists {
+            tap(descendant(app, "project.demo"), in: app)
+        }
+        var rowLabel = ""
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            let row = descendant(app, "session.\(Fixture.sessionId)")
+            if !row.exists { return false }
+            rowLabel = row.label
+            return rowLabel.contains("E2E Title")
+        }, "session row should show the renamed title: \(rowLabel)")
+    }
+
     func testNativeE2EModelPickerLoadsMore() throws {
         if !isDeviceFixtureMode { resetFixture() }
         let app = XCUIApplication()

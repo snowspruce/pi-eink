@@ -333,6 +333,21 @@ public final class APIClient: @unchecked Sendable {
         return try await performActionResult(request)
     }
 
+    /// Set the session's custom title (pi `session_info` name); pass "" to clear it and
+    /// fall back to the default title. Requires the session to be live (bridge running).
+    public func setSessionTitle(sessionId: String, title: String) async throws -> SessionTitleResult {
+        struct Body: Encodable { let title: String }
+        let body = try encodeBody(Body(title: title))
+        let request = try makeSessionRequest(
+            method: "POST",
+            sessionId: sessionId,
+            suffix: ["title"],
+            body: body,
+            contentType: "application/json"
+        )
+        return try await perform(request, as: SessionTitleResult.self)
+    }
+
     public func reloadSession(sessionId: String) async throws -> ActionResult {
         try await action(sessionId: sessionId, action: "reload", payload: nil)
     }

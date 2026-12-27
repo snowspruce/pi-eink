@@ -628,6 +628,15 @@ class Fixture:
                                          {"ok": True, "msg": "已插话，将在当前回合结束后送达"})
                 self.append_message("user", text)
                 return handler_reply(handler, 200, {"ok": True, "msg": "发送成功"})
+            if action == "title":
+                title = " ".join(str(form.get("title") or "").split())[:120]
+                row = {"type": "session_info", "id": "fixture-title",
+                       "timestamp": int(time.time() * 1000), "name": title}
+                with self.lock:
+                    with self.session_path.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                return handler_reply(handler, 200, {
+                    "ok": True, "msg": "已重命名" if title else "已清除自定义标题"})
             if action == "answer":
                 with self.lock:
                     self.state["ask"] = []
