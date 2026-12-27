@@ -1113,10 +1113,8 @@ private struct ActivityTapModifier: ViewModifier {
             Button(action: onTap) {
                 content
                     .contentShape(Rectangle())
-                    .accessibilityElement(children: .contain)
             }
             .buttonStyle(.plain)
-            .contentShape(Rectangle())
             .accessibilityHint(Text(hint))
             .accessibilityIdentifier("activity.card")
         } else {
@@ -1197,7 +1195,6 @@ struct RunningActivityLine: View {
                         .font(piFont(12, weight: .semibold, scale: scale))
                         .foregroundStyle(Color.piTextPrimary)
                         .lineLimit(1)
-                        .accessibilityIdentifier("activity.phase")
                     WorkingPulseDots(scale: scale)
                     Spacer(minLength: 0)
                     elapsedView
@@ -1239,7 +1236,6 @@ struct RunningActivityLine: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(detailText.isEmpty ? toolName : "\(toolName) \(detailText)")
-            .accessibilityIdentifier("activity.line")
         } else {
             Text(detailText)
                 .font(resolvedKind == "thinking"
@@ -1249,7 +1245,6 @@ struct RunningActivityLine: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("activity.line")
         }
     }
 
@@ -1262,7 +1257,6 @@ struct RunningActivityLine: View {
                     .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
                     .monospacedDigit()
                     .foregroundStyle(Color.piTextSecondary)
-                    .accessibilityIdentifier("activity.elapsed")
             }
         }
     }

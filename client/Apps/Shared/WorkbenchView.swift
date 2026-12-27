@@ -160,6 +160,9 @@ struct WorkbenchHomeView: View {
         HStack(spacing: DSSpacing.sm) {
             DSSectionHeader(title: settings.t("home.workbench.focus"))
             Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .trailing) {
             Button {
                 showFocusPicker = true
             } label: {
@@ -209,6 +212,7 @@ struct WorkbenchHomeView: View {
                         .listRowBackground(Color.piBackground)
                         .listRowSeparator(.hidden)
                         .listRowInsets(cardInsets)
+                        .accessibilityHint(settings.t("home.workbench.open"))
                         .accessibilityIdentifier("home.attention.\(item.element.id)")
                     }
                     if vm.attention.count > 3 {
@@ -254,6 +258,7 @@ struct WorkbenchHomeView: View {
                     .listRowBackground(Color.piBackground)
                     .listRowSeparator(.hidden)
                     .listRowInsets(cardInsets)
+                    .accessibilityHint(settings.t("home.workbench.open"))
                     .accessibilityIdentifier("home.focus")
                 } header: {
                     focusSectionHeader
@@ -261,8 +266,9 @@ struct WorkbenchHomeView: View {
             } else if !vm.attention.isEmpty || !vm.recent.isEmpty {
                 Section {
                     Text(settings.t("home.workbench.focus.none"))
-                        .font(piFont(12, scale: scale))
+                        .font(piFont(15, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .listRowBackground(Color.piBackground)
                         .listRowSeparator(.hidden)
                         .listRowInsets(cardInsets)
@@ -286,6 +292,7 @@ struct WorkbenchHomeView: View {
                                           edges: .bottom)
                         .listRowSeparatorTint(Color.piSeparator)
                         .listRowInsets(recentInsets)
+                        .accessibilityHint(settings.t("home.workbench.open"))
                         .accessibilityIdentifier("home.recent.\(item.element.id)")
                     }
                 } header: {
@@ -341,33 +348,38 @@ struct WorkbenchAttentionCard: View {
 
     var body: some View {
         DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
-            HStack(alignment: .center, spacing: DSSpacing.lg) {
-                VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                    HStack(spacing: DSSpacing.sm) {
-                        LiveBadge(text: waitLabel, color: .piWarning)
-                        Text(projectName)
-                            .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text(timeText)
-                            .font(piFont(11, design: .monospaced, scale: scale))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.piTextSecondary)
-                    }
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                HStack(spacing: DSSpacing.sm) {
+                    LiveBadge(text: waitLabel, color: .piWarning)
+                    Text(projectName)
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    Text(timeText)
+                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
                     Text(title)
                         .font(piFont(17, weight: .semibold, scale: scale))
                         .foregroundStyle(Color.piTextPrimary)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
+                    Spacer(minLength: 0)
+                    DSIconView(icon: .chevronRight, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
-                DSIconView(icon: .chevronRight, size: .tiny)
-                    .foregroundStyle(Color.piTextSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityText))
     }
 
     private var waitLabel: String {
@@ -381,11 +393,15 @@ struct WorkbenchAttentionCard: View {
     }
 
     private var title: String {
-        session.title.isEmpty ? settings.t("project.untitled") : session.title
+        WorkbenchFormatting.title(session, settings: settings)
     }
 
     private var timeText: String {
         AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+    }
+
+    private var accessibilityText: String {
+        WorkbenchFormatting.accessibilityLabel(session, settings: settings, includeMessages: false)
     }
 }
 
@@ -402,14 +418,17 @@ struct WorkbenchFocusCard: View {
                         .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
+                        .layoutPriority(1)
                     Spacer(minLength: 0)
                     Text(timeText)
                         .font(piFont(11, design: .monospaced, scale: scale))
                         .monospacedDigit()
                         .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
-                    Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
+                    Text(WorkbenchFormatting.title(session, settings: settings))
                         .font(piFont(22, weight: .bold, scale: scale))
                         .foregroundStyle(Color.piTextPrimary)
                         .multilineTextAlignment(.leading)
@@ -419,25 +438,32 @@ struct WorkbenchFocusCard: View {
                     DSIconView(icon: .chevronRight, size: .tiny)
                         .foregroundStyle(Color.piTextSecondary)
                 }
-                HStack(spacing: DSSpacing.md) {
-                    if session.live {
-                        WorkbenchStatusBadge(session: session)
-                    }
-                    if session.messageCount > 0 {
-                        Text(String(format: settings.t("project.messages"), session.messageCount))
-                            .font(piFont(11, design: .monospaced, scale: scale))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.piTextSecondary)
+                if session.live || session.messageCount > 0 {
+                    HStack(spacing: DSSpacing.md) {
+                        if session.live {
+                            WorkbenchStatusBadge(session: session)
+                        }
+                        if session.messageCount > 0 {
+                            Text(String(format: settings.t("project.messages"), session.messageCount))
+                                .font(piFont(11, design: .monospaced, scale: scale))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.piTextSecondary)
+                        }
                     }
                 }
             }
         }
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityText))
     }
 
     private var timeText: String {
         AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+    }
+
+    private var accessibilityText: String {
+        WorkbenchFormatting.accessibilityLabel(session, settings: settings, includeMessages: true)
     }
 }
 
@@ -447,39 +473,45 @@ struct WorkbenchRecentRow: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(alignment: .center, spacing: DSSpacing.md) {
-            VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
+                Text(WorkbenchFormatting.title(session, settings: settings))
                     .font(piFont(17, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
-                HStack(spacing: DSSpacing.sm) {
-                    if session.live {
-                        WorkbenchStatusBadge(session: session)
-                    }
-                    Text(WorkbenchFormatting.projectName(session))
-                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(1)
-                }
+                Spacer(minLength: 0)
+                Text(timeText)
+                    .font(piFont(11, design: .monospaced, scale: scale))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                DSIconView(icon: .chevronRight, size: .tiny)
+                    .foregroundStyle(Color.piTextSecondary)
             }
-            Spacer(minLength: 0)
-            Text(timeText)
-                .font(piFont(11, design: .monospaced, scale: scale))
-                .monospacedDigit()
-                .foregroundStyle(Color.piTextSecondary)
-                .fixedSize()
-            DSIconView(icon: .chevronRight, size: .tiny)
-                .foregroundStyle(Color.piTextSecondary)
+            HStack(spacing: DSSpacing.sm) {
+                if session.live {
+                    WorkbenchStatusBadge(session: session)
+                }
+                Text(WorkbenchFormatting.projectName(session))
+                    .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+            }
         }
-        .frame(minHeight: 48)
+        .frame(minHeight: DSHitTarget.minimum)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityText))
     }
 
     private var timeText: String {
         AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+    }
+
+    private var accessibilityText: String {
+        WorkbenchFormatting.accessibilityLabel(session, settings: settings, includeMessages: false)
     }
 }
 
@@ -611,5 +643,42 @@ enum WorkbenchFormatting {
         let cwd = session.cwd.isEmpty ? session.project : session.cwd
         let base = (cwd as NSString).lastPathComponent
         return base.isEmpty ? cwd : base
+    }
+
+    @MainActor
+    static func title(_ session: SessionSummary, settings: AppSettings) -> String {
+        session.title.isEmpty ? settings.t("project.untitled") : session.title
+    }
+
+    @MainActor
+    static func statusLabel(_ session: SessionSummary, settings: AppSettings) -> String? {
+        guard session.live else { return nil }
+        if !session.waiting.isEmpty {
+            let key = "session.waiting.\(session.waiting)"
+            let value = settings.t(key)
+            return value == key ? session.waiting : value
+        }
+        return settings.t(session.busy ? "project.session.running" : "project.session.live")
+    }
+
+    /// Single VoiceOver label shared by attention/focus/recent rows: title → status →
+    /// project → time → message count. Keeps the three row types consistent.
+    @MainActor
+    static func accessibilityLabel(
+        _ session: SessionSummary,
+        settings: AppSettings,
+        includeMessages: Bool
+    ) -> String {
+        var parts = [title(session, settings: settings)]
+        if let status = statusLabel(session, settings: settings) {
+            parts.append(status)
+        }
+        parts.append(projectName(session))
+        let time = AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+        if !time.isEmpty { parts.append(time) }
+        if includeMessages && session.messageCount > 0 {
+            parts.append(String(format: settings.t("project.messages"), session.messageCount))
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

@@ -207,7 +207,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sending will queue")).firstMatch.exists,
                        "redundant busy hint above composer must be removed")
 
-        // Busy state: 4x3 LED dot matrix inside the agent badge + one activity line under it.
+        // Busy state: 4x3 LED dot matrix inside the agent badge + one activity card under it.
         if !isDeviceFixtureMode {
             let headers = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "identifier BEGINSWITH %@", "assistant.header."))
@@ -220,18 +220,20 @@ final class NativeE2ETests: XCTestCase {
             XCTAssertTrue(waitUntil(timeout: 5) { descendant(app, "composer.stop").exists },
                           "busy composer should turn the send button into Stop")
             XCTAssertEqual(descendant(app, "composer.stop").label, "Stop")
-            let activity = reveal(app, "activity.line", timeout: 10)
-            XCTAssertTrue(activity.label.contains("bash ls"), "activity line: \(activity.label)")
-            let phase = reveal(app, "activity.phase", timeout: 10)
-            XCTAssertTrue(phase.label.contains("Running tool"), "activity phase: \(phase.label)")
-            XCTAssertTrue(descendant(app, "activity.elapsed").exists, "running elapsed timer missing")
+            let activity = reveal(app, "activity.card", timeout: 10)
+            XCTAssertEqual(activity.elementType, .button, "activity card should be one button")
+            XCTAssertTrue(activity.label.contains("bash ls"), "activity card label: \(activity.label)")
+            XCTAssertTrue(activity.label.contains("Running tool"),
+                          "activity card phase: \(activity.label)")
+            XCTAssertNotNil(activity.label.range(of: "\\d{2}:\\d{2}", options: .regularExpression),
+                            "activity card elapsed timer: \(activity.label)")
             XCTAssertTrue(descendant(app, "activity.dots").exists, "running dot matrix missing")
             let dots = descendant(app, "activity.dots")
             XCTAssertGreaterThan(dots.frame.width / max(dots.frame.height, 1), 1.25,
                                  "agent dot matrix should be 4x3 (wider than tall): \(dots.frame)")
             setFixtureState(["idle": true])
-            XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "activity.line").exists },
-                          "activity line should clear when idle")
+            XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "activity.card").exists },
+                          "activity card should clear when idle")
             XCTAssertTrue(waitUntil(timeout: 5) { descendant(app, "composer.send").exists },
                           "idle composer should restore the Send button")
             scrollTranscriptToBottom(app)
@@ -780,11 +782,21 @@ final class NativeE2ETests: XCTestCase {
         // Async attachment loads can shift the transcript height right as the first
         // tap lands; retry until the cover is actually presented (same as a user).
         let card = reveal(app, "activity.card", timeout: 20)
+        XCTAssertEqual(card.elementType, .button, "activity card should be one button")
         for _ in 0..<3 where !descendant(app, "execution.detail").exists {
             // The artifact image loads asynchronously and can push the activity card
-            // under the bottom panel; scroll to the real bottom before tapping so the
-            // touch lands on the card instead of the composer/panel overlay.
-            scrollTranscriptToBottom(app)
+            // under the bottom panel while `isFollowing` hides jump-to-bottom. Bring
+            // the card above the safe bottom before tapping so the touch lands on the
+            // card instead of the composer/panel overlay.
+            let jump = descendant(app, "transcript.jumpBottom")
+            if jump.exists {
+                tap(jump, in: app)
+                Thread.sleep(forTimeInterval: 0.4)
+            } else if card.frame.maxY > app.frame.maxY - 160 {
+                let scrollView = app.scrollViews.firstMatch
+                if scrollView.exists { scrollView.swipeUp() }
+                Thread.sleep(forTimeInterval: 0.4)
+            }
             tap(card, in: app)
             if waitUntil(timeout: 3, { descendant(app, "execution.detail").exists }) { break }
         }

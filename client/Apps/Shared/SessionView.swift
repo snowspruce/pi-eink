@@ -470,6 +470,7 @@ struct SessionView: View {
     private func toggleFocusPin() {
         if isPinnedFocus {
             pinnedFocusId = ""
+            UserDefaults.standard.removeObject(forKey: WorkbenchViewModel.focusDefaultsKey)
             vm.toast = ToastMessage(text: settings.t("session.focus.unpinned"), style: .info)
         } else {
             pinnedFocusId = vm.sessionId

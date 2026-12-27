@@ -142,7 +142,8 @@ struct HomeView: View {
             .accessibilityLabel(settings.t("home.settings"))
             .accessibilityIdentifier("home.settings")
         }
-        .padding(.horizontal, DSSpacing.sm)
+        .padding(.leading, DSSpacing.gutter)
+        .padding(.trailing, DSSpacing.sm)
         .frame(minHeight: DSHitTarget.minimum)
         .padding(.top, DSSpacing.xs)
         .padding(.bottom, DSSpacing.xs)

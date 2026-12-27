@@ -426,6 +426,8 @@ scripts/native_device_gate.sh
 
 - **首页工作台视觉审查与深度优化（2026-12-28）**：设计系统审查无违规（G8 113；全量仅用 DS tokens/components）；重构 focus hero、attention 卡、两行 recent 行、文本化 `所有项目` 与 24pt section 节奏；截图 `/tmp/pi-home-style-shots/{home_light,home_dark,home_attention_dark}.png`；全量 `scripts/native_gate.sh` → `/tmp/pi-native-gate-logs/20261228-005332` **ALL GATES GREEN**（G3 30 tests 0 failures，597.5s；含活动卡整体点击 Button/contentShape + ExecutionDetail 滚动到底部修复）。真机 G5a 未在本批视觉改动后重跑。
 
+- **首页工作台样式审查修复（2026-12-28）**：独立审查 5 项 P1 + 8 项 P2 已处理（header 44pt overlap 命中不改高度、time/chevron 标题基线、大字号 fixedSize、标题 16pt 左网格、统一 VoiceOver label/hint、focus.none 15pt、空 footer、activity.card 单 Button + Flow/Execution 测试更新、@AppStorage 清理 key、DESIGN 修订）；截图 `/tmp/pi-home-style-shots/{home_light,home_dark,home_attention_dark,home_large_dark}.png`；全量 `scripts/native_gate.sh` → `/tmp/pi-native-gate-logs/20261228-012702` **ALL GATES GREEN**（G3 30 tests 0 failures 620.3s）。真机 G5a 未在本批改动后重跑；macOS 工作台仅 build/G7 未截图验证。
+
 ### Intercom「等待回复」徽标修复（2026-12-27）
 
 - 根因：iOS `IntercomMessageNote` 只读 `details.expectsReply`（或 legacy `replyCommand`），而 pi-intercom 的回复记录在同会话后续 `custom(customType=intercom_sent)`，`data.message.replyTo` 指向原 ask id，不会改写原 `intercom_message`；徽标永久停留。
