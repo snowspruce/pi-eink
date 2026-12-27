@@ -254,6 +254,17 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(session.messageCount, 3)
     }
 
+    func testWorkbenchReturnsFocusAndProjectNames() async throws {
+        let client = makeClient()
+        let wb = try await client.workbench()
+        XCTAssertNotNil(wb.focus, "fixture has live sessions; workbench focus should be set")
+        XCTAssertEqual(wb.focus?.id, env.sessionId)
+        XCTAssertEqual(wb.focus?.projectName, "demo")
+        XCTAssertTrue(wb.attention.allSatisfy { $0.live && !$0.waiting.isEmpty })
+        XCTAssertFalse(wb.recent.contains { $0.id == wb.focus?.id })
+        XCTAssertLessThanOrEqual(wb.recent.count, 5)
+    }
+
     func testProjectsPageSearchPaginationAndRoots() async throws {
         let client = makeClient()
         let page = try await client.projectsPage(limit: 40, offset: 0)

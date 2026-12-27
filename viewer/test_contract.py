@@ -46,6 +46,7 @@ EXPECTED_OPERATIONS = {
     ("/devices/push", "delete"),
     ("/devices/{id}/caps", "post"),
     ("/projects", "get"),
+    ("/workbench", "get"),
     ("/projects/roots", "post"),
     ("/projects/enter", "post"),
     ("/sessions", "get"),
@@ -71,7 +72,7 @@ EXPECTED_SCHEMAS = {
     "PushPlatform", "PushRegisterRequest", "PushRegisterResponse",
     "OkResponse", "Project", "TempSession", "ProjectsResponse", "ProjectRootsRequest",
     "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
-    "SessionsResponse", "Message", "MessageBlock", "MessagePage", "SessionInput",
+    "SessionsResponse", "WorkbenchResponse", "Message", "MessageBlock", "MessagePage", "SessionInput",
     "SessionInputsResponse", "PostMessageRequest",
     "BackgroundTaskDetails", "SubagentNotifyDetails", "SubagentNotifyRunDetails",
     "IntercomMessageDetails", "FileEntry", "FileListing", "FileContent",
@@ -632,6 +633,23 @@ class ContractFixtureTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assert_schema(payload, "SessionsResponse")
         self.assertTrue(any(s["id"] == self.SID and s["live"] for s in payload["sessions"]))
+
+        status, payload = self.json_of("/api/v1/workbench")
+        self.assertEqual(status, 200)
+        self.assert_schema(payload, "WorkbenchResponse")
+        self.assertNotIn(payload["focus"], payload["attention"])
+        focus_id = payload["focus"]["id"] if payload["focus"] else None
+        recent_ids = [s["id"] for s in payload["recent"]]
+        self.assertNotIn(focus_id, recent_ids)
+        for item in payload["attention"]:
+            self.assertTrue(item["live"])
+            self.assertIn(item["waiting"], ("approval", "ask", "ui"))
+        for item in payload["attention"] + payload["recent"] + ([payload["focus"]] if payload["focus"] else []):
+            self.assertEqual(item.get("projectName"), pathlib.Path(item["cwd"]).name)
+        all_ids = {s["id"] for s in payload["attention"]} | set(recent_ids)
+        if focus_id:
+            all_ids.add(focus_id)
+        self.assertIn(self.SID, all_ids)
 
         status, payload = self.json_of("/api/v1/projects/roots", method="POST",
                                        body={"roots": [self.tmp]})

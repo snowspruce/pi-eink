@@ -214,6 +214,12 @@ public final class APIClient: @unchecked Sendable {
         return response.roots
     }
 
+    /// Home workbench: attention items, current focus and recent sessions.
+    public func workbench() async throws -> WorkbenchResponse {
+        let request = try makeRequest(method: "GET", path: "workbench")
+        return try await perform(request, as: WorkbenchResponse.self)
+    }
+
     public func sessions(project: String) async throws -> [SessionSummary] {
         let request = try makeRequest(
             method: "GET",

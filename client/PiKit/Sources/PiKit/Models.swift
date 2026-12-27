@@ -154,6 +154,8 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
     public var waiting: String
     public var updatedAt: String
     public var messageCount: Int
+    /// Project display name; present on `/workbench` rows, empty on `/sessions`.
+    public var projectName: String
 
     public init(
         id: String,
@@ -165,7 +167,8 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         busy: Bool = false,
         waiting: String = "",
         updatedAt: String = "",
-        messageCount: Int = 0
+        messageCount: Int = 0,
+        projectName: String = ""
     ) {
         self.id = id
         self.project = project
@@ -177,10 +180,11 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         self.waiting = waiting
         self.updatedAt = updatedAt
         self.messageCount = messageCount
+        self.projectName = projectName
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, project, cwd, title, live, port, busy, waiting, updatedAt, messageCount
+        case id, project, cwd, title, live, port, busy, waiting, updatedAt, messageCount, projectName
     }
 
     public init(from decoder: Decoder) throws {
@@ -195,6 +199,36 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         self.waiting = container.optionalString(.waiting) ?? ""
         self.updatedAt = container.string(.updatedAt)
         self.messageCount = container.int(.messageCount, default: 0)
+        self.projectName = container.optionalString(.projectName) ?? ""
+    }
+}
+
+/// Home workbench aggregate (`GET /workbench`): sessions needing input, current focus
+/// and recent sessions excluding attention/focus.
+public struct WorkbenchResponse: Codable, Sendable, Equatable {
+    public var attention: [SessionSummary]
+    public var focus: SessionSummary?
+    public var recent: [SessionSummary]
+
+    public init(
+        attention: [SessionSummary] = [],
+        focus: SessionSummary? = nil,
+        recent: [SessionSummary] = []
+    ) {
+        self.attention = attention
+        self.focus = focus
+        self.recent = recent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case attention, focus, recent
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.attention = container.lossyArray(SessionSummary.self, forKey: .attention)
+        self.focus = try? container.decodeIfPresent(SessionSummary.self, forKey: .focus)
+        self.recent = container.lossyArray(SessionSummary.self, forKey: .recent)
     }
 }
 

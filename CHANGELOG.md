@@ -1,3 +1,9 @@
+- **首页工作台 MVP（2026-12-27）**
+  - 服务端：新增 `GET /api/v1/workbench`（`_workbench`，复用 `/sessions` 聚合）：`attention`（approval > ask > ui，只读 caps 隐藏 approval/ask）、`focus`（最近活跃的非 attention live 会话，否则最近非 attention 会话）、`recent`（排除 attention/focus 后最多 5 条）；每行附 `projectName`。同步 OpenAPI + JSON Schema（`WorkbenchResponse`、`SessionSummary.projectName`）+ docs/NATIVE_API_V1 + 契约/API 单测；G1 扩充至 **363/363**（含 workbench schema/focus/attention/projectName/recent）。
+  - PiKit：`SessionSummary.projectName`（缺省兼容空串）、`WorkbenchResponse`、`APIClient.workbench()`；Models/Integration 单测覆盖。
+  - iOS：Home 改为工作台（`工作台` 标题 + 搜索/刷新/设置）；`需要你` 卡片（max 3 + 余量提示）、`当前焦点` 自动焦点卡、`最近` 最多 5 条、`所有项目`（`home.projects`）；空/加载/错误态与 2s 轮询（仅根页可见时）；原项目列表/搜索/刷新/加载更多迁到二级 `ProjectsView`（`projects.back`，保留 `home.searchButton`/`home.search`/`home.search.empty`/`project.<name>`/`home.loadMore` 标识），Home 搜索按钮带着搜索框进入 Projects。
+  - 测试：G3 新增 `testNativeE2EWorkbench`（工作台 focus、all-projects 跳转/返回、uiPrompt 出现在需要你并可进入会话）；更新 Flow/NewSession/SwipeBack/RunningBadge/Rename/Device flow 以走 `home.projects`；设备流程 `allowLocalNetworkIfNeeded` 改看工作台入口。已跑：viewer 494 tests、PiKit 135（19 skip）+ 集成 workbench 1、G1 363/363、G8 113、iOS/macOS build、G3 Workbench 16.1s + Flow 61.6s + EmptyAndError 19.3s + NewSession 13.9s + Rename 21.1s + RunningBadge 9.3s + SwipeBack 20.1s；模拟器截图 `/tmp/pi-workbench-shots/`。
+  - 范围：iOS 首屏改造为 MVP；macOS 仍保留原 master-detail 项目侧栏（未改）；目标/下一步/手动切换焦点留待下一阶段。
 - **会话列表标题与设置页信息密度（2026-12-27）**
   - 会话列表：`SessionRow` 标题 15 medium → 17 semibold，行最小高度 44 → 48，保持时间/消息数/端口 12pt 等宽元数据；Live/运行中/待审批胶囊同排显示。
   - 设置页：`settingsSection` 改为 `DSSectionHeader` + 分组 `piSurface` 面板（连续圆角 14、内边距 12/4、分区间距 18→24）；面板内 `DSFormRow` 最小高度 44→48；项目根目录编辑框改用面板内 inset `piElevated`；不再无边界平铺成一片，也不需要边框/嵌套卡片。

@@ -171,7 +171,8 @@ final class NativeE2ETests: XCTestCase {
         let doneButton = waitForElement(app, "settings.done", timeout: 10)
         tap(doneButton, in: app)
 
-        // Home -> project.demo -> session.<sid>
+        // Home workbench -> all projects -> project.demo -> session.<sid>
+        openProjects(app)
         let projectRow = waitForElement(app, "project.demo", timeout: 20)
         tap(projectRow, in: app)
         let newSessionButton = waitForElement(app, "project.newSession", timeout: 20)
@@ -464,6 +465,7 @@ final class NativeE2ETests: XCTestCase {
         ]
         app.launch()
         if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        openProjects(app)
         let projectRow = waitForElement(app, "project.demo", timeout: 30)
         tap(projectRow, in: app)
         let newSession = waitForElement(app, "project.newSession", timeout: 20)
@@ -1314,12 +1316,16 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "home.settings", timeout: 15).exists,
                       "edge swipe from session should return to Home")
 
+        openProjects(app)
         let projectRow = waitForElement(app, "project.demo", timeout: 15)
         tap(projectRow, in: app)
         XCTAssertTrue(waitForElement(app, "project.newSession", timeout: 15).exists)
         edgeSwipeBack(in: app)
-        XCTAssertTrue(waitForElement(app, "project.demo", timeout: 15).exists,
-                      "edge swipe from project sessions should return to Home")
+        XCTAssertTrue(waitForElement(app, "projects.back", timeout: 15).exists,
+                      "edge swipe from project sessions should return to Projects")
+        edgeSwipeBack(in: app)
+        XCTAssertTrue(waitForElement(app, "home.settings", timeout: 15).exists,
+                      "edge swipe from Projects should return to Home")
     }
 
     private func edgeSwipeBack(in app: XCUIApplication) {
@@ -1364,8 +1370,9 @@ final class NativeE2ETests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        openProjects(app)
         let projectRow = descendant(app, "project.demo")
-        XCTAssertTrue(waitUntil(timeout: 30) { projectRow.exists }, "home should list the demo project")
+        XCTAssertTrue(waitUntil(timeout: 30) { projectRow.exists }, "projects should list the demo project")
         tap(projectRow, in: app)
         let badge = waitForElement(app, "session.running.\(Fixture.sessionId)", timeout: 20)
         XCTAssertTrue(badge.exists, "busy session row should show the animated running badge")
@@ -1401,8 +1408,10 @@ final class NativeE2ETests: XCTestCase {
 
         // back to the session list: the row picks up the custom title from the server
         tap(waitForElement(app, "session.back", timeout: 10), in: app)
-        if waitForElement(app, "project.demo", timeout: 8).exists {
-            tap(descendant(app, "project.demo"), in: app)
+        if waitForElement(app, "home.projects", timeout: 8).exists {
+            openProjects(app)
+            let projectRow = waitForElement(app, "project.demo", timeout: 10)
+            if projectRow.exists { tap(projectRow, in: app) }
         }
         var rowLabel = ""
         XCTAssertTrue(waitUntil(timeout: 15) {
@@ -1520,6 +1529,7 @@ final class NativeE2ETests: XCTestCase {
 
         XCTAssertFalse(descendant(app, "temp.session.\(Fixture.tempSessionId)").exists,
                        "temporary sessions must not be listed on device")
+        openProjects(app)
         let projectRow = waitForElement(app, "project.demo", timeout: 30)
         tap(projectRow, in: app)
         let newSessionButton = waitForElement(app, "project.newSession", timeout: 20)
@@ -1607,7 +1617,7 @@ final class NativeE2ETests: XCTestCase {
                 springboard.buttons[label].tap()
                 return
             }
-            if app.buttons["project.demo"].exists || app.staticTexts["project.demo"].exists {
+            if descendant(app, "home.projects").exists || descendant(app, "home.settings").exists {
                 return
             }
             Thread.sleep(forTimeInterval: 0.4)
@@ -1742,6 +1752,53 @@ final class NativeE2ETests: XCTestCase {
         tap(waitForElement(app, "files.back", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 15).exists,
                       "files.back at root should return to the session")
+    }
+
+    func testNativeE2EWorkbench() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("workbench attention probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        // Workbench shows current focus and the all-projects entry without listing
+        // project directories directly on Home.
+        let focus = waitForElement(app, "home.focus", timeout: 30)
+        XCTAssertTrue(focus.exists, "workbench focus card missing")
+        let projectsEntry = waitForElement(app, "home.projects", timeout: 15)
+        XCTAssertTrue(projectsEntry.exists, "workbench all-projects entry missing")
+        XCTAssertFalse(descendant(app, "project.demo").exists,
+                       "project rows must live on the secondary Projects page")
+
+        tap(projectsEntry, in: app)
+        XCTAssertTrue(waitForElement(app, "projects.back", timeout: 15).exists)
+        XCTAssertTrue(waitForElement(app, "project.demo", timeout: 20).exists)
+        tap(waitForElement(app, "projects.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
+
+        setFixtureState([
+            "uiPrompt": ["active": true, "kind": "custom", "title": "Pick one",
+                         "at": 1700000000000],
+        ])
+        let attention = waitForElement(app, "home.attention.\(Fixture.sessionId)", timeout: 15)
+        XCTAssertTrue(attention.exists, "waiting session should surface in Needs you")
+        tap(attention, in: app)
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 20).exists,
+                      "tapping an attention item should open the session")
+    }
+
+    /// Workbench home keeps projects on a secondary page. Navigate there and wait for
+    /// the compact header before addressing project rows.
+    private func openProjects(_ app: XCUIApplication, timeout: TimeInterval = 30) {
+        let entry = waitForElement(app, "home.projects", timeout: timeout)
+        XCTAssertTrue(entry.exists, "home all-projects entry missing")
+        tap(entry, in: app)
+        XCTAssertTrue(waitForElement(app, "projects.back", timeout: 15).exists,
+                      "projects page did not open")
     }
 
     private func waitForElement(

@@ -227,7 +227,8 @@
         "busy": {"type": "boolean"},
         "waiting": {"type": "string", "enum": ["", "approval", "ask", "ui"]},
         "updatedAt": {"type": "string"},
-        "messageCount": {"type": "integer", "minimum": 0}
+        "messageCount": {"type": "integer", "minimum": 0},
+        "projectName": {"type": "string", "description": "Project display name (cwd basename) on /workbench sessions"}
       },
       "additionalProperties": false
     },
@@ -236,6 +237,16 @@
       "required": ["sessions"],
       "properties": {
         "sessions": {"type": "array", "items": {"$ref": "#/$defs/SessionSummary"}}
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchResponse": {
+      "type": "object",
+      "required": ["attention", "focus", "recent"],
+      "properties": {
+        "attention": {"type": "array", "items": {"$ref": "#/$defs/SessionSummary"}},
+        "focus": {"anyOf": [{"$ref": "#/$defs/SessionSummary"}, {"type": "null"}]},
+        "recent": {"type": "array", "items": {"$ref": "#/$defs/SessionSummary"}}
       },
       "additionalProperties": false
     },

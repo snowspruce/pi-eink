@@ -2,6 +2,7 @@ import SwiftUI
 import PiKit
 
 enum HomeRoute: Hashable {
+    case projects(openSearch: Bool)
     case project(Project)
     case session(id: String, title: String)
 }
@@ -9,24 +10,20 @@ enum HomeRoute: Hashable {
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: AppSettings
-    @StateObject private var vm: HomeViewModel
-    @State private var path: [HomeRoute] = []
+    @StateObject private var vm: WorkbenchViewModel
+    @State private var path: [HomeRoute]
     @State private var showSettings = false
-    @State private var searchText: String
-    @State private var showSearch: Bool
-    @FocusState private var searchFocused: Bool
     @Environment(\.appScale) private var scale
     @Environment(\.piReduceMotion) private var reduceMotion
 
     init(api: APIClient) {
-        _vm = StateObject(wrappedValue: HomeViewModel(api: api))
+        _vm = StateObject(wrappedValue: WorkbenchViewModel(api: api))
         #if DEBUG
         let initialQuery = ProcessInfo.processInfo.environment["PI_E2E_HOME_QUERY"] ?? ""
         #else
         let initialQuery = ""
         #endif
-        _searchText = State(initialValue: initialQuery)
-        _showSearch = State(initialValue: !initialQuery.isEmpty)
+        _path = State(initialValue: initialQuery.isEmpty ? [] : [.projects(openSearch: true)])
     }
 
     var body: some View {
@@ -34,151 +31,111 @@ struct HomeView: View {
         MacHomeView(api: app.api)
         #else
         NavigationStack(path: $path) {
-            content
-                .safeAreaInset(edge: .top, spacing: 0) { homeHeader }
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationBarBackButtonHidden(true)
-                .navigationDestination(for: HomeRoute.self) { route in
-                    switch route {
-                    case .project(let project):
-                        ProjectSessionsView(project: project, api: app.api) { sessionId, title in
-                            path.append(.session(id: sessionId, title: title))
-                        }
-                    case .session(let id, let title):
-                        SessionView(
-                            sessionId: id,
-                            initialTitle: title,
-                            api: app.api,
-                            cache: app.cache,
-                            settings: app.settings
-                        )
+            WorkbenchHomeView(
+                vm: vm,
+                onOpenSession: { session in
+                    path.append(.session(id: session.id, title: session.title))
+                },
+                onOpenProjects: {
+                    path.append(.projects(openSearch: false))
+                }
+            )
+            .safeAreaInset(edge: .top, spacing: 0) { workbenchHeader }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarBackButtonHidden(true)
+            .navigationDestination(for: HomeRoute.self) { route in
+                switch route {
+                case .projects(let openSearch):
+                    ProjectsView(api: app.api, initialSearch: openSearch)
+                case .project(let project):
+                    ProjectSessionsView(project: project, api: app.api) { sessionId, title in
+                        path.append(.session(id: sessionId, title: title))
                     }
+                case .session(let id, let title):
+                    SessionView(
+                        sessionId: id,
+                        initialTitle: title,
+                        api: app.api,
+                        cache: app.cache,
+                        settings: app.settings
+                    )
                 }
-                .sheet(isPresented: $showSettings, onDismiss: {
-                    Task { await vm.load() }
-                }) {
-                    SettingsView()
-                        .environmentObject(app)
-                        .environmentObject(settings)
-                        .sheetSizing()
+            }
+            .sheet(isPresented: $showSettings, onDismiss: {
+                Task { await vm.load() }
+            }) {
+                SettingsView()
+                    .environmentObject(app)
+                    .environmentObject(settings)
+                    .sheetSizing()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .piRefreshProjects)) { _ in
+                Task { await vm.load() }
+            }
+            .onChange(of: app.pendingSessionId) { _, newValue in
+                consumePendingSession(newValue)
+            }
+            .task { consumePendingSession(app.pendingSessionId) }
+            .task(id: path.count) {
+                guard path.isEmpty else { return }
+                await vm.loadIfNeeded()
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                    await vm.load(silent: true)
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .piRefreshProjects)) { _ in
-                    Task { await vm.load() }
-                }
-                .onChange(of: app.pendingSessionId) { _, newValue in
-                    consumePendingSession(newValue)
-                }
-                .task { consumePendingSession(app.pendingSessionId) }
-                .task { await vm.loadIfNeeded() }
-                .task(id: searchText) {
-                    let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard trimmed != vm.query else { return }
-                    do {
-                        try await Task.sleep(nanoseconds: 250_000_000)
-                    } catch {
-                        return
-                    }
-                    if Task.isCancelled { return }
-                    await vm.load(query: trimmed)
-                }
+            }
         }
         .background(Color.piBackground.ignoresSafeArea())
         #endif
     }
 
-    private var homeHeader: some View {
-        VStack(spacing: DSSpacing.xs) {
-            HStack(spacing: DSSpacing.xs) {
-                Text(settings.t("home.title"))
-                    .font(piFont(22, weight: .bold, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
-                    .lineLimit(1)
-                if !vm.projects.isEmpty {
-                    Text(verbatim: "\(vm.projects.count)")
-                        .font(piFont(12, weight: .medium, design: .monospaced, scale: scale))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.piTextSecondary)
-                        .accessibilityHidden(true)
-                }
-                Spacer(minLength: DSSpacing.sm)
-                Button {
-                    withAnimation(reduceMotion ? nil : DSMotion.standard) {
-                        showSearch.toggle()
-                        if showSearch {
-                            searchFocused = true
-                        } else {
-                            searchText = ""
-                        }
-                    }
-                } label: {
-                    DSIconView(icon: .search, size: .control)
-                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(showSearch ? Color.piAccent : Color.piTextPrimary)
-                .accessibilityLabel(settings.t("home.search.prompt"))
-                .accessibilityIdentifier("home.searchButton")
-
-                Button {
-                    Task { await vm.load() }
-                } label: {
-                    DSIconView(icon: .refresh, size: .control)
-                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+    private var workbenchHeader: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Text(settings.t("home.workbench"))
+                .font(piFont(22, weight: .bold, scale: scale))
                 .foregroundStyle(Color.piTextPrimary)
-                .accessibilityLabel(settings.t("home.refresh"))
-
-                Button {
-                    showSettings = true
-                } label: {
-                    DSIconView(icon: .settings, size: .control)
-                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.piTextPrimary)
-                .accessibilityLabel(settings.t("home.settings"))
-                .accessibilityIdentifier("home.settings")
+                .lineLimit(1)
+            Spacer(minLength: DSSpacing.sm)
+            Button {
+                path.append(.projects(openSearch: true))
+            } label: {
+                DSIconView(icon: .search, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
             }
-            .padding(.horizontal, DSSpacing.sm)
-            .frame(minHeight: DSHitTarget.minimum)
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("home.search.prompt"))
+            .accessibilityIdentifier("home.searchButton")
 
-            if showSearch {
-                HStack(spacing: DSSpacing.md) {
-                    DSIconView(icon: .search, size: .small)
-                        .foregroundStyle(Color.piTextSecondary)
-                    TextField(settings.t("home.search.prompt"), text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(piFont(15, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .autocorrectionDisabled()
-                        .focused($searchFocused)
-                        .submitLabel(.search)
-                        .accessibilityIdentifier("home.search")
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            DSIconView(icon: .closeCircleFill, size: .regular)
-                                .foregroundStyle(Color.piTextSecondary)
-                                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(settings.t("common.clear"))
-                    }
-                }
-                .padding(.horizontal, DSSpacing.lg)
-                .frame(minHeight: DSHitTarget.minimum)
-                .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
-                .padding(.horizontal, DSSpacing.gutter)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            Button {
+                Task { await vm.load() }
+            } label: {
+                DSIconView(icon: .refresh, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("home.refresh"))
+            .accessibilityIdentifier("home.refresh")
+
+            Button {
+                showSettings = true
+            } label: {
+                DSIconView(icon: .settings, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("home.settings"))
+            .accessibilityIdentifier("home.settings")
         }
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(minHeight: DSHitTarget.minimum)
         .padding(.top, DSSpacing.xs)
-        .padding(.bottom, showSearch ? DSSpacing.sm : DSSpacing.xs)
+        .padding(.bottom, DSSpacing.xs)
         .background(Color.piBackground)
     }
 
@@ -194,99 +151,6 @@ struct HomeView: View {
         guard !id.isEmpty else { return }
         if case .session(let lastId, _)? = path.last, lastId == id { return }
         path = [.session(id: id, title: "")]
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if vm.isLoading && vm.projects.isEmpty {
-            LoadingStateView(text: settings.t("home.loading"))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.piBackground.ignoresSafeArea())
-        } else if let error = vm.error, vm.projects.isEmpty {
-            ErrorStateView(
-                message: APIErrorMessage.describe(error, settings: settings),
-                retryTitle: settings.t("common.retry")
-            ) {
-                Task { await vm.load() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.piBackground.ignoresSafeArea())
-        } else if vm.projects.isEmpty && !vm.query.isEmpty {
-            EmptyStateView(
-                icon: .search,
-                title: settings.t("home.search.empty"),
-                message: ""
-            )
-            .accessibilityIdentifier("home.search.empty")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.piBackground.ignoresSafeArea())
-        } else if vm.projects.isEmpty {
-            EmptyStateView(
-                icon: .folder,
-                title: settings.t("home.empty.title"),
-                message: settings.t("home.empty.message")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.piBackground.ignoresSafeArea())
-        } else {
-            List {
-                if let error = vm.error {
-                    DSBanner(
-                        icon: .warning,
-                        text: APIErrorMessage.describe(error, settings: settings),
-                        color: .piWarning
-                    )
-                    .listRowBackground(Color.piBackground)
-                    .listRowSeparator(.hidden)
-                }
-                ForEach(vm.projects, id: \.path) { project in
-                    NavigationLink(value: HomeRoute.project(project)) {
-                        ProjectRow(
-                            project: project,
-                            liveText: settings.t("home.live")
-                        )
-                    }
-                    .listRowBackground(Color.piBackground)
-                    .listRowSeparatorTint(Color.piSeparator)
-                    .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
-                }
-                if vm.hidden > 0 {
-                    moreProjectsRow
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparatorTint(Color.piSeparator)
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .refreshable { await vm.load() }
-            .frame(maxWidth: PiLayout.regularMaxContentWidth)
-            .frame(maxWidth: .infinity)
-            .background(Color.piBackground.ignoresSafeArea())
-        }
-    }
-
-    @ViewBuilder
-    private var moreProjectsRow: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-            Text(String(format: settings.t("home.moreProjects"), vm.hidden))
-                .font(piFont(13, scale: scale))
-                .foregroundStyle(Color.piTextSecondary)
-            Button {
-                Task { await vm.loadMore() }
-            } label: {
-                HStack(spacing: DSSpacing.sm) {
-                    if vm.isLoadingMore {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Text(vm.isLoadingMore ? settings.t("home.loadingMore") : settings.t("home.loadMore"))
-                        .font(piFont(15, weight: .medium, scale: scale))
-                }
-                .frame(minHeight: 44)
-            }
-            .disabled(vm.isLoadingMore)
-            .accessibilityIdentifier("home.loadMore")
-        }
     }
 }
 

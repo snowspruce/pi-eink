@@ -431,6 +431,25 @@ def main():
     check("sessions list includes all main sessions only", listed_ids == expected_ids, listed_ids)
     validate_contract("contract sessions schema", sessions, "SessionsResponse")
 
+    # --- home workbench summary (attention / focus / recent)
+    status, _h, _raw, workbench = request(base, "/api/v1/workbench", token=device)
+    check("workbench 200", status == 200 and isinstance(workbench, dict))
+    validate_contract("contract workbench schema", workbench, "WorkbenchResponse")
+    focus = workbench.get("focus")
+    attention_ids = {s.get("id") for s in workbench.get("attention", [])}
+    recent_ids = [s.get("id") for s in workbench.get("recent", [])]
+    check("workbench focus is a live main session",
+          isinstance(focus, dict) and focus.get("live") is True and focus.get("id") == sid,
+          focus)
+    wb_rows = workbench.get("attention", []) + workbench.get("recent", []) + ([focus] if focus else [])
+    check("workbench session rows carry projectName",
+          focus.get("projectName") == "demo"
+          and all(s.get("projectName") == Path(s.get("cwd") or s.get("project") or "").name
+                  for s in wb_rows),
+          workbench)
+    check("workbench recent excludes focus",
+          focus.get("id") not in recent_ids and focus.get("id") not in attention_ids
+          and len(recent_ids) <= 5, (attention_ids, recent_ids))
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)
@@ -451,6 +470,12 @@ def main():
               "title": "Allow dangerous command?", "at": 1700000000000,
           }, waiting)
     validate_contract("contract waitingForUser snapshot schema", snap_wait, "Snapshot")
+    status, _h, _raw, wb_ui = request(base, "/api/v1/workbench", token=device)
+    check("workbench uiPrompt attention",
+          status == 200 and any(s.get("id") == sid and s.get("waiting") == "ui"
+                                for s in (wb_ui or {}).get("attention", [])),
+          wb_ui)
+    validate_contract("contract workbench uiPrompt schema", wb_ui, "WorkbenchResponse")
     control(control_url, "/__control/set", "POST", {"uiPrompt": None})
     status, _h, _raw, snap_cleared = request(
         base, "/api/v1/sessions/%s/snapshot?limit=50" % sid, token=device)

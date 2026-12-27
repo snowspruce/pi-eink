@@ -487,6 +487,23 @@
         }
       }
     },
+    "/workbench": {
+      "get": {
+        "operationId": "getWorkbench",
+        "summary": "Home workbench: attention items, current focus and recent sessions",
+        "responses": {
+          "200": {
+            "description": "Workbench summary",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/WorkbenchResponse"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/sessions": {
       "get": {
         "operationId": "listSessions",

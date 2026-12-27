@@ -1853,3 +1853,57 @@ class P0RunPhaseBranchingApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkbenchApi(unittest.TestCase):
+    """`GET /workbench` aggregation: attention priority, focus fallback, recent cap."""
+
+    def test_workbench_orders_attention_focus_and_recent(self):
+        rows = [
+            {"id": "a-ui", "cwd": "/work/a", "project": "/work/a", "title": "ui",
+             "live": True, "port": 1, "busy": False, "waiting": "ui",
+             "updatedAt": "2026-12-27T10:00:00Z", "messageCount": 1},
+            {"id": "b-approval", "cwd": "/work/b", "project": "/work/b", "title": "appr",
+             "live": True, "port": 2, "busy": False, "waiting": "approval",
+             "updatedAt": "2026-12-27T09:00:00Z", "messageCount": 1},
+            {"id": "c-ask", "cwd": "/work/c", "project": "/work/c", "title": "ask",
+             "live": True, "port": 3, "busy": False, "waiting": "ask",
+             "updatedAt": "2026-12-27T11:00:00Z", "messageCount": 1},
+            {"id": "d-focus", "cwd": "/work/demo", "project": "/work/demo", "title": "focus",
+             "live": True, "port": 4, "busy": True, "waiting": "",
+             "updatedAt": "2026-12-27T12:00:00Z", "messageCount": 2},
+            {"id": "e-recent", "cwd": "/work/e", "project": "/work/e", "title": "recent",
+             "live": False, "port": None, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T08:00:00Z", "messageCount": 3},
+            {"id": "f-recent2", "cwd": "/work/f", "project": "/work/f", "title": "recent2",
+             "live": False, "port": None, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T07:00:00Z", "messageCount": 0},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": rows}):
+            out = server.api._workbench(server, "full")
+        self.assertEqual([s["id"] for s in out["attention"]],
+                         ["b-approval", "c-ask", "a-ui"])
+        self.assertEqual(out["focus"]["id"], "d-focus")
+        self.assertEqual(out["focus"]["projectName"], "demo")
+        self.assertEqual([s["id"] for s in out["recent"]], ["e-recent", "f-recent2"])
+        self.assertEqual(out["recent"][0]["projectName"], "e")
+
+    def test_workbench_falls_back_to_recent_without_live_focus(self):
+        rows = [
+            {"id": "a", "cwd": "/work/a", "project": "/work/a", "title": "a",
+             "live": True, "port": 1, "busy": False, "waiting": "ask",
+             "updatedAt": "2026-12-27T10:00:00Z", "messageCount": 1},
+            {"id": "b", "cwd": "/work/b", "project": "/work/b", "title": "b",
+             "live": False, "port": None, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T09:00:00Z", "messageCount": 0},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": rows}):
+            out = server.api._workbench(server, "full")
+        self.assertEqual([s["id"] for s in out["attention"]], ["a"])
+        self.assertEqual(out["focus"]["id"], "b")
+        self.assertEqual(out["recent"], [])
+
+    def test_workbench_empty_sessions(self):
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": []}):
+            out = server.api._workbench(server, "readonly")
+        self.assertEqual(out, {"attention": [], "focus": None, "recent": []})

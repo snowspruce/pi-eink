@@ -28,6 +28,21 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(response.sessions[1].waiting, "ask")
     }
 
+    func testWorkbenchDecodesAttentionFocusRecentAndProjectName() throws {
+        let json = #"{"attention":[{"id":"a1","project":"/p","cwd":"/p/demo","title":"待审批","live":true,"port":8012,"busy":false,"waiting":"approval","updatedAt":"2026-12-27T10:00:00Z","messageCount":3,"projectName":"demo"}],"focus":null,"recent":[{"id":"r1","project":"/p","cwd":"/p/alpha","title":"最近","live":false,"port":null,"busy":false,"waiting":"","updatedAt":"2026-12-27T09:00:00Z","messageCount":0,"projectName":"alpha"}]}"#
+        let wb = try decode(WorkbenchResponse.self, json)
+        XCTAssertEqual(wb.attention.count, 1)
+        XCTAssertEqual(wb.attention[0].waiting, "approval")
+        XCTAssertEqual(wb.attention[0].projectName, "demo")
+        XCTAssertNil(wb.focus)
+        XCTAssertEqual(wb.recent.map(\.id), ["r1"])
+        XCTAssertEqual(wb.recent[0].projectName, "alpha")
+        // `/sessions` rows do not carry projectName; default to empty.
+        let sessions = try decode(SessionListPage.self,
+            #"{"sessions":[{"id":"s1","project":"/p","cwd":"/p","title":"T","live":true,"port":null,"busy":false,"updatedAt":"","messageCount":0}]}"#)
+        XCTAssertEqual(sessions.sessions[0].projectName, "")
+    }
+
     func testVersionInfoDecodesProtocolAndSessions() throws {
         let json = #"{"apiVersion":"1","viewerRev":"abc123","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id":"s1","title":"Demo","cwd":"/tmp/demo","live":true,"busy":false,"protocol":2,"features":["reload","suggestPaging"],"legacy":false,"canReload":true},{"id":"s2","title":"Old","cwd":"/tmp/old","live":true,"busy":true,"protocol":null,"features":[],"legacy":true,"canReload":false}]}"#
         let info = try decode(VersionInfo.self, json)

@@ -1,0 +1,404 @@
+import SwiftUI
+import PiKit
+
+@MainActor
+final class WorkbenchViewModel: ObservableObject {
+    let api: APIClient
+
+    @Published private(set) var attention: [SessionSummary] = []
+    @Published private(set) var focus: SessionSummary?
+    @Published private(set) var recent: [SessionSummary] = []
+    @Published private(set) var isLoading = false
+    @Published private(set) var error: Error?
+    @Published private(set) var hasLoaded = false
+
+    private var loadGeneration = 0
+
+    init(api: APIClient) {
+        self.api = api
+    }
+
+    func loadIfNeeded() async {
+        guard !hasLoaded else { return }
+        await load()
+    }
+
+    func load(silent: Bool = false) async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        if !silent { isLoading = true }
+        defer {
+            if generation == loadGeneration {
+                isLoading = false
+            }
+        }
+        do {
+            let workbench = try await api.workbench()
+            guard generation == loadGeneration else { return }
+            attention = workbench.attention
+            focus = workbench.focus
+            recent = workbench.recent
+            error = nil
+            hasLoaded = true
+        } catch {
+            guard generation == loadGeneration else { return }
+            if APIErrorMessage.isCancellation(error) { return }
+            if !silent || !hasLoaded {
+                self.error = error
+            }
+        }
+    }
+}
+
+/// Home workbench content: needs-you items, current focus, recent sessions and the
+/// secondary projects entry. Kept on `List` so pull-to-refresh and row separators stay
+/// native; cards live inside list rows.
+struct WorkbenchHomeView: View {
+    @ObservedObject var vm: WorkbenchViewModel
+    let onOpenSession: (SessionSummary) -> Void
+    let onOpenProjects: () -> Void
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    private let rowInsets = EdgeInsets(
+        top: DSSpacing.xs,
+        leading: DSSpacing.gutter,
+        bottom: DSSpacing.xs,
+        trailing: DSSpacing.gutter
+    )
+
+    var body: some View {
+        Group {
+            if vm.isLoading && !vm.hasLoaded {
+                LoadingStateView(text: settings.t("home.workbench.loading"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.piBackground.ignoresSafeArea())
+            } else if let error = vm.error, !vm.hasLoaded {
+                ErrorStateView(
+                    message: APIErrorMessage.describe(error, settings: settings),
+                    retryTitle: settings.t("common.retry")
+                ) {
+                    Task { await vm.load() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.piBackground.ignoresSafeArea())
+            } else {
+                workbenchList
+            }
+        }
+    }
+
+    private var workbenchList: some View {
+        List {
+            if let error = vm.error, vm.hasLoaded {
+                DSBanner(
+                    icon: .warning,
+                    text: APIErrorMessage.describe(error, settings: settings),
+                    color: .piWarning,
+                    identifier: "home.workbench.error"
+                )
+                .listRowBackground(Color.piBackground)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: DSSpacing.xs, leading: DSSpacing.gutter,
+                                          bottom: DSSpacing.xs, trailing: DSSpacing.gutter))
+            }
+
+            if !vm.attention.isEmpty {
+                Section {
+                    ForEach(Array(vm.attention.prefix(3).enumerated()), id: \.element.id) { item in
+                        Button {
+                            onOpenSession(item.element)
+                        } label: {
+                            WorkbenchAttentionCard(session: item.element)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(rowInsets)
+                        .accessibilityIdentifier("home.attention.\(item.element.id)")
+                    }
+                    if vm.attention.count > 3 {
+                        Text(String(format: settings.t("home.workbench.moreAttention"),
+                                    vm.attention.count - 3))
+                            .font(piFont(11, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(rowInsets)
+                    }
+                } header: {
+                    DSSectionHeader(title: settings.t("home.workbench.attention"))
+                }
+            }
+
+            if let focus = vm.focus {
+                Section {
+                    Button {
+                        onOpenSession(focus)
+                    } label: {
+                        WorkbenchFocusCard(session: focus)
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(rowInsets)
+                    .accessibilityIdentifier("home.focus")
+                } header: {
+                    DSSectionHeader(title: settings.t("home.workbench.focus"))
+                }
+            }
+
+            if !vm.recent.isEmpty {
+                Section {
+                    ForEach(Array(vm.recent.enumerated()), id: \.element.id) { item in
+                        Button {
+                            onOpenSession(item.element)
+                        } label: {
+                            WorkbenchRecentRow(session: item.element)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparatorTint(Color.piSeparator)
+                        .listRowInsets(rowInsets)
+                        .accessibilityIdentifier("home.recent.\(item.element.id)")
+                    }
+                } header: {
+                    DSSectionHeader(title: settings.t("home.workbench.recent"))
+                }
+            }
+
+            if vm.attention.isEmpty && vm.focus == nil && vm.recent.isEmpty {
+                Section {
+                    EmptyStateView(
+                        icon: .bubbleLeftRight,
+                        title: settings.t("home.workbench.empty.title"),
+                        message: settings.t("home.workbench.empty.message")
+                    )
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(rowInsets)
+                }
+            }
+
+            Section {
+                Button(action: onOpenProjects) {
+                    DSListRow(
+                        title: settings.t("home.allProjects"),
+                        icon: .folder,
+                        iconColor: .piAccent,
+                        showsChevron: true
+                    )
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Color.piBackground)
+                .listRowSeparator(.hidden)
+                .listRowInsets(rowInsets)
+                .accessibilityIdentifier("home.projects")
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .refreshable { await vm.load() }
+        .frame(maxWidth: PiLayout.regularMaxContentWidth)
+        .frame(maxWidth: .infinity)
+        .background(Color.piBackground.ignoresSafeArea())
+    }
+}
+
+struct WorkbenchAttentionCard: View {
+    let session: SessionSummary
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DSSpacing.md) {
+            DSIconView(icon: waitIcon, size: .regular)
+                .foregroundStyle(Color.piWarning)
+            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                HStack(spacing: DSSpacing.sm) {
+                    LiveBadge(text: waitLabel, color: .piWarning)
+                    Text(projectName)
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(timeText)
+                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+                Text(title)
+                    .font(piFont(15, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+            }
+            DSIconView(icon: .chevronRight, size: .tiny)
+                .foregroundStyle(Color.piTextSecondary)
+                .padding(.top, DSSpacing.xs)
+        }
+        .padding(DSSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var waitLabel: String {
+        let key = "session.waiting.\(session.waiting)"
+        let value = settings.t(key)
+        return value == key ? session.waiting : value
+    }
+
+    private var waitIcon: DSIcon {
+        switch session.waiting {
+        case "approval": return .shieldFill
+        case "ask": return .questionBubbleFill
+        default: return .clock
+        }
+    }
+
+    private var projectName: String {
+        WorkbenchFormatting.projectName(session)
+    }
+
+    private var title: String {
+        session.title.isEmpty ? settings.t("project.untitled") : session.title
+    }
+
+    private var timeText: String {
+        AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+    }
+}
+
+struct WorkbenchFocusCard: View {
+    let session: SessionSummary
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        DSCard(padding: DSSpacing.lg, cornerRadius: DSRadius.card) {
+            VStack(alignment: .leading, spacing: DSSpacing.md) {
+                HStack(spacing: DSSpacing.sm) {
+                    Text(WorkbenchFormatting.projectName(session))
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(timeText)
+                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+                Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
+                    .font(piFont(17, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(3)
+                HStack(spacing: DSSpacing.sm) {
+                    if session.live {
+                        WorkbenchStatusBadge(session: session)
+                    }
+                    if session.messageCount > 0 {
+                        Text(String(format: settings.t("project.messages"), session.messageCount))
+                            .font(piFont(11, scale: scale))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    DSLabel(title: settings.t("home.workbench.open"), icon: .chevronRight)
+                        .font(piFont(12, weight: .semibold, scale: scale))
+                        .foregroundStyle(Color.piAccent)
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var timeText: String {
+        AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+    }
+}
+
+struct WorkbenchRecentRow: View {
+    let session: SessionSummary
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        HStack(alignment: .center, spacing: DSSpacing.sm) {
+            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                HStack(spacing: DSSpacing.sm) {
+                    Text(WorkbenchFormatting.projectName(session))
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(timeText)
+                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+                Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
+                    .font(piFont(15, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                HStack(spacing: DSSpacing.sm) {
+                    if session.live {
+                        WorkbenchStatusBadge(session: session)
+                    }
+                    if session.messageCount > 0 {
+                        Text(String(format: settings.t("project.messages"), session.messageCount))
+                            .font(piFont(11, scale: scale))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            DSIconView(icon: .chevronRight, size: .tiny)
+                .foregroundStyle(Color.piTextSecondary)
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var timeText: String {
+        AppFormatting.sessionTime(session.updatedAt, language: settings.effectiveLanguage)
+    }
+}
+
+struct WorkbenchStatusBadge: View {
+    let session: SessionSummary
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        if !session.waiting.isEmpty {
+            LiveBadge(text: waitLabel, color: .piWarning)
+        } else if session.busy {
+            LiveBadge(text: settings.t("project.session.running"), color: .piAccent, animated: true)
+        } else {
+            LiveBadge(text: settings.t("project.session.live"), color: .piSuccess)
+        }
+    }
+
+    private var waitLabel: String {
+        let key = "session.waiting.\(session.waiting)"
+        let value = settings.t(key)
+        return value == key ? session.waiting : value
+    }
+}
+
+enum WorkbenchFormatting {
+    static func projectName(_ session: SessionSummary) -> String {
+        let name = session.projectName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let cwd = session.cwd.isEmpty ? session.project : session.cwd
+        let base = (cwd as NSString).lastPathComponent
+        return base.isEmpty ? cwd : base
+    }
+}

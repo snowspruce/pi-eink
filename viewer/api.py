@@ -1422,6 +1422,54 @@ def _projects(srv, q=None) -> dict:
     }
 
 
+def _workbench(srv, caps: str = "full") -> dict:
+    """Home workbench summary: attention (approval/ask/ui), current focus, recent.
+
+    Reuses the project-less `/sessions` aggregation (live bridges + recent main
+    session files) and adds the project display name for cross-project rows.
+    """
+    payload = _sessions(srv, "", caps)
+    sessions = []
+    for raw in payload.get("sessions") or []:
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        cwd = srv.as_text(item.get("cwd") or item.get("project") or "")
+        item["projectName"] = (Path(cwd).name if cwd else "") or cwd
+        sessions.append(item)
+
+    priority = {"approval": 0, "ask": 1, "ui": 2}
+
+    def stamp(item):
+        return srv.as_text(item.get("updatedAt") or "")
+
+    attention = [
+        s for s in sessions
+        if s.get("live") and s.get("waiting") in priority
+    ]
+    attention.sort(key=stamp, reverse=True)
+    attention.sort(key=lambda s: priority.get(s.get("waiting"), 99))
+    attention_ids = {s.get("id") for s in attention}
+
+    live_focus = [
+        s for s in sessions
+        if s.get("live") and s.get("id") not in attention_ids
+    ]
+    other_focus = [s for s in sessions if s.get("id") not in attention_ids]
+    pool = live_focus or other_focus
+    focus = max(pool, key=stamp) if pool else None
+
+    taken = set(attention_ids)
+    if focus is not None:
+        taken.add(focus.get("id"))
+    recent = sorted(
+        [s for s in sessions if s.get("id") not in taken],
+        key=stamp,
+        reverse=True,
+    )[:5]
+    return {"attention": attention[:20], "focus": focus, "recent": recent}
+
+
 def _project_session_files(srv, cwd: str) -> list:
     """Session files directly under the project's pi session directory.
 
@@ -2043,6 +2091,9 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
         return
     if parts == ["projects"]:
         _send_json(handler, 200, _projects(srv, q))
+        return
+    if parts == ["workbench"]:
+        _send_json(handler, 200, _workbench(srv, caps))
         return
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]
