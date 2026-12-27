@@ -19,6 +19,7 @@ struct SessionView: View {
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
     @State private var showFiles = false
+    @State private var bottomPanelHeight: CGFloat = 0
     @State private var showQueue = false
     @State private var showExecutionDetail = false
     #if os(macOS)
@@ -84,6 +85,7 @@ struct SessionView: View {
                 // stealing the transcript's horizontal scrolling or the back-edge gesture.
                 Color.clear
                     .frame(width: 24)
+                    .padding(.bottom, bottomPanelHeight)
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 24)
@@ -94,6 +96,9 @@ struct SessionView: View {
                     .accessibilityHidden(true)
             }
             #endif
+            .onPreferenceChange(BottomPanelHeightKey.self) { height in
+                bottomPanelHeight = height
+            }
             .task {
                 await vm.start()
             }
@@ -534,6 +539,20 @@ struct SessionView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color.piBackground)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: BottomPanelHeightKey.self, value: proxy.size.height)
+            }
+        )
+    }
+}
+
+/// Height of the bottom panel (status bar + composer) so the trailing-edge file swipe
+/// strip can stop above it instead of swallowing taps on the send button.
+private struct BottomPanelHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 

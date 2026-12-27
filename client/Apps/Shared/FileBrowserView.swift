@@ -162,13 +162,22 @@ struct FileBrowserView: View {
                 isLoading = false
                 return
             }
+            // A failed directory switch must not keep showing the previous directory's
+            // rows under the new path.
+            listing = nil
             self.error = APIErrorMessage.describe(error, settings: settings)
             isLoading = false
         }
     }
 
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+
     static func sizeText(_ size: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(max(0, size)), countStyle: .file)
+        byteFormatter.string(fromByteCount: Int64(max(0, size)))
     }
 }
 
@@ -187,6 +196,10 @@ struct FileContentView: View {
     @State private var image: PlatformImage?
     @State private var isLoading = true
     @State private var error: String?
+
+    /// Above this, Markdown/syntax highlighting would stall the main thread on a
+    /// 512 KiB log; show plain monospaced text instead.
+    private let highlightLimit = 64 * 1024
 
     var body: some View {
         DSSheetScaffold(
@@ -218,13 +231,18 @@ struct FileContentView: View {
         case "text":
             ScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.md) {
-                    if meta.language == "markdown", let text = meta.content {
+                    let text = meta.content ?? ""
+                    let tooLarge = text.utf8.count > highlightLimit
+                    if tooLarge {
+                        plainText(text)
+                            .padding(.horizontal, DSSpacing.gutter)
+                    } else if meta.language == "markdown" {
                         MarkdownTextView(text: text, scale: scale)
                             .padding(.horizontal, DSSpacing.gutter)
                     } else {
                         CodeBlockView(
                             language: meta.language ?? "",
-                            code: meta.content ?? "",
+                            code: text,
                             scale: scale
                         )
                         .padding(.horizontal, DSSpacing.gutter)
@@ -266,6 +284,24 @@ struct FileContentView: View {
         }
     }
 
+    /// Plain monospaced fallback for files too large to highlight or parse as Markdown.
+    private func plainText(_ text: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Text(text)
+                .font(.system(
+                    size: PiFontMetrics.fontSize(base: 13, scale: scale, design: .monospaced),
+                    design: .monospaced
+                ))
+                .foregroundStyle(Color.piTextPrimary)
+                .textSelection(.enabled)
+                .padding(DSSpacing.lg)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .background(Color.piCodeBackground)
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.code, style: .continuous))
+        .accessibilityIdentifier("file.plain")
+    }
+
     private func platformImage(_ image: PlatformImage) -> Image {
         #if os(iOS)
         return Image(uiImage: image)
@@ -282,6 +318,11 @@ struct FileContentView: View {
             if content.kind == "image" {
                 let raw = try await api.fileRaw(project: projectPath, path: entry.path)
                 image = PlatformImage(data: raw.data)
+                if image == nil {
+                    self.error = settings.t("files.image.failed")
+                    isLoading = false
+                    return
+                }
             }
             meta = content
             isLoading = false
