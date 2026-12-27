@@ -42,6 +42,14 @@ Only semantic tokens are allowed. Raw hex values and `PiColorPair` live exclusiv
 | `Color.piOnDanger` | `#FFFFFF` | `#3A0B08` | Foreground on danger fill |
 | `Color.piSuccess` / `piWarning` / `piDanger` / `piInfo` | `#15722F` / `#9A4A00` / `#B3261E` / `#0B57D0` | `#4CD964` / `#FFB340` / `#FF6961` / `#64B5F6` | Status/actions |
 
+Derived tokens (must stay in `Color+DS.swift`; not raw hex pairs):
+
+| Derived token | Definition | Usage |
+|---|---|---|
+| `Color.piBackgroundTransparent` | `PiPalette.background.color.opacity(0)` | Same-hue alpha-0 endpoint for `DSVerticalFade` / `dsVerticalFadeMask`; never used directly in feature files |
+| `Color.piRailMarker` | `PiPalette.secondaryText.color.opacity(0.45)` | Inactive translucent user-input minimap tick |
+| `Color.piRailMarkerActive` | `PiPalette.accent.color.opacity(0.9)` | Active/previewed translucent user-input minimap tick |
+
 Rules:
 - Never use `Color.black`, `.systemBackground`, `.systemGroupedBackground` or literal RGB for app surfaces.
 - Never use pure black or blue-tinted dark gray for the dark background; dark background = `Color.piBackground` (`#161616`, neutral charcoal).

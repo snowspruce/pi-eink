@@ -256,6 +256,17 @@ def main():
           and "static var piRailMarkerActive:" in color_src
           and "Color.piRailMarker" in transcript_src
           and "Color.piRailMarkerActive" in transcript_src)
+    derived_names = ("piBackgroundTransparent", "piRailMarker", "piRailMarkerActive")
+    check("derived color tokens defined and documented",
+          all(("static var %s:" % n) in color_src for n in derived_names)
+          and all(("`Color.%s`" % n) in design for n in derived_names))
+    bg_transparent_bad = [
+        rel(path) for path in files
+        if not rel(path).startswith("DesignSystem/")
+        and "piBackgroundTransparent" in path.read_text(encoding="utf-8")
+    ]
+    check("piBackgroundTransparent used only inside DesignSystem",
+          not bg_transparent_bad, str(sorted(set(bg_transparent_bad))))
     # DesignSystem must not depend on feature-layer types (dependency points feature -> DS).
     ds_feature_bad = []
     feature_type_re = re.compile(r"\b(?:AppSettings|AgentRunningDots|TranscriptView|SessionView|SettingsView|HomeView)\b")
