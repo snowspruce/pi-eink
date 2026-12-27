@@ -107,7 +107,7 @@ struct FileBrowserView: View {
     private var pathBar: some View {
         HStack(spacing: DSSpacing.xs) {
             Text(path.isEmpty ? currentName : path)
-                .font(piFont(12, scale: scale))
+                .font(piFont(12, design: .monospaced, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
                 .lineLimit(1)
                 .truncationMode(.head)

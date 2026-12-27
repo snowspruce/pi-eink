@@ -392,7 +392,8 @@ struct InfoCard<Content: View>: View {
                     Spacer(minLength: 0)
                     if !trailingText.isEmpty {
                         Text(trailingText)
-                            .font(piFont(11, scale: scale))
+                            .font(piFont(11, design: .monospaced, scale: scale))
+                            .monospacedDigit()
                             .foregroundStyle(Color.piTextSecondary)
                     }
                 }

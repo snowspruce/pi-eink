@@ -8,8 +8,10 @@ struct DSSectionHeader: View {
     var body: some View {
         Text(title)
             .font(piFont(11, weight: .semibold, scale: scale))
+            .tracking(0.4)
             .foregroundStyle(Color.piTextSecondary)
             .textCase(nil)
+            .lineLimit(1)
     }
 }
 
@@ -23,6 +25,8 @@ struct DSListRow<Trailing: View>: View {
     /// Destructive/danger rows pass `.piDanger`; everything else stays primary text.
     var titleColor: Color = .piTextPrimary
     var showsChevron: Bool = false
+    var titleSize: CGFloat = 15
+    var titleDesign: Font.Design = .default
     @Environment(\.appScale) private var scale
     @ViewBuilder let trailing: () -> Trailing
 
@@ -33,6 +37,8 @@ struct DSListRow<Trailing: View>: View {
         iconColor: Color = .piTextSecondary,
         titleColor: Color = .piTextPrimary,
         showsChevron: Bool = false,
+        titleSize: CGFloat = 15,
+        titleDesign: Font.Design = .default,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         self.title = title
@@ -41,6 +47,8 @@ struct DSListRow<Trailing: View>: View {
         self.iconColor = iconColor
         self.titleColor = titleColor
         self.showsChevron = showsChevron
+        self.titleSize = titleSize
+        self.titleDesign = titleDesign
         self.trailing = trailing
     }
 
@@ -52,7 +60,7 @@ struct DSListRow<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(title)
-                    .font(piFont(15, scale: scale))
+                    .font(piFont(titleSize, weight: .medium, design: titleDesign, scale: scale))
                     .foregroundStyle(titleColor)
                     .lineLimit(2)
                 if let subtitle, !subtitle.isEmpty {
@@ -81,7 +89,9 @@ extension DSListRow where Trailing == EmptyView {
         icon: DSIcon? = nil,
         iconColor: Color = .piTextSecondary,
         titleColor: Color = .piTextPrimary,
-        showsChevron: Bool = false
+        showsChevron: Bool = false,
+        titleSize: CGFloat = 15,
+        titleDesign: Font.Design = .default
     ) {
         self.init(
             title: title,
@@ -90,6 +100,8 @@ extension DSListRow where Trailing == EmptyView {
             iconColor: iconColor,
             titleColor: titleColor,
             showsChevron: showsChevron,
+            titleSize: titleSize,
+            titleDesign: titleDesign,
             trailing: { EmptyView() }
         )
     }

@@ -63,11 +63,17 @@ struct PairView: View {
                     errorBox(errorMessage)
                 }
                 submitButton
-                Text(settings.t("pair.hint"))
-                    .font(piFont(13, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
+                HStack(alignment: .top, spacing: DSSpacing.sm) {
+                    DSIconView(icon: .lock, size: .small)
+                        .foregroundStyle(Color.piTextSecondary)
+                    Text(settings.t("pair.hint"))
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(20)
+            .padding(.horizontal, DSSpacing.xl)
+            .padding(.vertical, DSSpacing.xxl)
             .frame(maxWidth: 520, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -82,13 +88,15 @@ struct PairView: View {
                 DSIconView(icon: .terminalFill, size: .title)
                     .foregroundStyle(Color.piAccent)
                 Text(settings.t("pair.title"))
-                    .font(piFont(24, weight: .bold, scale: scale))
+                    .font(piFont(22, weight: .bold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
             }
             Text(settings.t("pair.subtitle"))
                 .font(piFont(15, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, DSSpacing.lg)
+        .padding(.top, DSSpacing.sm)
     }
 
     private func field<Content: View>(
@@ -98,11 +106,11 @@ struct PairView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.sm) {
             DSLabel(title: title, icon: icon, size: .small)
-                .font(piFont(15, weight: .medium, scale: scale))
+                .font(piFont(12, weight: .semibold, scale: scale))
                 .foregroundStyle(Color.piTextSecondary)
             content()
-                .font(piFont(15, scale: scale))
-                .dsField(minHeight: 46)
+                .font(piFont(16, scale: scale))
+                .dsField(minHeight: 48, horizontalPadding: DSSpacing.lg)
         }
     }
 

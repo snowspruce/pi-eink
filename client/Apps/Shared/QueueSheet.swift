@@ -69,12 +69,13 @@ struct QueueSheet: View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             HStack(alignment: .top, spacing: DSSpacing.sm) {
                 Text("#\(item.i)")
-                    .font(piFont(11, scale: scale).monospacedDigit())
+                    .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                    .monospacedDigit()
                     .foregroundStyle(Color.piTextSecondary)
                     .padding(.top, DSSpacing.xxs)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.text.isEmpty ? settings.t("queue.emptyText") : item.text)
-                        .font(piFont(14, scale: scale))
+                        .font(piFont(15, scale: scale))
                         .lineLimit(4)
                     HStack(spacing: DSSpacing.md) {
                         if item.image {
@@ -88,6 +89,7 @@ struct QueueSheet: View {
                                 .foregroundStyle(Color.piTextSecondary)
                         }
                     }
+                    .monospacedDigit()
                 }
                 Spacer(minLength: 0)
             }
@@ -142,7 +144,7 @@ struct QueueSheet: View {
                 .onTapGesture { cancelEdit() }
             VStack(alignment: .leading, spacing: DSSpacing.lg) {
                 Text(settings.t("queue.edit.title"))
-                    .font(piFont(16, weight: .semibold, scale: scale))
+                    .font(piFont(17, weight: .semibold, scale: scale))
                 TextEditor(text: $editText)
                     .font(piFont(14, scale: scale))
                     .frame(minHeight: 110)

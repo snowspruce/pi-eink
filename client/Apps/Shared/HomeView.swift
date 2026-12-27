@@ -93,6 +93,13 @@ struct HomeView: View {
                     .font(piFont(22, weight: .bold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .lineLimit(1)
+                if !vm.projects.isEmpty {
+                    Text(verbatim: "\(vm.projects.count)")
+                        .font(piFont(12, weight: .medium, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: DSSpacing.sm)
                 Button {
                     withAnimation(reduceMotion ? nil : DSMotion.standard) {
@@ -296,14 +303,14 @@ struct ProjectRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: DSSpacing.sm) {
                     Text(project.name.isEmpty ? project.path : project.name)
-                        .font(piFont(15, weight: .semibold, scale: scale))
+                        .font(piFont(16, weight: .semibold, scale: scale))
                         .lineLimit(1)
                     if project.live {
                         LiveBadge(text: liveText)
                     }
                 }
                 Text(project.shortPath.isEmpty ? project.path : project.shortPath)
-                    .font(piFont(12, scale: scale))
+                    .font(piFont(11.5, design: .monospaced, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -457,10 +464,20 @@ struct ProjectSessionsView: View {
             .foregroundStyle(Color.piTextPrimary)
             .accessibilityLabel(settings.t("common.back"))
             .accessibilityIdentifier("project.back")
-            Text(project.name.isEmpty ? settings.t("project.title") : project.name)
-                .font(piFont(17, weight: .semibold, scale: scale))
-                .foregroundStyle(Color.piTextPrimary)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text(project.name.isEmpty ? settings.t("project.title") : project.name)
+                    .font(piFont(17, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                let pathText = project.shortPath.isEmpty ? project.path : project.shortPath
+                if !pathText.isEmpty, pathText != project.name {
+                    Text(pathText)
+                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
             Spacer(minLength: 0)
             Button {
                 Task { await load() }
@@ -619,17 +636,11 @@ struct SessionRow: View {
                 }
                 if let port = session.port {
                     Text(verbatim: ":\(port)")
-                        .font(piFont(12, scale: scale).monospacedDigit())
+                        .font(piFont(12, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
             }
-            if !session.id.isEmpty {
-                Text(String(session.id.prefix(24)))
-                    .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            .monospacedDigit()
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)

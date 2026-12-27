@@ -517,7 +517,7 @@ struct MacProjectPane: View {
                             row(id: session.id, title: session.title, summary: session)
                         }
                     } header: {
-                        Text("\(settings.t("project.title")) · \(sessions.count)")
+                        DSSectionHeader(title: "\(settings.t("project.title")) · \(sessions.count)")
                     }
                 }
                 .listStyle(.inset)

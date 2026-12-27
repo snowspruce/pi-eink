@@ -131,6 +131,7 @@ struct ModelPickerSheet: View {
             if !options.isEmpty && !isLoading && error == nil {
                 Text(countTitle)
                     .font(piFont(11, scale: scale))
+                    .monospacedDigit()
                     .foregroundStyle(Color.piTextSecondary)
                     .padding(.horizontal, DSSpacing.xs)
                     .accessibilityIdentifier("model.count")
@@ -169,10 +170,14 @@ struct ModelPickerSheet: View {
     private var modelList: some View {
         List {
             Section {
-                ForEach(options) { option in
-                    optionRow(option)
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparatorTint(Color.piSeparator)
+                ForEach(Array(options.enumerated()), id: \.element.id) { item in
+                    optionRow(
+                        item.element,
+                        showProvider: item.offset == 0
+                            || options[item.offset - 1].provider != item.element.provider
+                    )
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparatorTint(Color.piSeparator)
                 }
             }
             if hasMore || isLoadingMore || loadMoreError != nil {
@@ -306,7 +311,7 @@ struct ModelPickerSheet: View {
         }
     }
 
-    private func optionRow(_ option: ModelOption) -> some View {
+    private func optionRow(_ option: ModelOption, showProvider: Bool) -> some View {
         Button {
             guard !option.isCurrent else {
                 dismiss()
@@ -321,7 +326,9 @@ struct ModelPickerSheet: View {
         } label: {
             DSListRow(
                 title: option.id,
-                subtitle: option.provider.isEmpty ? nil : option.provider,
+                subtitle: showProvider && !option.provider.isEmpty ? option.provider : nil,
+                titleSize: 14,
+                titleDesign: .monospaced,
                 trailing: {
                     if option.isCurrent {
                         DSIconView(icon: .checkmark, size: .regular, weight: .semibold)

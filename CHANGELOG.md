@@ -1,3 +1,8 @@
+- **整体视觉打磨（2026-12-27）**
+  - 设计令牌/组件：`DSListRow` 标题统一 15pt medium，新增 `titleSize`/`titleDesign` 参数（模型 ID 使用 14pt 等宽）；`DSSectionHeader` 增加 0.4 tracking；`InfoCard` 右侧统计数字等宽。
+  - 页面：Home 标题增加等宽项目计数、项目路径改 11.5pt 等宽、行标题 16 semibold；ProjectSessions 头部增加项目路径等宽副标题、移除会话行里的原始 session ID 行；Pair 统一 22pt 根标题、字段标签 12 semibold/输入 16pt/48pt 字段、隐私提示加锁图标；Queue 正文 15pt、序号/时间等宽；ModelPicker 模型 ID 等宽 14pt 且连续相同 provider 只显示一次、计数等宽；FileBrowser 路径栏等宽；ExecutionDetail 步骤卡增加等宽序号（01–05）；MacProjectPane 分区头使用 `DSSectionHeader`。
+  - 文档：`DESIGN.md` 补 Page title / Compact header / List row title / Section header 层级与 Console instrumentation 规则。
+  - 验证：G8 113 checks、iOS Simulator build、macOS build 通过；截图 `/tmp/pi-design-polish-shots/`（Home/Pair/Session/ModelPicker/Queue/Settings/Execution 深浅色）与 ProjectSessions 截图 `/tmp/pi-flow-frames/f012.png`；G3 `testNativeE2EFlow`（57.9s）、`testNativeE2EFileBrowser`（23.7s）、`testNativeE2EModelPicker`（9.4s）、`testNativeE2EExecutionDetailAndArtifacts`（13.3s）、`testNativeE2ESettingsPageAudit`（10.4s）全部通过。
 - **iOS design review 修复（2026-12-27）**
   - Session 顶栏/状态栏遮挡修复：`DSChromeFades` 之前只把 `headerBottom/bottomPanelTop` 当开关、偏移用固定值且 header 无实体背景，长会话滚动到底时内容会透到状态栏/标题后面；现移除 `DSChromeFades`，`SessionView` 顶栏与 bottomPanel 用不透明 `piBackground` 并延伸到对应安全区，header 下缘/panel 上缘各接 16pt `DSVerticalFade`（`DSFade.chromeHeight - chromeOverlap`）柔化内容边缘；G8 守卫改为校验 `DSVerticalFade` 双向使用/方向定义（仍 113 checks），DESIGN/AGENTS/NATIVE_GATES 同步。
   - FileBrowser：子目录内 header 返回/`.edgeSwipeBack` 先回父目录、根目录才 dismiss（`EdgeSwipeBack` 新增可选 `onBack`），分隔线对齐行内容（`listRowSeparatorLeading`）；G3 `testNativeE2EFileBrowser` 增加“返回父目录→根目录返回会话”断言。

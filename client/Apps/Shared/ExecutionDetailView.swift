@@ -314,8 +314,8 @@ struct ExecutionDetailView: View {
                         )
                         .padding(.top, DSSpacing.xxl)
                     } else {
-                        ForEach(currentSteps) { step in
-                            stepView(step)
+                        ForEach(Array(currentSteps.enumerated()), id: \.element.id) { index, step in
+                            stepView(step, index: index)
                         }
                     }
                 }
@@ -438,28 +438,28 @@ struct ExecutionDetailView: View {
     }
 
     @ViewBuilder
-    private func stepView(_ step: ExecutionStep) -> some View {
+    private func stepView(_ step: ExecutionStep, index: Int) -> some View {
         switch step.kind {
         case .prompt(let text):
-            stepCard(icon: .personFill, title: settings.t("execution.prompt"), identifier: "execution.step.prompt") {
+            stepCard(icon: .personFill, title: settings.t("execution.prompt"), identifier: "execution.step.prompt", index: index) {
                 Text(text)
                     .font(piFont(14, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .textSelection(.enabled)
             }
         case .thinking(let text):
-            stepCard(icon: .sparkle, title: settings.t("execution.thinking"), identifier: "execution.step.thinking.\(step.id)") {
+            stepCard(icon: .sparkle, title: settings.t("execution.thinking"), identifier: "execution.step.thinking.\(step.id)", index: index) {
                 Text(clipped(text, limit: 6000))
                     .font(piFont(13, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .textSelection(.enabled)
             }
         case .reply(let text):
-            stepCard(icon: .textBubble, title: settings.t("execution.reply"), identifier: "execution.step.reply.\(step.id)") {
+            stepCard(icon: .textBubble, title: settings.t("execution.reply"), identifier: "execution.step.reply.\(step.id)", index: index) {
                 MarkdownTextView(text: clipped(text, limit: 6000), scale: scale)
             }
         case .toolCall(let name, let arguments):
-            stepCard(icon: .terminal, title: settings.t("execution.toolCall"), identifier: "execution.step.toolCall.\(step.id)") {
+            stepCard(icon: .terminal, title: settings.t("execution.toolCall"), identifier: "execution.step.toolCall.\(step.id)", index: index) {
                 VStack(alignment: .leading, spacing: DSSpacing.xs) {
                     Text(name.isEmpty ? settings.t("execution.toolCall") : name)
                         .font(piFont(12, weight: .semibold, design: .monospaced, scale: scale))
@@ -480,6 +480,7 @@ struct ExecutionDetailView: View {
                 icon: .terminal,
                 title: settings.t("execution.toolResult"),
                 identifier: "execution.step.toolResult.\(step.id)",
+                index: index,
                 badge: isError ? settings.t("execution.error") : nil
             ) {
                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
@@ -516,6 +517,7 @@ struct ExecutionDetailView: View {
         icon: DSIcon,
         title: String,
         identifier: String,
+        index: Int,
         badge: String? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
@@ -531,6 +533,11 @@ struct ExecutionDetailView: View {
                     StatusBadge(text: badge, color: .piDanger)
                 }
                 Spacer(minLength: 0)
+                Text(String(format: "%02d", index + 1))
+                    .font(piFont(10, weight: .medium, design: .monospaced, scale: scale))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityHidden(true)
             }
             content()
         }

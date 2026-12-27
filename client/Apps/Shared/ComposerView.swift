@@ -356,6 +356,7 @@ struct ComposerView: View {
                     if showsSuggestionGroupHeader(at: item.offset) {
                         Text(suggestionGroupTitle(item.element.group ?? ""))
                             .font(piFont(11, weight: .semibold, scale: scale))
+                            .tracking(0.4)
                             .foregroundStyle(Color.piTextSecondary)
                             .padding(.horizontal, DSSpacing.cardInset)
                             .padding(.top, DSSpacing.xs)
