@@ -105,7 +105,13 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   - pending approval → `kind=approval`（payload 含 `sessionId`/`pendingId`/`action:{type:"approval",id,approve:"approve",deny:"deny"}`、`aps.category="PI_APPROVAL"`）；
   - pending ask（每个 `toolCallId`）→ `kind=ask`（`pendingId=toolCallId`、`action:{type:"ask",id}`、`aps.category="PI_ASK"`）；
   - background task 终态（`completed|failed|error` 且有 `endTime`）→ `kind=bg`（`taskId`/`status`/`action:{type:"bg",id}`）；
+  - intercom 消息（session jsonl 尾部 `custom_message[intercom_message]`）→ `kind=intercom`（`pendingId=<note id>`、`action:{type:"intercom",id}`，body `发送者: 摘要`）；首次启用对每个会话现存消息只记基线不补推；
   - 静默推送（`aps:{"content-available":1}`、`apns-push-type=background`、`apns-priority=5`）已实现 `silent_payload()` 预留，**服务端尚未触发**；iOS 客户端已接 `didReceiveRemoteNotification:fetchCompletionHandler` → `performBackgroundRefresh`（2026-12-26）。
+- 智能推送策略（2026-12-27）：按重要性三类，**永不自动审批/自动回答**（approval 仍由 safety-gate 90s 超时拒绝）：
+  - 立即：`approval` / `ask` / `bg` 且 `status=failed|error`；
+  - 延迟聚合（默认 45s，`PI_PUSH_DELAY_SECONDS`）：`bg` 成功 → 窗口内同 kind 合并成一条「N 个后台任务完成」（`digest:true`、`count:N`，`taskId`/`action` 取第一条）；`intercom` → 「N 条新消息」；
+  - 提醒（默认 60s，`PI_PUSH_REMIND_SECONDS`）：`approval`/`ask` 仍未处理 → 每事件再推一次（`reminder:true`、`aps.alert.title` 前缀「仍未处理 ·」，去重键 `<pendingId>:remind`）；事件解决后 `seen`/`reminded` 按 24h TTL 过期；
+  - 延迟队列与提醒状态持久化在 `~/.pi/eink/push-sent.json`（`delayed`/`seen`/`reminded`/`intercom_seen`/`intercom_ready`，0600）；同一 `(kind,sid,pendingId)` 24h 去重规则不变。
 - 什么时候不发：① 推送禁用（缺凭据）；② 没有任何设备 `pushEnabled` 且有 token；③ 会话没有 live bridge 或 `/state` 无应答；④ pending 过期/pid 不存活/不属于该 port；⑤ `toolCallId` 不在该 bridge 开放问卷里；⑥ 同一 `(device, kind:sessionId:pendingId)` 24 小时内已发（`~/.pi/eink/push-sent.json`，0600）；⑦ 该设备 60 秒内已达 20 条上限（限流）。
 - 失败处理：发送全程 best-effort，异常不拖垮 watcher/调用方；APNs `410` 或 `BadDeviceToken`/`Unregistered`/`DeviceTokenNotForTopic`/`ExpiredToken` → 清掉该设备 `pushToken`/`pushPlatform` 并置 `pushEnabled=false`（设备仍配对，客户端可重新注册）。结构化日志写 `~/.pi/eink/push.log`（一行一条 JSON：`apns_sent`/`apns_http1_ok`/`apns_failed`/`apns_token_cleared`/`apns_rate_limited`/`push_enabled`/`push_disabled`，只带 token 的 8 位 sha256 指纹 `tokenFp`，**不含 token 正文**）；HTTP/1.1 成功响应单独记 `apns_http1_ok`（说明没走上 HTTP/2，线上应当视为异常）。
 

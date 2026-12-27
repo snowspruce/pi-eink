@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -456,6 +457,95 @@ class PushProvider(unittest.TestCase):
 
     # ------------------------------------------------------------ trigger
 
+    def _push_srv(self, state, rows=None, pending=None):
+        srv = SimpleNamespace(
+            TOKEN_FILE=server.TOKEN_FILE, EINK_DIR=EINK,
+            as_text=lambda v: "" if v is None else str(v).strip(),
+            live_bridges=lambda: {"sid-1": {"port": 8123, "cwd": "/tmp/demo"}},
+            bridge_port_for=lambda sid: 8123,
+            agent_state=lambda port: state,
+            pending_approval=(lambda: pending) if pending is not None else (lambda: None),
+            pending_owned_by=lambda port, data: port == 8123 if pending else False,
+            ask_boxes=lambda *a: [],
+        )
+        if rows is not None:
+            srv.load_rows = lambda path: (list(rows), {})
+        return srv
+
+    def test_bg_success_is_delayed_and_aggregated_while_failure_is_immediate(self):
+        state = {
+            "bg": [
+                {"id": "bg-1", "name": "build", "status": "completed", "endTime": 1000},
+                {"id": "bg-2", "name": "test", "status": "completed", "endTime": 2000},
+                {"id": "bg-3", "name": "deploy", "status": "failed", "endTime": 3000,
+                 "error": "boom"},
+            ],
+        }
+        srv = self._push_srv(state)
+        env = dict(self.env, PI_PUSH_DELAY_SECONDS="45", PI_PUSH_REMIND_SECONDS="9999")
+        fake = self._fake_send()
+        with mock.patch.object(push, "_send_http", fake):
+            first = push.poll_once(srv, environ=env)
+            self.assertEqual(first["sent"], 1)
+            self.assertEqual(self.sent_calls[0]["body"]["kind"], "bg")
+            self.assertEqual(self.sent_calls[0]["body"]["status"], "failed")
+            again = push.poll_once(srv, environ=env)
+            self.assertEqual(again["sent"], 0)
+            sent = push._flush_delayed(srv, time.time() + 120, env)
+        self.assertEqual(sent, 1)
+        digest = self.sent_calls[-1]["body"]
+        self.assertEqual(digest["kind"], "bg")
+        self.assertTrue(digest["digest"])
+        self.assertEqual(digest["count"], 2)
+        self.assertIn("2 个后台任务完成", digest["aps"]["alert"]["title"])
+        self.assertIn("build", digest["aps"]["alert"]["body"])
+        self.assertIn("test", digest["aps"]["alert"]["body"])
+
+    def test_unhandled_approval_gets_one_reminder_push(self):
+        srv = self._push_srv({"bg": [], "ask": []},
+                             pending={"id": "appr-1", "command": "rm -rf /tmp/x", "pid": 42})
+        env = dict(self.env, PI_PUSH_DELAY_SECONDS="45", PI_PUSH_REMIND_SECONDS="0")
+        fake = self._fake_send()
+        with mock.patch.object(push, "_send_http", fake):
+            first = push.poll_once(srv, environ=env)
+            self.assertEqual(first["sent"], 2)
+            self.assertNotIn("reminder", self.sent_calls[0]["body"])
+            reminder = self.sent_calls[1]["body"]
+            self.assertTrue(reminder.get("reminder"))
+            self.assertIn("仍未处理", reminder["aps"]["alert"]["title"])
+            second = push.poll_once(srv, environ=env)
+            self.assertEqual(second["sent"], 0)
+
+    def test_intercom_baseline_silent_then_new_message_is_digested(self):
+        import api
+
+        def row(mid, sender, body):
+            return {"type": "custom_message", "id": mid, "customType": "intercom_message",
+                    "content": "**From %s**\n\n%s" % (sender, body), "display": True,
+                    "details": {"from": {"name": sender}, "message": {"id": mid},
+                                "bodyText": body}}
+
+        rows = [row("im-1", "planner", "hello")]
+        srv = self._push_srv({"bg": [], "ask": []}, rows=rows)
+        env = dict(self.env, PI_PUSH_DELAY_SECONDS="45", PI_PUSH_REMIND_SECONDS="9999")
+        fake = self._fake_send()
+        with mock.patch.object(push, "_send_http", fake), \
+             mock.patch.object(api, "_resolve_path", lambda s, sid: "fixture.jsonl"):
+            baseline = push.poll_once(srv, environ=env)
+            self.assertEqual(baseline["events"], 0)
+            self.assertEqual(len(self.sent_calls), 0)
+            rows.append(row("im-2", "planner", "need review"))
+            fresh = push.poll_once(srv, environ=env)
+            self.assertEqual(fresh["events"], 1)
+            self.assertEqual(fresh["sent"], 0)
+            sent = push._flush_delayed(srv, time.time() + 120, env)
+        self.assertEqual(sent, 1)
+        body = self.sent_calls[-1]["body"]
+        self.assertEqual(body["kind"], "intercom")
+        self.assertTrue(body["digest"])
+        self.assertIn("planner", body["aps"]["alert"]["body"])
+        self.assertEqual(body["sessionId"], "sid-1")
+
     def test_poll_once_pushes_pending_approval_ask_and_bg_once(self):
         state = {
             "ask": [{"toolCallId": "ask-1", "questions": [{"question": "Pick one"}]}],
@@ -474,9 +564,10 @@ class PushProvider(unittest.TestCase):
             ask_boxes=lambda st, sid, caps, lang: [("ask:ask-1", "<html>")],
         )
         fake = self._fake_send()
+        env_d0 = dict(self.env, PI_PUSH_DELAY_SECONDS="0", PI_PUSH_REMIND_SECONDS="9999")
         with mock.patch.object(push, "_send_http", fake):
-            first = push.poll_once(srv, environ=self.env)
-            second = push.poll_once(srv, environ=self.env)
+            first = push.poll_once(srv, environ=env_d0)
+            second = push.poll_once(srv, environ=env_d0)
         self.assertEqual(first, {"events": 3, "sent": 3})
         self.assertEqual(second, {"events": 3, "sent": 0})
         self.assertEqual(len(self.sent_calls), 3)
@@ -502,7 +593,7 @@ class PushProvider(unittest.TestCase):
             ask_boxes=lambda *a: [],
         )
         with mock.patch.object(push, "_send_http", fake):
-            third = push.poll_once(quiet, environ=self.env)
+            third = push.poll_once(quiet, environ=env_d0)
         self.assertEqual(third, {"events": 0, "sent": 0})
         self.assertEqual(len(self.sent_calls), 3)
 
