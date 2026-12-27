@@ -376,6 +376,12 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(headStats.label.contains("1.5kt"), "head stats missing tokens: \(headStats.label)")
         XCTAssertTrue(headStats.label.contains("$0.42"), "head stats missing cost: \(headStats.label)")
         XCTAssertTrue(headStats.label.contains("00:05"), "head stats missing bucketed elapsed: \(headStats.label)")
+        // Flow affordances: linear progress bar + left→right phase strip (build → test → review).
+        XCTAssertTrue(reveal(app, "workflow.0.head.progress", timeout: 10).exists,
+                      "workflow head progress bar missing")
+        let flow = reveal(app, "workflow.0.flow", timeout: 10)
+        XCTAssertEqual(flow.label, "build \u{2192} test \u{2192} review",
+                       "phase flow strip should list phases in order: \(flow.label)")
 
         // All phases render a summary row, with per-phase state marks and totals.
         let buildTitle = reveal(app, "workflow.0.phase.0.title", timeout: 10)

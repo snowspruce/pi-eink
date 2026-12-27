@@ -102,6 +102,7 @@
 		AAB1DDAB4FF3B8BB027B5684 /* MacShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAFCDF2E7F724F51D337192 /* MacShell.swift */; };
 		AB2349F8CA402F1A4D9A869A /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70268296FD85178BA197975F /* MarkdownText.swift */; };
 		AC54FEA3ED1460B608E34D8C /* ButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F783600B5E3117F7508EBB82 /* ButtonStyles.swift */; };
+		AFCACAFD3861E87D36A14BB1 /* WorkflowFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DED6556489E44C35F92A04F /* WorkflowFlow.swift */; };
 		B12D646C1BED6ADE78E5C91E /* PushNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */; };
 		B4B2588BEAE287EC77148790 /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83C9082EB2A8466A32FBEA7 /* Typography.swift */; };
 		B5EE4654523A1EEFD2DBD4F2 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
@@ -130,6 +131,7 @@
 		E8773EF5BFA69892932C22D6 /* Icon.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB15239CA2A08F935319C47 /* Icon.swift */; };
 		EB89A0698E4D01B9289819F9 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
 		EE357EF27909A3A21579F9C1 /* StateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DC527E90A865387A01FF3C /* StateViews.swift */; };
+		EE636E47513F3E3423CC7A2B /* WorkflowFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DED6556489E44C35F92A04F /* WorkflowFlow.swift */; };
 		F0CB8D45E428E0FADAD98E1D /* InputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83660BC8BA142759978E62DC /* InputField.swift */; };
 		F2136345ECB0BD36A54E3E23 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */; };
 		FB508F2B9B741C06D759959F /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB6BE37BC8D2D57854F7260 /* ProjectsView.swift */; };
@@ -154,6 +156,7 @@
 		09CCBC83F441A7EF9DDFBEC9 /* SessionRenameSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRenameSheet.swift; sourceTree = "<group>"; };
 		1509F4777C475529CDC0DC3B /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
 		170B78EE13A6CA5203F14554 /* HomeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewModel.swift; sourceTree = "<group>"; };
+		1DED6556489E44C35F92A04F /* WorkflowFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowFlow.swift; sourceTree = "<group>"; };
 		1E3C94EC49193AD9DA1E5D28 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		23141DCDF2CA9D03308A3C98 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		258DF7E280C23190D8CCE3D1 /* PiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiApp.swift; sourceTree = "<group>"; };
@@ -349,6 +352,7 @@
 				53F5D7E69C2048A80F664390 /* SheetScaffold.swift */,
 				04DC527E90A865387A01FF3C /* StateViews.swift */,
 				5FACAC9A9FAED19E504393F8 /* ToastView.swift */,
+				1DED6556489E44C35F92A04F /* WorkflowFlow.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -598,6 +602,7 @@
 				5B6FB793F8025F7D60C48226 /* Typography.swift in Sources */,
 				346E56FD97CB6ABE68E6A239 /* ViewStyles.swift in Sources */,
 				CF79773016348FD39BBE265A /* WorkbenchView.swift in Sources */,
+				EE636E47513F3E3423CC7A2B /* WorkflowFlow.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -663,6 +668,7 @@
 				B4B2588BEAE287EC77148790 /* Typography.swift in Sources */,
 				E4A2C843A000B881844DBF16 /* ViewStyles.swift in Sources */,
 				963DDF1F88F77F6055694448 /* WorkbenchView.swift in Sources */,
+				AFCACAFD3861E87D36A14BB1 /* WorkflowFlow.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

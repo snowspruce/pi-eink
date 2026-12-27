@@ -790,50 +790,66 @@ struct WorkflowsCardView: View {
     }
 }
 
-/// Web-mobile phase tree (`_wf_rich`): head row + one summary row per phase, with the
-/// current/last running phase expanding its last 4 agents and a hidden-agent count.
+/// Web-mobile phase tree (`_wf_rich`), laid out as a flow: head row with progress bar
+/// and a left→right phase flow strip, then one rail row per phase; the current/last
+/// running phase expands its last 4 agents and a hidden-agent count inside a
+/// `DSFlowPanel` hanging off the same rail.
 private struct WorkflowTreeView: View {
     let workflow: WorkflowCard
     let index: Int
 
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+    @Environment(\.workflowScanPhase) private var flowPhase
 
     var body: some View {
         let tree = WorkflowTree(workflow: workflow)
-        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-            WorkflowTreeRow(
-                identifier: "workflow.\(index).head",
-                indent: 0,
-                markState: tree.state,
-                title: headTitle(tree),
-                stats: WorkflowCardFormatting.headStats(tree),
-                isHead: true
-            )
-            ForEach(tree.phases) { phase in
-                WorkflowTreeRow(
-                    identifier: "workflow.\(index).phase.\(phase.index)",
-                    indent: 12,
-                    markState: phase.state,
-                    title: "\(phase.name) · \(phase.doneAgents)/\(phase.totalAgents)",
-                    stats: WorkflowCardFormatting.phaseStats(tokens: phase.tokens, cost: phase.cost),
-                    isHead: false
-                )
-                ForEach(Array(phase.agents.enumerated()), id: \.offset) { item in
-                    WorkflowTreeRow(
-                        identifier: "workflow.\(index).phase.\(phase.index).agent.\(item.offset)",
-                        indent: 24,
-                        markState: item.element.state,
-                        title: item.element.label.isEmpty ? "—" : item.element.label,
-                        stats: WorkflowCardFormatting.agentStats(item.element),
-                        isHead: false
-                    )
+        VStack(alignment: .leading, spacing: .zero) {
+            DSFlowRow(
+                state: tree.state,
+                showsAbove: false,
+                showsBelow: !tree.phases.isEmpty,
+                flowPhase: flowPhase
+            ) {
+                markView(state: tree.state, identifier: "\(headIdentifier).mark")
+            } content: {
+                headContent(tree)
+            }
+            DSFlowRow(
+                state: tree.state,
+                showsAbove: true,
+                showsBelow: !tree.phases.isEmpty,
+                flowPhase: flowPhase
+            ) {
+                Color.clear.frame(width: 0, height: 0)
+            } content: {
+                headDetail(tree)
+            }
+            ForEach(Array(tree.phases.enumerated()), id: \.element.id) { pair in
+                let phase = pair.element
+                let hasPanel = !phase.agents.isEmpty || phase.hiddenAgents > 0
+                let hasFollowingPhase = pair.offset < tree.phases.count - 1
+                DSFlowRow(
+                    state: phase.state,
+                    showsAbove: true,
+                    showsBelow: hasPanel || hasFollowingPhase,
+                    flowPhase: flowPhase
+                ) {
+                    markView(state: phase.state, identifier: "\(phaseIdentifier(phase)).mark")
+                } content: {
+                    phaseRowContent(phase)
                 }
-                if phase.hiddenAgents > 0 {
-                    WorkflowMoreRow(
-                        identifier: "workflow.\(index).phase.\(phase.index).more",
-                        indent: 24,
-                        text: String(format: settings.t("cards.workflow.moreAgents"), phase.hiddenAgents)
-                    )
+                if hasPanel {
+                    DSFlowRow(
+                        state: phase.state,
+                        showsAbove: true,
+                        showsBelow: hasFollowingPhase,
+                        flowPhase: flowPhase
+                    ) {
+                        Color.clear.frame(width: 0, height: 0)
+                    } content: {
+                        DSFlowPanel { agentRows(phase) }
+                    }
                 }
             }
         }
@@ -842,73 +858,140 @@ private struct WorkflowTreeView: View {
         .accessibilityIdentifier("workflow.\(index)")
     }
 
+    private var headIdentifier: String { "workflow.\(index).head" }
+
+    private func phaseIdentifier(_ phase: WorkflowTree.Phase) -> String {
+        "workflow.\(index).phase.\(phase.index)"
+    }
+
+    @ViewBuilder
+    private func markView(state: String, identifier: String) -> some View {
+        let kind = WorkflowMarkKind(state: state)
+        WorkflowMarkView(
+            kind: kind,
+            label: settings.t(kind.localizationKey),
+            identifier: identifier,
+            scale: scale
+        )
+    }
+
     private func headTitle(_ tree: WorkflowTree) -> String {
         let name = tree.name.isEmpty ? settings.t("cards.workflow") : tree.name
         return "\(name) · \(tree.doneAgents)/\(tree.totalAgents)"
     }
 
-}
-
-private struct WorkflowTreeRow: View {
-    let identifier: String
-    let indent: CGFloat
-    let markState: String
-    let title: String
-    let stats: String
-    let isHead: Bool
-
-    @EnvironmentObject private var settings: AppSettings
-    @Environment(\.appScale) private var scale
-
-    var body: some View {
-        let kind = WorkflowMarkKind(state: markState)
+    @ViewBuilder
+    private func headContent(_ tree: WorkflowTree) -> some View {
         HStack(alignment: .center, spacing: DSSpacing.xs) {
-            WorkflowMarkView(
-                kind: kind,
-                label: settings.t(kind.localizationKey),
-                identifier: "\(identifier).mark",
-                scale: scale
-            )
-            Text(title)
-                .font(piFont(isHead ? 12 : 11, weight: isHead ? .semibold : .regular, design: .monospaced, scale: scale))
+            Text(headTitle(tree))
+                .font(piFont(12, weight: .semibold, design: .monospaced, scale: scale))
                 .foregroundStyle(Color.piTextPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .accessibilityIdentifier("\(identifier).title")
+                .accessibilityIdentifier("\(headIdentifier).title")
             Spacer(minLength: 4)
+            let stats = WorkflowCardFormatting.headStats(tree)
             if !stats.isEmpty {
                 Text(stats)
-                    .font(piFont(isHead ? 11 : 10.5, design: .monospaced, scale: scale))
+                    .font(piFont(11, design: .monospaced, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .layoutPriority(1)
-                    .accessibilityIdentifier("\(identifier).stats")
+                    .accessibilityIdentifier("\(headIdentifier).stats")
             }
         }
-        .padding(.leading, indent)
+        .padding(.vertical, DSSpacing.xxs)
         .frame(minHeight: 20, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(identifier)
+        .accessibilityIdentifier(headIdentifier)
     }
-}
 
-private struct WorkflowMoreRow: View {
-    let identifier: String
-    let indent: CGFloat
-    let text: String
-
-    @Environment(\.appScale) private var scale
-
-    var body: some View {
-        HStack(alignment: .center, spacing: DSSpacing.xs) {
-            Text(text)
-                .font(piFont(11, design: .monospaced, scale: scale))
-                .foregroundStyle(Color.piTextSecondary)
-                .lineLimit(1)
-                .accessibilityIdentifier(identifier)
+    /// Progress bar + left→right phase flow strip, on the rail just under the head row
+    /// so the head mark stays aligned with the head title.
+    @ViewBuilder
+    private func headDetail(_ tree: WorkflowTree) -> some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            DSProgressBar(value: tree.doneAgents, total: tree.totalAgents)
+                .accessibilityLabel(Text(headTitle(tree)))
+                .accessibilityIdentifier("\(headIdentifier).progress")
+            DSPhaseFlowStrip(steps: tree.phases.map {
+                DSPhaseFlowStrip.Step(id: $0.index, name: $0.name, state: $0.state)
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(tree.phases.map(\.name).joined(separator: " \u{2192} ")))
+            .accessibilityIdentifier("workflow.\(index).flow")
         }
-        .padding(.leading, indent)
-        .frame(minHeight: 18, alignment: .leading)
+        .padding(.vertical, DSSpacing.xxs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func phaseRowContent(_ phase: WorkflowTree.Phase) -> some View {
+        HStack(alignment: .center, spacing: DSSpacing.xs) {
+            Text("\(phase.name) · \(phase.doneAgents)/\(phase.totalAgents)")
+                .font(piFont(11, design: .monospaced, scale: scale))
+                .foregroundStyle(phase.state == "running" ? Color.piAccent : Color.piTextPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .accessibilityIdentifier("\(phaseIdentifier(phase)).title")
+            Spacer(minLength: 4)
+            let stats = WorkflowCardFormatting.phaseStats(tokens: phase.tokens, cost: phase.cost)
+            if !stats.isEmpty {
+                Text(stats)
+                    .font(piFont(10.5, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("\(phaseIdentifier(phase)).stats")
+            }
+        }
+        .padding(.vertical, DSSpacing.xxs)
+        .frame(minHeight: 20, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(phaseIdentifier(phase))
+    }
+
+    @ViewBuilder
+    private func agentRows(_ phase: WorkflowTree.Phase) -> some View {
+        ForEach(Array(phase.agents.enumerated()), id: \.offset) { item in
+            let agent = item.element
+            let identifier = "\(phaseIdentifier(phase)).agent.\(item.offset)"
+            HStack(alignment: .center, spacing: DSSpacing.xs) {
+                DSFlowTick()
+                markView(state: agent.state, identifier: "\(identifier).mark")
+                Text(agent.label.isEmpty ? "—" : agent.label)
+                    .font(piFont(11, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityIdentifier("\(identifier).title")
+                Spacer(minLength: 4)
+                let stats = WorkflowCardFormatting.agentStats(agent)
+                if !stats.isEmpty {
+                    Text(stats)
+                        .font(piFont(10.5, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                        .accessibilityIdentifier("\(identifier).stats")
+                }
+            }
+            .frame(minHeight: 20, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(identifier)
+        }
+        if phase.hiddenAgents > 0 {
+            HStack(alignment: .center, spacing: DSSpacing.xs) {
+                DSFlowTick()
+                Text(String(format: settings.t("cards.workflow.moreAgents"), phase.hiddenAgents))
+                    .font(piFont(11, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("\(phaseIdentifier(phase)).more")
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 18, alignment: .leading)
+        }
     }
 }
 
