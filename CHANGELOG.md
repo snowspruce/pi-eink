@@ -1,3 +1,7 @@
+- **工作台焦点固定 + Mac 工作台（2026-12-27）**
+  - 焦点固定：`GET /api/v1/workbench?focus=<sid>` 优先把当前 live/recent 行中的指定会话作为 `focus`（找不到/过期回退自动）；PiKit `APIClient.workbench(focus:)`；iOS `WorkbenchViewModel` 持久化 `pi.workbench.focusSessionId`，`FocusPickerSheet` 提供「自动焦点」+ 当前候选会话（`home.focus.switch` / `home.focus.option.auto|sid`），Workbench 测试覆盖 pin/清除 pin；G1 **365/365**（1 条 focus 断言 + schema）。
+  - Mac 工作台：`MacSelection.workbench`（codable/self-check roundtrip）、侧栏 `mac.sidebar.workbench` 行、默认落在工作台；`MacWorkbenchDetail` 复用 `WorkbenchHomeView(showsProjectsEntry: false)`，2s 轮询 + session 跳转；项目仍在侧栏，⌘1–⌘9 行为不变；G7 macOS desktop shell 通过。
+  - 测试：viewer 497 tests；PiKit 135（含 workbench focus 集成）；G1 365/365；G8 113；iOS/macOS build；G3 `testNativeE2EWorkbench`（26.8s，含 pin/auto/sheet dismiss + a11y audit）；G7 OK；**真机 G5a `/tmp/pi-native-device-logs/20261227-204649`：30 tests / 18 skipped / 0 failures（431.7s）**。首次 G5a 运行受并行会话 fixture 干扰（20:40 被外部 `/__control/reset` 清空 approval 并抢用 8137/8138），端口空闲后复跑全绿。
 - **会话详情隐藏尾部自动补历史（2026-12-27）**
   - 根因：长回合的尾部 100 条消息可能全是隐藏的 tool/assistant（toolResult/toolCall/thinking-only），`visibleMessages` 为空，但 `vm.messages` 非空且 `hasMoreHistory=true`；界面同时显示「加载更早消息」和「还没有消息」，且 `WorkingAgentRow` 被放在 `visible` 非空分支里导致忙碌态消失。
   - 修复：`SessionViewModel` 新增可见性回填——检测 `messages` 非空但无可见内容且有更早历史时，串行自动 `loadOlder()`（最多 6 页/次，带 serial 防取消击穿与 exhaustion 防重复扫描；stop/epoch/退出 detached 时重置）；`TranscriptView` 在回填中显示 `transcript.loadingOlder`，真正只有隐藏内容时显示 `session.hiddenOnly.*`，`.empty` 仅在 `messages.isEmpty` 时显示；`WorkingAgentRow` 提升到 `visible` 判断之外，忙碌会话即使当前页全隐藏也显示工作行。

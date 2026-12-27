@@ -18,6 +18,7 @@ enum MacWindowID {
 /// Sidebar selection for the macOS master-detail window. `storageKey` is persisted with
 /// `@SceneStorage` so window restoration reopens on the same project/session.
 enum MacSelection: Hashable, Codable, Equatable {
+    case workbench
     case project(path: String)
     case session(id: String, title: String)
 
@@ -33,6 +34,7 @@ enum MacSelection: Hashable, Codable, Equatable {
 
     var title: String {
         switch self {
+        case .workbench: return "Workbench"
         case .project(let path): return path
         case .session(_, let title): return title
         }
@@ -56,6 +58,8 @@ enum MacSelection: Hashable, Codable, Equatable {
         guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return nil }
         guard let decoded = try? JSONDecoder().decode(MacSelection.self, from: data) else { return nil }
         switch decoded {
+        case .workbench:
+            break
         case .project(let path):
             guard !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         case .session(let id, _):
@@ -90,6 +94,8 @@ enum MacDetailIdentity {
     static func project(path: String) -> String {
         "project:\(path)"
     }
+
+    static let workbench = "workbench"
 }
 
 // MARK: - Session link builder (share / copy / drop)
@@ -541,6 +547,8 @@ enum MacLogicSelfCheck {
         expect(MacSelection(storageKey: projectSelection.storageKey) == projectSelection, "project selection round-trip")
         let sessionSelection = MacSelection.session(id: "01a20000-0000-7000-8000-000000000001", title: "标题|a:b")
         expect(MacSelection(storageKey: sessionSelection.storageKey) == sessionSelection, "session selection round-trip")
+        let workbenchSelection = MacSelection.workbench
+        expect(MacSelection(storageKey: workbenchSelection.storageKey) == workbenchSelection, "workbench selection round-trip")
         expect(MacSelection(storageKey: "") == nil, "empty storage key rejected")
         expect(MacSelection(storageKey: "{\"project\":{\"path\":\"  \"}}") == nil, "blank project path rejected")
         expect(MacSelection(storageKey: "{\"session\":{\"id\":\"../evil\",\"title\":\"x\"}}") == nil, "traversal session id rejected")

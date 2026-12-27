@@ -1484,13 +1484,15 @@ def _workbench_recent_rows(srv) -> list:
     return [dict(row) for row in rows]
 
 
-def _workbench(srv, caps: str = "full") -> dict:
+def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
     """Home workbench summary: attention (approval/ask/ui), current focus, recent.
 
     Live sessions are read on every call (so waiting/busy state is fresh), while dead
-    history comes from a short-lived recent cache. Focus is only chosen from live
-    sessions when any live session exists; if every live session needs attention the
-    focus is omitted rather than pointing at an unrelated old session.
+    history comes from a short-lived recent cache. A pinned `focus` session id wins
+    when it is present in the live/recent rows (falling back to auto when it is stale).
+    Otherwise focus is only chosen from live sessions when any live session exists; if
+    every live session needs attention the focus is omitted rather than pointing at an
+    unrelated old session.
     """
     def decorate(raw):
         item = dict(raw)
@@ -1519,21 +1521,25 @@ def _workbench(srv, caps: str = "full") -> dict:
     attention.sort(key=lambda s: priority.get(s.get("waiting"), 99))
     attention_ids = {s.get("id") for s in attention}
 
-    if live_rows:
-        focus_pool = [s for s in live_rows if s.get("id") not in attention_ids]
-    else:
-        focus_pool = [s for s in dead_rows if s.get("id") not in attention_ids]
-    focus = max(focus_pool, key=stamp) if focus_pool else None
+    focus_value = None
+    if focus:
+        focus_value = next((s for s in sessions if s.get("id") == focus), None)
+    if focus_value is None:
+        if live_rows:
+            focus_pool = [s for s in live_rows if s.get("id") not in attention_ids]
+        else:
+            focus_pool = [s for s in dead_rows if s.get("id") not in attention_ids]
+        focus_value = max(focus_pool, key=stamp) if focus_pool else None
 
     taken = set(attention_ids)
-    if focus is not None:
-        taken.add(focus.get("id"))
+    if focus_value is not None:
+        taken.add(focus_value.get("id"))
     recent = sorted(
         [s for s in sessions if s.get("id") not in taken],
         key=stamp,
         reverse=True,
     )[:5]
-    return {"attention": attention[:20], "focus": focus, "recent": recent}
+    return {"attention": attention[:20], "focus": focus_value, "recent": recent}
 
 
 def _project_session_files(srv, cwd: str) -> list:
@@ -2161,7 +2167,8 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
         _send_json(handler, 200, _projects(srv, q))
         return
     if parts == ["workbench"]:
-        _send_json(handler, 200, _workbench(srv, caps))
+        focus_id = (q.get("focus") or [""])[0].strip()
+        _send_json(handler, 200, _workbench(srv, caps, focus_id))
         return
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]

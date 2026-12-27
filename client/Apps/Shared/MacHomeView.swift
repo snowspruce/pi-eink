@@ -13,6 +13,7 @@ struct MacHomeView: View {
     @Environment(\.appScale) private var scale
     @Environment(\.openWindow) private var openWindow
     @StateObject private var vm: HomeViewModel
+    @StateObject private var workbenchVM: WorkbenchViewModel
     @ObservedObject private var recent = MacRecentSessionsStore.shared
 
     @State private var selection: MacSelection?
@@ -28,6 +29,7 @@ struct MacHomeView: View {
 
     init(api: APIClient) {
         _vm = StateObject(wrappedValue: HomeViewModel(api: api))
+        _workbenchVM = StateObject(wrappedValue: WorkbenchViewModel(api: api))
     }
 
     var body: some View {
@@ -86,6 +88,7 @@ struct MacHomeView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             searchBar
+            workbenchRow
             if let actionError {
                 errorRow(actionError)
             }
@@ -113,6 +116,31 @@ struct MacHomeView: View {
                 .accessibilityIdentifier("mac.sidebar.newSession")
             }
         }
+    }
+
+    private var workbenchRow: some View {
+        Button {
+            selection = .workbench
+        } label: {
+            HStack(spacing: DSSpacing.sm) {
+                DSIconView(icon: .terminalFill, size: .small)
+                    .foregroundStyle(selection == .workbench ? Color.piAccent : Color.piTextSecondary)
+                Text(settings.t("home.workbench"))
+                    .font(piFont(13, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, DSSpacing.md)
+            .frame(minHeight: DSHitTarget.minimum)
+            .background(selection == .workbench ? Color.piSurface : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, DSSpacing.md)
+        .padding(.bottom, DSSpacing.xs)
+        .accessibilityLabel(settings.t("home.workbench"))
+        .accessibilityIdentifier("mac.sidebar.workbench")
     }
 
     private var searchBar: some View {
@@ -246,6 +274,11 @@ struct MacHomeView: View {
     @ViewBuilder
     private var detailPane: some View {
         switch selection {
+        case .workbench:
+            MacWorkbenchDetail(workbenchVM: workbenchVM) { session in
+                selection = .session(id: session.id, title: session.title)
+            }
+            .id(MacDetailIdentity.workbench)
         case .session(let id, let title):
             SessionView(
                 sessionId: id,
@@ -360,6 +393,7 @@ struct MacHomeView: View {
     private func refreshAll() {
         refreshToken += 1
         Task { await vm.load() }
+        Task { await workbenchVM.load() }
     }
 
     private func handleSceneCommand() {
@@ -405,8 +439,12 @@ struct MacHomeView: View {
     private func restoreSelectionIfNeeded() {
         guard !didRestoreSelection else { return }
         didRestoreSelection = true
-        guard selection == nil, let restored = MacSelection(storageKey: storedSelection) else { return }
-        selection = restored
+        guard selection == nil else { return }
+        if let restored = MacSelection(storageKey: storedSelection) {
+            selection = restored
+        } else {
+            selection = .workbench
+        }
     }
 
     private func consumePendingSession(_ sessionId: String?) {
@@ -455,6 +493,45 @@ struct MacHomeView: View {
         } catch {
             if APIErrorMessage.isCancellation(error) { return }
             actionError = APIErrorMessage.describe(error, settings: settings)
+        }
+    }
+}
+
+/// macOS workbench detail: same attention/focus/recent content as iOS; project list
+/// already lives in the sidebar, so the "all projects" row is omitted.
+private struct MacWorkbenchDetail: View {
+    @ObservedObject var workbenchVM: WorkbenchViewModel
+    let onOpenSession: (SessionSummary) -> Void
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        VStack(spacing: .zero) {
+            HStack(spacing: DSSpacing.sm) {
+                Text(settings.t("home.workbench"))
+                    .font(piFont(22, weight: .bold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, DSSpacing.gutter)
+            .padding(.top, DSSpacing.lg)
+            .padding(.bottom, DSSpacing.xs)
+            WorkbenchHomeView(
+                vm: workbenchVM,
+                onOpenSession: onOpenSession,
+                onOpenProjects: {},
+                showsProjectsEntry: false
+            )
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.piBackground)
+        .navigationTitle(settings.t("home.workbench"))
+        .task {
+            await workbenchVM.loadIfNeeded()
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                await workbenchVM.load(silent: true)
+            }
         }
     }
 }

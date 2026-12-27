@@ -214,9 +214,12 @@ public final class APIClient: @unchecked Sendable {
         return response.roots
     }
 
-    /// Home workbench: attention items, current focus and recent sessions.
-    public func workbench() async throws -> WorkbenchResponse {
-        let request = try makeRequest(method: "GET", path: "workbench")
+    /// Home workbench: attention items, current focus and recent sessions. Pass a
+    /// `focus` session id to pin the focus card (server falls back to auto if stale).
+    public func workbench(focus: String? = nil) async throws -> WorkbenchResponse {
+        let trimmed = (focus ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = trimmed.isEmpty ? [] : [URLQueryItem(name: "focus", value: trimmed)]
+        let request = try makeRequest(method: "GET", path: "workbench", query: query)
         return try await perform(request, as: WorkbenchResponse.self)
     }
 

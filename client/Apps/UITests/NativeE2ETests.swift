@@ -21,6 +21,7 @@ final class NativeE2ETests: XCTestCase {
         }
         static let token = String(repeating: "a", count: 32)
         static let sessionId = "01a20000-0000-7000-8000-000000000001"
+        static let sessionId2 = "01a20000-0000-7000-8000-000000000002"
         static let tempSessionId = "01a20000-0000-7000-8000-000000000003"
         static let historySessionId = "01a20000-0000-7000-8000-0000000000f1"
         static let branchedSessionId = "01a20000-0000-7000-8000-0000000000b1"
@@ -1800,6 +1801,7 @@ final class NativeE2ETests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
         app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_RESET_WORKBENCH_FOCUS"] = "1"
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
@@ -1807,12 +1809,36 @@ final class NativeE2ETests: XCTestCase {
         // project directories directly on Home.
         let focus = waitForElement(app, "home.focus", timeout: 30)
         XCTAssertTrue(focus.exists, "workbench focus card missing")
+        XCTAssertTrue(focus.label.contains("Native E2E Session"),
+                      "auto focus should pick the newest live session: \(focus.label)")
         let projectsEntry = waitForElement(app, "home.projects", timeout: 15)
         XCTAssertTrue(projectsEntry.exists, "workbench all-projects entry missing")
         XCTAssertFalse(descendant(app, "project.demo").exists,
                        "project rows must live on the secondary Projects page")
 
-        tap(projectsEntry, in: app)
+        // Manual focus pin overrides auto focus; choosing Auto restores auto focus.
+        tap(waitForElement(app, "home.focus.switch", timeout: 10), in: app)
+        let pickerDone = waitForElement(app, "focus.done", timeout: 10)
+        XCTAssertTrue(pickerDone.exists, "focus picker sheet missing")
+        let otherFocus = waitForElement(app, "home.focus.option.\(Fixture.sessionId2)", timeout: 10)
+        XCTAssertTrue(otherFocus.exists, "recent session missing from focus picker")
+        tap(otherFocus, in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            let card = descendant(app, "home.focus")
+            return card.exists && card.label.contains("Second Demo Session")
+        }, "pinned focus should pin the selected session")
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "focus.done").exists },
+                      "focus picker should dismiss after selecting a pinned focus")
+        tap(waitForElement(app, "home.focus.switch", timeout: 10), in: app)
+        tap(waitForElement(app, "home.focus.option.auto", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            let card = descendant(app, "home.focus")
+            return card.exists && card.label.contains("Native E2E Session")
+        }, "auto focus should restore after clearing the pin")
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "focus.done").exists },
+                      "focus picker should dismiss after selecting auto focus")
+
+        tap(waitForElement(app, "home.projects", timeout: 15), in: app)
         XCTAssertTrue(waitForElement(app, "projects.back", timeout: 15).exists)
         XCTAssertTrue(waitForElement(app, "project.demo", timeout: 20).exists)
         tap(waitForElement(app, "projects.back", timeout: 10), in: app)

@@ -450,6 +450,14 @@ def main():
     check("workbench recent excludes focus",
           focus.get("id") not in recent_ids and focus.get("id") not in attention_ids
           and len(recent_ids) <= 5, (attention_ids, recent_ids))
+    if sid2:
+        status, _h, _raw, wb_pin = request(base, "/api/v1/workbench?focus=" + sid2, token=device)
+        pinned = (wb_pin or {}).get("focus") if isinstance(wb_pin, dict) else None
+        check("workbench pinned focus overrides auto",
+              status == 200 and isinstance(pinned, dict) and pinned.get("id") == sid2
+              and sid2 not in [s.get("id") for s in (wb_pin or {}).get("recent", [])],
+              wb_pin)
+        validate_contract("contract workbench pinned schema", wb_pin, "WorkbenchResponse")
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)

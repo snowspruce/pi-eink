@@ -11,11 +11,31 @@ final class WorkbenchViewModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var error: Error?
     @Published private(set) var hasLoaded = false
+    @Published private(set) var pinnedFocusId = ""
 
+    private static let focusDefaultsKey = "pi.workbench.focusSessionId"
     private var loadGeneration = 0
 
     init(api: APIClient) {
         self.api = api
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PI_E2E_RESET_WORKBENCH_FOCUS"] == "1" {
+            UserDefaults.standard.removeObject(forKey: Self.focusDefaultsKey)
+        }
+        #endif
+        self.pinnedFocusId = UserDefaults.standard.string(forKey: Self.focusDefaultsKey) ?? ""
+    }
+
+    /// Pin a session as the workbench focus; an empty/nil id restores auto focus.
+    func setPinnedFocus(_ id: String?) async {
+        let clean = (id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.focusDefaultsKey)
+        } else {
+            UserDefaults.standard.set(clean, forKey: Self.focusDefaultsKey)
+        }
+        pinnedFocusId = clean
+        await load()
     }
 
     func loadIfNeeded() async {
@@ -33,7 +53,8 @@ final class WorkbenchViewModel: ObservableObject {
             }
         }
         do {
-            let workbench = try await api.workbench()
+            let focusQuery = pinnedFocusId.isEmpty ? nil : pinnedFocusId
+            let workbench = try await api.workbench(focus: focusQuery)
             guard generation == loadGeneration else { return }
             attention = workbench.attention
             focus = workbench.focus
@@ -57,11 +78,13 @@ struct WorkbenchHomeView: View {
     @ObservedObject var vm: WorkbenchViewModel
     let onOpenSession: (SessionSummary) -> Void
     let onOpenProjects: () -> Void
+    var showsProjectsEntry: Bool = true
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
     @Environment(\.piReduceMotion) private var reduceMotion
     @State private var expandedAttention = false
+    @State private var showFocusPicker = false
 
     private let rowInsets = EdgeInsets(
         top: DSSpacing.xs,
@@ -71,6 +94,18 @@ struct WorkbenchHomeView: View {
     )
 
     var body: some View {
+        content
+            .sheet(isPresented: $showFocusPicker) {
+                FocusPickerSheet(vm: vm) { id in
+                    showFocusPicker = false
+                    Task { await vm.setPinnedFocus(id) }
+                }
+                .environmentObject(settings)
+                .sheetSizing(minWidth: 320, minHeight: 360)
+            }
+    }
+
+    private var content: some View {
         Group {
             if !vm.hasLoaded && vm.error == nil {
                 LoadingStateView(text: settings.t("home.workbench.loading"))
@@ -168,7 +203,25 @@ struct WorkbenchHomeView: View {
                     .listRowInsets(rowInsets)
                     .accessibilityIdentifier("home.focus")
                 } header: {
-                    DSSectionHeader(title: settings.t("home.workbench.focus"))
+                    HStack(spacing: DSSpacing.sm) {
+                        DSSectionHeader(title: settings.t("home.workbench.focus"))
+                        Spacer(minLength: 0)
+                        Button {
+                            showFocusPicker = true
+                        } label: {
+                            HStack(spacing: DSSpacing.xxs) {
+                                Text(settings.t("home.workbench.switchFocus"))
+                                    .font(piFont(11, weight: .semibold, scale: scale))
+                                DSIconView(icon: .chevronDown, size: .micro, weight: .semibold)
+                            }
+                            .foregroundStyle(Color.piAccent)
+                            .frame(minHeight: DSHitTarget.minimum)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(settings.t("home.workbench.switchFocus"))
+                        .accessibilityIdentifier("home.focus.switch")
+                    }
                 }
             }
 
@@ -204,20 +257,22 @@ struct WorkbenchHomeView: View {
                 }
             }
 
-            Section {
-                Button(action: onOpenProjects) {
-                    DSListRow(
-                        title: settings.t("home.allProjects"),
-                        icon: .folder,
-                        iconColor: .piAccent,
-                        showsChevron: true
-                    )
+            if showsProjectsEntry {
+                Section {
+                    Button(action: onOpenProjects) {
+                        DSListRow(
+                            title: settings.t("home.allProjects"),
+                            icon: .folder,
+                            iconColor: .piAccent,
+                            showsChevron: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(rowInsets)
+                    .accessibilityIdentifier("home.projects")
                 }
-                .buttonStyle(.plain)
-                .listRowBackground(Color.piBackground)
-                .listRowSeparator(.hidden)
-                .listRowInsets(rowInsets)
-                .accessibilityIdentifier("home.projects")
             }
         }
         .listStyle(.plain)
@@ -413,6 +468,96 @@ struct WorkbenchStatusBadge: View {
         let key = "session.waiting.\(session.waiting)"
         let value = settings.t(key)
         return value == key ? session.waiting : value
+    }
+}
+
+private struct FocusPickerSheet: View {
+    @ObservedObject var vm: WorkbenchViewModel
+    let onSelect: (String?) -> Void
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    private var candidates: [SessionSummary] {
+        var out: [SessionSummary] = []
+        var seen = Set<String>()
+        let ordered = [vm.focus].compactMap { $0 } + vm.attention + vm.recent
+        for session in ordered where seen.insert(session.id).inserted {
+            out.append(session)
+        }
+        return out
+    }
+
+    private var pinnedEffective: String {
+        candidates.contains(where: { $0.id == vm.pinnedFocusId }) ? vm.pinnedFocusId : ""
+    }
+
+    var body: some View {
+        DSSheetScaffold(
+            title: settings.t("home.workbench.focus.picker"),
+            doneTitle: settings.t("common.done"),
+            doneIdentifier: "focus.done"
+        ) {
+            List {
+                Section {
+                    Button {
+                        choose(nil)
+                    } label: {
+                        DSListRow(
+                            title: settings.t("home.workbench.focus.auto"),
+                            subtitle: settings.t("home.workbench.focus.auto.subtitle"),
+                            icon: .refreshCircle,
+                            iconColor: .piAccent,
+                            trailing: {
+                                if pinnedEffective.isEmpty {
+                                    DSIconView(icon: .checkmark, size: .regular, weight: .semibold)
+                                        .foregroundStyle(Color.piAccent)
+                                }
+                            }
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparatorTint(Color.piSeparator)
+                    .accessibilityIdentifier("home.focus.option.auto")
+                }
+                if !candidates.isEmpty {
+                    Section {
+                        ForEach(candidates) { session in
+                            Button {
+                                choose(session.id)
+                            } label: {
+                                DSListRow(
+                                    title: session.title.isEmpty
+                                        ? settings.t("project.untitled")
+                                        : session.title,
+                                    subtitle: WorkbenchFormatting.projectName(session),
+                                    trailing: {
+                                        if pinnedEffective == session.id {
+                                            DSIconView(icon: .checkmark, size: .regular, weight: .semibold)
+                                                .foregroundStyle(Color.piAccent)
+                                        }
+                                    }
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparatorTint(Color.piSeparator)
+                            .accessibilityIdentifier("home.focus.option.\(session.id)")
+                        }
+                    } header: {
+                        DSSectionHeader(title: settings.t("home.workbench.focus.sessions"))
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.piBackground.ignoresSafeArea())
+        }
+    }
+
+    private func choose(_ id: String?) {
+        onSelect(id)
     }
 }
 

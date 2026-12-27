@@ -1926,6 +1926,33 @@ class WorkbenchApi(unittest.TestCase):
         self.assertEqual(out["focus"]["id"], "a")
         self.assertEqual([s["id"] for s in out["recent"]], ["b"])
 
+    def test_workbench_pinned_focus_overrides_auto_and_falls_back(self):
+        live = [
+            {"id": "a", "cwd": "/work/a", "project": "/work/a", "title": "a",
+             "live": True, "port": 1, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T10:00:00Z", "messageCount": 1},
+            {"id": "b", "cwd": "/work/b", "project": "/work/b", "title": "b",
+             "live": True, "port": 2, "busy": False, "waiting": "ask",
+             "updatedAt": "2026-12-27T11:00:00Z", "messageCount": 1},
+        ]
+        dead = [
+            {"id": "c", "cwd": "/work/c", "project": "/work/c", "title": "c",
+             "live": False, "port": None, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T09:00:00Z", "messageCount": 0},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": live}), \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=dead):
+            pinned_dead = server.api._workbench(server, "full", "c")
+            pinned_attention = server.api._workbench(server, "full", "b")
+            stale = server.api._workbench(server, "full", "missing-sid")
+            auto = server.api._workbench(server, "full")
+        self.assertEqual(pinned_dead["focus"]["id"], "c")
+        self.assertNotIn("c", [s["id"] for s in pinned_dead["recent"]])
+        self.assertEqual(pinned_attention["focus"]["id"], "b")
+        self.assertEqual([s["id"] for s in pinned_attention["attention"]], ["b"])
+        self.assertEqual(stale["focus"]["id"], "a")
+        self.assertEqual(auto["focus"]["id"], "a")
+
     def test_workbench_empty_sessions(self):
         with mock.patch.object(server.api, "_sessions", return_value={"sessions": []}), \
              mock.patch.object(server.api, "_workbench_recent_rows", return_value=[]):

@@ -491,6 +491,11 @@
       "get": {
         "operationId": "getWorkbench",
         "summary": "Home workbench: attention items, current focus and recent sessions",
+        "parameters": [
+          {"name": "focus", "in": "query", "required": false,
+           "schema": {"type": "string"},
+           "description": "Pinned focus session id; falls back to auto if missing/stale"}
+        ],
         "responses": {
           "200": {
             "description": "Workbench summary",

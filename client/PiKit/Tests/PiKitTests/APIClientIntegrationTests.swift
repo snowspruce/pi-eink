@@ -263,6 +263,10 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertTrue(wb.attention.allSatisfy { $0.live && !$0.waiting.isEmpty })
         XCTAssertFalse(wb.recent.contains { $0.id == wb.focus?.id })
         XCTAssertLessThanOrEqual(wb.recent.count, 5)
+
+        let pinned = try await client.workbench(focus: env.sessionId2)
+        XCTAssertEqual(pinned.focus?.id, env.sessionId2)
+        XCTAssertFalse(pinned.recent.contains { $0.id == env.sessionId2 })
     }
 
     func testProjectsPageSearchPaginationAndRoots() async throws {
