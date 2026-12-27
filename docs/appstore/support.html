@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi work — Support / 支持</title>
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif; color: #1c1c1e; background: #fff; }
+@media (prefers-color-scheme: dark) { body { color: #ececec; background: #161616; } a { color: #4da3ff; } }
+h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 20px; margin: 32px 0 8px; }
+p { margin: 8px 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>pi work — Support / 支持</h1>
+<p>Contact / 联系方式：branch.wang@gmail.com</p>
+<h2>中文</h2>
+<ul>
+<li><strong>本应用是什么</strong>：iOS/macOS 上的 pi 会话第二屏客户端——只读查看、发送消息/图片、队列、审批与提问应答、APNs 推送；需要你自己运行 <code>pi</code>、<code>eink-bridge</code> 扩展与 viewer（见项目 <code><a href="https://github.com/snowspruce/pi-eink">https://github.com/snowspruce/pi-eink</a></code>）。</li>
+<li><strong>首次配对</strong>：在 Mac 上打开 pi 会话并确认 <code>~/.pi/eink/bridges.json</code> 有记录、viewer 健康检查返回 200；打开 App 输入服务器地址（如 <code><a href="https://eink.blueberry.cafe">https://eink.blueberry.cafe</a></code> 或局域网地址）和主令牌（<code>cat ~/.pi/eink/token</code>）配对。</li>
+<li><strong>收不到通知</strong>：确认系统设置里已允许通知，并在 App「设置 → 通知」查看推送状态；服务器需配置 APNs 凭据（<code>EINK_APNS_KEY_ID</code>/<code>TEAM_ID</code>/<code>KEY_PATH</code>）。</li>
+<li><strong>无法连接</strong>：确认 viewer 正在运行（<code>curl http://127.0.0.1:8000/healthz</code>）、反向隧道/网络可达；只读设备无法发送消息或审批，可在服务器设置页切换权限。</li>
+<li><strong>版本与更新</strong>：iOS 通过 TestFlight/App Store 更新；macOS 通过 Sparkle 自动检查更新。</li>
+</ul>
+<h2>English</h2>
+<ul>
+<li><strong>What it is</strong>: a second-screen client for pi sessions on iOS/macOS — read-only transcript, send messages/images, queue, answer approvals/questions, APNs notifications. It requires your own <code>pi</code> process, the <code>eink-bridge</code> extension and viewer (project: <code><a href="https://github.com/snowspruce/pi-eink">https://github.com/snowspruce/pi-eink</a></code>).</li>
+<li><strong>Pairing</strong>: make sure a pi session is running on your Mac (<code>~/.pi/eink/bridges.json</code> has an entry, viewer health check returns 200); open the App, enter your server URL (e.g. <code><a href="https://eink.blueberry.cafe">https://eink.blueberry.cafe</a></code> or a LAN address) and the master token (<code>cat ~/.pi/eink/token</code>).</li>
+<li><strong>No notifications</strong>: allow notifications in system settings and check Settings → Notifications in the App; the server needs APNs credentials (<code>EINK_APNS_KEY_ID</code>/<code>TEAM_ID</code>/<code>KEY_PATH</code>).</li>
+<li><strong>Can&#x27;t connect</strong>: confirm the viewer is running (<code>curl http://127.0.0.1:8000/healthz</code>) and reachable; read-only devices cannot send or approve — switch caps in the server&#x27;s device page.</li>
+<li><strong>Updates</strong>: iOS via TestFlight/App Store; macOS via Sparkle&#x27;s built-in updater.</li>
+</ul>
+</body>
+</html>

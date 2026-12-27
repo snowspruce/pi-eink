@@ -247,6 +247,9 @@ final class AppModel: ObservableObject {
             return nil
         }
         guard let host = components.host, !host.isEmpty else { return nil }
+        // Cleartext HTTP is only allowed for loopback/LAN/.local hosts (matches the
+        // NSAllowsLocalNetworking ATS exception); public servers must use HTTPS.
+        guard ServerURLPolicy.isAllowed(scheme: scheme, host: host) else { return nil }
         components.query = nil
         components.fragment = nil
         var path = components.path

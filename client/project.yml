@@ -56,6 +56,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSPhotoLibraryUsageDescription: 需要访问相册以选择要发送给 pi 的图片。
         NSCameraUsageDescription: 需要访问相机以拍摄要发送给 pi 的照片。
+        NSLocalNetworkUsageDescription: 需要访问本地网络以连接你在局域网内运行的 pi viewer 服务器。
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleURLTypes:
@@ -125,6 +126,7 @@ targets:
         NSHighResolutionCapable: true
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: 需要访问本地网络以连接你在局域网内运行的 pi viewer 服务器。
         CFBundleURLTypes:
           - CFBundleURLName: com.wangke.pi.app.mac
             CFBundleURLSchemes:

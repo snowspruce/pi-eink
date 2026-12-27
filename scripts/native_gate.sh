@@ -47,6 +47,25 @@ ios_bg="$(plutil -extract UIBackgroundModes.0 raw client/Apps/iOS/Info.plist 2>/
 bg_id="$(plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw client/Apps/iOS/Info.plist 2>/dev/null || true)"
 [ "$bg_id" = "com.wangke.pi.app.refresh" ] || { echo "FAIL: iOS Info.plist missing BGTask identifier" >&2; exit 1; }
 echo "PASS g0_plist_capabilities"
+# App Store privacy readiness: privacy manifest + localized purpose strings.
+PRIV=client/Apps/Shared/PrivacyInfo.xcprivacy
+plutil -lint "$PRIV" >/dev/null || { echo "FAIL: PrivacyInfo.xcprivacy invalid plist" >&2; exit 1; }
+[ "$(plutil -extract NSPrivacyTracking raw "$PRIV" 2>/dev/null || true)" = "false" ] \
+  || { echo "FAIL: PrivacyInfo.xcprivacy must declare NSPrivacyTracking=false" >&2; exit 1; }
+[ "$(plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPIType raw "$PRIV" 2>/dev/null || true)" \
+  = "NSPrivacyAccessedAPICategoryUserDefaults" ] \
+  || { echo "FAIL: PrivacyInfo.xcprivacy missing UserDefaults required-reason entry" >&2; exit 1; }
+for loc in en zh-Hans; do
+  strings="client/Apps/Shared/$loc.lproj/InfoPlist.strings"
+  plutil -lint "$strings" >/dev/null || { echo "FAIL: $strings invalid" >&2; exit 1; }
+  for key in CFBundleDisplayName NSCameraUsageDescription NSPhotoLibraryUsageDescription NSLocalNetworkUsageDescription; do
+    [ -n "$(plutil -extract "$key" raw "$strings" 2>/dev/null || true)" ] \
+      || { echo "FAIL: $strings missing $key" >&2; exit 1; }
+  done
+done
+[ -n "$(plutil -extract NSLocalNetworkUsageDescription raw client/Apps/iOS/Info.plist 2>/dev/null || true)" ] \
+  || { echo "FAIL: iOS Info.plist missing NSLocalNetworkUsageDescription" >&2; exit 1; }
+echo "PASS g0_privacy_manifest"
 run_logged g0_pikit_swift_test bash -c 'cd client/PiKit && swift test'
 (cd client && xcodegen generate >"$LOGDIR/g0_xcodegen.log" 2>&1) || {
   echo "FAIL g0_xcodegen" >&2; tail -20 "$LOGDIR/g0_xcodegen.log" >&2; exit 1; }
@@ -56,6 +75,15 @@ run_logged g0_build_ios xcodebuild -project client/PiApp.xcodeproj -scheme PiApp
 run_logged g0_build_macos xcodebuild -project client/PiApp.xcodeproj -scheme PiApp-macOS \
   -destination 'platform=macOS' -derivedDataPath /tmp/pi-native-gate-dd-mac \
   CODE_SIGNING_ALLOWED=NO build
+IOS_APP=/tmp/pi-native-gate-dd-ios/Build/Products/Debug-iphonesimulator/PiApp.app
+MAC_APP=/tmp/pi-native-gate-dd-mac/Build/Products/Debug/PiApp.app/Contents/Resources
+[ -f "$IOS_APP/PrivacyInfo.xcprivacy" ] || { echo "FAIL: iOS bundle missing PrivacyInfo.xcprivacy" >&2; exit 1; }
+[ -f "$MAC_APP/PrivacyInfo.xcprivacy" ] || { echo "FAIL: macOS bundle missing PrivacyInfo.xcprivacy" >&2; exit 1; }
+for loc in en zh-Hans; do
+  [ -f "$IOS_APP/$loc.lproj/InfoPlist.strings" ] || { echo "FAIL: iOS bundle missing $loc.lproj/InfoPlist.strings" >&2; exit 1; }
+  [ -f "$MAC_APP/$loc.lproj/InfoPlist.strings" ] || { echo "FAIL: macOS bundle missing $loc.lproj/InfoPlist.strings" >&2; exit 1; }
+done
+echo "PASS g0_privacy_bundles"
 
 step "start deterministic fixture (real viewer :8137 + fake bridge/control :8138)"
 # A foreign fixture on the ports would satisfy the readiness probe below and quietly
@@ -101,11 +129,12 @@ run_logged g2_pikit_integration bash -c 'cd client/PiKit && swift test'
 grep -E "Executed [0-9]+ tests" "$LOGDIR/g2_pikit_integration.log" | tail -1
 
 step "G3: iOS Simulator XCUITest end-to-end"
-xcrun simctl boot 'iPhone 17 Pro' >/dev/null 2>&1 || true
+GATE_SIM="${PI_GATE_SIM:-iPhone 17 Pro}"
+xcrun simctl boot "$GATE_SIM" >/dev/null 2>&1 || true
 # reset fixture state before UI run
 curl -fsS -m 3 -X POST http://127.0.0.1:8138/__control/reset >/dev/null
 run_logged g3_ui xcodebuild test -project client/PiApp.xcodeproj -scheme PiApp-iOS \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -destination "platform=iOS Simulator,name=$GATE_SIM,OS=26.5" \
   -derivedDataPath /tmp/pi-native-gate-dd-ui \
   -only-testing:PiAppUITests CODE_SIGNING_ALLOWED=NO
 grep -E "Test Suite '.*' (passed|failed)|Executed [0-9]+ tests" "$LOGDIR/g3_ui.log" | tail -4

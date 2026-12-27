@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "pi work";
+"NSPhotoLibraryUsageDescription" = "Photo access is used to choose an image to send to pi.";
+"NSCameraUsageDescription" = "Camera access is used to take a photo to send to pi.";
+"NSLocalNetworkUsageDescription" = "Local network access is used to connect to a pi viewer server running on your local network.";

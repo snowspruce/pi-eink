@@ -343,10 +343,14 @@ class Fixture:
 
     def write_main_session(self):
         rows = []
-        for row in BASE_ROWS:
+        source = self.replace_rows if isinstance(self.replace_rows, list) else BASE_ROWS
+        if not any(isinstance(r, dict) and r.get("type") == "session" for r in source):
+            rows.append({"type": "session", "id": SID, "cwd": str(self.project_dir)})
+        for row in source:
             copy = json.loads(json.dumps(row))
             if copy.get("type") == "session":
                 copy["cwd"] = str(self.project_dir)
+                copy.setdefault("id", SID)
             rows.append(copy)
         for row in self.extra_rows:
             if isinstance(row, dict):
@@ -379,6 +383,7 @@ class Fixture:
         except FileNotFoundError:
             pass
         self.extra_rows = []
+        self.replace_rows = None
         self.write_main_session()
         devices_file = self.eink_dir / "devices.json"
         devices_file.write_text(json.dumps({"devices": DEVICE_BASELINE}, ensure_ascii=False, indent=2))
@@ -438,6 +443,10 @@ class Fixture:
             if "uiPrompt" in patch:
                 prompt = patch["uiPrompt"]
                 self.state["uiPrompt"] = prompt if isinstance(prompt, dict) else None
+            if "replaceRows" in patch:
+                rows = patch["replaceRows"]
+                self.replace_rows = rows if isinstance(rows, list) else None
+                self.write_main_session()
             if "sessionRows" in patch:
                 rows = patch["sessionRows"]
                 self.extra_rows = rows if isinstance(rows, list) else []
