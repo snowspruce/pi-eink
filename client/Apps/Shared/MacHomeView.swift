@@ -541,6 +541,11 @@ struct MacProjectPane: View {
         // projects.
         .task(id: refreshToken) {
             await load()
+            // Poll while the pane is visible so running/finished badges update live.
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                await load()
+            }
         }
     }
 

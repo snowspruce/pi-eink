@@ -1238,13 +1238,18 @@ def _sessions(srv, project: str) -> dict:
         else:
             title = srv.as_text(meta.get("first") or "")
             message_count = 0
+        port = _int(info.get("port")) or None
+        # Short timeout: the list is polled every 2s by the apps, and one dead bridge
+        # must not stall the other sessions' rows for a full second each.
+        state = srv.agent_state(port, timeout=0.25) if port else None
         out.append({
             "id": sid,
             "project": cwd,
             "cwd": cwd,
             "title": title,
             "live": True,
-            "port": _int(info.get("port")) or None,
+            "port": port,
+            "busy": bool(state) and state.get("idle") is False,
             "updatedAt": srv.as_text(info.get("updatedAt") or ""),
             "messageCount": message_count,
         })
@@ -1288,6 +1293,7 @@ def _sessions(srv, project: str) -> dict:
             "title": title,
             "live": False,
             "port": None,
+            "busy": False,
             "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
             "messageCount": message_count,
         })

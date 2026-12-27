@@ -6,6 +6,16 @@ final class ModelsTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    func testSessionSummaryDecodesBusyAndDefaultsMissingToFalse() throws {
+        let json = #"{"sessions":[{"id":"s1","project":"/p","cwd":"/p","title":"T","live":true,"port":8012,"busy":true,"updatedAt":"2026-12-27T00:00:00Z","messageCount":2},{"id":"s2","project":"/p","cwd":"/p","title":"U","live":false,"port":null,"updatedAt":"","messageCount":0}]}"#
+        let response = try decode(SessionsResponse.self, json)
+        XCTAssertEqual(response.sessions.count, 2)
+        XCTAssertTrue(response.sessions[0].busy)
+        XCTAssertTrue(response.sessions[0].live)
+        XCTAssertFalse(response.sessions[1].busy)
+        XCTAssertFalse(response.sessions[1].live)
+    }
+
     func testVersionInfoDecodesProtocolAndSessions() throws {
         let json = #"{"apiVersion":"1","viewerRev":"abc123","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id":"s1","title":"Demo","cwd":"/tmp/demo","live":true,"busy":false,"protocol":2,"features":["reload","suggestPaging"],"legacy":false,"canReload":true},{"id":"s2","title":"Old","cwd":"/tmp/old","live":true,"busy":true,"protocol":null,"features":[],"legacy":true,"canReload":false}]}"#
         let info = try decode(VersionInfo.self, json)

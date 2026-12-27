@@ -414,6 +414,12 @@ struct ProjectSessionsView: View {
         #endif
         .task {
             if !hasLoaded { await load() }
+            // Session status (running / finished) is server-derived; poll while the list
+            // is on screen so the badge flips without a manual pull-to-refresh.
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                await load()
+            }
         }
     }
 
@@ -538,11 +544,30 @@ struct SessionRow: View {
                     .font(piFont(15, weight: .medium, scale: scale))
                     .lineLimit(2)
                 if session.live {
-                    Text(settings.t("project.session.live"))
-                        .font(piFont(12, weight: .semibold, scale: scale))
-                        .foregroundStyle(Color.piSuccess)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("session.live.\(session.id)")
+                    if session.busy {
+                        DSRunningDots(
+                            identifier: "session.running.dots.\(session.id)",
+                            scale: 1,
+                            accessibilityLabel: settings.t("project.session.running")
+                        )
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 * scale }
+                        Text(settings.t("project.session.running"))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piAccent)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("session.running.\(session.id)")
+                    } else {
+                        Text(settings.t("project.session.live"))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piSuccess)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("session.live.\(session.id)")
+                        Circle()
+                            .fill(Color.piInfo)
+                            .frame(width: 8, height: 8)
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
+                            .accessibilityIdentifier("session.done.\(session.id)")
+                    }
                 }
             }
             HStack(spacing: DSSpacing.md) {

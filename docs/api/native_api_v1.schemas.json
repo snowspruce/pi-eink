@@ -215,7 +215,7 @@
     },
     "SessionSummary": {
       "type": "object",
-      "required": ["id", "project", "cwd", "title", "live", "port", "updatedAt",
+      "required": ["id", "project", "cwd", "title", "live", "port", "busy", "updatedAt",
                    "messageCount"],
       "properties": {
         "id": {"type": "string"},
@@ -224,6 +224,7 @@
         "title": {"type": "string"},
         "live": {"type": "boolean"},
         "port": {"type": ["integer", "null"]},
+        "busy": {"type": "boolean"},
         "updatedAt": {"type": "string"},
         "messageCount": {"type": "integer", "minimum": 0}
       },

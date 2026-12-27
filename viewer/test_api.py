@@ -629,6 +629,35 @@ class LiveActions(unittest.TestCase):
             "POST", token=TOKEN, body={})
         self.assertEqual(status, 404)
 
+    def test_sessions_list_reports_busy_for_live_session(self):
+        def fetch():
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]), \
+                 mock.patch.object(server, "is_temp_dir", lambda path, roots=None: False), \
+                 mock.patch.object(server, "is_worktree_dir", lambda path: False), \
+                 mock.patch.object(server, "is_main_workdir",
+                                   lambda cwd, roots=None: True):
+                status, data, _h = api_request(
+                    self.viewer.port,
+                    "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
+                    token=TOKEN)
+            self.assertEqual(status, 200, data[:200])
+            return next(item for item in json.loads(data)["sessions"]
+                        if item["id"] == self.SID)
+
+        row = fetch()
+        self.assertTrue(row["live"])
+        self.assertTrue(row["busy"])
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["idle"] = True
+        ApiBridge.routes["/state"] = patched
+        try:
+            row = fetch()
+            self.assertTrue(row["live"])
+            self.assertFalse(row["busy"])
+        finally:
+            ApiBridge.routes["/state"] = original
+
     def test_version_overview_marks_legacy_bridge_and_reloads_idle(self):
         original = ApiBridge.routes["/state"]
         patched = dict(original)
