@@ -55,8 +55,12 @@ extension View {
 /// Functional fade tokens (header/footer edge masks + overflow rail fade). These are
 /// the only permitted gradients in feature views; see DESIGN.md.
 enum DSFade {
-    /// Height of the top/bottom chrome fade strips (header/bottom panel edges).
-    static let chromeHeight: CGFloat = 24
+    /// Total height of the top/bottom chrome fade gradient (40pt: 24pt behind the
+    /// header/panel controls + 16pt over transcript content).
+    static let chromeHeight: CGFloat = 40
+    /// How far the chrome fade extends behind the header/bottom panel controls;
+    /// controls are drawn above the gradient so text/icons stay sharp.
+    static let chromeOverlap: CGFloat = 24
     /// Length of the fade at the top/bottom of a scrollable input rail.
     static let railMaskLength: CGFloat = 24
 }

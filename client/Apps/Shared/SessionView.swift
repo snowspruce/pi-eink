@@ -67,6 +67,37 @@ struct SessionView: View {
         )
             .environmentObject(vm.imageLoader)
             .background(Color.piBackground.ignoresSafeArea())
+            // Functional chrome fades sit ABOVE the scroll content but BELOW the
+            // safeAreaInset header/bottom controls, so the gradient can extend under
+            // the nav/model text+icons while those controls stay sharp above it.
+            .overlay(alignment: .topLeading) {
+                GeometryReader { proxy in
+                    ZStack(alignment: .topLeading) {
+                        if headerBottom > 0 {
+                            DSVerticalFade(
+                                orientation: .topOpaque,
+                                height: DSFade.chromeHeight
+                            )
+                            .frame(width: proxy.size.width)
+                            .offset(y: -DSFade.chromeOverlap)
+                        }
+                        if bottomPanelTop.isFinite, bottomPanelTop > 0 {
+                            DSVerticalFade(
+                                orientation: .bottomOpaque,
+                                height: DSFade.chromeHeight
+                            )
+                            .frame(width: proxy.size.width)
+                            .offset(
+                                y: proxy.size.height
+                                    - (DSFade.chromeHeight - DSFade.chromeOverlap)
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
             #if os(iOS)
             .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
@@ -76,7 +107,6 @@ struct SessionView: View {
                     compactHeader
                     topBanner
                 }
-                .background(Color.piBackground)
                 .background(
                     GeometryReader { geo in
                         Color.clear.preference(
@@ -190,29 +220,6 @@ struct SessionView: View {
             }
             .onPreferenceChange(SessionBottomPanelTopKey.self) { top in
                 if abs(bottomPanelTop - top) > 0.5 { bottomPanelTop = top }
-            }
-            .overlay(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    if headerBottom > 0 {
-                        DSVerticalFade(
-                            orientation: .topOpaque,
-                            height: DSFade.chromeHeight
-                        )
-                        .frame(maxWidth: .infinity)
-                        .offset(y: headerBottom)
-                    }
-                    if bottomPanelTop.isFinite, bottomPanelTop > 0 {
-                        DSVerticalFade(
-                            orientation: .bottomOpaque,
-                            height: DSFade.chromeHeight
-                        )
-                        .frame(maxWidth: .infinity)
-                        .offset(y: max(0, bottomPanelTop - DSFade.chromeHeight))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
             .toastOverlay($vm.toast)
             .overlay(alignment: .topLeading) { debugLinkProbeOverlay }
@@ -333,7 +340,6 @@ struct SessionView: View {
         }
         .padding(.horizontal, DSSpacing.sm)
         .frame(minHeight: DSHitTarget.minimum)
-        .background(Color.piBackground)
     }
     #endif
 
@@ -568,7 +574,6 @@ struct SessionView: View {
             ))
             .frame(maxWidth: .infinity)
         }
-        .background(Color.piBackground)
         .background(
             GeometryReader { geo in
                 Color.clear.preference(
