@@ -104,6 +104,12 @@ final class NativeE2ETests: XCTestCase {
 
     private var isDeviceFixtureMode: Bool { !Fixture.lanHost.isEmpty }
 
+    /// Opt-in for control-plane probes on a physical device (set `TEST_RUNNER_PI_E2E_DEVICE_PROBES=1`);
+    /// skipped by default so the device baseline fixture stays read-only for the G5a suite.
+    private var deviceProbesEnabled: Bool {
+        isDeviceFixtureMode && ProcessInfo.processInfo.environment["PI_E2E_DEVICE_PROBES"] == "1"
+    }
+
     override func setUpWithError() throws {
         try super.setUpWithError()
         continueAfterFailure = false
@@ -1821,10 +1827,10 @@ final class NativeE2ETests: XCTestCase {
     /// switching back reuses the earlier scale's inline cache. Guards the
     /// `MarkdownRenderCache` optimization against silently regressing to re-parsing.
     func testNativeE2EMarkdownCacheProbe() throws {
-        if isDeviceFixtureMode {
-            throw XCTSkip("markdown cache probe drives the simulator fixture control plane")
+        if isDeviceFixtureMode && !deviceProbesEnabled {
+            throw XCTSkip("markdown cache probe drives the simulator fixture control plane (set PI_E2E_DEVICE_PROBES=1 on device)")
         }
-        resetFixture()
+        if !isDeviceFixtureMode { resetFixture() }
         let notesJSON = """
         [
           {"id": "note-cache-md", "role": "note", "customType": "other-note", "text": "## CacheHeading\\n\\nParagraph with **bold** and `code`.\\n\\n- bullet-one\\n- bullet-two\\n\\n> quoted-cache"}
@@ -1935,7 +1941,7 @@ final class NativeE2ETests: XCTestCase {
         let restored = readCounts()
         XCTAssertEqual(restored["bm"], before["bm"], "blocks must not be re-parsed when returning to Standard: \(probe.label)")
         XCTAssertEqual(restored["im"], large["im"], "Standard inline markdown was already cached: \(probe.label)")
-        resetFixture()
+        if !isDeviceFixtureMode { resetFixture() }
     }
 
     /// Machine accessibility audit (`performAccessibilityAudit`) over the transcript,
