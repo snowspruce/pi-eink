@@ -58,6 +58,13 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var hasNewerHistory = false
     @Published private(set) var isLoadingNewer = false
     @Published private(set) var hasNewLiveWhileDetached = false
+    /// True when a detached window's last message is the live tail end; new SSE
+    /// messages are appended into the visible window and live agent UI stays active.
+    @Published private(set) var isDetachedAtLiveTail = false
+
+    /// Whether the transcript should show live agent/activity/cards for the
+    /// currently visible messages (true when live, or a detached window at the tail).
+    var showsLiveTailState: Bool { !isDetachedWindow || isDetachedAtLiveTail }
 
     private var olderMessages: [Message] = []
     private var tailMessages: [Message] = []
@@ -318,6 +325,7 @@ final class SessionViewModel: ObservableObject {
             detachedNextAfter = page.nextAfter
             hasNewerHistory = page.nextAfter != nil
             hasNewLiveWhileDetached = false
+            if page.nextAfter == nil { isDetachedAtLiveTail = true }
             messages = detachedMessages
         } catch {
             if APIErrorMessage.isCancellation(error) { return }
@@ -350,6 +358,7 @@ final class SessionViewModel: ObservableObject {
             hasMoreHistory = page.nextBefore != nil
             hasNewerHistory = page.nextAfter != nil
             hasNewLiveWhileDetached = false
+            isDetachedAtLiveTail = page.nextAfter == nil
             messages = detachedMessages
             return true
         } catch {
@@ -375,6 +384,7 @@ final class SessionViewModel: ObservableObject {
         detachedNextAfter = nil
         hasNewerHistory = false
         hasNewLiveWhileDetached = false
+        isDetachedAtLiveTail = false
         rebuildMessages()
         updateHistoryFlag(tailCount: tailMessages.count)
     }
@@ -496,6 +506,7 @@ final class SessionViewModel: ObservableObject {
                 detachedNextAfter = nil
                 hasNewerHistory = false
                 hasNewLiveWhileDetached = false
+                isDetachedAtLiveTail = false
                 inputOutlineSupported = true
                 Task { await refreshInputOutline() }
                 if !snap.cursor.isEmpty {
@@ -586,10 +597,17 @@ final class SessionViewModel: ObservableObject {
             updateHistoryFlag(tailCount: tailMessages.count)
         } else if tailChanged, let newLast = tailMessages.last,
                   !detachedMessages.contains(where: { $0.id == newLast.id }) {
-            hasNewLiveWhileDetached = true
-            if detachedNextAfter == nil {
-                detachedNextAfter = detachedMessages.last?.id
-                hasNewerHistory = detachedNextAfter != nil
+            if isDetachedAtLiveTail {
+                appendLiveTailSuffix()
+                hasNewLiveWhileDetached = false
+                hasNewerHistory = false
+                detachedNextAfter = nil
+            } else {
+                hasNewLiveWhileDetached = true
+                if detachedNextAfter == nil {
+                    detachedNextAfter = detachedMessages.last?.id
+                    hasNewerHistory = detachedNextAfter != nil
+                }
             }
         }
         syncOutlineAfterSnapshot(incoming)
@@ -649,6 +667,31 @@ final class SessionViewModel: ObservableObject {
         artifactCacheKey = key
         artifactCache = value
         return value
+    }
+
+    /// Append new live-tail messages after the detached window's current last message
+    /// (only used when the detached window already reaches the live tail end).
+    private func appendLiveTailSuffix() {
+        guard let lastId = detachedMessages.last?.id else { return }
+        let seen = Set(detachedMessages.map(\.id))
+        let suffix: [Message]
+        if let index = tailMessages.firstIndex(where: { $0.id == lastId }) {
+            suffix = Array(tailMessages[(index + 1)...])
+        } else if let final = tailMessages.last {
+            // Tail window had no overlap (session rewritten): only accept the new tail
+            // if it directly extends what we can identify; otherwise leave for reload.
+            suffix = seen.contains(final.id) ? [] : [final]
+        } else {
+            suffix = []
+        }
+        var appended: [Message] = []
+        var added = seen
+        for message in suffix where added.insert(message.id).inserted {
+            appended.append(message)
+        }
+        guard !appended.isEmpty else { return }
+        detachedMessages += appended
+        messages = detachedMessages
     }
 
     private func rebuildMessages() {
@@ -757,7 +800,7 @@ final class SessionViewModel: ObservableObject {
 
     // MARK: - Sending
 
-    func send(text: String, imageBase64: String?, mime: String?) async -> Bool {
+    func send(text: String, imageBase64: String?, mime: String?, deliverAs: String? = nil) async -> Bool {
         guard !sending else { return false }
         sending = true
         defer { sending = false }
@@ -766,12 +809,15 @@ final class SessionViewModel: ObservableObject {
                 sessionId: sessionId,
                 text: text,
                 imageBase64: imageBase64,
-                mime: mime
+                mime: mime,
+                deliverAs: deliverAs
             )
             if result.ok {
                 let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
-                let willQueue = sessionInfo.busy || sessionInfo.pending || sessionInfo.queued > 0
-                let fallback = willQueue ? settings.t("toast.queued") : settings.t("toast.sent")
+                let steer = (deliverAs ?? "").lowercased() == "steer"
+                let willQueue = !steer && (sessionInfo.busy || sessionInfo.pending || sessionInfo.queued > 0)
+                let fallback = steer ? settings.t("toast.steered")
+                    : (willQueue ? settings.t("toast.queued") : settings.t("toast.sent"))
                 showToast(msg.isEmpty ? fallback : msg, style: .success)
                 await refreshSnapshot(silent: true)
                 return true

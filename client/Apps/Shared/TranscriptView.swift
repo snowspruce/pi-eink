@@ -77,6 +77,7 @@ struct TranscriptScrollView: View {
     @State private var railDragY: CGFloat?
     @State private var railEdgeTask: Task<Void, Never>?
     @State private var railEdgeDirection = 0
+    @State private var autoLoadingNewer = false
 
     private let bottomID = "pi.transcript.bottom"
 
@@ -105,9 +106,9 @@ struct TranscriptScrollView: View {
             )
             let visible = visibleMessages
             let finalAssistantId = visible.last(where: { $0.role == .assistant })?.id
-            let artifacts = vm.isDetachedWindow ? [] : (finalAssistantId.map {
+            let artifacts = vm.showsLiveTailState ? (finalAssistantId.map {
                 vm.artifacts(forFinalAssistantId: $0)
-            } ?? [])
+            } ?? []) : []
             ScrollViewReader { proxy in
                 ZStack(alignment: .trailing) {
                 ScrollView {
@@ -132,7 +133,7 @@ struct TranscriptScrollView: View {
                                 .equatable()
                                 .id(message.id)
                             }
-                            if !vm.isDetachedWindow && vm.sessionInfo.busy && runningAssistantId == nil {
+                            if vm.showsLiveTailState && vm.sessionInfo.busy && runningAssistantId == nil {
                                 WorkingAgentRow(
                                     activity: activityText,
                                     activityKind: activityKind,
@@ -141,10 +142,7 @@ struct TranscriptScrollView: View {
                                 )
                             }
                         }
-                        if vm.hasNewerHistory {
-                            loadNewerRow
-                        }
-                        if !vm.isDetachedWindow {
+                        if vm.showsLiveTailState {
                             RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
                             askCardsSection
                             approvalCardSection
@@ -621,7 +619,7 @@ struct TranscriptScrollView: View {
     }
 
     private var runningAssistantId: String? {
-        guard !vm.isDetachedWindow, vm.sessionInfo.busy else { return nil }
+        guard vm.showsLiveTailState, vm.sessionInfo.busy else { return nil }
         let messages = visibleMessages
         var lastUser = -1
         for (index, message) in messages.enumerated() where message.role == .user {
@@ -718,41 +716,6 @@ struct TranscriptScrollView: View {
         }
     }
 
-    private var loadNewerRow: some View {
-        HStack {
-            Spacer(minLength: 0)
-            if vm.isLoadingNewer {
-                HStack(spacing: DSSpacing.sm) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(settings.t("transcript.loadingNewer"))
-                        .font(piFont(12, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                }
-                .frame(minHeight: DSHitTarget.minimum)
-                .accessibilityIdentifier("transcript.loadingNewer")
-            } else {
-                Button {
-                    Task { await vm.loadNewer() }
-                } label: {
-                    HStack(spacing: DSSpacing.xs) {
-                        DSIconView(icon: .arrowDownCircleFill, size: .small)
-                        Text(settings.t("transcript.loadNewer"))
-                            .font(piFont(13, weight: .medium, scale: scale))
-                    }
-                    .foregroundStyle(Color.piTextSecondary)
-                    .frame(minHeight: DSHitTarget.minimum)
-                    .padding(.horizontal, DSSpacing.lg)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(settings.t("transcript.loadNewer"))
-                .accessibilityIdentifier("transcript.loadNewer")
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
     @ViewBuilder
     private var emptyOrLoadingState: some View {
         if vm.isLoading {
@@ -834,7 +797,12 @@ struct TranscriptScrollView: View {
     }
 
     private func handleDistance(_ value: CGFloat, proxy: ScrollViewProxy) {
-        if vm.isDetachedWindow { return }
+        if vm.isDetachedWindow {
+            if vm.hasNewerHistory, value <= 120, userScrolling {
+                maybeLoadNewer()
+            }
+            return
+        }
         if modernScrollAPI {
             if userScrolling {
                 if value <= 60 {
@@ -862,8 +830,23 @@ struct TranscriptScrollView: View {
         }
     }
 
+    private func maybeLoadNewer() {
+        guard vm.isDetachedWindow, vm.hasNewerHistory,
+              !vm.isLoadingNewer, !autoLoadingNewer else { return }
+        autoLoadingNewer = true
+        Task { @MainActor in
+            await vm.loadNewer()
+            autoLoadingNewer = false
+        }
+    }
+
     private func handleScrollEnded() {
-        guard !vm.isDetachedWindow else { return }
+        if vm.isDetachedWindow {
+            if vm.hasNewerHistory, distanceFromBottom <= 120 {
+                maybeLoadNewer()
+            }
+            return
+        }
         if distanceFromBottom <= 80 {
             setFollowing(true)
         } else if isFollowing {

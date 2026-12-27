@@ -100,6 +100,43 @@ struct DSVerticalFade: View {
     }
 }
 
+/// Session chrome fade layer: top navbar/banner gradient + bottom model/composer
+/// gradient, positioned from measured root coordinates. Render ABOVE the transcript
+/// content and BELOW safeAreaInset controls so bars stay on top of the gradient.
+struct DSChromeFades: View {
+    let headerBottom: CGFloat
+    let bottomPanelTop: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                if headerBottom > 0 {
+                    DSVerticalFade(
+                        orientation: .topOpaque,
+                        height: DSFade.chromeHeight
+                    )
+                    .frame(width: proxy.size.width)
+                    .offset(y: -DSFade.chromeOverlap)
+                }
+                if bottomPanelTop.isFinite, bottomPanelTop > 0 {
+                    DSVerticalFade(
+                        orientation: .bottomOpaque,
+                        height: DSFade.chromeHeight
+                    )
+                    .frame(width: proxy.size.width)
+                    .offset(
+                        y: proxy.size.height
+                            - (DSFade.chromeHeight - DSFade.chromeOverlap)
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 private struct DSVerticalFadeMaskModifier: ViewModifier {
     let top: CGFloat
     let bottom: CGFloat

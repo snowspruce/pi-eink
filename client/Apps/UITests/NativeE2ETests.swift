@@ -23,6 +23,7 @@ final class NativeE2ETests: XCTestCase {
         static let sessionId = "01a20000-0000-7000-8000-000000000001"
         static let tempSessionId = "01a20000-0000-7000-8000-000000000003"
         static let historySessionId = "01a20000-0000-7000-8000-0000000000f1"
+        static let branchedSessionId = "01a20000-0000-7000-8000-0000000000b1"
         static let askToolCallId = "ask-e2e"
         static let updateMarker = "SSE_UPDATE_MARKER"
         static let sentText = "from-ui-test"
@@ -920,6 +921,8 @@ final class NativeE2ETests: XCTestCase {
                       "earliest preview label was: \(preview.label)")
         XCTAssertTrue(oldestHeader.waitForExistence(timeout: 8),
                       "jumping to an unloaded input should lazily load its window")
+        XCTAssertFalse(descendant(app, "transcript.loadNewer").exists,
+                       "detached history window must not show a manual load-newer button")
 
         // Returning to the live tail exits the detached history window.
         tap(waitForElement(app, "transcript.jumpBottom", timeout: 10), in: app)
@@ -2006,6 +2009,149 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(enforced.isEmpty, "settings accessibility audit findings:\n" + enforced.joined(separator: "\n"))
         print("SETTINGS_A11Y enforced=\(enforced.count) ignored_documented=\(ignored.count)")
         tap(done, in: app)
+        resetFixture()
+    }
+
+    /// P0 runtime semantics: runPhase (compacting/retrying/settling), context warning,
+    /// project trust + resource visibility in session settings, explicit steer delivery,
+    /// and grouped slash suggestions.
+    func testNativeE2ESessionPhasesTrustAndSteer() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("phase/trust/steer probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_SETTINGS_HOOK"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        // Grouped slash suggestions (builtin / prompt / skill sections).
+        let editor = waitForElement(app, "composer.editor", timeout: 10)
+        tap(editor, in: app)
+        editor.typeText("/")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            descendant(app, "composer.suggestion.group.builtin").exists
+        }, "builtin suggestion group header missing")
+        XCTAssertTrue(descendant(app, "composer.suggestion.group.prompt").exists,
+                      "prompt suggestion group header missing")
+        XCTAssertTrue(descendant(app, "composer.suggestion.group.skill").exists,
+                      "skill suggestion group header missing")
+        // Clear the slash so the rest of the test starts from a clean editor.
+        let editorAgain = descendant(app, "composer.editor")
+        tap(editorAgain, in: app)
+        editorAgain.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2))
+
+        // runPhase transitions from the bridge state.
+        setFixtureState(["phase": "compacting", "idle": false])
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "session.runPhase.compacting").exists },
+                      "compacting phase label missing: \(descendant(app, "runtime.status").label)")
+        setFixtureState(["phase": "retrying", "idle": false])
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "session.runPhase.retrying").exists },
+                      "retrying phase label missing")
+        setFixtureState(["phase": "idle", "idle": true])
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "session.runPhase.retrying").exists },
+                      "run phase label should clear once idle")
+
+        // Context warning + untrusted project banner + session settings rows.
+        setFixtureState([
+            "context": ["tokens": 92_000, "window": 100_000, "percent": 92],
+            "trusted": false,
+        ])
+        let context = descendant(app, "runtime.context")
+        XCTAssertTrue(waitUntil(timeout: 10) { context.exists && context.label.contains("92") },
+                      "context percent missing: \(context.label)")
+        let untrusted = waitForElement(app, "session.untrusted", timeout: 10)
+        XCTAssertTrue(untrusted.label.contains("not trusted") || untrusted.label.contains("未信任"),
+                      "untrusted banner: \(untrusted.label)")
+        tap(waitForElement(app, "session.settings", timeout: 10), in: app)
+        let trustRow = waitForElement(app, "settings.session.trust", timeout: 10)
+        XCTAssertEqual(trustRow.label, "Not trusted")
+        let resourcesRow = waitForElement(app, "settings.session.resources", timeout: 10)
+        XCTAssertTrue(resourcesRow.label.contains("3/4"), "resources row: \(resourcesRow.label)")
+        tap(waitForElement(app, "settings.done", timeout: 10), in: app)
+        setFixtureState([
+            "context": ["tokens": 1200, "window": 100000, "percent": 1.2],
+            "trusted": true,
+            "resources": ["tools": 3, "toolsAvailable": 4, "commands": 5,
+                          "skills": 1, "prompts": 2],
+        ])
+
+        // Explicit steer: busy session -> delivery mode toggle -> send carries deliverAs=steer.
+        setFixtureState(["idle": false, "phase": "running"])
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "composer.stop").exists },
+                      "composer should offer stop while busy")
+        let editor3 = waitForElement(app, "composer.editor", timeout: 10)
+        tap(editor3, in: app)
+        editor3.typeText("steer-check")
+        let mode = waitForElement(app, "composer.deliveryMode", timeout: 10)
+        XCTAssertEqual(mode.label, "Queue")
+        tap(mode, in: app)
+        XCTAssertTrue(waitUntil(timeout: 5) {
+            descendant(app, "composer.deliveryMode").label == "Steer"
+        }, "delivery mode toggle should switch to Steer")
+        tap(waitForElement(app, "composer.send", timeout: 10), in: app)
+        let action = waitForAction(timeout: 12) {
+            $0["action"] as? String == "say"
+                && (($0["fields"] as? [String: Any])?["text"] as? String) == "steer-check"
+        }
+        XCTAssertNotNil(action, "steer message never reached the bridge")
+        XCTAssertEqual((action?["fields"] as? [String: Any])?["deliverAs"] as? String, "steer")
+        setFixtureState(["idle": true, "phase": "idle"])
+        resetFixture()
+    }
+
+    /// Branched session tree: active branch only, inline branch banner, expandable
+    /// compaction + branch-summary cards.
+    func testNativeE2EBranchedSession() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("branched session probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.branchedSessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let banner = waitForElement(app, "session.branchBanner", timeout: 15)
+        XCTAssertTrue(banner.label.contains("2"), "branch banner: \(banner.label)")
+        XCTAssertTrue(revealStaticText(app, label: "Final active answer", timeout: 15),
+                      "active branch leaf message missing")
+        XCTAssertFalse(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Abandoned branch")
+        ).firstMatch.exists, "abandoned branch content must be hidden")
+
+        // Branch summary card: collapsed until tapped, then shows the summary markdown.
+        let branchToggle = descendant(app, "message.compaction.toggle.br-sum")
+        XCTAssertTrue(branchToggle.waitForExistence(timeout: 15), "branch summary toggle missing")
+        scrollIntoView(branchToggle, in: app)
+        XCTAssertFalse(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "explored the abandoned branch")
+        ).firstMatch.exists, "branch summary body should start collapsed")
+        tap(branchToggle, in: app)
+        XCTAssertTrue(waitUntil(timeout: 8) {
+            app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS %@", "explored the abandoned branch")
+            ).firstMatch.exists
+        }, "branch summary body missing after expanding")
+
+        // Compaction card: shows tokens-before meta and expands to the markdown summary.
+        let compToggle = descendant(app, "message.compaction.toggle.br-cmp")
+        XCTAssertTrue(compToggle.waitForExistence(timeout: 15), "compaction toggle missing")
+        scrollIntoView(compToggle, in: app)
+        XCTAssertTrue(compToggle.label.contains("42k tokens") || compToggle.label.contains("tokens"),
+                      "compaction meta: \(compToggle.label)")
+        tap(compToggle, in: app)
+        XCTAssertTrue(waitUntil(timeout: 8) {
+            app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS %@", "compacted active branch")
+            ).firstMatch.exists
+        }, "compaction summary body missing after expanding")
         resetFixture()
     }
 

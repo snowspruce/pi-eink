@@ -71,32 +71,10 @@ struct SessionView: View {
             // safeAreaInset header/bottom controls, so the gradient can extend under
             // the nav/model text+icons while those controls stay sharp above it.
             .overlay(alignment: .topLeading) {
-                GeometryReader { proxy in
-                    ZStack(alignment: .topLeading) {
-                        if headerBottom > 0 {
-                            DSVerticalFade(
-                                orientation: .topOpaque,
-                                height: DSFade.chromeHeight
-                            )
-                            .frame(width: proxy.size.width)
-                            .offset(y: -DSFade.chromeOverlap)
-                        }
-                        if bottomPanelTop.isFinite, bottomPanelTop > 0 {
-                            DSVerticalFade(
-                                orientation: .bottomOpaque,
-                                height: DSFade.chromeHeight
-                            )
-                            .frame(width: proxy.size.width)
-                            .offset(
-                                y: proxy.size.height
-                                    - (DSFade.chromeHeight - DSFade.chromeOverlap)
-                            )
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
+                DSChromeFades(
+                    headerBottom: headerBottom,
+                    bottomPanelTop: bottomPanelTop
+                )
             }
             #if os(iOS)
             .navigationBarBackButtonHidden(true)
@@ -188,7 +166,9 @@ struct SessionView: View {
                         onReload: {
                             showSettings = false
                             Task { await vm.reloadSession() }
-                        }
+                        },
+                        trusted: vm.sessionInfo.trusted,
+                        resources: vm.sessionInfo.resources
                     )
                 )
                 .environmentObject(app)
@@ -466,6 +446,25 @@ struct SessionView: View {
             if vm.hasSnapshot, !vm.sessionInfo.live {
                 resumeBanner
             }
+            if vm.sessionInfo.live, vm.sessionInfo.trusted == false {
+                DSBanner(
+                    icon: .lock,
+                    text: settings.t("session.untrusted"),
+                    color: .piWarning,
+                    identifier: "session.untrusted",
+                    accessibilityLabel: settings.t("session.untrusted")
+                )
+            }
+            if let branching = vm.sessionInfo.branching, branching.count > 1 {
+                let text = String(format: settings.t("session.branchBanner"), branching.count)
+                DSBanner(
+                    icon: .flowchart,
+                    text: text,
+                    color: .piInfo,
+                    identifier: "session.branchBanner",
+                    accessibilityLabel: text
+                )
+            }
             connectionBanner
         }
     }
@@ -681,9 +680,22 @@ struct SessionBottomBar: View {
         return nil
     }
 
+    private var contextWarning: Bool {
+        if let context = vm.sessionInfo.context, context.window > 0 || context.tokens > 0 {
+            return context.percent >= 85
+        }
+        return false
+    }
+
+    private var statusPhase: String {
+        let phase = vm.sessionInfo.effectiveRunPhase
+        return ["compacting", "retrying", "settling"].contains(phase) ? phase : ""
+    }
+
     private var hasStatusDetail: Bool {
         vm.sessionInfo.queued > 0
             || vm.sessionInfo.pending
+            || !statusPhase.isEmpty
             || (vm.sessionInfo.busy && vm.busySinceMs != nil)
             || !modelShortName.isEmpty
             || contextText != nil
@@ -704,6 +716,11 @@ struct SessionBottomBar: View {
                         Text(settings.t("runtime.pending"))
                             .foregroundStyle(Color.piInfo)
                     }
+                    if !statusPhase.isEmpty {
+                        Text(settings.t("session.runPhase.\(statusPhase)"))
+                            .foregroundStyle(statusPhase == "compacting" ? Color.piInfo : Color.piTextSecondary)
+                            .accessibilityIdentifier("session.runPhase.\(statusPhase)")
+                    }
                     if vm.sessionInfo.busy, let start = vm.busySinceMs {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             let nowMs = Int(context.date.timeIntervalSince1970 * 1000)
@@ -718,7 +735,8 @@ struct SessionBottomBar: View {
                     if let contextText {
                         Text(contextText)
                             .monospacedDigit()
-                            .foregroundStyle(Color.piTextSecondary)
+                            .foregroundStyle(contextWarning ? Color.piWarning : Color.piTextSecondary)
+                            .accessibilityIdentifier("runtime.context")
                     }
                     if !hasStatusDetail {
                         Text(settings.t("runtime.idle"))
