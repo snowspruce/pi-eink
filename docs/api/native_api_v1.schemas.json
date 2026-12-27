@@ -237,6 +237,44 @@
       },
       "additionalProperties": false
     },
+    "FileEntry": {
+      "type": "object",
+      "required": ["name", "path", "kind", "size", "mtime"],
+      "properties": {
+        "name": {"type": "string"},
+        "path": {"type": "string"},
+        "kind": {"type": "string", "enum": ["dir", "file"]},
+        "size": {"type": "integer", "minimum": 0},
+        "mtime": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "FileListing": {
+      "type": "object",
+      "required": ["root", "path", "parent", "entries", "truncated"],
+      "properties": {
+        "root": {"type": "string"},
+        "path": {"type": "string"},
+        "parent": {"type": "string"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/FileEntry"}},
+        "truncated": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "FileContent": {
+      "type": "object",
+      "required": ["kind", "path", "size"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["text", "image", "binary"]},
+        "path": {"type": "string"},
+        "size": {"type": "integer", "minimum": 0},
+        "truncated": {"type": "boolean"},
+        "language": {"type": "string"},
+        "mime": {"type": "string"},
+        "content": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
     "SessionIdResponse": {
       "type": "object",
       "required": ["ok", "sessionId"],

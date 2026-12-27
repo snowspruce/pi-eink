@@ -18,6 +18,7 @@ struct SessionView: View {
 
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
+    @State private var showFiles = false
     @State private var showQueue = false
     @State private var showExecutionDetail = false
     #if os(macOS)
@@ -77,6 +78,22 @@ struct SessionView: View {
             .safeAreaInset(edge: .top, spacing: 0) { topBanner }
             #endif
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
+            #if os(iOS)
+            .overlay(alignment: .trailing) {
+                // Left swipe from the trailing edge opens the project file browser without
+                // stealing the transcript's horizontal scrolling or the back-edge gesture.
+                Color.clear
+                    .frame(width: 24)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 24)
+                            .onEnded { value in
+                                if value.translation.width < -40 { showFiles = true }
+                            }
+                    )
+                    .accessibilityHidden(true)
+            }
+            #endif
             .task {
                 await vm.start()
             }
@@ -116,6 +133,16 @@ struct SessionView: View {
                     .environmentObject(settings)
                     .environmentObject(app)
                     .sheetSizing(minWidth: 460, minHeight: 520)
+            }
+            .sheet(isPresented: $showFiles) {
+                FileBrowserView(
+                    api: vm.api,
+                    projectPath: sessionProjectPath,
+                    title: settings.t("session.files")
+                )
+                .environmentObject(app)
+                .environmentObject(settings)
+                .sheetSizing(minWidth: 460, minHeight: 560)
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView(
@@ -265,7 +292,8 @@ struct SessionView: View {
             HStack(spacing: 0) {
                 queueToolbarButton
                 shareToolbarButton
-                settingsToolbarButton
+                filesToolbarButton
+                if showsDebugSettingsHook { settingsToolbarButton }
             }
         }
         .padding(.horizontal, DSSpacing.sm)
@@ -309,6 +337,17 @@ struct SessionView: View {
         }
     }
 
+    /// E2E only: the production session header no longer carries a settings button
+    /// (settings live on Home); tests that drive session maintenance / text size opt in
+    /// with `PI_E2E_SETTINGS_HOOK=1`.
+    private var showsDebugSettingsHook: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["PI_E2E_SETTINGS_HOOK"] == "1"
+        #else
+        return false
+        #endif
+    }
+
     private var settingsToolbarButton: some View {
         Button {
             showSettings = true
@@ -320,6 +359,25 @@ struct SessionView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(settings.t("session.settings"))
         .accessibilityIdentifier("session.settings")
+    }
+
+    private var sessionProjectPath: String {
+        let project = vm.sessionInfo.project.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !project.isEmpty { return project }
+        return vm.sessionInfo.cwd.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var filesToolbarButton: some View {
+        Button {
+            showFiles = true
+        } label: {
+            DSIconView(icon: .folder, size: .control)
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(settings.t("session.files"))
+        .accessibilityIdentifier("session.files")
     }
 
     @ToolbarContentBuilder
@@ -339,7 +397,8 @@ struct SessionView: View {
                 #endif
 
                 shareToolbarButton
-                settingsToolbarButton
+                filesToolbarButton
+                if showsDebugSettingsHook { settingsToolbarButton }
             }
         }
     }

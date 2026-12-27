@@ -332,6 +332,7 @@ struct ProjectSessionsView: View {
     @State private var hasLoaded = false
     @State private var creating = false
     @State private var createError: String?
+    @State private var showFiles = false
 
     init(
         project: Project,
@@ -412,6 +413,15 @@ struct ProjectSessionsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .edgeSwipeBack()
         #endif
+        .sheet(isPresented: $showFiles) {
+            FileBrowserView(
+                api: api,
+                projectPath: project.path,
+                title: project.name.isEmpty ? settings.t("session.files") : project.name
+            )
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 460, minHeight: 560)
+        }
         .task {
             if !hasLoaded { await load() }
         }
@@ -435,6 +445,17 @@ struct ProjectSessionsView: View {
                 .foregroundStyle(Color.piTextPrimary)
                 .lineLimit(1)
             Spacer(minLength: 0)
+            Button {
+                showFiles = true
+            } label: {
+                DSIconView(icon: .folder, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("session.files"))
+            .accessibilityIdentifier("project.files")
             Button {
                 Task { await load() }
             } label: {

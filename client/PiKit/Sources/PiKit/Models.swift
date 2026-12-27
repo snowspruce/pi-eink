@@ -1359,3 +1359,101 @@ public struct ImageData: Sendable, Equatable {
         self.mimeType = mimeType
     }
 }
+
+// MARK: - Project file browser (GET /files, GET /file)
+
+public struct FileEntry: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var name: String
+    public var path: String
+    public var kind: String
+    public var size: Int
+    public var mtime: String
+
+    public var id: String { path }
+    public var isDirectory: Bool { kind == "dir" }
+
+    public init(name: String, path: String, kind: String = "file", size: Int = 0, mtime: String = "") {
+        self.name = name
+        self.path = path
+        self.kind = kind
+        self.size = size
+        self.mtime = mtime
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, path, kind, size, mtime }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = container.string(.name)
+        self.path = container.string(.path)
+        self.kind = container.string(.kind)
+        self.size = container.int(.size, default: 0)
+        self.mtime = container.string(.mtime)
+    }
+}
+
+public struct FileListing: Codable, Sendable, Equatable, Hashable {
+    public var root: String
+    public var path: String
+    public var parent: String
+    public var entries: [FileEntry]
+    public var truncated: Bool
+
+    public init(root: String = "", path: String = "", parent: String = "",
+                entries: [FileEntry] = [], truncated: Bool = false) {
+        self.root = root
+        self.path = path
+        self.parent = parent
+        self.entries = entries
+        self.truncated = truncated
+    }
+
+    private enum CodingKeys: String, CodingKey { case root, path, parent, entries, truncated }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.root = container.string(.root)
+        self.path = container.string(.path)
+        self.parent = container.string(.parent)
+        self.entries = container.lossyArray(FileEntry.self, forKey: .entries)
+        self.truncated = container.bool(.truncated, default: false)
+    }
+}
+
+public struct FileContent: Codable, Sendable, Equatable, Hashable {
+    public var kind: String
+    public var path: String
+    public var size: Int
+    public var truncated: Bool
+    public var language: String?
+    public var mime: String?
+    public var content: String?
+
+    public init(kind: String = "text", path: String = "", size: Int = 0, truncated: Bool = false,
+                language: String? = nil, mime: String? = nil, content: String? = nil) {
+        self.kind = kind
+        self.path = path
+        self.size = size
+        self.truncated = truncated
+        self.language = language
+        self.mime = mime
+        self.content = content
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, path, size, truncated, language, mime, content
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = container.string(.kind)
+        self.path = container.string(.path)
+        self.size = container.int(.size, default: 0)
+        self.truncated = container.bool(.truncated, default: false)
+        let decodedLanguage = container.optionalString(.language)
+        self.language = decodedLanguage?.isEmpty == true ? nil : decodedLanguage
+        let decodedMime = container.optionalString(.mime)
+        self.mime = decodedMime?.isEmpty == true ? nil : decodedMime
+        self.content = container.optionalString(.content)
+    }
+}

@@ -493,6 +493,57 @@
         }
       }
     },
+    "/files": {
+      "get": {
+        "operationId": "listFiles",
+        "summary": "List a project directory (dirs first, .git skipped, up to 1000 entries)",
+        "parameters": [
+          {"$ref": "#/components/parameters/project"},
+          {"name": "path", "in": "query", "required": false, "schema": {"type": "string"},
+           "description": "Path relative to the project root (empty = root)"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Directory listing",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/FileListing"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/file": {
+      "get": {
+        "operationId": "readFile",
+        "summary": "Read a project file: text JSON (truncated at 512 KiB), image raw bytes (&raw=1), or binary metadata",
+        "parameters": [
+          {"$ref": "#/components/parameters/project"},
+          {"name": "path", "in": "query", "required": true, "schema": {"type": "string"}},
+          {"name": "raw", "in": "query", "required": false, "schema": {"type": "string", "enum": ["1"]},
+           "description": "Image files only: return the bytes with their Content-Type"}
+        ],
+        "responses": {
+          "200": {
+            "description": "File content (JSON FileContent, or raw image bytes when raw=1)",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/FileContent"}
+              },
+              "image/*": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        }
+      }
+    },
     "/sessions/{sid}/snapshot": {
       "get": {
         "operationId": "getSnapshot",

@@ -477,6 +477,7 @@ struct MacProjectPane: View {
     @State private var error: Error?
     @State private var creating = false
     @State private var createError: String?
+    @State private var showFiles = false
 
     var body: some View {
         Group {
@@ -528,6 +529,15 @@ struct MacProjectPane: View {
         .toolbar {
             ToolbarItem {
                 Button {
+                    showFiles = true
+                } label: {
+                    DSIconView(icon: .folder)
+                }
+                .accessibilityLabel(settings.t("session.files"))
+                .accessibilityIdentifier("mac.project.files")
+            }
+            ToolbarItem {
+                Button {
                     Task { await load() }
                 } label: {
                     DSIconView(icon: .refresh)
@@ -535,6 +545,15 @@ struct MacProjectPane: View {
                 .accessibilityLabel(settings.mt("mac.project.refresh"))
                 .accessibilityIdentifier("mac.project.refresh")
             }
+        }
+        .sheet(isPresented: $showFiles) {
+            FileBrowserView(
+                api: api,
+                projectPath: project.path,
+                title: project.name.isEmpty ? settings.t("session.files") : project.name
+            )
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 520, minHeight: 620)
         }
         // Re-runs on ⌘R (`refreshToken`); switching projects recreates the view through
         // `.id(MacDetailIdentity.project(path:))` so sessions/error never leak across
