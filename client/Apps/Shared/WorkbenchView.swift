@@ -57,19 +57,28 @@ final class WorkbenchViewModel: ObservableObject {
         if storedFocus != pinnedFocusId {
             pinnedFocusId = storedFocus
         }
+        let requestedPin = pinnedFocusId
         do {
-            let focusQuery = pinnedFocusId.isEmpty ? nil : pinnedFocusId
+            let focusQuery = requestedPin.isEmpty ? nil : requestedPin
             let workbench = try await api.workbench(focus: focusQuery)
             guard generation == loadGeneration else { return }
-            if !pinnedFocusId.isEmpty {
-                let stillVisible = workbench.focus?.id == pinnedFocusId
-                    || workbench.attention.contains(where: { $0.id == pinnedFocusId })
-                    || workbench.recent.contains(where: { $0.id == pinnedFocusId })
+            if !requestedPin.isEmpty {
+                let stillVisible = workbench.focus?.id == requestedPin
+                    || workbench.attention.contains(where: { $0.id == requestedPin })
+                    || workbench.recent.contains(where: { $0.id == requestedPin })
                 if !stillVisible {
                     // The pinned session was deleted/left the configured roots and
-                    // the server fell back to auto focus; drop the stale client pin.
-                    pinnedFocusId = ""
-                    UserDefaults.standard.removeObject(forKey: Self.focusDefaultsKey)
+                    // the server fell back to auto focus; drop the stale client pin
+                    // only if another view/window has not replaced it while in flight.
+                    let currentStored = UserDefaults.standard.string(forKey: Self.focusDefaultsKey) ?? ""
+                    if currentStored == requestedPin {
+                        UserDefaults.standard.removeObject(forKey: Self.focusDefaultsKey)
+                        if pinnedFocusId == requestedPin {
+                            pinnedFocusId = ""
+                        }
+                    } else {
+                        pinnedFocusId = currentStored
+                    }
                 }
             }
             attention = workbench.attention
@@ -156,6 +165,26 @@ struct WorkbenchHomeView: View {
         }
     }
 
+    /// Attention rows shown as cards. A pinned waiting session is promoted to the
+    /// focus hero, so it is omitted here to avoid rendering the same session twice.
+    private var visibleAttention: [SessionSummary] {
+        guard let focusId = vm.focus?.id else { return vm.attention }
+        return vm.attention.filter { $0.id != focusId }
+    }
+
+    private func sectionHeader(_ key: String, count: Int) -> some View {
+        HStack(spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t(key))
+            Text(verbatim: "\(count)")
+                .font(piFont(10, weight: .medium, design: .monospaced, scale: scale))
+                .monospacedDigit()
+                .foregroundStyle(Color.piTextSecondary)
+                .accessibilityLabel(String(format: settings.t("home.workbench.count"), count))
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var focusSectionHeader: some View {
         HStack(spacing: DSSpacing.sm) {
             DSSectionHeader(title: settings.t("home.workbench.focus"))
@@ -197,11 +226,11 @@ struct WorkbenchHomeView: View {
                                           bottom: DSSpacing.xs, trailing: DSSpacing.gutter))
             }
 
-            if !vm.attention.isEmpty {
+            if !visibleAttention.isEmpty {
                 Section {
                     let shownAttention = expandedAttention
-                        ? vm.attention
-                        : Array(vm.attention.prefix(3))
+                        ? visibleAttention
+                        : Array(visibleAttention.prefix(3))
                     ForEach(Array(shownAttention.enumerated()), id: \.element.id) { item in
                         Button {
                             onOpenSession(item.element)
@@ -215,7 +244,7 @@ struct WorkbenchHomeView: View {
                         .accessibilityHint(settings.t("home.workbench.open"))
                         .accessibilityIdentifier("home.attention.\(item.element.id)")
                     }
-                    if vm.attention.count > 3 {
+                    if visibleAttention.count > 3 {
                         Button {
                             withAnimation(reduceMotion ? nil : DSMotion.standard) {
                                 expandedAttention.toggle()
@@ -225,7 +254,7 @@ struct WorkbenchHomeView: View {
                                 Text(expandedAttention
                                      ? settings.t("home.workbench.lessAttention")
                                      : String(format: settings.t("home.workbench.moreAttention"),
-                                              vm.attention.count - 3))
+                                              visibleAttention.count - 3))
                                     .font(piFont(12, weight: .medium, scale: scale))
                                     .foregroundStyle(Color.piAccent)
                                 Spacer(minLength: 0)
@@ -243,7 +272,7 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.attention.more")
                     }
                 } header: {
-                    DSSectionHeader(title: settings.t("home.workbench.attention"))
+                    sectionHeader("home.workbench.attention", count: visibleAttention.count)
                 }
             }
 
@@ -252,7 +281,7 @@ struct WorkbenchHomeView: View {
                     Button {
                         onOpenSession(focus)
                     } label: {
-                        WorkbenchFocusCard(session: focus)
+                        WorkbenchFocusCard(session: focus, isPinned: vm.pinnedFocusId == focus.id)
                     }
                     .buttonStyle(.plain)
                     .listRowBackground(Color.piBackground)
@@ -296,11 +325,11 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.recent.\(item.element.id)")
                     }
                 } header: {
-                    DSSectionHeader(title: settings.t("home.workbench.recent"))
+                    sectionHeader("home.workbench.recent", count: vm.recent.count)
                 }
             }
 
-            if vm.attention.isEmpty && vm.focus == nil && vm.recent.isEmpty {
+            if visibleAttention.isEmpty && vm.focus == nil && vm.recent.isEmpty {
                 Section {
                     EmptyStateView(
                         icon: .bubbleLeftRight,
@@ -407,6 +436,7 @@ struct WorkbenchAttentionCard: View {
 
 struct WorkbenchFocusCard: View {
     let session: SessionSummary
+    var isPinned: Bool = false
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
 
@@ -414,11 +444,18 @@ struct WorkbenchFocusCard: View {
         DSCard(padding: DSSpacing.xl, cornerRadius: DSRadius.card) {
             VStack(alignment: .leading, spacing: DSSpacing.lg) {
                 HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
-                    Text(WorkbenchFormatting.projectName(session))
-                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(1)
-                        .layoutPriority(1)
+                    HStack(spacing: DSSpacing.xs) {
+                        if isPinned {
+                            DSIconView(icon: .pinFill, size: .micro)
+                                .foregroundStyle(Color.piAccent)
+                                .accessibilityHidden(true)
+                        }
+                        Text(WorkbenchFormatting.projectName(session))
+                            .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    }
                     Spacer(minLength: 0)
                     Text(timeText)
                         .font(piFont(11, design: .monospaced, scale: scale))
@@ -463,7 +500,10 @@ struct WorkbenchFocusCard: View {
     }
 
     private var accessibilityText: String {
-        WorkbenchFormatting.accessibilityLabel(session, settings: settings, includeMessages: true)
+        let base = WorkbenchFormatting.accessibilityLabel(
+            session, settings: settings, includeMessages: true)
+        guard isPinned else { return base }
+        return base + ", " + settings.t("home.workbench.focus.pinned")
     }
 }
 

@@ -208,6 +208,22 @@ describe("eink bridge", () => {
 		assert.equal(reg["test-session"].pid, process.pid);
 	});
 
+	it("drops the old registry key when the process switches sessions", async () => {
+		const switched = {
+			...ctx,
+			sessionManager: {
+				getSessionId: () => "switched-session",
+				getSessionFile: () => join(HOME, "switched-session.jsonl"),
+			},
+		};
+		await handlers.session_start({}, switched);
+		let reg = JSON.parse(readFileSync(join(EINK, "bridges.json"), "utf8"));
+		assert.deepEqual(Object.keys(reg), ["switched-session"]);
+		await handlers.session_start({}, ctx);
+		reg = JSON.parse(readFileSync(join(EINK, "bridges.json"), "utf8"));
+		assert.deepEqual(Object.keys(reg), ["test-session"]);
+	});
+
 	it("reports state", async () => {
 		const res = await fetch(`http://127.0.0.1:${port}/state`, {
 			headers: { Cookie: `pieink=${TOKEN}` },

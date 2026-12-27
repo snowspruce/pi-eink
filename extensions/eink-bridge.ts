@@ -690,6 +690,10 @@ function langOf(req: IncomingMessage): Lang {
 
 export default function einkBridge(pi: ExtensionAPI) {
 	let server: ReturnType<typeof createServer> | null = null;
+	// Session id this instance last published to bridges.json. An in-process session
+	// switch keeps the same server/pid but changes the id; publishState must drop the
+	// old key or the registry keeps a ghost live session for up to 10 minutes.
+	let publishedSessionId = "";
 	// The list last printed by /model (or /model <provider>): numbers in a later
 	// /model <n> refer to it, so the reader can switch to #12 of what they just saw.
 	let modelView: any[] = [];
@@ -2023,8 +2027,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 
 	const publishState = () => {
 		if (!ctx) return;
+		const nextId = sessionKey();
+		const previousId = publishedSessionId;
 		const payload = {
-			sessionId: sessionKey(),
+			sessionId: nextId,
 			sessionFile: ctx.sessionManager.getSessionFile() ?? null,
 			port: boundPort || PORT,
 			pid: process.pid,
@@ -2038,8 +2044,15 @@ export default function einkBridge(pi: ExtensionAPI) {
 			// non-fatal
 		}
 		writeRegistry((reg) => {
-			reg[payload.sessionId] = payload;
-		}, payload.sessionId);
+			if (previousId && previousId !== nextId) {
+				const old = reg[previousId] as { instance?: string; pid?: number } | undefined;
+				if (old?.instance === INSTANCE || (!old?.instance && old?.pid === process.pid)) {
+					delete reg[previousId];
+				}
+			}
+			reg[nextId] = payload;
+		}, nextId);
+		publishedSessionId = nextId;
 	};
 
 	pi.registerCommand("eink:reload", {

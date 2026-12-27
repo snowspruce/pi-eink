@@ -2010,12 +2010,71 @@ class WorkbenchApi(unittest.TestCase):
             auto = server.api._workbench(server, "full")
         self.assertEqual(pinned_dead["focus"]["id"], "c")
         self.assertNotIn("c", [s["id"] for s in pinned_dead["recent"]])
-        # A pinned waiting session is not duplicated as focus; it stays in attention
-        # and auto focus picks another live session (or None when all wait).
-        self.assertEqual(pinned_attention["focus"]["id"], "a")
+        # An explicit pin wins even when the session is waiting; attention stays
+        # complete (the client de-duplicates the focus card from the attention list).
+        self.assertEqual(pinned_attention["focus"]["id"], "b")
         self.assertEqual([s["id"] for s in pinned_attention["attention"]], ["b"])
         self.assertEqual(stale["focus"]["id"], "a")
         self.assertEqual(auto["focus"]["id"], "a")
+
+    def test_workbench_auto_focus_prefers_busy_then_activity(self):
+        live = [
+            {"id": "idle-newer", "cwd": "/work/a", "project": "/work/a", "title": "idle",
+             "live": True, "port": 1, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T12:00:00Z", "messageCount": 1},
+            {"id": "busy-older", "cwd": "/work/b", "project": "/work/b", "title": "busy",
+             "live": True, "port": 2, "busy": True, "waiting": "",
+             "updatedAt": "2026-12-27T11:00:00Z", "messageCount": 1},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": live}), \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=[]):
+            out = server.api._workbench(server, "full")
+        self.assertEqual(out["focus"]["id"], "busy-older")
+        self.assertEqual([s["id"] for s in out["recent"]], ["idle-newer"])
+
+    def test_workbench_auto_focus_skips_degraded_live_rows(self):
+        live = [
+            {"id": "unreachable", "cwd": "/work/a", "project": "/work/a", "title": "dead-bridge",
+             "live": True, "port": 1, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T12:00:00Z", "messageCount": 1, "_stateOk": False},
+            {"id": "reachable", "cwd": "/work/b", "project": "/work/b", "title": "ok",
+             "live": True, "port": 2, "busy": False, "waiting": "",
+             "updatedAt": "2026-12-27T11:00:00Z", "messageCount": 1, "_stateOk": True},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": live}), \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=[]):
+            out = server.api._workbench(server, "full")
+        self.assertEqual(out["focus"]["id"], "reachable")
+        self.assertNotIn("_stateOk", out["focus"])
+        self.assertNotIn("_stateOk", out["recent"][0])
+        self.assertEqual([s["id"] for s in out["recent"]], ["unreachable"])
+
+    def test_workbench_live_updated_at_is_session_mtime_not_bridge_heartbeat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / "s-live.jsonl"
+            path.write_text("{}\n", encoding="utf-8")
+            os.utime(path, (1700000000, 1700000000))
+            expected = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1700000000))
+            srv = mock.Mock()
+            srv.SESSIONS = root / "sessions"
+            srv.live_bridges.return_value = {
+                "s-live": {"port": 0, "cwd": str(root), "sessionFile": str(path),
+                           "updatedAt": "2099-01-01T00:00:00.000Z"},
+            }
+            srv.project_roots.return_value = [str(root)]
+            srv.pending_approval.return_value = None
+            srv.live_bridge_is_main.return_value = True
+            srv.session_meta.return_value = {"id": "s-live", "cwd": str(root)}
+            srv.session_is_main.return_value = True
+            srv.is_main_workdir.return_value = True
+            srv.is_temp_dir.return_value = False
+            srv.is_worktree_dir.return_value = False
+            srv.as_text.side_effect = lambda v: "" if v is None else str(v)
+            with mock.patch.object(server.api, "_session_summary", return_value=("live", 1)):
+                out = server.api._sessions(srv, "", "full", include_dead=False)
+            self.assertEqual(out["sessions"][0]["updatedAt"], expected)
+            self.assertNotEqual(out["sessions"][0]["updatedAt"], "2099-01-01T00:00:00.000Z")
 
     def test_project_roots_post_clears_workbench_cache(self):
         with server.api._WORKBENCH_RECENT_LOCK:

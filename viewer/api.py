@@ -1556,11 +1556,12 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
     """Home workbench summary: attention (approval/ask/ui), current focus, recent.
 
     Live sessions are read on every call (so waiting/busy state is fresh), while dead
-    history comes from a short-lived recent cache. A pinned `focus` session id is
-    resolved against live+recent rows and, if older than the cache window, from its
-    session file (still constrained to configured roots); a pinned attention session is
-    ignored as focus (it stays in attention and becomes focus again once resolved when
-    it is the auto pick). When every live session needs attention focus is None.
+    history comes from a short-lived recent cache. A pinned `focus` session id always
+    wins (including a waiting/attention session) and is resolved against live+recent
+    rows, or from its session file when older than the cache window (still constrained
+    to configured roots). Auto focus prefers a busy live non-attention session, then
+    the most recently active one; when every live session needs attention focus is
+    None; only when there are no live sessions does it fall back to recent history.
     """
     def decorate(raw):
         item = dict(raw)
@@ -1569,9 +1570,13 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
         return item
 
     roots = srv.project_roots()
-    live_payload = _sessions(srv, "", caps, include_dead=False)
-    live_rows = [decorate(raw) for raw in (live_payload.get("sessions") or [])
-                 if isinstance(raw, dict)]
+    live_payload = _sessions(srv, "", caps, include_dead=False, with_state=True)
+    live_rows = []
+    for raw in (live_payload.get("sessions") or []):
+        if isinstance(raw, dict):
+            item = decorate(raw)
+            item["_stateOk"] = bool(raw.get("_stateOk", True))
+            live_rows.append(item)
     live_ids = {s.get("id") for s in live_rows}
     dead_rows = [decorate(raw) for raw in _workbench_recent_rows(srv)
                  if isinstance(raw, dict) and raw.get("id") not in live_ids]
@@ -1597,16 +1602,23 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
     attention_ids = {s.get("id") for s in attention}
 
     focus_value = None
-    if focus and focus not in attention_ids:
+    if focus:
         focus_value = next((s for s in sessions if s.get("id") == focus), None)
         if focus_value is None:
             focus_value = _workbench_resolve_focus(srv, focus, roots, live_rows)
     if focus_value is None:
         if live_rows:
-            focus_pool = [s for s in live_rows if s.get("id") not in attention_ids]
+            focus_pool = [
+                s for s in live_rows
+                if s.get("id") not in attention_ids and s.get("_stateOk", True)
+            ]
+            focus_value = max(
+                focus_pool,
+                key=lambda s: (1 if s.get("busy") else 0, stamp(s)),
+            ) if focus_pool else None
         else:
             focus_pool = [s for s in dead_rows if s.get("id") not in attention_ids]
-        focus_value = max(focus_pool, key=stamp) if focus_pool else None
+            focus_value = max(focus_pool, key=stamp) if focus_pool else None
 
     taken = set(attention_ids)
     if focus_value is not None:
@@ -1616,7 +1628,17 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
         key=stamp,
         reverse=True,
     )[:5]
-    return {"attention": attention[:20], "focus": focus_value, "recent": recent}
+
+    def public(row):
+        item = dict(row)
+        item.pop("_stateOk", None)
+        return item
+
+    return {
+        "attention": [public(s) for s in attention[:20]],
+        "focus": public(focus_value) if focus_value is not None else None,
+        "recent": [public(s) for s in recent],
+    }
 
 def _project_session_files(srv, cwd: str) -> list:
     """Session files directly under the project's pi session directory.
@@ -1637,6 +1659,16 @@ def _project_session_files(srv, cwd: str) -> list:
             return 0
     files.sort(key=stamp, reverse=True)
     return files
+
+
+def _file_mtime_iso(path) -> str:
+    """Last file-write timestamp in the same UTC ISO format as dead rows."""
+    if path is None:
+        return ""
+    try:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(path.stat().st_mtime))
+    except OSError:
+        return ""
 
 
 def _waiting_kind(srv, port, state, caps, pending) -> str:
@@ -1668,7 +1700,8 @@ def _waiting_kind(srv, port, state, caps, pending) -> str:
     return ""
 
 
-def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True) -> dict:
+def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True,
+              with_state: bool = False) -> dict:
     live = srv.live_bridges()
     roots = srv.project_roots()
     try:
@@ -1714,7 +1747,11 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True) 
         # must not stall the other sessions' rows for a full second each.
         state = srv.agent_state(port, timeout=0.25) if port else None
         waiting = _waiting_kind(srv, port, state, caps, pending)
-        out.append({
+        # `updatedAt` is the session's last activity (file mtime), not the bridge
+        # registry heartbeat (which is refreshed every 60s for every live bridge and
+        # would make focus/recent ordering jump between idle sessions).
+        activity = _file_mtime_iso(path) or srv.as_text(info.get("updatedAt") or "")
+        row = {
             "id": sid,
             "project": cwd,
             "cwd": cwd,
@@ -1723,10 +1760,14 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True) 
             "port": port,
             "busy": bool(state) and state.get("idle") is False,
             "waiting": waiting,
-            "updatedAt": srv.as_text(info.get("updatedAt") or ""),
+            "updatedAt": activity,
             "messageCount": message_count,
-        })
+        }
+        if with_state:
+            row["_stateOk"] = state is not None or not port
+        out.append(row)
         seen.add(sid)
+    out.sort(key=lambda item: item.get("updatedAt") or "", reverse=True)
     if not include_dead:
         return {"sessions": out[:50]}
     dead = []

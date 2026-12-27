@@ -494,7 +494,7 @@
         "parameters": [
           {"name": "focus", "in": "query", "required": false,
            "schema": {"type": "string"},
-           "description": "Pinned focus session id; falls back to auto if missing/stale"}
+           "description": "Pinned focus session id; always wins when present (including a waiting/attention session; attention stays complete and clients de-duplicate); falls back to auto if missing/stale"}
         ],
         "responses": {
           "200": {

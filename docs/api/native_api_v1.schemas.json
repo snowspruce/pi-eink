@@ -226,7 +226,7 @@
         "port": {"type": ["integer", "null"]},
         "busy": {"type": "boolean"},
         "waiting": {"type": "string", "enum": ["", "approval", "ask", "ui"]},
-        "updatedAt": {"type": "string"},
+        "updatedAt": {"type": "string", "description": "Last session activity time (session file mtime); live rows fall back to bridge registration time when no file exists. Not the 60s bridge heartbeat."},
         "messageCount": {"type": "integer", "minimum": 0},
         "projectName": {"type": "string", "description": "Project display name (cwd basename) on /workbench sessions"}
       },
@@ -242,6 +242,7 @@
     },
     "WorkbenchResponse": {
       "type": "object",
+      "description": "Home workbench aggregate. A pinned focus may also appear in attention (clients should show it once as the focus hero); auto focus prefers busy live non-attention sessions then newest activity.",
       "required": ["attention", "focus", "recent"],
       "properties": {
         "attention": {"type": "array", "items": {"$ref": "#/$defs/SessionSummary"}},

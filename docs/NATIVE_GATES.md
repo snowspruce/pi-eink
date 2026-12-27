@@ -377,6 +377,13 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 焦点逻辑审查修复 + 首页样式二次优化（2026-12-28，0.1.2 之后）
+
+- 审查（native-backend-engineer）：P0 live `updatedAt` 是 bridge 60s 心跳导致 focus/attention/recent/时间失真并跳焦点；P1 pinned waiting 被服务端忽略、自动 focus 忽略 busy、同进程切会话残留 ghost registry key、`/state` 超时不可区分、stale pin 清理竞态；P2 契约/缓存/测试缺口。
+- 修复：live `updatedAt` 改会话文件 mtime（无文件回退注册时间），live 排序按活动时间；auto focus 优先 busy 再最新活动；显式 pin 永远优先（含 attention；API attention 保留完整、客户端 `visibleAttention` 去重）；`_stateOk` 排除 `/state` 不可达 bridge 自动 focus；eink-bridge `publishState` 切会话按 instance 删除旧 registry key；`WorkbenchViewModel` stale pin compare-and-clear；OpenAPI/Schema/NATIVE_API_V1/test_contract 契约同步。
+- 样式：Home 标题 28pt bold、section 等宽计数、focus hero pin glyph + “已固定” a11y；截图 `/tmp/pi-focus-style-shots/{home_light,home_dark,home_attention_dark,home_large_dark}.png`。
+- 验证：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-021354`，viewer 506 tests / ruff / G8 113 / npm 105 / PiKit 135(19 skip) / xcodegen / 双端 build）；native gate `/tmp/pi-native-gate-logs/20261228-021437` **ALL GATES GREEN**（G0 viewer 506/ruff/PiKit 135/双端 build、G1 365/365、G2 135、G3 30 tests 0 failures 624.1s、G4 10/10、G6 29/29、G7 OK、G8 113）。遗留：`/state` 短超时 attention 可能闪断；pin key 未按服务器隔离；切 roots/多窗口 pin 竞态无单测；FocusPicker 仅本次响应候选；旧 Web server.py newest 仍按心跳；Mac 截图未补；本批为 0.1.2 发布后改动。
+
 ### 发布 0.1.2（2026-12-28）
 
 - **门禁**：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → `CI LOCAL OK`（日志 `/tmp/pi-ci-local/20261228-014124`，含 viewer 503 tests / ruff / G8 113 / npm bridge / PiKit 135 (19 skip) / xcodegen / iOS+macOS build）；`scripts/native_gate.sh` → **ALL GATES GREEN**（日志 `/tmp/pi-native-gate-logs/20261228-014221`：G0 viewer 503/ruff/PiKit 135/iOS+macOS build、G1 365/365、G2 135 tests、G3 30 tests 0 failures 618.5s、G4 10/10、G6 29/29、G7 OK、G8 113）。版本 bump commit `487a379`（`0.1.2 build 3`）。

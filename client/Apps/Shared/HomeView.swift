@@ -93,10 +93,10 @@ struct HomeView: View {
     private var workbenchHeader: some View {
         HStack(spacing: DSSpacing.xs) {
             Text(settings.t("home.workbench"))
-                .font(piFont(22, weight: .bold, scale: scale))
+                .font(piFont(28, weight: .bold, scale: scale))
                 .foregroundStyle(Color.piTextPrimary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
             Spacer(minLength: DSSpacing.sm)
             Button {
                 path.append(.projects(openSearch: true))

@@ -640,6 +640,9 @@ class ContractFixtureTest(unittest.TestCase):
         status, payload = self.json_of("/api/v1/workbench")
         self.assertEqual(status, 200)
         self.assert_schema(payload, "WorkbenchResponse")
+        # No explicit pin here: auto focus must not be an attention row. A pinned
+        # waiting session may intentionally appear in both (API keeps attention intact;
+        # clients de-duplicate it from the attention cards).
         self.assertNotIn(payload["focus"], payload["attention"])
         focus_id = payload["focus"]["id"] if payload["focus"] else None
         recent_ids = [s["id"] for s in payload["recent"]]

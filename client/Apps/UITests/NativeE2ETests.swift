@@ -1898,6 +1898,11 @@ final class NativeE2ETests: XCTestCase {
         tap(waitForElement(app, "session.back", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "home.focus.switch", timeout: 15).exists,
                       "back from session should return to workbench")
+        let pinnedFocus = waitForElement(app, "home.focus", timeout: 15)
+        XCTAssertTrue(pinnedFocus.label.contains("Native E2E Session"),
+                      "pinned waiting session must become the focus hero: \(pinnedFocus.label)")
+        XCTAssertFalse(descendant(app, "home.attention.\(Fixture.sessionId)").exists,
+                       "pinned waiting session must not be duplicated in Needs you")
         tap(waitForElement(app, "home.focus.switch", timeout: 10), in: app)
         let pinnedOption = waitForElement(app, "home.focus.option.\(Fixture.sessionId)", timeout: 10)
         XCTAssertTrue(pinnedOption.isSelected,
@@ -1905,6 +1910,8 @@ final class NativeE2ETests: XCTestCase {
         tap(waitForElement(app, "home.focus.option.auto", timeout: 10), in: app)
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "focus.done").exists },
                       "focus picker should dismiss after resetting to auto focus")
+        XCTAssertTrue(waitForElement(app, "home.attention.\(Fixture.sessionId)", timeout: 15).exists,
+                      "auto focus should restore the waiting session to Needs you")
     }
 
     @available(iOS 17.0, *)
