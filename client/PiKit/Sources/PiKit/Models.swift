@@ -270,6 +270,91 @@ public struct WaitingForUser: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Counts of tools/commands visible in the owning pi session (from bridge /state).
+public struct SessionResources: Codable, Sendable, Equatable, Hashable {
+    public var tools: Int?
+    public var toolsAvailable: Int?
+    public var commands: Int?
+    public var skills: Int?
+    public var prompts: Int?
+
+    public init(tools: Int? = nil, toolsAvailable: Int? = nil, commands: Int? = nil,
+                skills: Int? = nil, prompts: Int? = nil) {
+        self.tools = tools
+        self.toolsAvailable = toolsAvailable
+        self.commands = commands
+        self.skills = skills
+        self.prompts = prompts
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tools, toolsAvailable, commands, skills, prompts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.tools = container.optionalInt(.tools)
+        self.toolsAvailable = container.optionalInt(.toolsAvailable)
+        self.commands = container.optionalInt(.commands)
+        self.skills = container.optionalInt(.skills)
+        self.prompts = container.optionalInt(.prompts)
+    }
+}
+
+/// Session tree summary: number of leaves, branch points on the active branch and
+/// branch summaries on it. `count == 1 && points.isEmpty` is a linear session.
+public struct SessionBranching: Codable, Sendable, Equatable, Hashable {
+    public var count: Int
+    public var points: [String]
+    public var summaries: Int
+
+    public init(count: Int = 1, points: [String] = [], summaries: Int = 0) {
+        self.count = max(1, count)
+        self.points = points
+        self.summaries = max(0, summaries)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case count, points, summaries
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.count = max(1, container.int(.count, default: 1))
+        self.points = container.stringArray(.points)
+        self.summaries = max(0, container.int(.summaries, default: 0))
+    }
+}
+
+/// Metadata on compaction / branch-summary rows (`role == .compaction`).
+public struct CompactionInfo: Codable, Sendable, Equatable, Hashable {
+    public var kind: String
+    public var tokensBefore: Int?
+    public var firstKeptEntryId: String?
+    public var fromId: String?
+
+    public init(kind: String = "compaction", tokensBefore: Int? = nil,
+                firstKeptEntryId: String? = nil, fromId: String? = nil) {
+        self.kind = kind
+        self.tokensBefore = tokensBefore
+        self.firstKeptEntryId = firstKeptEntryId
+        self.fromId = fromId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, tokensBefore, firstKeptEntryId, fromId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawKind = container.string(.kind)
+        self.kind = rawKind.isEmpty ? "compaction" : rawKind
+        self.tokensBefore = container.optionalInt(.tokensBefore)
+        self.firstKeptEntryId = container.optionalString(.firstKeptEntryId)
+        self.fromId = container.optionalString(.fromId)
+    }
+}
+
 public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var id: String
     public var cwd: String
@@ -288,6 +373,15 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var waitingForUser: WaitingForUser?
     public var caps: String
     public var usage: Usage
+    /// Bridge run phase: idle / running / settling / compacting / retrying. Nil for
+    /// older servers/bridges that do not publish it (treat as busy ? running : idle).
+    public var runPhase: String?
+    /// Project-local trust state reported by the bridge (`ctx.isProjectTrusted()`).
+    public var trusted: Bool?
+    /// Tool/command counts loaded in the owning pi session (nil when unavailable).
+    public var resources: SessionResources?
+    /// Session-tree summary (leaf count, branch points, branch summaries).
+    public var branching: SessionBranching?
 
     public init(
         id: String = "",
@@ -306,7 +400,11 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         pending: Bool = false,
         waitingForUser: WaitingForUser? = nil,
         caps: String = "",
-        usage: Usage = Usage()
+        usage: Usage = Usage(),
+        runPhase: String? = nil,
+        trusted: Bool? = nil,
+        resources: SessionResources? = nil,
+        branching: SessionBranching? = nil
     ) {
         self.id = id
         self.cwd = cwd
@@ -325,12 +423,21 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.waitingForUser = waitingForUser
         self.caps = caps
         self.usage = usage
+        self.runPhase = runPhase
+        self.trusted = trusted
+        self.resources = resources
+        self.branching = branching
     }
 
     public var canWrite: Bool { caps == "full" }
+    /// Effective run phase, falling back to busy/idle for older bridges.
+    public var effectiveRunPhase: String {
+        if let phase = runPhase, !phase.isEmpty { return phase }
+        return busy ? "running" : "idle"
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, caps, usage
+        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, caps, usage, runPhase, trusted, resources, branching
     }
 
     public init(from decoder: Decoder) throws {
@@ -351,6 +458,10 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.pending = container.bool(.pending, default: false)
         self.waitingForUser = try? container.decode(WaitingForUser.self, forKey: .waitingForUser)
         self.caps = container.string(.caps)
+        self.runPhase = container.optionalString(.runPhase)
+        self.trusted = container.optionalBool(.trusted)
+        self.resources = try? container.decode(SessionResources.self, forKey: .resources)
+        self.branching = try? container.decode(SessionBranching.self, forKey: .branching)
         self.usage = (try? container.decode(Usage.self, forKey: .usage)) ?? Usage()
     }
 }
@@ -765,6 +876,9 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// Completed-turn duration in ms: first user message of the turn → final `stop`
     /// assistant message. Only present on cleanly finished assistant rows.
     public var elapsedMs: Int?
+    /// Compaction / branch-summary metadata; only present on `role == .compaction` rows
+    /// sent by newer servers.
+    public var compaction: CompactionInfo?
 
     public init(
         id: String,
@@ -777,7 +891,8 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         blocks: [MessageBlock] = [],
         details: MessageDetails? = nil,
         stopReason: String? = nil,
-        elapsedMs: Int? = nil
+        elapsedMs: Int? = nil,
+        compaction: CompactionInfo? = nil
     ) {
         self.id = id
         self.role = role
@@ -790,11 +905,12 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         self.details = details
         self.stopReason = stopReason
         self.elapsedMs = elapsedMs
+        self.compaction = compaction
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, role, timestamp, name, isError, customType, text, blocks, details,
-             stopReason, elapsedMs
+             stopReason, elapsedMs, compaction
     }
 
     public init(from decoder: Decoder) throws {
@@ -820,6 +936,7 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         let decodedStop = container.optionalString(.stopReason)
         self.stopReason = decodedStop?.isEmpty == true ? nil : decodedStop
         self.elapsedMs = container.optionalInt(.elapsedMs)
+        self.compaction = try? container.decode(CompactionInfo.self, forKey: .compaction)
     }
 
     /// Text for simple display: the concatenated text blocks, falling back to the
@@ -1330,15 +1447,18 @@ public struct Suggestion: Codable, Sendable, Equatable, Hashable {
     public var text: String
     public var desc: String
     public var current: Bool
+    /// Section hint from the bridge: builtin / extension / prompt / skill / model.
+    public var group: String?
 
-    public init(text: String, desc: String = "", current: Bool = false) {
+    public init(text: String, desc: String = "", current: Bool = false, group: String? = nil) {
         self.text = text
         self.desc = desc
         self.current = current
+        self.group = group
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, desc, current
+        case text, desc, current, group
     }
 
     public init(from decoder: Decoder) throws {
@@ -1355,6 +1475,7 @@ public struct Suggestion: Codable, Sendable, Equatable, Hashable {
         let decodedDesc = container.string(.desc)
         self.desc = decodedDesc.isEmpty ? (alt?.string(.description) ?? "") : decodedDesc
         self.current = container.bool(.current, default: false)
+        self.group = container.optionalString(.group)
     }
 }
 

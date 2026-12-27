@@ -684,4 +684,61 @@ final class ModelsTests: XCTestCase {
         let failed = try decode(SubagentRun.self, #"{"state":"failed"}"#)
         XCTAssertFalse(failed.active)
     }
+
+    func testSessionInfoDecodesRunPhaseTrustResourcesBranching() throws {
+        let info = try decode(SessionInfo.self, """
+        {"id":"s1","cwd":"/p","project":"p","title":"t","live":true,"busy":true,
+         "activity":"bash","activityKind":"tool","model":"m","thinking":"high",
+         "queued":0,"pending":false,"caps":"full","usage":{"input":1,"output":2},
+         "runPhase":"compacting","trusted":false,
+         "resources":{"tools":3,"toolsAvailable":4,"commands":6,"skills":1,"prompts":2},
+         "branching":{"count":2,"points":["a1"],"summaries":1}}
+        """)
+        XCTAssertEqual(info.runPhase, "compacting")
+        XCTAssertEqual(info.effectiveRunPhase, "compacting")
+        XCTAssertEqual(info.trusted, false)
+        XCTAssertEqual(info.resources, SessionResources(tools: 3, toolsAvailable: 4, commands: 6, skills: 1, prompts: 2))
+        XCTAssertEqual(info.branching, SessionBranching(count: 2, points: ["a1"], summaries: 1))
+
+        // Older servers omit the new fields: decode leniently and derive phase from busy.
+        let legacy = try decode(SessionInfo.self, """
+        {"id":"s1","cwd":"/p","project":"p","title":"t","live":true,"busy":true,
+         "activity":"","activityKind":"","model":"m","thinking":"","queued":0,
+         "pending":false,"caps":"full","usage":{"input":0,"output":0}}
+        """)
+        XCTAssertNil(legacy.runPhase)
+        XCTAssertNil(legacy.trusted)
+        XCTAssertNil(legacy.resources)
+        XCTAssertNil(legacy.branching)
+        XCTAssertEqual(legacy.effectiveRunPhase, "running")
+        let idle = try decode(SessionInfo.self, #"{"id":"s","busy":false,"caps":"full"}"#)
+        XCTAssertEqual(idle.effectiveRunPhase, "idle")
+    }
+
+    func testMessageCompactionMetadataDecoding() throws {
+        let compaction = try decode(Message.self, """
+        {"id":"c1","role":"compaction","timestamp":1,
+         "blocks":[{"type":"text","text":"## Goal\\n- compacted"}],
+         "compaction":{"kind":"compaction","tokensBefore":42000,
+                       "firstKeptEntryId":"m2","unknownField":true}}
+        """)
+        XCTAssertEqual(compaction.role, .compaction)
+        XCTAssertEqual(compaction.compaction, CompactionInfo(kind: "compaction", tokensBefore: 42000, firstKeptEntryId: "m2"))
+        XCTAssertEqual(compaction.plainText, "## Goal\n- compacted")
+        let branch = try decode(Message.self, """
+        {"id":"b1","role":"compaction","timestamp":2,
+         "blocks":[],"compaction":{"kind":"branchSummary","fromId":"a1"}}
+        """)
+        XCTAssertEqual(branch.compaction, CompactionInfo(kind: "branchSummary", fromId: "a1"))
+        // Legacy compaction rows have no compaction metadata and still decode.
+        let legacy = try decode(Message.self, #"{"id":"c0","role":"compaction","timestamp":0,"blocks":[]}"#)
+        XCTAssertNil(legacy.compaction)
+    }
+
+    func testSuggestionGroupDecoding() throws {
+        let grouped = try decode(Suggestion.self, #"{"text":"/review","desc":"Review","current":false,"group":"prompt"}"#)
+        XCTAssertEqual(grouped.group, "prompt")
+        let legacy = try decode(Suggestion.self, #"{"text":"/compact","desc":"compact","current":false}"#)
+        XCTAssertNil(legacy.group)
+    }
 }

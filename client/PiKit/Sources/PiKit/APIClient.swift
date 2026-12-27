@@ -319,9 +319,10 @@ public final class APIClient: @unchecked Sendable {
         sessionId: String,
         text: String,
         imageBase64: String? = nil,
-        mime: String? = nil
+        mime: String? = nil,
+        deliverAs: String? = nil
     ) async throws -> ActionResult {
-        let body = try encodeBody(SendMessageRequest(text: text, image: imageBase64, mime: mime))
+        let body = try encodeBody(SendMessageRequest(text: text, image: imageBase64, mime: mime, deliverAs: deliverAs))
         let request = try makeSessionRequest(
             method: "POST",
             sessionId: sessionId,
@@ -916,6 +917,24 @@ private struct SendMessageRequest: Encodable {
     let text: String
     let image: String?
     let mime: String?
+    let deliverAs: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case text, image, mime, deliverAs
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(text, forKey: .text)
+        try container.encodeIfPresent(image, forKey: .image)
+        try container.encodeIfPresent(mime, forKey: .mime)
+        // Only send the field when the caller picked an explicit delivery mode so
+        // existing servers see the exact legacy payload.
+        let deliver = (deliverAs ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !deliver.isEmpty {
+            try container.encode(deliver, forKey: .deliverAs)
+        }
+    }
 }
 
 private struct EnterProjectRequest: Encodable {

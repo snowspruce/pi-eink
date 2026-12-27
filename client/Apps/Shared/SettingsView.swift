@@ -6,6 +6,8 @@ struct SessionMaintenance {
     let isBusy: Bool
     let isReloading: Bool
     let onReload: () -> Void
+    var trusted: Bool? = nil
+    var resources: SessionResources? = nil
 }
 
 struct SettingsView: View {
@@ -367,6 +369,24 @@ struct SettingsView: View {
 
     private func sessionSection(_ maintenance: SessionMaintenance) -> some View {
         settingsSection(settings.t("settings.session")) {
+            if let trusted = maintenance.trusted {
+                DSFormRow(label: settings.t("settings.session.trust")) {
+                    Text(trusted ? settings.t("settings.session.trust.on") : settings.t("settings.session.trust.off"))
+                        .font(piFont(13, weight: trusted ? .regular : .semibold, scale: scale))
+                        .foregroundStyle(trusted ? Color.piTextSecondary : Color.piWarning)
+                        .accessibilityIdentifier("settings.session.trust")
+                }
+            }
+            if let resources = maintenance.resources {
+                DSFormRow(label: settings.t("settings.session.resources")) {
+                    Text(resourceSummary(resources))
+                        .font(piFont(13, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityIdentifier("settings.session.resources")
+                }
+            }
             Button {
                 maintenance.onReload()
             } label: {
@@ -389,6 +409,28 @@ struct SettingsView: View {
             .accessibilityLabel(settings.t("settings.session.reload"))
             .accessibilityIdentifier("settings.session.reload")
         }
+    }
+
+    private func resourceSummary(_ resources: SessionResources) -> String {
+        let tools: String
+        if let active = resources.tools {
+            if let available = resources.toolsAvailable {
+                tools = "\(active)/\(available)"
+            } else {
+                tools = "\(active)"
+            }
+        } else {
+            tools = "—"
+        }
+        let commands: String
+        if let count = resources.commands {
+            commands = "\(count)"
+        } else if resources.skills != nil || resources.prompts != nil {
+            commands = "\((resources.skills ?? 0) + (resources.prompts ?? 0))"
+        } else {
+            commands = "—"
+        }
+        return String(format: settings.t("settings.session.resources.value"), tools, commands)
     }
 
     private var projectRootsSection: some View {

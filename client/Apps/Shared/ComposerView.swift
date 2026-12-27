@@ -33,6 +33,9 @@ struct ComposerView: View {
     @State private var isDropTargeted = false
     @State private var ingestGeneration = 0
     @State private var draftSaveTask: Task<Void, Never>?
+    /// While the agent is busy the reader can choose between the editable follow-up
+    /// queue (default) and an immediate steer injected after the current turn.
+    @State private var steerNext = false
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -77,6 +80,9 @@ struct ComposerView: View {
                 .padding(.horizontal, DSSpacing.lg)
                 .accessibilityIdentifier("composer.readonly")
             }
+            if showDeliveryModeToggle {
+                deliveryModeRow
+            }
             inputRow
         }
         .padding(.horizontal, DSSpacing.gutter)
@@ -85,6 +91,9 @@ struct ComposerView: View {
         .onChange(of: text) { _, newValue in
             scheduleSuggestions(for: newValue)
             scheduleDraftSave(newValue)
+        }
+        .onChange(of: vm.sessionInfo.busy) { _, busy in
+            if !busy { steerNext = false }
         }
         .onAppear { restoreDraft() }
         .onChange(of: scenePhase) { _, phase in
@@ -130,6 +139,41 @@ struct ComposerView: View {
     /// Unified pill composer (ChatGPT / Telegram / iMessage pattern): the attachment
     /// menu, text editor and send button share one light input surface instead of a row
     /// of separate controls — keeps the bottom area minimal.
+    private var trimmedText: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canSteer: Bool {
+        vm.sessionInfo.busy && vm.sessionInfo.live && app.canWrite
+    }
+
+    private var showDeliveryModeToggle: Bool {
+        canSteer && (!trimmedText.isEmpty || imageData != nil) && !stopMode
+    }
+
+    /// Compact mode switch shown only while busy with something typed: follow-up
+    /// queue (editable after the run settles) vs steer (delivered after the current
+    /// assistant turn, before the next model call).
+    private var deliveryModeRow: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Spacer(minLength: 0)
+            Button {
+                steerNext.toggle()
+                PlatformHaptics.play(.selection, tag: "composer.deliveryMode")
+            } label: {
+                DSLabel(
+                    title: steerNext ? settings.t("composer.delivery.steer") : settings.t("composer.delivery.queue"),
+                    icon: steerNext ? .arrowUpCircleFill : .textAppend
+                )
+            }
+            .buttonStyle(DSQuietButtonStyle(tint: steerNext ? .piAccent : .piTextSecondary, scale: scale, size: .inline))
+            .accessibilityLabel(steerNext ? settings.t("composer.delivery.steer") : settings.t("composer.delivery.queue"))
+            .accessibilityHint(settings.t("composer.delivery.hint"))
+            .accessibilityIdentifier("composer.deliveryMode")
+        }
+        .padding(.horizontal, DSSpacing.xs)
+    }
+
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: DSSpacing.xxs) {
             moreMenu
@@ -309,6 +353,15 @@ struct ComposerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(suggestions.enumerated()), id: \.offset) { item in
+                    if showsSuggestionGroupHeader(at: item.offset) {
+                        Text(suggestionGroupTitle(item.element.group ?? ""))
+                            .font(piFont(11, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .padding(.horizontal, DSSpacing.cardInset)
+                            .padding(.top, DSSpacing.xs)
+                            .padding(.bottom, DSSpacing.xxs)
+                            .accessibilityIdentifier("composer.suggestion.group.\(item.element.group ?? "")")
+                    }
                     suggestionRow(item.element)
                 }
             }
@@ -317,6 +370,24 @@ struct ComposerView: View {
         .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("composer.suggestions"))
+    }
+
+    private func showsSuggestionGroupHeader(at index: Int) -> Bool {
+        let group = suggestions[index].group ?? ""
+        guard !group.isEmpty else { return false }
+        if index == 0 { return true }
+        return (suggestions[index - 1].group ?? "") != group
+    }
+
+    private func suggestionGroupTitle(_ group: String) -> String {
+        switch group {
+        case "builtin": return settings.t("composer.group.builtin")
+        case "extension": return settings.t("composer.group.extension")
+        case "prompt": return settings.t("composer.group.prompt")
+        case "skill": return settings.t("composer.group.skill")
+        case "model": return settings.t("composer.group.model")
+        default: return group
+        }
     }
 
     private func suggestionRow(_ suggestion: Suggestion) -> some View {
@@ -381,7 +452,8 @@ struct ComposerView: View {
     // MARK: - State helpers
 
     private var sessionWillQueue: Bool {
-        vm.sessionInfo.busy || vm.sessionInfo.pending || vm.sessionInfo.queued > 0
+        guard !(steerNext && canSteer) else { return false }
+        return vm.sessionInfo.busy || vm.sessionInfo.pending || vm.sessionInfo.queued > 0
     }
 
     private var canSend: Bool {
@@ -679,10 +751,12 @@ struct ComposerView: View {
             base64 = data.base64EncodedString()
             mime = "image/jpeg"
         }
-        let ok = await vm.send(text: trimmed, imageBase64: base64, mime: mime)
+        let deliverAs: String? = (steerNext && vm.sessionInfo.busy && vm.sessionInfo.live) ? "steer" : nil
+        let ok = await vm.send(text: trimmed, imageBase64: base64, mime: mime, deliverAs: deliverAs)
         if ok {
             PlatformHaptics.play(.success, tag: "send")
             text = ""
+            steerNext = false
             draftSaveTask?.cancel()
             ComposerDraftStore.clear(sessionId: vm.sessionId)
             clearImage()

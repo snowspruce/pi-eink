@@ -375,6 +375,13 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(body1["text"] as? String, "")
         XCTAssertEqual(body1["image"] as? String, "aGVsbG8=")
         XCTAssertEqual(body1["mime"] as? String, "image/jpeg")
+        XCTAssertNil(body1["deliverAs"], "legacy payloads must not gain a deliverAs key")
+
+        let steer = try await client.sendMessage(sessionId: "sess-1", text: "steer now", deliverAs: "steer")
+        XCTAssertTrue(steer.ok)
+        let body2 = try bodyObject(2)
+        XCTAssertEqual(body2["text"] as? String, "steer now")
+        XCTAssertEqual(body2["deliverAs"] as? String, "steer")
     }
 
     func testActionAnswerBody() async throws {

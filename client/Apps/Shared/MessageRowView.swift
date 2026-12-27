@@ -102,7 +102,7 @@ struct MessageRow: View, Equatable {
         case .note:
             NoteMessageView(message: message, sessionId: sessionId, scale: scale)
         case .compaction:
-            CompactionMessageView(scale: scale)
+            CompactionMessageView(message: message, scale: scale)
         case .system, .other:
             SystemMessageView(message: message, sessionId: sessionId, scale: scale)
         }
@@ -842,10 +842,77 @@ struct NoteMessageView: View {
 }
 
 struct CompactionMessageView: View {
+    let message: Message
     let scale: CGFloat
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.piReduceMotion) private var reduceMotion
+    @State private var expanded = false
+
+    private var summary: String {
+        message.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isBranchSummary: Bool {
+        message.compaction?.kind == "branchSummary"
+    }
+
+    private var title: String {
+        isBranchSummary
+            ? settings.t("message.branchSummary.title")
+            : settings.t("message.compaction.title")
+    }
+
+    private var tokensText: String? {
+        guard let tokens = message.compaction?.tokensBefore, tokens > 0 else { return nil }
+        return String(format: settings.t("message.compaction.tokens"), UsageFormatting.humanTokens(tokens))
+    }
 
     var body: some View {
+        if summary.isEmpty || message.compaction == nil {
+            legacyLine
+        } else {
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                Button {
+                    piWithAnimation(reduceMotion) { expanded.toggle() }
+                    PlatformHaptics.play(.selection, tag: "compaction.toggle")
+                } label: {
+                    HStack(spacing: DSSpacing.sm) {
+                        DSIconView(icon: isBranchSummary ? .flowchart : .compact, size: .small)
+                            .foregroundStyle(Color.piTextSecondary)
+                        Text(title)
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                        if let tokensText {
+                            Text(tokensText)
+                                .font(piFont(11, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        DSIconView(icon: expanded ? .chevronDown : .chevronRight, size: .tiny)
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                    .frame(minHeight: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tokensText.map { "\(title), \($0)" } ?? title)
+                .accessibilityValue(expanded ? settings.t("common.expanded") : settings.t("common.collapsed"))
+                .accessibilityIdentifier("message.compaction.toggle.\(message.id)")
+
+                if expanded {
+                    MarkdownTextView(text: summary, scale: scale)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(DSSpacing.lg)
+                        .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
+                        .accessibilityIdentifier("message.compaction.summary.\(message.id)")
+                }
+            }
+            .padding(.vertical, DSSpacing.xxs)
+        }
+    }
+
+    private var legacyLine: some View {
         HStack(spacing: DSSpacing.md) {
             line
             DSLabel(title: settings.t("message.compaction.body"), icon: .compact)
