@@ -666,6 +666,9 @@ def _perf_log(srv, kind: str, **fields) -> None:
 
 def _messages_from_rows(srv, rows: list, sid: str) -> list:
     out = []
+    # Start of the current turn (first user message after the previous turn ended), used
+    # to report how long the assistant took to finish that turn.
+    turn_start = None
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
@@ -720,6 +723,19 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
         if role == "tool":
             item["name"] = srv.as_text(message.get("toolName") or message.get("name") or "")
             item["isError"] = bool(message.get("isError"))
+        if role == "user":
+            if turn_start is None and timestamp:
+                turn_start = timestamp
+        elif role == "assistant":
+            stop_reason = srv.as_text(message.get("stopReason") or "")
+            if stop_reason:
+                item["stopReason"] = stop_reason
+            # A turn ends on the first non-toolUse assistant message; only a clean
+            # `stop` reports elapsed time (error/aborted/length are not "finished").
+            if stop_reason and stop_reason != "toolUse":
+                if stop_reason == "stop" and turn_start and timestamp and timestamp >= turn_start:
+                    item["elapsedMs"] = timestamp - turn_start
+                turn_start = None
         out.append(item)
     return out
 

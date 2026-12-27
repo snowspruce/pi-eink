@@ -58,6 +58,19 @@ enum AppFormatting {
         TimeFormatting.elapsed(milliseconds: TimeFormatting.floorToRunningBucket(milliseconds: milliseconds))
     }
 
+    /// Completed-turn duration shown under the final assistant reply: `12s` /
+    /// `1m23s` / `1h2m` (zh: `12 秒` / `1 分 23 秒` / `1 小时 2 分`), floored to 1 s.
+    static func turnElapsed(milliseconds: Int, language: String) -> String {
+        let zh = language == "zh"
+        let seconds = max(1, max(0, milliseconds) / 1000)
+        if seconds < 60 { return zh ? "\(seconds) 秒" : "\(seconds)s" }
+        let minutes = seconds / 60
+        let secs = seconds % 60
+        if minutes < 60 { return zh ? "\(minutes) 分 \(secs) 秒" : "\(minutes)m\(secs)s" }
+        let hours = minutes / 60
+        return zh ? "\(hours) 小时 \(minutes % 60) 分" : "\(hours)h\(minutes % 60)m"
+    }
+
     static func durationText(ms: Int, startTime: Int?, endTime: Int?, running: Bool, nowMilliseconds: Int) -> String {
         if running {
             let start = startTime ?? endTime ?? 0

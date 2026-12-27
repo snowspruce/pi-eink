@@ -307,6 +307,8 @@
         "isError": {"type": "boolean"},
         "customType": {"type": "string"},
         "text": {"type": "string"},
+        "stopReason": {"type": "string"},
+        "elapsedMs": {"type": "integer", "minimum": 0},
         "details": {
           "anyOf": [
             {"$ref": "#/$defs/BackgroundTaskDetails"},

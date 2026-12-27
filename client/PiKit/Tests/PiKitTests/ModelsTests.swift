@@ -213,6 +213,18 @@ final class ModelsTests: XCTestCase {
         XCTAssertFalse(missingRole.isError)
     }
 
+    func testMessageStopReasonAndElapsedDecoding() throws {
+        let done = try decode(Message.self, #"{"id":"a1","role":"assistant","blocks":[],"stopReason":"stop","elapsedMs":9000}"#)
+        XCTAssertEqual(done.stopReason, "stop")
+        XCTAssertEqual(done.elapsedMs, 9000)
+        let running = try decode(Message.self, #"{"id":"a2","role":"assistant","blocks":[],"stopReason":"toolUse"}"#)
+        XCTAssertEqual(running.stopReason, "toolUse")
+        XCTAssertNil(running.elapsedMs)
+        let legacy = try decode(Message.self, #"{"id":"a3","role":"assistant","blocks":[]}"#)
+        XCTAssertNil(legacy.stopReason)
+        XCTAssertNil(legacy.elapsedMs)
+    }
+
     func testMessageStructuredNoteDetailsDecoding() throws {
         let bg = try decode(Message.self, #"""
         {"id":"n1","role":"note","customType":"background-task-notification","text":"bg",
