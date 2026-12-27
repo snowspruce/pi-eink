@@ -46,7 +46,7 @@ const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
 // Bump when the /state contract changes in a way clients must detect (protocol 2:
 // uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
 export const BRIDGE_PROTOCOL = 2;
-const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust"];
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi

@@ -242,6 +242,7 @@ describe("eink bridge", () => {
 		assert.ok(state.features.includes("phase"));
 		assert.ok(state.features.includes("steer"));
 		assert.ok(state.features.includes("trust"));
+		assert.ok(state.features.includes("title"));
 
 		const wasIdle = ctx.isIdle;
 		await handlers.agent_start({}, ctx);

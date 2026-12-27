@@ -232,6 +232,7 @@ STRINGS = {
                          "no running session to ask: start pi on the Mac first"),
     "resume_failed": ("\u7a97\u53e3\u5f00\u4e86\u4f46\u4f1a\u8bdd\u6ca1\u63a5\u4e0a", "the window opened but the session did not come up"),
     "session_no_bridge": ("\u8be5\u4f1a\u8bdd\u672a\u5728\u8fd0\u884c\uff08\u6ca1\u6709\u53ef\u7528\u7684 bridge\uff09", "This session has no bridge"),
+    "rename_bridge_old": ("该会话扩展版本过旧，请在会话设置里重载扩展后重试", "This session's bridge is too old to rename; reload extensions in session settings and retry"),
     "unknown_action": ("\u672a\u77e5\u52a8\u4f5c", "Unknown action"),
     "bridge_not_running": ("bridge \u672a\u6fc0\u6d3b\uff1a%s", "bridge not running: %s"),
     "bridge_not_running_short": ("bridge \u672a\u6fc0\u6d3b", "bridge not running"),

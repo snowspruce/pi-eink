@@ -2521,9 +2521,22 @@ def _post_title(handler, srv, sid: str, lang: str) -> None:
         _send_json(handler, 409, {"ok": False, "error": "not_live",
                                   "msg": srv.tr("session_no_bridge", lang)})
         return
+    info = srv.live_bridges().get(sid)
+    features = _bridge_protocol_status(srv, sid, info).get("features") if isinstance(info, dict) else []
+    if "title" not in (features or []):
+        # Bridge loaded before /act/title existed (or an unknown protocol 1 build):
+        # answer with an explicit unsupported code instead of proxying its 404 HTML,
+        # so clients can tell "reload extensions" apart from "session disappeared".
+        _send_json(handler, 501, {"ok": False, "error": "unsupported",
+                                  "msg": srv.tr("rename_bridge_old", lang)})
+        return
     data = urlencode([("title", title)]).encode("utf-8")
     status, raw, _headers = _bridge_request(
         srv, port, "POST", "/act/title", data=data, lang=lang)
+    if status in (404, 501):
+        _send_json(handler, 501, {"ok": False, "error": "unsupported",
+                                  "msg": srv.tr("rename_bridge_old", lang)})
+        return
     if status >= 400:
         _proxy_json(handler, srv, status, raw, lang, "title failed")
         return

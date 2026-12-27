@@ -985,8 +985,10 @@ final class SessionViewModel: ObservableObject {
             if APIErrorMessage.isCancellation(error) { return nil }
             if let apiError = error as? APIError {
                 switch apiError.statusCode {
-                case 404, 501:
+                case 501:
                     return settings.t("session.rename.unsupported")
+                case 404:
+                    return settings.t("session.rename.notFound")
                 case 409:
                     return settings.t("session.rename.notLive")
                 default:
