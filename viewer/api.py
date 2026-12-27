@@ -627,17 +627,35 @@ _MESSAGES_CACHE_LOCK = threading.Lock()
 _PERF_SLOW_MS = 100.0
 
 
+def clear_api_caches() -> None:
+    """Test/fixture reset helper for the module-level API caches."""
+    with _MESSAGES_CACHE_LOCK:
+        _MESSAGES_CACHE.clear()
+    with _SNAPSHOT_LOCK:
+        _SNAPSHOT_CACHE.clear()
+    with _SEQ_LOCK:
+        _SEQ_STATE.clear()
+
+
 def _messages_for_path(srv, path, rows: list, sid: str) -> list:
-    """Converted messages cached by (path, mtime_ns/size, sid); pure helper above
-    stays available for synthetic rows/tests. Bounded to a few sessions."""
+    """Converted messages cached by (path, mtime_ns/size, sid).
+
+    Use the stamp actually used by `srv.load_rows()` instead of re-stat'ing
+    here: an append between parsing and this stat used to cache old rows under
+    the new stamp, hiding the new message until the next append.
+    """
     if path is None:
         return _messages_from_rows(srv, rows, sid)
-    try:
-        st = path.stat()
-        stamp = (st.st_mtime_ns, st.st_size)
-    except OSError:
-        return _messages_from_rows(srv, rows, sid)
-    key = (str(path), stamp, sid)
+    key_path = str(path)
+    stamps = getattr(srv, "ROWS_STAMPS", None)
+    stamp = stamps.get(key_path) if isinstance(stamps, dict) else None
+    if stamp is None:
+        try:
+            st = path.stat()
+            stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return _messages_from_rows(srv, rows, sid)
+    key = (key_path, stamp, sid)
     with _MESSAGES_CACHE_LOCK:
         hit = _MESSAGES_CACHE.get(key)
         if hit is not None:
@@ -646,6 +664,10 @@ def _messages_for_path(srv, path, rows: list, sid: str) -> list:
             return hit
     messages = _messages_from_rows(srv, rows, sid)
     with _MESSAGES_CACHE_LOCK:
+        # Keep at most one stamp per file so a busy append-only session cannot
+        # evict other sessions while only its own old versions are replaced.
+        for old_key in [k for k in _MESSAGES_CACHE if k[0] == key_path and k != key]:
+            _MESSAGES_CACHE.pop(old_key, None)
         if len(_MESSAGES_CACHE) >= _MESSAGES_CACHE_MAX and key not in _MESSAGES_CACHE:
             _MESSAGES_CACHE.pop(next(iter(_MESSAGES_CACHE)), None)
         _MESSAGES_CACHE[key] = messages
@@ -980,25 +1002,32 @@ def _digest(payload: dict) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _sync_seq(sid: str, digest: str) -> int:
+def _seq_key(sid: str, limit: int, caps: str) -> tuple:
+    # Digest includes the message window (limit) and device caps (ask/approval
+    # cards), so sequence numbers must be scoped the same way; otherwise clients
+    # with limit=50 vs 100 or full vs readonly make each other churn seq.
+    return (str(sid), int(limit), str(caps))
+
+
+def _sync_seq(key: tuple, digest: str) -> int:
     with _SEQ_LOCK:
-        state = _SEQ_STATE.get(sid)
+        state = _SEQ_STATE.get(key)
         if state is None:
             state = {"seq": 1, "digest": digest}
-            _SEQ_STATE[sid] = state
+            _SEQ_STATE[key] = state
         elif state["digest"] != digest:
             state["seq"] += 1
             state["digest"] = digest
         return int(state["seq"])
 
 
-def _raise_seq(sid: str, floor: int) -> None:
+def _raise_seq(key: tuple, floor: int) -> None:
     if floor <= 0:
         return
     with _SEQ_LOCK:
-        state = _SEQ_STATE.get(sid)
+        state = _SEQ_STATE.get(key)
         if state is None:
-            _SEQ_STATE[sid] = {"seq": max(1, floor), "digest": None}
+            _SEQ_STATE[key] = {"seq": max(1, floor), "digest": None}
         elif int(state["seq"]) < floor:
             state["seq"] = floor
 
@@ -1029,6 +1058,7 @@ def _snapshot_fingerprint(srv, sid, path, info, port, state, queue_raw, workflow
         "file": _file_stamp(path),
         "pending": _file_stamp(Path(str(getattr(srv, "PENDING_FILE", "")))) if getattr(srv, "PENDING_FILE", None) else None,
         "live": bool(isinstance(info, dict)),
+        "pid": info.get("pid") if isinstance(info, dict) else None,
         "cwd": info.get("cwd") if isinstance(info, dict) else None,
         "sessionFile": info.get("sessionFile") if isinstance(info, dict) else None,
         "port": port,
@@ -1058,8 +1088,19 @@ def _snapshot_payload(srv, sid: str, limit: int, caps: str):
         srv, sid, path, info, port, state, queue_raw, workflows, subagents
     )
     key = (str(srv.SESSIONS), sid, int(limit), str(caps))
-    with _SNAPSHOT_LOCK:
-        cached = _SNAPSHOT_CACHE.get(key)
+    pending_path = getattr(srv, "PENDING_FILE", None)
+    # Approval validity depends on wall-clock expiry and which live bridge owns
+    # the parked command (see pending_approval()/pending_owned_by()). A stamp-only
+    # fingerprint misses expiry/ownership changes, so bypass the snapshot cache
+    # whenever a pending file exists and let _snapshot_content revalidate/delete it.
+    has_pending = bool(pending_path) and _file_stamp(Path(str(pending_path))) is not None
+    cached = None
+    if not has_pending:
+        with _SNAPSHOT_LOCK:
+            cached = _SNAPSHOT_CACHE.get(key)
+            if cached is not None:
+                _SNAPSHOT_CACHE.pop(key)
+                _SNAPSHOT_CACHE[key] = cached
     cache_state = "hit"
     if cached is not None and cached[0] == fp:
         content = cached[1]
@@ -1071,18 +1112,25 @@ def _snapshot_payload(srv, sid: str, limit: int, caps: str):
             "queue": queue_raw, "workflows": workflows, "subagents": subagents,
         })
         digest = _digest(content)
-        with _SNAPSHOT_LOCK:
-            if len(_SNAPSHOT_CACHE) >= _SNAPSHOT_CACHE_MAX and key not in _SNAPSHOT_CACHE:
-                _SNAPSHOT_CACHE.pop(next(iter(_SNAPSHOT_CACHE)), None)
-            _SNAPSHOT_CACHE[key] = (fp, content, digest)
-    seq = _sync_seq(sid, digest)
-    content["runtime"]["seq"] = seq
-    content["cursor"] = str(seq)
+        if not has_pending:
+            with _SNAPSHOT_LOCK:
+                if len(_SNAPSHOT_CACHE) >= _SNAPSHOT_CACHE_MAX and key not in _SNAPSHOT_CACHE:
+                    _SNAPSHOT_CACHE.pop(next(iter(_SNAPSHOT_CACHE)), None)
+                _SNAPSHOT_CACHE[key] = (fp, content, digest)
+    seq_key = _seq_key(sid, limit, caps)
+    seq = _sync_seq(seq_key, digest)
+    # Never mutate the cached template: concurrent requests share it and each
+    # needs its own seq/cursor pair (also keeps SSE id == payload.cursor).
+    out = dict(content)
+    runtime = dict(content.get("runtime") or {})
+    runtime["seq"] = seq
+    out["runtime"] = runtime
+    out["cursor"] = str(seq)
     elapsed_ms = (time.monotonic() - started) * 1000.0
     if elapsed_ms >= _PERF_SLOW_MS:
         _perf_log(srv, "snapshot", sid=sid[:8], ms="%.1f" % elapsed_ms,
-                  cache=cache_state, limit=limit, msgs=len(content.get("messages") or []))
-    return content, digest, seq
+                  cache=cache_state, limit=limit, msgs=len(out.get("messages") or []))
+    return out, digest, seq
 
 
 # ----------------------------------------------------------------- endpoints
@@ -1386,7 +1434,7 @@ def _peer_closed(handler) -> bool:
 def _stream_events(handler, srv, sid: str, limit: int, caps: str) -> None:
     last_event = (handler.headers.get("Last-Event-ID") or "").strip()
     if last_event.isdigit():
-        _raise_seq(sid, int(last_event))
+        _raise_seq(_seq_key(sid, limit, caps), int(last_event))
     payload, digest, seq = _snapshot_payload(srv, sid, limit, caps)
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream; charset=utf-8")

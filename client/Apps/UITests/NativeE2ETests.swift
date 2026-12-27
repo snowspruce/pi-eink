@@ -752,8 +752,13 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
 
         // Tapping the running activity card opens the execution trace page.
+        // Async attachment loads can shift the transcript height right as the first
+        // tap lands; retry until the cover is actually presented (same as a user).
         let card = reveal(app, "activity.card", timeout: 20)
-        tap(card, in: app)
+        for _ in 0..<3 where !descendant(app, "execution.detail").exists {
+            tap(card, in: app)
+            if waitUntil(timeout: 3, { descendant(app, "execution.detail").exists }) { break }
+        }
         XCTAssertTrue(reveal(app, "execution.detail", timeout: 15).exists)
         XCTAssertTrue(reveal(app, "execution.step.thinking.think-turn-a-0", timeout: 15).exists,
                       "assistant thinking step missing")
@@ -762,6 +767,19 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(reveal(app, "execution.step.toolResult.result-turn-t", timeout: 15).exists,
                       "tool result step missing")
         waitForText(app, containing: "DETAIL_TOOL_OUTPUT", timeout: 10)
+        // The detail page is presented as a fullScreenCover; the presenter's SSE
+        // stream must stay alive so new steps show up without reopening.
+        var liveRows = sessionRows
+        if var msg = liveRows[1]["message"] as? [String: Any],
+           var content = msg["content"] as? [Any] {
+            content.append(["type": "thinking", "thinking": "LIVE_DETAIL_THINKING"] as [String: Any])
+            msg["content"] = content
+            liveRows[1]["message"] = msg
+        }
+        setFixtureState(["idle": false, "sessionRows": liveRows])
+        XCTAssertTrue(reveal(app, "execution.step.thinking.think-turn-a-3", timeout: 15).exists,
+                      "execution detail did not update live while open (SSE stopped?)")
+        waitForText(app, containing: "LIVE_DETAIL_THINKING", timeout: 10)
         tap(waitForElement(app, "activity.detail.close", timeout: 10), in: app)
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "execution.detail").exists },
                       "execution detail page should close")
@@ -774,6 +792,79 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(reveal(app, "artifact.image.1", timeout: 15).exists,
                       "tool-result image artifact missing")
         waitForText(app, containing: "report.md", timeout: 10)
+    }
+
+    /// Right-edge user-input minimap: one rounded tick per human input; touching a
+    /// tick previews that input and releasing jumps the transcript to its row.
+    func testNativeE2EUserInputMinimap() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("input minimap drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let longReply = String(
+            repeating: "Long assistant answer so the transcript needs scrolling before the earlier questions. ",
+            count: 36
+        )
+        let sessionRows: [[String: Any]] = [
+            ["type": "message", "id": "rail-u1", "timestamp": 1700000200000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "First rail question"] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "rail-a1", "timestamp": 1700000201000,
+             "message": ["role": "assistant", "content": [
+                ["type": "text", "text": longReply] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "rail-u2", "timestamp": 1700000202000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Second rail question"] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "rail-a2", "timestamp": 1700000203000,
+             "message": ["role": "assistant", "content": [
+                ["type": "text", "text": longReply] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "rail-u3", "timestamp": 1700000204000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Third rail question"] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "rail-a3", "timestamp": 1700000205000,
+             "message": ["role": "assistant", "content": [
+                ["type": "text", "text": longReply] as [String: Any],
+             ] as [Any]]],
+        ]
+        setFixtureState(["idle": true, "sessionRows": sessionRows])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        let rail = reveal(app, "transcript.inputRail", timeout: 20)
+        XCTAssertFalse(descendant(app, "user.header.rail-u1").exists,
+                       "first input should start offscreen on a long transcript")
+
+        // Fixture rows append to BASE_ROWS (base user m1 first), so the three custom
+        // inputs are slots 1..3 of 4: slot centers are (i + 0.5) / 4.
+        let first = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 3.0 / 8.0))
+        first.press(forDuration: 0.15)
+        let firstPreview = descendant(app, "transcript.inputPreview")
+        XCTAssertTrue(firstPreview.waitForExistence(timeout: 3),
+                      "touching an input tick should show its preview")
+        XCTAssertTrue(firstPreview.label.contains("First rail question"),
+                      "first preview label was: \(firstPreview.label)")
+        XCTAssertTrue(descendant(app, "user.header.rail-u1").waitForExistence(timeout: 5),
+                      "releasing the first tick should jump to the first input")
+
+        // Drag from first to second tick; preview updates and release jumps to the second.
+        let second = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 5.0 / 8.0))
+        first.press(forDuration: 0.2, thenDragTo: second)
+        let secondPreview = descendant(app, "transcript.inputPreview")
+        XCTAssertTrue(secondPreview.waitForExistence(timeout: 2))
+        XCTAssertTrue(secondPreview.label.contains("Second rail question"),
+                      "second preview label was: \(secondPreview.label)")
+        XCTAssertTrue(descendant(app, "user.header.rail-u2").waitForExistence(timeout: 5),
+                      "releasing the second tick should jump to the second input")
     }
 
     func testNativeE2EModelPickerReloadLegacyBridge() throws {

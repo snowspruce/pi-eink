@@ -176,6 +176,10 @@ enum L10n {
         "transcript.newMessages": "有新消息 · 回到底部",
         "transcript.loadOlder": "加载更早消息",
         "transcript.loadingOlder": "正在加载更早消息…",
+        "transcript.inputRail.label": "用户消息定位",
+        "transcript.inputRail.hint": "拖动选择用户输入，松开跳转到对应消息",
+        "transcript.inputRail.imageOnly": "图片消息",
+        "transcript.inputRail.previewTruncated": "仅预览前 10 行，完整内容见会话",
 
         "role.assistant": "助手",
         "role.user": "你",
@@ -599,6 +603,10 @@ enum L10n {
         "transcript.newMessages": "New messages · jump to bottom",
         "transcript.loadOlder": "Load older messages",
         "transcript.loadingOlder": "Loading older messages…",
+        "transcript.inputRail.label": "User message navigator",
+        "transcript.inputRail.hint": "Drag to preview a user message; release to jump to it",
+        "transcript.inputRail.imageOnly": "Image message",
+        "transcript.inputRail.previewTruncated": "Previewing first 10 lines · full message in transcript",
 
         "role.assistant": "Assistant",
         "role.user": "You",

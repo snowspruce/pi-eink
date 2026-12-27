@@ -4081,30 +4081,41 @@ def _cached_json(path: Path, cache: dict):
 
 _SUBAGENT_DIRS_CACHE: dict = {"at": 0.0, "key": None, "dirs": []}
 _SUBAGENT_DIRS_TTL = 15.0
+_SUBAGENT_DIRS_EMPTY_TTL = 2.0
+_SUBAGENT_DIRS_LOCK = threading.Lock()
 
 
 def _subagent_temp_dirs() -> list:
-    """pi-subagents temp roots. The old glob over $TMPDIR scanned ~192k entries on
-    every snapshot/SSE poll; the real path is deterministic (`pi-subagents-uid-<uid>`),
-    and we also cache the resolution briefly to absorb the remaining variance."""
+    """Directories that CONTAIN run subdirs (`.../async-subagent-runs`), not the
+    temp scope root. pi-subagents uses `$TMPDIR/pi-subagents-uid-<uid>/async-subagent-runs`
+    on POSIX (or `PI_SUBAGENTS_TEMP_ROOT/async-subagent-runs`); cache the resolved
+    list briefly to avoid scanning a huge $TMPDIR on every snapshot/SSE poll."""
     env = (os.environ.get("PI_SUBAGENTS_TEMP_ROOT") or "").strip()
+    try:
+        base = Path(tempfile.gettempdir())
+        base_key = str(base)
+    except Exception:
+        base = None
+        base_key = ""
+    cache_key = (env, base_key)
     now = time.monotonic()
-    cache = _SUBAGENT_DIRS_CACHE
-    if cache.get("key") == env and now - float(cache.get("at") or 0) < _SUBAGENT_DIRS_TTL:
-        return list(cache.get("dirs") or [])
+    with _SUBAGENT_DIRS_LOCK:
+        cache = _SUBAGENT_DIRS_CACHE
+        ttl = _SUBAGENT_DIRS_TTL if cache.get("dirs") else _SUBAGENT_DIRS_EMPTY_TTL
+        if cache.get("key") == cache_key and now - float(cache.get("at") or 0) < ttl:
+            return list(cache.get("dirs") or [])
     dirs = []
     if env:
         dirs.append(Path(env) / "async-subagent-runs")
-    try:
-        base = Path(tempfile.gettempdir())
-        uid = os.getuid() if hasattr(os, "getuid") else None
-        if uid is not None:
-            dirs.append(base / ("pi-subagents-uid-%d" % uid))
-        else:
-            # Non-POSIX fallback (Windows): old prefix scan is rare and cached below.
-            dirs.extend(p / "async-subagent-runs" for p in base.glob("pi-subagents-*"))
-    except Exception:
-        pass
+    if base is not None:
+        try:
+            uid = os.getuid() if hasattr(os, "getuid") else None
+            if uid is not None:
+                dirs.append(base / ("pi-subagents-uid-%d" % uid) / "async-subagent-runs")
+            else:
+                dirs.extend(p / "async-subagent-runs" for p in base.glob("pi-subagents-*"))
+        except Exception:
+            pass
     seen, out = set(), []
     for d in dirs:
         try:
@@ -4115,9 +4126,8 @@ def _subagent_temp_dirs() -> list:
             out.append(d)
         except Exception:
             pass
-    cache["at"] = now
-    cache["key"] = env
-    cache["dirs"] = out
+    with _SUBAGENT_DIRS_LOCK:
+        _SUBAGENT_DIRS_CACHE.update({"at": now, "key": cache_key, "dirs": out})
     return list(out)
 
 
@@ -4393,6 +4403,7 @@ def as_text(value) -> str:
 
 
 ROWS_CACHE: dict = {}          # (path, mtime_ns, size) -> (rows, totals, file_size)
+ROWS_STAMPS: dict = {}         # path -> (mtime_ns, size) actually used for the cached rows
 _ROWS_CACHE_MAX_ENTRIES = 6
 _ROWS_CACHE_MAX_BYTES = 256 * 1024 * 1024
 _ROWS_CACHE_BYTES = 0
@@ -4404,6 +4415,7 @@ def clear_rows_cache() -> None:
     global _ROWS_CACHE_BYTES
     with _ROWS_CACHE_LOCK:
         ROWS_CACHE.clear()
+        ROWS_STAMPS.clear()
         _ROWS_CACHE_BYTES = 0
 
 
@@ -4425,6 +4437,7 @@ def load_rows(path: Path):
         if hit is not None:
             ROWS_CACHE.pop(key)
             ROWS_CACHE[key] = hit
+            ROWS_STAMPS[str(path)] = (st.st_mtime_ns, st.st_size)
             return hit[0], hit[1]
     rows = []
     with path.open("r", encoding="utf-8", errors="replace") as fh:
@@ -4445,6 +4458,7 @@ def load_rows(path: Path):
         if old is not None:
             _ROWS_CACHE_BYTES -= int(old[2])
         ROWS_CACHE[key] = (rows, totals, size)
+        ROWS_STAMPS[str(path)] = (st.st_mtime_ns, st.st_size)
         _ROWS_CACHE_BYTES += size
         while len(ROWS_CACHE) > 1 and (
             len(ROWS_CACHE) > _ROWS_CACHE_MAX_ENTRIES

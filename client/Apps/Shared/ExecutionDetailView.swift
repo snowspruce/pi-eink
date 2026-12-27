@@ -44,7 +44,10 @@ enum TurnArtifactExtractor {
     ]
 
     private static let pathRegex: NSRegularExpression? = {
-        let pattern = #"(?<![\w./:-])((?:~|\.{1,2})?/?[\w./~-]*[\w-]\.(?:md|markdown|txt|pdf|docx?|xlsx?|pptx?|csv|html?|rtf|epub|pages|numbers|key))"#
+        // Longest extension first so `.markdown` is not truncated to `.md`;
+        // trailing word boundary stops `/notes.md5` from matching `.md`.
+        let exts = documentExtensions.sorted { $0.count > $1.count }.joined(separator: "|")
+        let pattern = "(?<![\\w./:-])((?:~|\\.{1,2})?/?[\\w./~-]*[\\w-]\\.(?:" + exts + "))(?!\\w)"
         return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
     }()
 
@@ -56,21 +59,25 @@ enum TurnArtifactExtractor {
               let finalIndex = messages.firstIndex(where: { $0.id == finalId }) else {
             return []
         }
-        var start = 0
-        if let userIndex = messages[..<finalIndex].lastIndex(where: { $0.role == .user }) {
-            start = userIndex
-        }
+        // Turn boundaries: from the last user message at/before the final reply up to
+        // the next user message (or end). This includes tool results that arrive after
+        // the reply block, but never walks into a *new* turn and attaches its tool calls
+        // to the previous turn's final reply.
+        let start = messages[...finalIndex].lastIndex(where: { $0.role == .user }) ?? 0
+        let end = messages[(finalIndex + 1)...].firstIndex(where: { $0.role == .user }) ?? messages.endIndex
         var out: [TurnArtifact] = []
         var seenImages = Set<String>()
         var seenDocs = Set<String>()
-        for message in messages[start...] {
+        for message in messages[start..<end] {
             switch message.role {
             case .assistant:
                 for block in message.blocks {
-                    if case .toolCall(_, let arguments) = block {
-                        extractPaths(fromToolArguments: arguments, into: &out, seen: &seenDocs)
+                    if case .toolCall(let name, let arguments) = block {
+                        extractPaths(fromToolArguments: arguments, toolName: name, into: &out, seen: &seenDocs)
                     } else if message.id == finalId, case .text(let text) = block {
-                        extractPaths(fromText: text, into: &out, seen: &seenDocs)
+                        // Final prose only contributes absolute/~/ paths; relative names in
+                        // ordinary prose are too noisy as “produced documents”.
+                        collectPathTokens(fromText: text, into: &out, seen: &seenDocs, absoluteOnly: true)
                     }
                 }
             case .tool:
@@ -102,13 +109,18 @@ enum TurnArtifactExtractor {
         return Array(out.prefix(12))
     }
 
-    private static func extractPaths(fromToolArguments arguments: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+    private static func extractPaths(fromToolArguments arguments: String, toolName: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+        // Only producing tools can create documents. Read/grep/ls arguments often
+        // name existing docs and must not show up as turn artifacts.
+        guard producingTools.contains(toolName.lowercased()) else { return }
         let trimmed = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         if let data = trimmed.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) {
             collectPaths(fromJSON: json, into: &into, seen: &seen)
+            return
         }
-        // Arguments may not be strict JSON; scan the raw string too.
+        // Malformed JSON fallback (rare): scan the raw string for path tokens.
         collectPathTokens(fromText: trimmed, into: &into, seen: &seen)
     }
 
@@ -141,15 +153,25 @@ enum TurnArtifactExtractor {
         collectPathTokens(fromText: text, into: &into, seen: &seen)
     }
 
-    private static func collectPathTokens(fromText text: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+    private static func collectPathTokens(fromText text: String, into: inout [TurnArtifact], seen: inout Set<String>, absoluteOnly: Bool = false) {
         guard !text.isEmpty, let regex = pathRegex else { return }
         let ns = text as NSString
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
         for match in matches where match.numberOfRanges > 1 {
             let candidate = ns.substring(with: match.range(at: 1))
             guard !candidate.contains("://"), !candidate.hasPrefix("http") else { continue }
+            if absoluteOnly, !(candidate.hasPrefix("/") || candidate.hasPrefix("~/")) { continue }
             addDocument(candidate, into: &into, seen: &seen)
         }
+    }
+
+    private static func normalizedDocumentKey(_ path: String) -> String {
+        var key = path
+        while key.hasPrefix("./") { key.removeFirst(2) }
+        if key.hasPrefix("/") {
+            return (key as NSString).standardizingPath
+        }
+        return key
     }
 
     private static func isDocumentPath(_ value: String) -> Bool {
@@ -163,8 +185,9 @@ enum TurnArtifactExtractor {
             CharacterSet(charactersIn: "()[]{}<>\"'`,;:"
         )))
         guard isDocumentPath(trimmed) else { return }
-        guard seen.insert(trimmed).inserted else { return }
-        into.append(TurnArtifact(id: "doc-\(trimmed)", kind: .document(path: trimmed)))
+        let key = normalizedDocumentKey(trimmed)
+        guard seen.insert(key).inserted else { return }
+        into.append(TurnArtifact(id: "doc-\(key)", kind: .document(path: trimmed)))
     }
 }
 
@@ -269,8 +292,10 @@ struct ExecutionDetailView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var imageLoader: ImageLoader
     @Environment(\.appScale) private var scale
+    @State private var initialAnchor: UnitPoint = .bottom
 
     var body: some View {
+        let currentSteps = steps
         DSSheetScaffold(
             title: settings.t("activity.detail.title"),
             cancelTitle: settings.t("common.close"),
@@ -281,7 +306,7 @@ struct ExecutionDetailView: View {
                     if vm.sessionInfo.busy {
                         runningHeader
                     }
-                    if steps.isEmpty {
+                    if currentSteps.isEmpty {
                         EmptyStateView(
                             icon: .terminal,
                             title: settings.t("execution.empty"),
@@ -289,7 +314,7 @@ struct ExecutionDetailView: View {
                         )
                         .padding(.top, DSSpacing.xxl)
                     } else {
-                        ForEach(steps) { step in
+                        ForEach(currentSteps) { step in
                             stepView(step)
                         }
                     }
@@ -299,7 +324,10 @@ struct ExecutionDetailView: View {
                 .frame(maxWidth: PiLayout.regularMaxContentWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
-            .defaultScrollAnchor(vm.sessionInfo.busy ? .bottom : .top)
+            .defaultScrollAnchor(initialAnchor)
+            .onAppear {
+                initialAnchor = (vm.sessionInfo.busy && !currentSteps.isEmpty) ? .bottom : .top
+            }
             .accessibilityIdentifier("execution.detail")
         }
     }
@@ -433,7 +461,7 @@ struct ExecutionDetailView: View {
         case .toolCall(let name, let arguments):
             stepCard(icon: .terminal, title: settings.t("execution.toolCall"), identifier: "execution.step.toolCall.\(step.id)") {
                 VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                    Text(name.isEmpty ? "tool" : name)
+                    Text(name.isEmpty ? settings.t("execution.toolCall") : name)
                         .font(piFont(12, weight: .semibold, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piAccent)
                     if !arguments.isEmpty {
@@ -514,6 +542,7 @@ struct ExecutionDetailView: View {
     }
 
     private func clipped(_ text: String, limit: Int) -> String {
-        text.count > limit ? String(text.prefix(limit)) + "…" : text
+        let prefix = text.prefix(limit)
+        return prefix.endIndex == text.endIndex ? String(prefix) : String(prefix) + "…"
     }
 }

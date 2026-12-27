@@ -107,6 +107,7 @@ def write_session(sid, cwd, rows):
     path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
     server.clear_rows_cache()
     server.SESSION_META_CACHE.clear()
+    server.api.clear_api_caches()
     return path
 
 
@@ -121,6 +122,7 @@ def cleanup_session(path):
         pass
     server.clear_rows_cache()
     server.SESSION_META_CACHE.clear()
+    server.api.clear_api_caches()
 
 
 class AuthAndPair(unittest.TestCase):
@@ -270,6 +272,110 @@ class NoteDetailsApi(unittest.TestCase):
         self.assertEqual(self.messages(rows)[0]["details"], {"fromName": "fallback-id"})
         rows[0]["details"] = {}
         self.assertNotIn("details", self.messages(rows)[0])
+
+
+class LoadingOptimizationsRegression(unittest.TestCase):
+    """Regression coverage for snapshot approval caching, subagent dirs, seq scoping,
+    and the load_rows/messages stamp race introduced by the loading refactor."""
+
+    def test_subagent_temp_dirs_uses_async_subagent_runs_subdir(self):
+        with tempfile.TemporaryDirectory() as td:
+            uid = os.getuid() if hasattr(os, "getuid") else 501
+            runs = pathlib.Path(td) / ("pi-subagents-uid-%d" % uid) / "async-subagent-runs"
+            runs.mkdir(parents=True)
+            old_cache = server._SUBAGENT_DIRS_CACHE
+            with mock.patch.dict(os.environ, {"PI_SUBAGENTS_TEMP_ROOT": ""}), \
+                 mock.patch.object(server.tempfile, "gettempdir", return_value=td), \
+                 mock.patch.object(server, "_SUBAGENT_DIRS_CACHE", {"at": 0.0, "key": None, "dirs": []}):
+                dirs = server._subagent_temp_dirs()
+                self.assertIn(runs, dirs)
+            server._SUBAGENT_DIRS_CACHE = old_cache
+
+    def test_snapshot_cache_drops_expired_pending_approval(self):
+        sid = "99990000-1111-2222-3333-444455556666"
+        path = write_session(sid, "/tmp/api-demo", [
+            {"type": "session", "id": sid, "cwd": "/tmp/api-demo"},
+        ])
+        pending_path = server.PENDING_FILE
+        old_pending = pending_path.read_text() if pending_path.exists() else None
+        now_ms = int(time.time() * 1000)
+        pending_path.parent.mkdir(parents=True, exist_ok=True)
+        pending_path.write_text(json.dumps({
+            "at": now_ms, "timeoutMs": 100, "pid": os.getpid(), "command": "rm -rf /tmp/x",
+            "tool": "bash", "cwd": "/tmp/api-demo",
+        }))
+        bridges = {sid: {"pid": os.getpid(), "port": 8010, "state": {}}}
+        try:
+            with mock.patch.object(server, "live_bridges", lambda: bridges), \
+                 mock.patch.object(server, "bridge_port_for", lambda _sid: 8010), \
+                 mock.patch.object(server, "agent_state", lambda _port: None), \
+                 mock.patch.object(server, "bridge_queue", lambda _port: None), \
+                 mock.patch.object(server, "active_workflows", lambda _sid: []), \
+                 mock.patch.object(server, "subagent_runs", lambda _path: []), \
+                 mock.patch.object(server.time, "time") as clock:
+                clock.return_value = now_ms / 1000.0
+                first, _d, _s = server.api._snapshot_payload(server, sid, 50, "full")
+                self.assertIsNotNone(first["cards"]["approval"])
+                clock.return_value = now_ms / 1000.0 + 5.2
+                second, _d, _s = server.api._snapshot_payload(server, sid, 50, "full")
+                self.assertIsNone(second["cards"]["approval"])
+                self.assertFalse(pending_path.exists())
+        finally:
+            if old_pending is not None:
+                pending_path.write_text(old_pending)
+            else:
+                try:
+                    pending_path.unlink()
+                except FileNotFoundError:
+                    pass
+            cleanup_session(path)
+
+    def test_snapshot_seq_scoped_by_limit_and_cache_not_mutated(self):
+        sid = "99990000-1111-2222-3333-444455556667"
+        path = write_session(sid, "/tmp/api-demo", [
+            {"type": "session", "id": sid, "cwd": "/tmp/api-demo"},
+            {"type": "message", "id": "m1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hello"}]}},
+        ])
+        try:
+            with mock.patch.object(server, "live_bridges", dict), \
+                 mock.patch.object(server, "active_workflows", lambda _sid: []), \
+                 mock.patch.object(server, "subagent_runs", lambda _path: []):
+                a, da, sa = server.api._snapshot_payload(server, sid, 50, "full")
+                b, db, sb = server.api._snapshot_payload(server, sid, 100, "full")
+                self.assertEqual(sa, 1)
+                self.assertEqual(sb, 1)  # separate seq space for limit=50 vs 100
+                a2, da2, sa2 = server.api._snapshot_payload(server, sid, 50, "full")
+                self.assertEqual(sa2, sa)
+                self.assertEqual(da2, da)
+                self.assertEqual(a["runtime"]["seq"], a["cursor"] and int(a["cursor"]))
+                self.assertEqual(a2["runtime"]["seq"], a2["cursor"] and int(a2["cursor"]))
+                # Template runtime must not be mutated by either call.
+                self.assertEqual(b["runtime"]["epoch"], a["runtime"]["epoch"])
+        finally:
+            cleanup_session(path)
+
+    def test_messages_cache_uses_loaded_rows_stamp(self):
+        sid = "99990000-1111-2222-3333-444455556668"
+        path = write_session(sid, "/tmp/api-demo", [
+            {"type": "session", "id": sid, "cwd": "/tmp/api-demo"},
+            {"type": "message", "id": "m1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "one"}]}},
+        ])
+        try:
+            rows1, _totals = server.load_rows(path)
+            older = server.api._messages_for_path(server, path, rows1, sid)
+            self.assertEqual([m["id"] for m in older], ["m1"])
+            with path.open("a") as fh:
+                fh.write(json.dumps({
+                    "type": "message", "id": "m2", "timestamp": 1700000002000,
+                    "message": {"role": "assistant", "content": [{"type": "text", "text": "two"}]},
+                }) + "\n")
+            rows2, _totals = server.load_rows(path)
+            fresh = server.api._messages_for_path(server, path, rows2, sid)
+            self.assertEqual([m["id"] for m in fresh], ["m1", "m2"])
+        finally:
+            cleanup_session(path)
 
 
 class SessionApi(unittest.TestCase):

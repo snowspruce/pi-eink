@@ -306,6 +306,29 @@ def validate_probe(probe, failures):
           failures)
 
 
+def screen_lock_state():
+    """Return (screen_locked, console_locked) from IOKit; G7 needs a foreground,
+    unlocked session or focused-scene menu routing fails with misleading results."""
+    try:
+        import plistlib
+        res = run(["ioreg", "-n", "Root", "-d1", "-a"], timeout=20)
+        data = plistlib.loads((res.stdout or "").encode("utf-8"))
+
+        def has_key(obj, wanted):
+            if isinstance(obj, dict):
+                if wanted in obj:
+                    return bool(obj[wanted])
+                return any(has_key(v, wanted) for v in obj.values())
+            if isinstance(obj, list):
+                return any(has_key(v, wanted) for v in obj)
+            return False
+
+        return (has_key(data, "CGSSessionScreenIsLocked"),
+                has_key(data, "IOConsoleLocked"))
+    except Exception:
+        return (False, False)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--workdir", default="")
@@ -315,6 +338,17 @@ def main():
     workdir = Path(args.workdir) if args.workdir else Path("/tmp/pi-g7-desktop-%d" % int(time.time()))
     workdir.mkdir(parents=True, exist_ok=True)
     failures = []
+
+    screen_locked, console_locked = screen_lock_state()
+    log("== preflight ==")
+    log("  CGSSessionScreenIsLocked=%s IOConsoleLocked=%s" % (screen_locked, console_locked))
+    if screen_locked or console_locked:
+        failures.append("screen is locked (CGSSessionScreenIsLocked=%s IOConsoleLocked=%s); "
+                        "unlock the Mac and rerun G7" % (screen_locked, console_locked))
+        log("G7 FAILED: %d checks failed" % len(failures))
+        for failure in failures:
+            log("  - %s" % failure)
+        return 1
 
     logic_harness(workdir, failures)
     source_contract(failures)

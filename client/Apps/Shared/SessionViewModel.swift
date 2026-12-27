@@ -69,6 +69,8 @@ final class SessionViewModel: ObservableObject {
     private var persistTask: Task<Void, Never>?
     private var persistPending = false
     private var lastPersistAt = Date.distantPast
+    private var artifactCacheKey = ""
+    private var artifactCache: [TurnArtifact] = []
 
     #if DEBUG
     /// Test-only card fixtures (`PI_E2E_WORKFLOWS_JSON` / `PI_E2E_SUBAGENTS_JSON` /
@@ -192,10 +194,11 @@ final class SessionViewModel: ObservableObject {
         defer { isLoading = false }
         do {
             let fresh = try await api.snapshot(sessionId: sessionId, limit: Self.pageSize)
-            applySnapshot(fresh)
-            errorMessage = nil
-            authFailed = false
-            lastRefreshAt = Date()
+            if applySnapshot(fresh) {
+                errorMessage = nil
+                authFailed = false
+                lastRefreshAt = Date()
+            }
         } catch {
             if APIErrorMessage.isCancellation(error) { return }
             if let apiError = error as? APIError, apiError.isUnauthorized {
@@ -263,18 +266,44 @@ final class SessionViewModel: ObservableObject {
 
     // MARK: - Snapshot application
 
-    private func applySnapshot(_ snap: SessionSnapshot, persist: Bool = true) {
+    /// Viewer epochs are `<ms>-<rand>`; compare the timestamp prefix so a slow
+    /// response from an older viewer process cannot replace a newer epoch.
+    private func epochMilliseconds(_ epoch: String) -> Int64? {
+        guard let head = epoch.split(separator: "-", maxSplits: 1).first else { return nil }
+        return Int64(head)
+    }
+
+    @discardableResult
+    private func applySnapshot(_ snap: SessionSnapshot, persist: Bool = true) -> Bool {
         let incomingEpoch = snap.runtime.epoch
         let incomingSeq = snap.runtime.seq
+        var epochChanged = false
         if !incomingEpoch.isEmpty {
+            if !appliedSnapshotEpoch.isEmpty, incomingEpoch != appliedSnapshotEpoch {
+                let incomingMs = epochMilliseconds(incomingEpoch)
+                let appliedMs = epochMilliseconds(appliedSnapshotEpoch)
+                if let incomingMs, let appliedMs, incomingMs < appliedMs {
+                    // Late response from an older viewer process.
+                    return false
+                }
+                epochChanged = true
+                appliedSnapshotEpoch = incomingEpoch
+                appliedSnapshotSeq = 0
+                olderMessages = []
+                loadedAllOlder = false
+                if !snap.cursor.isEmpty {
+                    lastEventId = snap.cursor
+                } else {
+                    lastEventId = nil
+                }
+            } else if appliedSnapshotEpoch.isEmpty {
+                appliedSnapshotEpoch = incomingEpoch
+                appliedSnapshotSeq = 0
+            }
             if incomingEpoch == appliedSnapshotEpoch, incomingSeq > 0, incomingSeq < appliedSnapshotSeq {
                 // A slower REST/SSE response from the same viewer epoch is stale; do
                 // not let it overwrite a newer snapshot (e.g. drop a newly appended msg).
-                return
-            }
-            if incomingEpoch != appliedSnapshotEpoch {
-                appliedSnapshotEpoch = incomingEpoch
-                appliedSnapshotSeq = 0
+                return false
             }
             if incomingSeq > appliedSnapshotSeq { appliedSnapshotSeq = incomingSeq }
         }
@@ -313,6 +342,8 @@ final class SessionViewModel: ObservableObject {
         if tailMessages != incoming {
             if incoming.isEmpty {
                 tailMessages = incoming
+                olderMessages = []
+                loadedAllOlder = false
             } else if let first = incoming.first,
                       let overlap = tailMessages.firstIndex(where: { $0.id == first.id }) {
                 // Keep only the prefix strictly before the incoming tail; if the session was
@@ -320,8 +351,15 @@ final class SessionViewModel: ObservableObject {
                 // resurrecting stale messages.
                 tailMessages = Array(tailMessages[..<overlap]) + incoming
             } else {
+                // No overlap: the session was rewritten/truncated or this is the
+                // first tail after a viewer epoch change; stale older pages must
+                // not be merged back into the fresh transcript.
+                olderMessages = []
+                loadedAllOlder = false
                 tailMessages = incoming
             }
+            tailChanged = true
+        } else if epochChanged {
             tailChanged = true
         }
         #if DEBUG
@@ -346,6 +384,7 @@ final class SessionViewModel: ObservableObject {
         if persist {
             schedulePersist(snap)
         }
+        return true
     }
 
     private func schedulePersist(_ snap: SessionSnapshot) {
@@ -380,6 +419,19 @@ final class SessionViewModel: ObservableObject {
                 try? await cacheActor.saveCursor(cursor, for: sid)
             }
         }
+    }
+
+    /// Artifacts for the last visible assistant reply, memoized by the tail shape
+    /// so ScrollView geometry updates do not rescan every tool call/result.
+    func artifacts(forFinalAssistantId id: String?) -> [TurnArtifact] {
+        guard let id else { return [] }
+        let last = messages.last
+        let key = "\(id)|\(messages.count)|\(last?.id ?? "")|\(last?.plainText.utf8.count ?? 0)|\(last?.blocks.count ?? 0)"
+        if key == artifactCacheKey { return artifactCache }
+        let value = TurnArtifactExtractor.artifacts(from: messages, finalAssistantId: id)
+        artifactCacheKey = key
+        artifactCache = value
+        return value
     }
 
     private func rebuildMessages() {
@@ -448,6 +500,9 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handle(event: SessionEvent) {
+        // Only advance the resume cursor after the snapshot is accepted; a stale
+        // or old-epoch event must not make the next reconnect skip live updates.
+        guard applySnapshot(event.snapshot) else { return }
         if let id = event.id, !id.isEmpty {
             lastEventId = id
         } else if !event.snapshot.cursor.isEmpty {
@@ -455,7 +510,6 @@ final class SessionViewModel: ObservableObject {
         }
         reconnectAttempt = 0
         authFailed = false
-        applySnapshot(event.snapshot)
         if connection != .live {
             connection = .live
         }
