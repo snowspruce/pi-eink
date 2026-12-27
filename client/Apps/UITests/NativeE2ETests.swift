@@ -781,6 +781,10 @@ final class NativeE2ETests: XCTestCase {
         // tap lands; retry until the cover is actually presented (same as a user).
         let card = reveal(app, "activity.card", timeout: 20)
         for _ in 0..<3 where !descendant(app, "execution.detail").exists {
+            // The artifact image loads asynchronously and can push the activity card
+            // under the bottom panel; scroll to the real bottom before tapping so the
+            // touch lands on the card instead of the composer/panel overlay.
+            scrollTranscriptToBottom(app)
             tap(card, in: app)
             if waitUntil(timeout: 3, { descendant(app, "execution.detail").exists }) { break }
         }

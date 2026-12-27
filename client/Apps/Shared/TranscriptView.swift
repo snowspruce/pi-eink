@@ -1113,9 +1113,10 @@ private struct ActivityTapModifier: ViewModifier {
             Button(action: onTap) {
                 content
                     .contentShape(Rectangle())
+                    .accessibilityElement(children: .contain)
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .contain)
+            .contentShape(Rectangle())
             .accessibilityHint(Text(hint))
             .accessibilityIdentifier("activity.card")
         } else {

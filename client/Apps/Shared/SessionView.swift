@@ -23,7 +23,7 @@ struct SessionView: View {
     @State private var artifactDocument: ArtifactDocument?
     @State private var showQueue = false
     @State private var showExecutionDetail = false
-    @State private var isPinnedFocus = false
+    @AppStorage(WorkbenchViewModel.focusDefaultsKey) private var pinnedFocusId = ""
     #if os(macOS)
     /// Owner token for the MenuBarExtra running-session registry (one per window, so a
     /// duplicate window closing never removes a session another window still shows).
@@ -129,7 +129,6 @@ struct SessionView: View {
                 }
             }
             .onAppear {
-                isPinnedFocus = UserDefaults.standard.string(forKey: WorkbenchViewModel.focusDefaultsKey) == vm.sessionId
                 #if DEBUG
                 switch ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] {
                 case "queue": showQueue = true
@@ -464,15 +463,16 @@ struct SessionView: View {
         .accessibilityIdentifier("session.focus")
     }
 
+    private var isPinnedFocus: Bool {
+        pinnedFocusId == vm.sessionId
+    }
+
     private func toggleFocusPin() {
-        let defaults = UserDefaults.standard
         if isPinnedFocus {
-            defaults.removeObject(forKey: WorkbenchViewModel.focusDefaultsKey)
-            isPinnedFocus = false
+            pinnedFocusId = ""
             vm.toast = ToastMessage(text: settings.t("session.focus.unpinned"), style: .info)
         } else {
-            defaults.set(vm.sessionId, forKey: WorkbenchViewModel.focusDefaultsKey)
-            isPinnedFocus = true
+            pinnedFocusId = vm.sessionId
             vm.toast = ToastMessage(text: settings.t("session.focus.pinned"), style: .success)
         }
     }
