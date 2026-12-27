@@ -122,6 +122,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `POST /sessions/{sid}/messages` JSON `{"text":"...","image":"<base64>?","mime":"image/jpeg?"}` →
   转发 bridge `/act/say`（form `text`,`image`,`mime`），返回 bridge JSON `{ok,msg,...}` 同状态码。
   图片超限返回 413 JSON `{ok:false,msg:"..."}`。
+  slash 命令由 bridge 自己拦截：`/model <provider/id>` 切换模型；`/thinking <off|minimal|low|medium|high|xhigh|max>` 设置思考强度（pi 的 `/thinking` 是 TUI-only，但 bridge 调 `pi.setThinkingLevel` 实现，不支持的值被模型 clamp 后会在 `msg` 里报出实际生效值；无参数返回当前强度与可选列表；非法值 400）。思考强度也可从 snapshot `session.thinking` 读到当前值。
 - `POST /sessions/{sid}/actions/{action}` JSON：
   `action ∈ stop|continue|review|execute|status|approve|deny|bgkill|answer|qadd|qedit|qdel|qmove|qclear|qrun|reload`
   - `answer`: `{"toolCallId":"...","cancel":false,"answers":[{"questionIndex":0,"optionIndexes":[0],"text":""}]}`

@@ -38,6 +38,22 @@ struct ModelPickerSheet: View {
     @State private var loadGeneration = 0
 
     private let pageSize = 20
+    /// pi thinking levels, rising order (pi-agent-core `ThinkingLevel`).
+    static let thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+    private var currentThinking: String {
+        vm.sessionInfo.thinking.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var canSetThinking: Bool {
+        vm.sessionInfo.live && vm.sessionInfo.canWrite
+    }
+
+    private func thinkingLabel(_ level: String) -> String {
+        let key = "thinking.level.\(level)"
+        let label = settings.t(key)
+        return label == key ? level : label
+    }
 
     var body: some View {
         DSSheetScaffold(
@@ -46,6 +62,7 @@ struct ModelPickerSheet: View {
             doneIdentifier: "model.done"
         ) {
             VStack(spacing: 0) {
+                thinkingRow
                 searchBar
                 content
             }
@@ -58,6 +75,47 @@ struct ModelPickerSheet: View {
             }
             .onDisappear { searchTask?.cancel() }
         }
+    }
+
+    /// pi's thinking strength (native `/thinking`). TUI-only command, but the bridge
+    /// answers `/thinking <level>` via pi.setThinkingLevel and clamps to the model.
+    /// Read-only/offline sessions still show the current level, just without the menu.
+    private var thinkingRow: some View {
+        Group {
+            if canSetThinking {
+                DSMenuRow(
+                    title: settings.t("session.thinking.title"),
+                    value: thinkingDisplay
+                ) {
+                    ForEach(Self.thinkingLevels, id: \.self) { level in
+                        Button {
+                            guard level != currentThinking else { return }
+                            PlatformHaptics.play(.light, tag: "session.thinking.select")
+                            Task { _ = await vm.setThinking(level) }
+                        } label: {
+                            Text(level == currentThinking
+                                 ? "\(thinkingLabel(level)) \u{2713}"
+                                 : thinkingLabel(level))
+                        }
+                    }
+                }
+            } else {
+                DSFormRow(label: settings.t("session.thinking.title")) {
+                    Text(thinkingDisplay)
+                        .font(piFont(13, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, DSSpacing.gutter)
+        .frame(minHeight: DSHitTarget.minimum)
+        .accessibilityIdentifier("thinking.menu")
+        .accessibilityLabel(String(format: settings.t("session.thinking.label"), thinkingDisplay))
+    }
+
+    private var thinkingDisplay: String {
+        currentThinking.isEmpty ? "\u{2014}" : thinkingLabel(currentThinking)
     }
 
     private var searchBar: some View {

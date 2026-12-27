@@ -19,6 +19,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **模型选择弹窗支持思考强度（2026-12-27）**：`ModelPickerSheet` 搜索栏上方固定一行 `DSMenuRow`（`thinking.menu`），列出 pi 原生 thinking levels（off/minimal/low/medium/high/xhigh/max，本地化 `thinking.level.*`），当前值取 snapshot `session.thinking`；离线/只读时禁用；选择后经 `SessionViewModel.setThinking` 发送 `/thinking <level>`。bridge（`extensions/eink-bridge.ts`）把原本拒绝的 TUI-only `/thinking` 自己拦下，读/设 `pi.getThinkingLevel`/`pi.setThinkingLevel` 并报告模型 clamp 后的实际值（`/thinking` 无参数返回当前值与可选项，非法值 400）；`native_fixture.py` 同步模拟 `/thinking`；`NATIVE_API_V1.md`/`DESIGN.md` 同步。测试：bridge 新增 /thinking 用例（原 TUI-only用例改用 /tree）。
+
 - **assistant 每轮完成用时（2026-12-27）**：`_messages_from_rows` 为 assistant 消息下发 `stopReason`（jsonl `message.stopReason`），并对 `stopReason=stop` 的干净结束消息附加 `elapsedMs`（本轮首条 user 消息 timestamp → 本条 timestamp，工具调用时间计入；`toolUse/error/aborted/length` 不产生，error/aborted 关闭本轮）；`Message` schema/文档、PiKit `Message.stopReason/elapsedMs` 同步；`AssistantMessageView` 在回复/产出物下方以 12pt secondary 展示本地化「用时 X/ Took X」（`assistant.elapsed`，`AppFormatting.turnElapsed` 支持 s/m/h；`accessibilityIdentifier` `assistant.elapsed.<id>`）。测试：viewer `test_assistant_turn_elapsed_from_user_start`、PiKit `testMessageStopReasonAndElapsedDecoding`。
 
 - **waiting 审查修复（2026-12-27）**：`_waiting_kind` 只读 caps 不再报 `approval`/`ask`（与 snapshot 隐藏卡片一致，仅 `ui` 可见）；ask 判定改为轻量结构检查（不再为判空构造完整 HTML）；`pending_approval()` 在 `_sessions` 循环外读一次复用。测试：viewer `test_waiting_kind_hides_approval_and_ask_from_readonly`。

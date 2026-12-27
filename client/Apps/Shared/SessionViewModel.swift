@@ -578,6 +578,33 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    func setThinking(_ level: String) async -> Bool {
+        let value = level.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !value.isEmpty, !sending else { return false }
+        sending = true
+        defer { sending = false }
+        do {
+            let result = try await api.sendMessage(
+                sessionId: sessionId,
+                text: "/thinking \(value)",
+                imageBase64: nil,
+                mime: nil
+            )
+            let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+            if result.ok {
+                if !msg.isEmpty { showToast(msg, style: .success) }
+                await refreshSnapshot(silent: true)
+                return true
+            }
+            showToast(msg.isEmpty ? settings.t("session.thinking.failed") : msg, style: .error)
+            return false
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
+
     func resumeSession() async {
         guard !isResuming else { return }
         isResuming = true

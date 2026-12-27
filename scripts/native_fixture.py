@@ -542,6 +542,22 @@ class Fixture:
                     with self.lock:
                         self.state["model"] = model
                     return handler_reply(handler, 200, {"ok": True, "msg": "已切换到 " + model})
+                stripped = text.strip()
+                if stripped == "/thinking" or stripped.startswith("/thinking "):
+                    level = stripped[len("/thinking"):].strip().lower()
+                    levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+                    if not level:
+                        with self.lock:
+                            cur = str(self.state.get("thinking") or "medium")
+                        return handler_reply(handler, 200,
+                                             {"ok": True, "msg": "当前思考强度 " + cur})
+                    if level not in levels:
+                        return handler_reply(handler, 400,
+                                             {"ok": False, "msg": "不支持的思考强度：" + level})
+                    with self.lock:
+                        self.state["thinking"] = level
+                    return handler_reply(handler, 200,
+                                         {"ok": True, "msg": "思考强度已切为 " + level})
                 if not text.strip():
                     text = "[image]"
                 self.append_message("user", text)

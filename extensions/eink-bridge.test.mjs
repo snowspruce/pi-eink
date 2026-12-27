@@ -115,8 +115,16 @@ const pi = {
 		setModels.push(model);
 		return model?.id !== "no-auth";
 	},
+	getThinkingLevel: () => thinkingLevel,
+	setThinkingLevel: (level) => {
+		setThinking.push(level);
+		thinkingLevel = thinkingClamp(level);
+	},
 };
 let setModels = [];
+let thinkingLevel = "high";
+let thinkingClamp = (level) => level;
+let setThinking = [];
 
 const ctx = {
 	hasUI: false,
@@ -471,13 +479,35 @@ describe("eink bridge", () => {
 		const wasIdle = ctx.isIdle;
 		ctx.isIdle = () => false;
 		try {
-			const res = await post("/act/say", "text=" + encodeURIComponent("/thinking"));
+			const res = await post("/act/say", "text=" + encodeURIComponent("/tree"));
 			assert.equal(res.status, 400);
 			assert.match(res.json.msg, /TUI|电脑/);
 		} finally {
 			ctx.isIdle = wasIdle;
 			await post("/act/qclear");
 		}
+	});
+
+	it("handles /thinking itself: reads, sets, reports clamping, rejects bad levels", async () => {
+		thinkingLevel = "medium";
+		thinkingClamp = (level) => level;
+		setThinking = [];
+		sent = [];
+		const listed = await post("/act/say", "text=" + encodeURIComponent("/thinking"));
+		assert.equal(listed.status, 200);
+		assert.match(listed.json.msg, /medium/);
+		const set = await post("/act/say", "text=" + encodeURIComponent("/thinking high"));
+		assert.equal(set.status, 200);
+		assert.deepEqual(setThinking, ["high"]);
+		assert.match(set.json.msg, /high/);
+		thinkingClamp = (level) => (level === "xhigh" ? "high" : level);
+		const clamped = await post("/act/say", "text=" + encodeURIComponent("/thinking xhigh"));
+		assert.equal(clamped.status, 200);
+		assert.match(clamped.json.msg, /clamped|限制/);
+		const bad = await post("/act/say", "text=" + encodeURIComponent("/thinking turbo"));
+		assert.equal(bad.status, 400);
+		assert.equal(sent.length, 0, "/thinking must not go to the model as chat text");
+		thinkingClamp = (level) => level;
 	});
 
 	it("still queues a skill command as a message while busy", async () => {
