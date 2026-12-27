@@ -22,13 +22,26 @@ struct StatusBadge: View {
 struct LiveBadge: View {
     let text: String
     var color: Color = .piSuccess
+    /// True for the "running" badge: the leading indicator becomes the animated 3×3
+    /// square dot matrix, or a breathing dot when the text scale leaves no room for it.
+    var animated: Bool = false
     @Environment(\.appScale) private var scale
+
+    /// The matrix is ~10pt wide at scale 1; from ~1.3× text scale the capsule would
+    /// squeeze the session title, so fall back to the 6pt breathing dot.
+    private var usesMatrix: Bool { animated && scale <= 1.3 }
 
     var body: some View {
         HStack(alignment: .center, spacing: DSSpacing.xs) {
-            Circle()
-                .fill(color)
-                .frame(width: 6, height: 6)
+            if usesMatrix {
+                DSSquareDotMatrix(color: color, scale: scale)
+            } else if animated {
+                DSBreathingDot(color: color)
+            } else {
+                Circle()
+                    .fill(color)
+                    .frame(width: 6, height: 6)
+            }
             Text(text)
                 .font(piFont(11, weight: .bold, scale: scale))
                 .foregroundStyle(color)

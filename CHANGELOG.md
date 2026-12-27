@@ -53,6 +53,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **会话列表执行中动效（2026-12-27）**：`LiveBadge` 新增 `animated`（`SessionRow` 的 busy 胶囊启用）；前导指示从静态圆点改为 `DSSquareDotMatrix`（3×3 方形点阵，1.2s 左→右扫描）；文字缩放 > 1.3×（点阵放不下胶囊）回退 `DSBreathingDot`（6pt 圆点 0.3↔1.0 呼吸 1.2s）；Reduce Motion 两者冻结。DESIGN.md 同步。
+
 - **会话自定义标题（2026-12-27）**：pi 会话标题来自 transcript 里的 `session_info` entry（`pi.setSessionName` 追加，latest wins、空名清除）；本轮修复 `session_meta` 只扫前 60 行读不到后置 name 的问题——新增 `server.session_name`（尾读缓存）与 `server.session_title`（自定义名 > 最后一条 user 提问 > 首条用户消息），`/sessions`、`/version`、snapshot `session.title` 统一走它。新增 `POST /api/v1/sessions/{sid}/title`（full caps；转发 live bridge `/act/title` → `pi.setSessionName`，空白折叠/≤120 字，空串清除；非 live 409 `not_live`；旧 bridge 501）与 bridge `/act/title`（含单测）。PiKit `setSessionTitle` + `SessionTitleResult`（含单测）。App 会话页 toolbar 新增「重命名」（`session.rename`，只读隐藏）→ `SessionRenameSheet`（DSSheetScaffold + DSInputField，空=恢复默认）；fixture 支持 `/act/title` 追加 `session_info`；docs/NATIVE_API_V1.md + openapi + schemas + DESIGN 同步。
 
 - **human input 时间戳（2026-12-27）**：`UserMessageView` 在 user 消息内容下方显示输入时间（`user.time.<messageId>`；今天 `HH:mm`、今年 `MM-dd HH:mm`、更早 `yyyy-MM-dd HH:mm`，11pt 等宽数字 `piTextSecondary`），数据取 `Message.timestamp`；新增 PiKit `TimeFormatting.messageTimestamp`（含单测；纯 Calendar 组件拼串，不用 DateFormatter，滚动时零分配）与 `AppFormatting.messageTime`；DESIGN.md 同步；G3 Flow 增加 `user.time.m1` 断言。

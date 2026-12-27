@@ -66,3 +66,81 @@ struct DSRunningDots: View {
     }
 }
 
+/// 3×3 square LED dot matrix used as the compact "running" mark inside list badges
+/// (session list `执行中` capsule). A bright column sweeps left→right every 1.2 s,
+/// matching the workflow mark cadence; Reduce Motion freezes it on a static frame.
+/// Decorative on its own: the owning badge carries the text/label.
+struct DSSquareDotMatrix: View {
+    var color: Color = .piAccent
+    let scale: CGFloat
+    @Environment(\.piReduceMotion) private var reduceMotion
+
+    private static let columns = 3
+    private static let rows = 3
+    private static let pitch: CGFloat = 3.2
+    private static let cell: CGFloat = 2.2
+    static let scanPeriod: TimeInterval = 1.2
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: reduceMotion)) { context in
+            let phase = reduceMotion ? 0 : Self.scanPhase(context.date)
+            Canvas { canvas, _ in
+                let width = Double(Self.columns)
+                let center = phase * width
+                for row in 0..<Self.rows {
+                    for column in 0..<Self.columns {
+                        let raw = abs(Double(column) - center)
+                        let distance = min(raw, width - raw)
+                        let intensity = max(0.18, 1.0 - distance * 0.42)
+                        let rect = CGRect(
+                            x: CGFloat(column) * Self.pitch * scale,
+                            y: CGFloat(row) * Self.pitch * scale,
+                            width: Self.cell * scale,
+                            height: Self.cell * scale
+                        )
+                        canvas.fill(Path(rect), with: .color(color.opacity(intensity)))
+                    }
+                }
+            }
+            .frame(
+                width: CGFloat(Self.columns) * Self.pitch * scale,
+                height: CGFloat(Self.rows) * Self.pitch * scale
+            )
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static func scanPhase(_ date: Date) -> Double {
+        let elapsed = date.timeIntervalSinceReferenceDate
+            .truncatingRemainder(dividingBy: scanPeriod)
+        return max(0, elapsed / scanPeriod)
+    }
+}
+
+/// Small status dot that breathes (opacity 0.3 ↔ 1.0, 1.2 s) as the fallback running
+/// indicator when the badge cannot fit the square dot matrix (large text sizes).
+/// Steady under Reduce Motion.
+struct DSBreathingDot: View {
+    var color: Color = .piAccent
+    var diameter: CGFloat = 6
+    @Environment(\.piReduceMotion) private var reduceMotion
+
+    private static let period: TimeInterval = 1.2
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: reduceMotion)) { context in
+            let level = reduceMotion ? 1 : Self.breathLevel(context.date)
+            Circle()
+                .fill(color)
+                .frame(width: diameter, height: diameter)
+                .opacity(level)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static func breathLevel(_ date: Date) -> Double {
+        let phase = date.timeIntervalSinceReferenceDate
+            .truncatingRemainder(dividingBy: period) / period
+        return 0.3 + 0.7 * (0.5 - 0.5 * cos(2 * .pi * phase))
+    }
+}

@@ -610,7 +610,8 @@ struct SessionRow: View {
                     } else if session.busy {
                         LiveBadge(
                             text: settings.t("project.session.running"),
-                            color: .piAccent
+                            color: .piAccent,
+                            animated: true
                         )
                         .accessibilityIdentifier("session.running.\(session.id)")
                     } else {
