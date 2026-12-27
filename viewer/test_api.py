@@ -216,6 +216,18 @@ class NoteDetailsApi(unittest.TestCase):
         self.assertEqual(out["a4"]["elapsedMs"], 1000)
         self.assertNotIn("elapsedMs", out["u1"])
 
+    def test_compaction_clears_turn_start(self):
+        rows = [
+            {"type": "message", "id": "u1", "timestamp": 1700000000000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}},
+            {"type": "compaction", "id": "c1", "timestamp": 1700000001000, "summary": "s"},
+            {"type": "message", "id": "a1", "timestamp": 1700000005000,
+             "message": {"role": "assistant", "stopReason": "stop",
+                         "content": [{"type": "text", "text": "done"}]}},
+        ]
+        out = {m["id"]: m for m in self.messages(rows)}
+        self.assertNotIn("elapsedMs", out["a1"])
+
     def test_background_details_whitelist_and_duration(self):
         rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
                  "customType": "background-task-notification", "display": True,

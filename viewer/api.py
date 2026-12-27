@@ -676,6 +676,9 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
         entry_id = srv.as_text(row.get("id") or ("row-%d" % index))
         timestamp = _timestamp(row.get("timestamp"))
         if kind == "compaction":
+            # Compaction ends the current turn boundary: an elapsed span measured from a
+            # pre-compaction user message would be nonsense.
+            turn_start = None
             text = _content_text(srv, row.get("summary") if row.get("summary") is not None
                                  else row.get("content"))
             blocks = [{"type": "text", "text": text}] if text else []
