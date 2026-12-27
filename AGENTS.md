@@ -69,7 +69,7 @@ python3 scripts/gates/mutate_check.py  # 突变验证：改坏必须变红
 ## 硬约束（踩坑固化）
 
 - **launchd env 不重读**：`launchctl kickstart -k` 不会重读 plist 的 `EnvironmentVariables`；改 `EINK_APNS_ENV` 等必须 `launchctl bootout gui/501/com.wangke.pi-eink && launchctl bootstrap gui/501 ~/Library/LaunchAgents/com.wangke.pi-eink.plist`，重启后核对 `rev:` 等于 HEAD 与 `server.log` 的 `push: enabled (env=…)`。
-- **`aps-environment` 唯一来源是 `client/project.yml` 的 `entitlements.properties`**（xcodegen 会重写 `PiApp.entitlements`）；改 `project.yml` 或新增文件后必须 `cd client && xcodegen generate`，不要手改 `project.pbxproj`。
+- **entitlements/Info.plist 由 `client/project.yml` 生成**：`aps-environment` 写在 `entitlements.properties`（仓库值为 `development`），分发时由 `PiWork Prod Store` profile 注入 `production`——以解包 IPA 校验为准；改 `project.yml` 或新增文件后必须 `cd client && xcodegen generate`，不要手改 `PiApp.entitlements`/`project.pbxproj`。
 - **发布以服务端回读为准**：iOS 上传后必须用 ASC API 回读 `processingState VALID`、版本/build、`usesNonExemptEncryption=false`，`altool` 的 `UPLOAD SUCCEEDED` 只是起点；macOS 公证/Sparkle 以 `scripts/mac_release.sh` 输出 `RELEASE OK` + 线上 appcast/DMG 200 为准。发布步骤见 `.agents/skills/pi-work-release/SKILL.md`。
 - **凭据只写路径/Key ID**，永不入库/进日志；锁屏/无人值守公证用 `PI_NOTARY_KEY_PATH`/`PI_NOTARY_KEY_ID`/`PI_NOTARY_ISSUER`（钥匙串 profile `pi-eink-notary` 在锁屏会话不可读）。公网明文 HTTP 配对会被 `ServerURLPolicy` 拒绝（仅 HTTPS 或本地/私网 HTTP 允许）。
 - **并行会话只提交自己的文件**：多会话共享工作区时用 `git add <自己的路径>`，禁止 `git add -A`/`git commit -a`；并发跑 UI 门禁/截图会抢 8137/8138 与模拟器，用 `PI_GATE_SIM='iPhone 17'` 换模拟器（端口占用 `native_gate.sh` 直接 exit 2），结论必须来自单份全绿日志。

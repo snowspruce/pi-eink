@@ -18,7 +18,7 @@ description: >-
   ```sh
   cd client && xcodegen generate && cd ..
   ```
-- `aps-environment` **唯一来源**是 `project.yml` 的 `entitlements.properties`（xcodegen 会重写 `PiApp.entitlements`）；Info.plist 文本也由 `project.yml` properties 生成，改权限用途改 `project.yml` + `en.lproj`/`zh-Hans.lproj/InfoPlist.strings`，再 xcodegen。
+- `aps-environment` 写在 `project.yml` 的 `entitlements.properties`（仓库值 `development`；xcodegen 重写 `PiApp.entitlements`），分发时由 `PiWork Prod Store` profile 注入 `production`——不要手改 `PiApp.entitlements`/`Info.plist`/`project.pbxproj`；Info.plist 由 `project.yml` properties 生成，改权限用途改 `project.yml` + `en.lproj`/`zh-Hans.lproj/InfoPlist.strings`，再 xcodegen 并解包 IPA 校验 `aps-environment=production`。
 - Debug 真机签名：`CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER="pi work Dev Push"`（模拟器用 `CODE_SIGNING_ALLOWED=NO`）。Production profile `PiWork Prod Store` 含 `aps-environment=production`、`beta-reports-active=true`。
 - 部署目标 **iOS 17+ / macOS 14+ / Swift 5 mode**；全局 `swiftui-pro`/`ios-dev`/`swiftui` 技能面向 iOS 26/27 + Swift 6，新 API 必须 `#available`，不要照搬其默认样式/架构建议覆盖本项目设计。
 - macOS 仅链接 Sparkle 2.11.1（固定 EdDSA 公钥）；iOS 零第三方依赖。不引入新依赖解决本可手写的小问题。
@@ -30,7 +30,7 @@ description: >-
 - 44pt 触摸目标、Dynamic Type（`piFont`/`PiFontMetrics`，组件都带 `appScale`）、Reduce Motion、zh/en 双语言（`Localization.swift`，新键两边齐）。
 - 需要新 token/组件时：先更新 `DESIGN.md` → 加进 `DesignSystem/` 单实现 → 迁移调用点 → 跑 G8/截图；不要在 feature 文件里开小灶。
 - `Localization.swift` 是 Swift 字典字面量：**重复 key 启动即 crash**（曾因 `common.expanded/collapsed` 重复崩），提交前全局搜 key 唯一。
-- 改 UI 必看截图：`scripts/ui_snapshot.sh` → `read` 检查 `/tmp/pi-ui-shots/<stamp>/{light,dark,dark_busy,markdown_light,markdown_dark}.png`；G8 当前 113 checks（`python3 -m pytest scripts/gates/...` 或 `scripts/ci_local.sh --fast` 会跑）。
+- 改 UI 必看截图：`scripts/ui_snapshot.sh` → `read` 检查 `/tmp/pi-ui-shots/<stamp>/{light,dark,dark_busy,markdown_light,markdown_dark}.png`；G8 当前 113 checks（`python3 scripts/gates/g8_design_system.py`；`scripts/ci_local.sh --fast` 也会跑）。
 
 ## 3. 契约同步与 pi 语义（禁止重造轮子）
 
@@ -48,14 +48,14 @@ description: >-
 - 先跑快检再全量：`scripts/ci_local.sh --fast` → `PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates`。结论只认日志里的 `CI LOCAL OK` / `ALL GATES GREEN`；不要凭单测通过声称门禁通过；G7 需要解锁屏幕，G5 人工项（中文 IME、HEIC、VoiceOver 听测、通知 action 真机点击、静默推送、Sparkle 实装升级、App Store 审核）不能声称机器证明。
 - 端口 8137/8138 被占或另一会话跑 UI 测试：`native_gate.sh` 会 exit 2；换 `PI_GATE_SIM='iPhone 17'`（默认 `iPhone 17 Pro`）。截图/截图脚本也必须等端口空闲。其它会话占用模拟器/测试进程会导致 XCUITest 等待 App idle 极久（曾 38 分钟 → fixture 5 分钟终态窗过期导致 `testNativeE2ECardsMediaParity` 失败）；单跑该用例通过后重跑整套取单份全绿日志。
 - XCUITest 通过**可访问性标识符**断言（不要依赖本地化文案/坐标）；现行 DEBUG 钩子用 `grep -n 'PI_E2E_' client/Apps/UITests/NativeE2ETests.swift` 查（如 `PI_E2E_BASE_URL/TOKEN/DEEPLINK`、`PI_E2E_OPEN_SHEET=execution|settings|...`、`PI_E2E_MARKDOWN_CACHE_PROBE=1`、`PI_E2E_A11Y_PROBE=1`、`PI_E2E_DYNAMIC_TYPE`、`PI_E2E_REDUCE_MOTION`）。DEBUG 钩子不得改变非 DEBUG 行为。
-- 无障碍审计：`performAccessibilityAudit` 只跑可强制类别（hitRegion/elementDetection/sufficientElementDescription/trait/action/parentChild）；`.contrast` 对自定义背景 SwiftUI 文本是 XCUITest 误报，改由 `PiContrast` 探针 + G8 + `code.contrast.light/dark >= 7.0` 确定性保证；StaticText 与 `composer.editor` 的 `.hitRegion` 有理由白名单；不要为了过审计删真实可点击区/标签。会话页用 `VStack`（改 `LazyVStack` 曾致首屏空白/回归），长会话性能靠缓存/节流。
+- 无障碍审计：`performAccessibilityAudit` 只跑可强制类别（hitRegion/elementDetection/sufficientElementDescription/trait/action/parentChild）；`.contrast` 对自定义背景 SwiftUI 文本是 XCUITest 误报，改由 `PiContrast` 探针 + G8 + `code.contrast.light/dark >= 7.0` 确定性保证；StaticText 与 `composer.editor` 的 `.hitRegion` 有理由白名单；不要为了过审计删真实可点击区/标签。长会话基线是 `TranscriptScrollView` 的 `LazyVStack + .defaultScrollAnchor(.bottom)` + 初始 tail id 跳过 `scrollTo`（见 `docs/LOADING_PERF_BASELINE.md`；改滚动/布局前同时看首屏空白与 `onScrollGeometryChange` 布局死循环记录），跑 `testNativeE2EAutoLoadsOlderHistoryAtTop` 与长会话截图验证。
 - 测试隔离：改字号/设置会写 UserDefaults，用例必须 `addTeardownBlock` 恢复标准值；残留可 `xcrun simctl uninstall <sim> com.wangke.pi.app` 清掉；测试前确保 app/runner 已终止。fixture 状态文件用 `--state-file` 独立；`replaceRows` 仅 App Store 截图用，不改默认。
 - 断言失败先看门禁日志（`/tmp/pi-native-gate-logs/<stamp>/`）与 `g3_ui.log` 的 `error:`/事件循环提示；UI 改标识符/行为要同步改测试，别删断言；新增门禁逻辑后跑 `python3 scripts/gates/mutate_check.py`（注入故障必须变红）。
 
 ## 5. 隐私/安全清单（改客户端必查）
 
 - `client/Apps/Shared/PrivacyInfo.xcprivacy` 保持 Tracking=false、空 CollectedDataTypes、Required Reason 仅 UserDefaults `CA92.1`；G0 `g0_privacy_manifest`/`g0_privacy_bundles` 会验证 manifest、两份 InfoPlist.strings 与 iOS/macOS 产物打包。新增权限/用途改 `project.yml` properties + 两份 strings。
-- ATS 只允许 `NSAllowsLocalNetworking`，不要开 `NSAllowsArbitraryLoads`；`ServerURLPolicy` 允许 HTTPS 任意主机与 loopback/`.local`/单标签/私网 IPv4/fe80 的 HTTP，公网明文 HTTP 配对拒绝（改规则必须同步 `ServerURLPolicyTests`）。
+- ATS 只允许 `NSAllowsLocalNetworking`，不要开 `NSAllowsArbitraryLoads`；`ServerURLPolicy` 允许 HTTPS 任意主机与 loopback/`.local`/单标签/link-local(fe80、169.254/16)/私网 IPv4(10/8、172.16/12、192.168/16) 的 HTTP，公网明文 HTTP 配对拒绝（改规则必须同步 `ServerURLPolicyTests`）。
 - token 存 Keychain；日志只打设备 token 指纹；app 只读用 `GET /api/v1/me` 的 `caps`（缺字段 fail-closed readonly），不恢复 Web/e-ink 的「只读网络 + PIN unlock」模型。凭据/`.p8`/密钥/`~/.pi/eink` 永不入库或进日志。
 
 ## 6. 多会话并行卫生

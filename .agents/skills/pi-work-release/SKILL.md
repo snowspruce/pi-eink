@@ -21,15 +21,21 @@ PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates   # 单份全绿日志：CI 
 
 - 必须拿到 `CI LOCAL OK` 与日志 `/tmp/pi-ci-local/<stamp>/`、`/tmp/pi-native-gate-logs/<stamp>/`（G1/G2/G3/G4/G6/G7/G8 数字记入 `docs/NATIVE_GATES.md`）。
 - 端口 8137/8138 被占或另一会话在跑 UI 测试：换 `PI_GATE_SIM='iPhone 17'`，不要并行跑 G3/截图；G7 需要**屏幕解锁**（`CGSSessionScreenIsLocked` 时 focused-scene 会失败）。
-- 记录版本/改动到 `CHANGELOG.md` 与 `docs/NATIVE_GATES.md`，`git commit` + `git push`，再同步 `pi-config/manifest.json` 的 `repos.pi-eink.commit`（完整 40 位 SHA，短 SHA 会让 doctor 报错）并跑 `pi-config/scripts/doctor.sh`。
+- 记录版本/改动到 `CHANGELOG.md` 与 `docs/NATIVE_GATES.md`，`git commit` + `git push`，再同步 `pi-config/manifest.json` 的 `repos.pi-eink.commit`（完整 40 位 SHA；短 SHA 会让 doctor 告警不匹配）并跑 `pi-config/scripts/doctor.sh`。
 
 ## 1. iOS：TestFlight / App Store 上传
 
-版本号在 `client/project.yml`（`MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`），改完必须重新生成工程：
+版本号必须同步两处（iOS Info.plist 的版本字段目前是字面量，不是变量；只改 `settings.base` 会让 IPA 仍是旧版本）：
+
+- `client/project.yml` 顶层 `settings.base`：`MARKETING_VERSION`、`CURRENT_PROJECT_VERSION`
+- `PiApp-iOS` target 的 `info.properties`：`CFBundleShortVersionString`、`CFBundleVersion`
+
+改完必须重新生成工程并核对生成的 Info.plist：
 
 ```sh
-# 1) 改 client/project.yml 的 MARKETING_VERSION / CURRENT_PROJECT_VERSION
+# 1) 改好上述四处后
 cd client && xcodegen generate && cd ..
+plutil -p client/Apps/iOS/Info.plist | grep -E 'CFBundleShortVersionString|CFBundleVersion'
 # 2) Release archive（Manual + Store profile）
 STAMP=$(date +%Y%m%d)
 OUT="build/pi-ios-$STAMP"
@@ -111,18 +117,18 @@ scripts/mac_release.sh --release --upload --version X.Y.Z
 ## 3. App Store 上架素材与元数据
 
 - **元数据**：`docs/appstore/metadata.json`（zh-Hans/en-US）是唯一文案源，长度校验后经 ASC API/网页写入 `appInfoLocalizations`（subtitle/privacyPolicyUrl）与 `appStoreVersionLocalizations`（description/keywords/marketingUrl/promotionalText/supportUrl），每次写入后回读。`whatsNew` 在首个版本可能被 ASC `409 STATE_ERROR: Attribute 'whatsNew' cannot be edited at this time` 拒绝，保留在 json 后续网页填。当前剩余人工项见 `docs/APP_STORE_METADATA.md` 的「提交前剩余清单」。
-- **版本对齐**：ASC App Store 版本（当前 `1.0`）必须与待提交 build 的 `MARKETING_VERSION` 对齐（建议发 `0.1.2` build 3 并新建/修改 versionString）。
+- **版本对齐**：ASC App Store 版本（当前 `1.0`）必须与待提交 build 的版本一致（`MARKETING_VERSION` 与 iOS `info.properties` 两处同步；建议发 `0.1.2` build 3 并新建/修改 versionString）。
 - **隐私政策/支持页**：源 `docs/PRIVACY_POLICY.md`、`docs/SUPPORT.md` → 静态 `docs/appstore/{privacy,support}.html`；部署 `scp -P 2222 docs/appstore/{privacy,support}.html ubuntu@43.155.140.105:/var/www/pi-work/`；VPS nginx `/etc/nginx/sites-available/eink-edge.conf` 已有精确 `location ~ ^/(privacy|support)\.html$`；核对 `curl -fsSI https://eink.blueberry.cafe/privacy.html`、`/support.html` 均 200（改 nginx 前备份 `.bak-<ts>` 并 `nginx -t`）。
 - **截图**：要求 8137/8138 空闲且模拟器已装 runtime（iPhone 17 Pro Max 6.9"、iPad Pro 13-inch (M5)）：
   ```sh
   scripts/appstore_screenshots.sh   # 输出 build/appstore/screenshots/{iphone69,ipad13}/{zh,en}/0X-*.png
   # 可覆盖：PI_APPSTORE_DD / PI_APPSTORE_IPHONE / PI_APPSTORE_IPAD / PI_APPSTORE_OUT
   ```
-  核对尺寸 1320×2868（iPhone）与 2064×2752（iPad），视觉检查后由人工上传 ASC（脚本不缺配件；Session/Settings 用短对话+审批卡 fixture，Execution 用完整 fixture）。`scripts/native_fixture.py` 的 `replaceRows` 仅截图用，勿改默认行为。
+  核对尺寸 1320×2868（iPhone）与 2064×2752（iPad），视觉检查后由人工上传 ASC（脚本可重复运行；Session/Settings 用短对话+审批卡 fixture，Execution 用完整 fixture）。`scripts/native_fixture.py` 的 `replaceRows` 仅截图用，勿改默认行为。
 - **提交前人工项**：App Review 演示服务器（公网、仅 fixture/demo 会话、只读主令牌，勿用生产 token）填 `{{DEMO_SERVER_URL}}`/`{{DEMO_TOKEN}}`；ASC 网页分类（Developer Tools / Productivity）、年龄分级（建议 4+，Messaging and Chat=Yes，Unrestricted Web Access=No）、App 隐私标签 Data Not Collected、截图上传、价格 Free/无 IAP；最后提交审核。
 
 ## 4. 隐私/安全检查清单（改客户端必确认）
 
-- `client/Apps/Shared/PrivacyInfo.xcprivacy`：Tracking=false、空 CollectedDataTypes、Required Reason API 仅 UserDefaults `CA92.1`；`project.yml` 打包进 iOS/macOS target；G0 `g0_privacy_manifest`/`g0_privacy_bundles`。
+- `client/Apps/Shared/PrivacyInfo.xcprivacy`：Tracking=false、空 CollectedDataTypes、Required Reason API 仅 UserDefaults `CA92.1`；随 `project.yml` 的 `sources: Apps/Shared` 打进 iOS/macOS 两 target（xcodegen 自动识别 `.xcprivacy`）；G0 `g0_privacy_manifest`/`g0_privacy_bundles`。
 - `en.lproj`/`zh-Hans.lproj` `InfoPlist.strings` 含显示名与相机/相册/本地网络用途；新增权限 API 要同步 `project.yml` 的 `Info.plist properties` + 两份 strings。
-- 公网明文 HTTP 会被 `ServerURLPolicy` 拒绝（仅 HTTPS 或 loopback/`.local`/私网 IPv4/fe80 允许）；ATS 仅 `NSAllowsLocalNetworking`；token 在 Keychain、日志只打指纹；macOS 第三方依赖只有 Sparkle 2.11.1 固定公钥。
+- 公网明文 HTTP 会被 `ServerURLPolicy` 拒绝（仅 HTTPS 或 loopback/`.local`/单标签/link-local含 169.254/16/私网 IPv4/fe80 允许）；ATS 仅 `NSAllowsLocalNetworking`；token 在 Keychain、日志只打指纹；macOS 第三方依赖只有 Sparkle 2.11.1 固定公钥。
