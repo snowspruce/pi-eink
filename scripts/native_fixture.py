@@ -542,8 +542,9 @@ class Fixture:
                     with self.lock:
                         self.state["model"] = model
                     return handler_reply(handler, 200, {"ok": True, "msg": "已切换到 " + model})
-                if text.strip().startswith("/thinking"):
-                    level = text.strip()[len("/thinking"):].strip().lower()
+                stripped = text.strip()
+                if stripped == "/thinking" or stripped.startswith("/thinking "):
+                    level = stripped[len("/thinking"):].strip().lower()
                     levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
                     if not level:
                         with self.lock:

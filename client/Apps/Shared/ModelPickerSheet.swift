@@ -79,28 +79,43 @@ struct ModelPickerSheet: View {
 
     /// pi's thinking strength (native `/thinking`). TUI-only command, but the bridge
     /// answers `/thinking <level>` via pi.setThinkingLevel and clamps to the model.
+    /// Read-only/offline sessions still show the current level, just without the menu.
     private var thinkingRow: some View {
-        DSMenuRow(
-            title: settings.t("session.thinking.title"),
-            value: canSetThinking ? thinkingLabel(currentThinking) : "\u{2014}"
-        ) {
-            ForEach(Self.thinkingLevels, id: \.self) { level in
-                Button {
-                    guard canSetThinking, level != currentThinking else { return }
-                    PlatformHaptics.play(.light, tag: "session.thinking.select")
-                    Task { _ = await vm.setThinking(level) }
-                } label: {
-                    Text(level == currentThinking
-                         ? "\(thinkingLabel(level)) \u{2713}"
-                         : thinkingLabel(level))
+        Group {
+            if canSetThinking {
+                DSMenuRow(
+                    title: settings.t("session.thinking.title"),
+                    value: thinkingDisplay
+                ) {
+                    ForEach(Self.thinkingLevels, id: \.self) { level in
+                        Button {
+                            guard level != currentThinking else { return }
+                            PlatformHaptics.play(.light, tag: "session.thinking.select")
+                            Task { _ = await vm.setThinking(level) }
+                        } label: {
+                            Text(level == currentThinking
+                                 ? "\(thinkingLabel(level)) \u{2713}"
+                                 : thinkingLabel(level))
+                        }
+                    }
                 }
-                .disabled(!canSetThinking)
+            } else {
+                DSFormRow(label: settings.t("session.thinking.title")) {
+                    Text(thinkingDisplay)
+                        .font(piFont(13, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(.horizontal, DSSpacing.gutter)
         .frame(minHeight: DSHitTarget.minimum)
         .accessibilityIdentifier("thinking.menu")
-        .accessibilityLabel(String(format: settings.t("session.thinking.label"), thinkingLabel(currentThinking)))
+        .accessibilityLabel(String(format: settings.t("session.thinking.label"), thinkingDisplay))
+    }
+
+    private var thinkingDisplay: String {
+        currentThinking.isEmpty ? "\u{2014}" : thinkingLabel(currentThinking)
     }
 
     private var searchBar: some View {
