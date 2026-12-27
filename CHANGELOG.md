@@ -19,6 +19,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **智能 APNs 推送（2026-12-27）**：`viewer/push.py` 按重要性分流——立即（`approval`/`ask`/`bg` 失败）；延迟聚合 45s（`bg` 成功→「N 个后台任务完成」、新增 `intercom` 事件源→「N 条新消息」，首次启用对历史只记基线不补推）；`approval`/`ask` 超 60s 仍未处理再推一次提醒（`reminder:true`、「仍未处理 ·」前缀，每事件一次）；**不自动审批/不自动选问卷**（safety-gate 90s 超时=拒绝不变）。状态持久化到 `push-sent.json`（delayed/seen/reminded/intercom_seen/intercom_ready）；env `PI_PUSH_DELAY_SECONDS`/`PI_PUSH_REMIND_SECONDS` 可调。测试：viewer test_push +3（15 tests）。
+
 - **文件浏览器审查修复 2（2026-12-27）**：列目录对 symlink 跟随解析（`is_dir(follow_symlinks=True)`），指向 root 内的目录链接可浏览、指向外部的仍被 `realpath` 围栏 400 拒绝（`test_symlinked_directory_is_browsable_but_escape_is_refused`）。
 
 - **文件浏览器审查修复（2026-12-27）**：iOS 右缘左滑热区按 `bottomPanelHeight`（PreferenceKey 测量）停在输入框之上，不再遮挡发送按钮；`FileContentView` 对 >64KiB 文本/Markdown 降级纯文本等宽渲染（避免 512KiB 高亮卡主线程），图片解码失败显示错误（`files.image.failed`）而非无限 Loading；`FileBrowserView` 切目录失败清空旧列表、`ByteCountFormatter` 复用单例。

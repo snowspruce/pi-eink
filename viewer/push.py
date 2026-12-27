@@ -45,6 +45,16 @@ POLL_INTERVAL = 2.0
 DEDUPE_TTL = 24 * 3600
 RATE_WINDOW = 60.0
 RATE_MAX = 20
+# Smart notifications:
+#   immediate  = approval / ask / failed background task (blocking or bad news)
+#   delayed    = completed background task / intercom message, digested after
+#                PUSH_DELAY_SECONDS (env PI_PUSH_DELAY_SECONDS)
+#   remind     = approval/ask still unhandled after PUSH_REMIND_SECONDS
+#                (env PI_PUSH_REMIND_SECONDS) -> one extra push, never auto-answers
+PUSH_DELAY_SECONDS = 45.0
+PUSH_REMIND_SECONDS = 60.0
+_DELAYED_TTL = 3600.0
+_STATE_INTERCOM_MAX = 500
 MAX_PAYLOAD = 4096
 CURL_TIMEOUT = 15
 BAD_TOKEN_REASONS = ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic", "ExpiredToken")
@@ -422,16 +432,19 @@ def _dedupe_path(srv) -> Path:
     return _state_dir(srv) / "push-sent.json"
 
 
+_STATE_FIELDS = ("sent", "rate", "delayed", "seen", "reminded", "intercom_seen",
+                 "intercom_ready")
+
+
 def _load_dedupe(srv) -> dict:
     try:
         data = json.loads(_dedupe_path(srv).read_text())
     except Exception:
-        return {"sent": {}, "rate": {}}
+        data = {}
     if not isinstance(data, dict):
-        return {"sent": {}, "rate": {}}
-    sent = data.get("sent") if isinstance(data.get("sent"), dict) else {}
-    rate = data.get("rate") if isinstance(data.get("rate"), dict) else {}
-    return {"sent": sent, "rate": rate}
+        data = {}
+    return {name: data[name] if isinstance(data.get(name), dict) else {}
+            for name in _STATE_FIELDS}
 
 
 def _save_dedupe(srv, state: dict) -> None:
@@ -443,7 +456,24 @@ def _save_dedupe(srv, state: dict) -> None:
         fresh = [t for t in stamps if isinstance(t, (int, float)) and stamp - t < RATE_WINDOW]
         if fresh:
             rate[key] = fresh
-    payload = json.dumps({"sent": sent, "rate": rate}, ensure_ascii=False, indent=2)
+    delayed = {k: v for k, v in (state.get("delayed") or {}).items()
+               if isinstance(v, dict) and isinstance(v.get("due"), (int, float))
+               and stamp - v["due"] < _DELAYED_TTL}
+    seen = {k: v for k, v in (state.get("seen") or {}).items()
+            if isinstance(v, (int, float)) and stamp - v < DEDUPE_TTL}
+    reminded = {k: v for k, v in (state.get("reminded") or {}).items()
+                if isinstance(v, (int, float)) and stamp - v < DEDUPE_TTL}
+    intercom_seen = {k: v for k, v in (state.get("intercom_seen") or {}).items()
+                     if isinstance(v, (int, float)) and stamp - v < DEDUPE_TTL}
+    if len(intercom_seen) > _STATE_INTERCOM_MAX:
+        keep = sorted(intercom_seen.items(), key=lambda kv: kv[1], reverse=True)[:_STATE_INTERCOM_MAX]
+        intercom_seen = dict(keep)
+    intercom_ready = {k: v for k, v in (state.get("intercom_ready") or {}).items()
+                      if isinstance(v, (int, float)) and stamp - v < DEDUPE_TTL}
+    payload = json.dumps({"sent": sent, "rate": rate, "delayed": delayed, "seen": seen,
+                          "reminded": reminded, "intercom_seen": intercom_seen,
+                          "intercom_ready": intercom_ready},
+                         ensure_ascii=False, indent=2)
     path = _dedupe_path(srv)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -479,6 +509,252 @@ def _mark_sent(state: dict, stamp: float, key: str, device_id: str) -> None:
               if isinstance(t, (int, float)) and stamp - t < RATE_WINDOW]
     stamps.append(stamp)
     state.setdefault("rate", {})[device_id] = stamps
+
+
+def intercom_payload(session_id: str, message_id: str, sender: str = "", body: str = "",
+                     title: str = "") -> dict:
+    text = _clip(body, 160) or "New message"
+    lead = ("%s: %s" % (_clip(sender, 40), text)) if sender else text
+    return _fits({
+        "aps": {
+            "alert": {"title": "新消息", "subtitle": _clip(title, 60), "body": _clip(lead, 200)},
+            "sound": "default",
+            "thread-id": "pi-session-%s" % (session_id or "unknown"),
+        },
+        "kind": "intercom",
+        "sessionId": session_id or "",
+        "sessionTitle": _clip(title, 80),
+        "pendingId": message_id or "",
+        "action": {"type": "intercom", "id": message_id or ""},
+    })
+
+
+def _reminder_payload(payload: dict) -> dict:
+    """Second push for an approval/ask that is still unhandled (never auto-answers)."""
+    try:
+        out = json.loads(json.dumps(payload or {}))
+    except Exception:
+        out = {}
+    aps = out.setdefault("aps", {})
+    alert = aps.get("alert") if isinstance(aps.get("alert"), dict) else {}
+    title = str(alert.get("title") or "")
+    alert["title"] = ("仍未处理 · " + title) if title else "仍未处理"
+    aps["alert"] = alert
+    aps.setdefault("sound", "default")
+    out["reminder"] = True
+    return _fits(out)
+
+
+def _digest_payload(kind: str, items: list) -> dict:
+    """One aggregated push for several delayed events of the same kind."""
+    first = items[0].get("payload") if isinstance(items[0].get("payload"), dict) else {}
+    sid = str(items[0].get("sid") or first.get("sessionId") or "")
+    title = str(first.get("sessionTitle") or "")
+    bodies = []
+    for entry in items:
+        alert = ((entry.get("payload") or {}).get("aps") or {}).get("alert") or {}
+        text = _clip(alert.get("body") or "", 80)
+        if text and text not in bodies:
+            bodies.append(text)
+    count = len(items)
+    if kind == "bg":
+        head = ("%d 个后台任务完成" % count) if count > 1 else "后台任务完成"
+        body = "；".join(bodies[:3]) + (" …+%d" % (len(bodies) - 3) if len(bodies) > 3 else "")
+        payload = {
+            "aps": {"alert": {"title": head, "subtitle": _clip(title, 60),
+                              "body": _clip(body, 200)},
+                    "sound": "default",
+                    "thread-id": "pi-session-%s" % (sid or "unknown")},
+            "kind": "bg",
+            "sessionId": sid,
+            "sessionTitle": _clip(title, 80),
+            "taskId": str(first.get("taskId") or ""),
+            "status": "completed",
+            "count": count,
+            "digest": True,
+            "action": first.get("action") or {"type": "bg", "id": str(first.get("taskId") or "")},
+        }
+    else:
+        head = ("%d 条新消息" % count) if count > 1 else "新消息"
+        body = "；".join(bodies[:2]) + (" …+%d" % (len(bodies) - 2) if len(bodies) > 2 else "")
+        payload = {
+            "aps": {"alert": {"title": head, "subtitle": _clip(title, 60),
+                              "body": _clip(body, 200)},
+                    "sound": "default",
+                    "thread-id": "pi-session-%s" % (sid or "unknown")},
+            "kind": "intercom",
+            "sessionId": sid,
+            "sessionTitle": _clip(title, 80),
+            "pendingId": str(items[0].get("pending_id") or ""),
+            "count": count,
+            "digest": True,
+            "action": {"type": "intercom", "id": str(items[0].get("pending_id") or "")},
+        }
+    return _fits(payload)
+
+
+def _intercom_items(srv, rows) -> list:
+    """(message_id, sender, body) for intercom notes in the tail of a session."""
+    out = []
+    if not isinstance(rows, list):
+        return out
+    for row in rows[-200:]:
+        if not isinstance(row, dict) or row.get("type") != "custom_message":
+            continue
+        if srv.as_text(row.get("customType") or "") != "intercom_message":
+            continue
+        mid = srv.as_text(row.get("id") or "")
+        if not mid:
+            continue
+        details = row.get("details") if isinstance(row.get("details"), dict) else {}
+        from_raw = details.get("from") if isinstance(details.get("from"), dict) else {}
+        msg_raw = details.get("message") if isinstance(details.get("message"), dict) else {}
+        sender = srv.as_text(from_raw.get("name") or from_raw.get("id") or "")
+        body = srv.as_text(details.get("bodyText") or "")
+        if not body:
+            content = msg_raw.get("content") if isinstance(msg_raw.get("content"), dict) else {}
+            body = srv.as_text(content.get("text") or row.get("content") or "")
+        out.append((mid, sender, body))
+    return out
+
+
+def _session_rows(srv, sid: str) -> list:
+    loader = getattr(srv, "load_rows", None)
+    if not callable(loader):
+        return []
+    try:
+        import api
+        path = api._resolve_path(srv, sid)
+        if path is None:
+            return []
+        rows = loader(path)
+        if isinstance(rows, tuple):
+            rows = rows[0]
+        return rows if isinstance(rows, list) else []
+    except Exception:
+        return []
+
+
+def _update_state(srv, mutate):
+    """Locked load -> mutate(state) -> save; mutate returns (changed, value)."""
+    with _STATE_LOCK:
+        state = _load_dedupe(srv)
+        changed, result = mutate(state)
+        if changed:
+            _save_dedupe(srv, state)
+        return result
+
+
+def _mark_seen(srv, key: str, now: float) -> float:
+    def mutate(state):
+        seen = state.get("seen") or {}
+        first = seen.get(key)
+        if isinstance(first, (int, float)):
+            return False, float(first)
+        seen[key] = now
+        state["seen"] = seen
+        return True, now
+    return _update_state(srv, mutate)
+
+
+def _claim_reminder(srv, key: str, now: float) -> bool:
+    def mutate(state):
+        reminded = state.get("reminded") or {}
+        if key in reminded:
+            return False, False
+        reminded[key] = now
+        state["reminded"] = reminded
+        return True, True
+    return _update_state(srv, mutate)
+
+
+def _enqueue_delayed(srv, key: str, kind: str, sid: str, pending_id: str,
+                     payload: dict, due: float) -> None:
+    def mutate(state):
+        delayed = state.get("delayed") or {}
+        if key in delayed:
+            return False, None
+        delayed[key] = {"kind": kind, "sid": sid, "pending_id": pending_id,
+                        "payload": payload, "due": due}
+        state["delayed"] = delayed
+        return True, None
+    _update_state(srv, mutate)
+
+
+def _intercom_fresh(srv, sid: str, rows, now: float, title: str = "") -> list:
+    """New intercom messages for this session as delayed-digest payloads.
+
+    The first poll for a session records every existing message as seen without
+    notifying, so enabling this feature never replays chat history.
+    """
+    items = _intercom_items(srv, rows)
+
+    def mutate(state):
+        seen = state.get("intercom_seen") or {}
+        ready = state.get("intercom_ready") or {}
+        was_ready = bool(ready.get(sid))
+        changed = False
+        fresh = []
+        for mid, sender, body in items:
+            if mid in seen:
+                continue
+            seen[mid] = now
+            changed = True
+            if was_ready:
+                fresh.append(intercom_payload(sid, mid, sender, body, title=title))
+        if not was_ready:
+            ready[sid] = now
+            changed = True
+        if changed:
+            state["intercom_seen"] = seen
+            state["intercom_ready"] = ready
+        return changed, fresh
+    return _update_state(srv, mutate)
+
+
+def _bg_failed(payload) -> bool:
+    return str((payload or {}).get("status") or "").lower() in ("failed", "error")
+
+
+def _env_seconds(environ, name: str, default: float) -> float:
+    env = environ if environ is not None else os.environ
+    try:
+        raw = env.get(name)
+        if raw is None or raw == "":
+            return float(default)
+        return max(0.0, float(raw))
+    except Exception:
+        return float(default)
+
+
+def _flush_delayed(srv, now: float, environ) -> int:
+    with _STATE_LOCK:
+        state = _load_dedupe(srv)
+        due = {k: v for k, v in (state.get("delayed") or {}).items()
+               if isinstance(v, dict) and isinstance(v.get("due"), (int, float))
+               and v["due"] <= now}
+    if not due:
+        return 0
+    groups = {}
+    for entry in due.values():
+        groups.setdefault(str(entry.get("kind") or ""), []).append(entry)
+    sent = 0
+    for kind, items in groups.items():
+        items.sort(key=lambda e: str(e.get("pending_id") or ""))
+        payload = _digest_payload(kind, items)
+        sid = str(items[0].get("sid") or "")
+        joined = "|".join(str(i.get("pending_id") or "") for i in items)[:120]
+        result = notify(srv, kind, sid, "digest:%s:%s" % (kind, joined), payload, environ=environ)
+        sent += int(result.get("sent") or 0)
+
+    def drop(state):
+        delayed = state.get("delayed") or {}
+        for key in due:
+            delayed.pop(key, None)
+        state["delayed"] = delayed
+        return True, None
+    _update_state(srv, drop)
+    return sent
 
 
 def notify(srv, kind: str, session_id: str, pending_id: str, payload: dict, *,
@@ -587,10 +863,21 @@ def _session_pushes(srv, sid: str, port: int, state: dict, title: str = "") -> l
 
 
 def poll_once(srv, environ=None) -> dict:
-    """One watcher pass over live sessions; returns a small summary (tests use it)."""
+    """One watcher pass over live sessions; returns a small summary (tests use it).
+
+    Smart notification policy (never auto-approves / auto-answers):
+      * approval / ask / failed background task -> immediate push;
+      * completed background task / intercom message -> delayed digest after
+        `PI_PUSH_DELAY_SECONDS` (PUSH_DELAY_SECONDS);
+      * approval / ask still unhandled after `PI_PUSH_REMIND_SECONDS`
+        (PUSH_REMIND_SECONDS) -> one reminder push ("仍未处理 · ...").
+    """
     cfg = load_config(environ)
     if not enabled(cfg):
         return {"disabled": cfg["disabled"], "events": 0, "sent": 0}
+    now = time.time()
+    delay = _env_seconds(environ, "PI_PUSH_DELAY_SECONDS", PUSH_DELAY_SECONDS)
+    remind_after = _env_seconds(environ, "PI_PUSH_REMIND_SECONDS", PUSH_REMIND_SECONDS)
     events = 0
     sent = 0
     try:
@@ -615,8 +902,23 @@ def poll_once(srv, environ=None) -> dict:
         title = _clip(info.get("cwd") or "", 60).rstrip("/").rsplit("/", 1)[-1]
         for kind, pending_id, payload in _session_pushes(srv, sid, port, state, title):
             events += 1
+            key = "%s:%s:%s" % (kind, sid, pending_id)
+            if kind == "bg" and not _bg_failed(payload):
+                _enqueue_delayed(srv, key, kind, sid, pending_id, payload, now + delay)
+                continue
+            first = _mark_seen(srv, key, now)
             result = notify(srv, kind, sid, pending_id, payload, environ=environ)
             sent += int(result.get("sent") or 0)
+            if now - first >= remind_after and _claim_reminder(srv, key, now):
+                res = notify(srv, kind, sid, pending_id + ":remind",
+                             _reminder_payload(payload), environ=environ)
+                sent += int(res.get("sent") or 0)
+        for payload in _intercom_fresh(srv, sid, _session_rows(srv, sid), now, title=title):
+            events += 1
+            mid = str(payload.get("pendingId") or "")
+            _enqueue_delayed(srv, "intercom:%s:%s" % (sid, mid), "intercom", sid, mid,
+                             payload, now + delay)
+    sent += _flush_delayed(srv, now, environ)
     return {"events": events, "sent": sent}
 
 
