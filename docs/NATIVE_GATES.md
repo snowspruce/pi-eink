@@ -422,6 +422,8 @@ scripts/native_device_gate.sh
 - **重命名错误反馈/产出物打开/活动卡去 icon（2026-12-27）**：G3 ExecutionDetailAndArtifacts（18.7s，含 artifact 点击打开 file.text）、RenameSession（20.9s）、Flow（61.3s）passed；G8 113、iOS/macOS build 通过；生产 viewer 需重启到最新 rev 才提供 `/sessions/{sid}/title`。
 - **最新版本真机 G5a（2026-12-27）**：`scripts/native_device_gate.sh` → `/tmp/pi-native-device-logs/20261227-211651`：**30 tests / 18 skipped / 0 failures（436.4s）**；真机通过 Flow / RenameSession / WorkflowCard / CardsMediaParity / DynamicTypeAndMotion / FileBrowser / ModelPicker / NewSession / SwipeBack 等；控制面用例按设计 skipped。
 
+- **首页工作台审查修复 + 全量 G0–G8 重跑（2026-12-27）**：`scripts/native_gate.sh` → `/tmp/pi-native-gate-logs/20261227-233418` **ALL GATES GREEN**（HEAD `cb42543`，含工作台审查修复 `40a810c`、活动卡 Button/转场 `isExecutionDetailPresented` 修复 `939115e`+`97a12f3`）；G0 viewer 503 tests/ruff/PiKit 135/iOS+macOS build、G1 365/365、G2 135 tests、G3 30 tests 0 failures（603.8s，含新增 Workbench 会话头 `session.focus` pin 断言）、G4 10/10、G6 29/29、G7 OK、G8 113。全量回归中 G3 `ExecutionDetailAndArtifacts` 曾间歇失败：根因为全屏 cover 转场时 `onDisappear` 的 `vm.stop()` 状态更新取消呈现 + 活动卡仅用 onTapGesture；已改为真实 Button + 引用标志，并重启模拟器/清理陈旧 derived data 后全量通过。真机 G5a 最近一次仍为 `35ecf46`（未包含本批 iOS 工作台改动），发版前补跑。
+
 ### Intercom「等待回复」徽标修复（2026-12-27）
 
 - 根因：iOS `IntercomMessageNote` 只读 `details.expectsReply`（或 legacy `replyCommand`），而 pi-intercom 的回复记录在同会话后续 `custom(customType=intercom_sent)`，`data.message.replyTo` 指向原 ask id，不会改写原 `intercom_message`；徽标永久停留。
