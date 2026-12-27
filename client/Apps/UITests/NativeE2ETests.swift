@@ -189,6 +189,7 @@ final class NativeE2ETests: XCTestCase {
                        "tool result content must be hidden")
         XCTAssertTrue(descendant(app, "assistant.header.m2").exists, "visible assistant header missing")
         XCTAssertTrue(descendant(app, "user.header.m1").exists, "user role header missing")
+        XCTAssertTrue(descendant(app, "user.time.m1").exists, "user input timestamp missing")
         XCTAssertTrue(waitForElement(app, "message.image.m2.3", timeout: 15).exists,
                       "conversation image thumbnail should load")
         XCTAssertTrue(waitForElement(app, "session.bottomBar", timeout: 10).exists,
