@@ -800,26 +800,23 @@ private struct WorkflowTreeView: View {
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
-    @Environment(\.workflowScanPhase) private var flowPhase
 
     var body: some View {
         let tree = WorkflowTree(workflow: workflow)
         VStack(alignment: .leading, spacing: .zero) {
-            DSFlowRow(
+            railRow(
                 state: tree.state,
                 showsAbove: false,
-                showsBelow: !tree.phases.isEmpty,
-                flowPhase: flowPhase
+                showsBelow: !tree.phases.isEmpty
             ) {
                 markView(state: tree.state, identifier: "\(headIdentifier).mark")
             } content: {
                 headContent(tree)
             }
-            DSFlowRow(
+            railRow(
                 state: tree.state,
                 showsAbove: true,
-                showsBelow: !tree.phases.isEmpty,
-                flowPhase: flowPhase
+                showsBelow: !tree.phases.isEmpty
             ) {
                 Color.clear.frame(width: 0, height: 0)
             } content: {
@@ -829,22 +826,20 @@ private struct WorkflowTreeView: View {
                 let phase = pair.element
                 let hasPanel = !phase.agents.isEmpty || phase.hiddenAgents > 0
                 let hasFollowingPhase = pair.offset < tree.phases.count - 1
-                DSFlowRow(
+                railRow(
                     state: phase.state,
                     showsAbove: true,
-                    showsBelow: hasPanel || hasFollowingPhase,
-                    flowPhase: flowPhase
+                    showsBelow: hasPanel || hasFollowingPhase
                 ) {
                     markView(state: phase.state, identifier: "\(phaseIdentifier(phase)).mark")
                 } content: {
                     phaseRowContent(phase)
                 }
                 if hasPanel {
-                    DSFlowRow(
+                    railRow(
                         state: phase.state,
                         showsAbove: true,
-                        showsBelow: hasFollowingPhase,
-                        flowPhase: flowPhase
+                        showsBelow: hasFollowingPhase
                     ) {
                         Color.clear.frame(width: 0, height: 0)
                     } content: {
@@ -859,6 +854,45 @@ private struct WorkflowTreeView: View {
     }
 
     private var headIdentifier: String { "workflow.\(index).head" }
+
+    /// Running rows read the shared scan phase themselves (via
+    /// `WorkflowAnimatedRailRow`) so only they re-evaluate at the card's timeline rate;
+    /// settled/pending rows stay static and never invalidate per frame.
+    @ViewBuilder
+    private func railRow<Mark: View, Content: View>(
+        state: String,
+        showsAbove: Bool,
+        showsBelow: Bool,
+        @ViewBuilder mark: @escaping () -> Mark,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        if state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "running" {
+            WorkflowAnimatedRailRow(
+                state: state,
+                showsAbove: showsAbove,
+                showsBelow: showsBelow,
+                mark: mark,
+                content: content
+            )
+        } else {
+            DSFlowRow(
+                state: state,
+                showsAbove: showsAbove,
+                showsBelow: showsBelow,
+                flowPhase: 0,
+                mark: mark,
+                content: content
+            )
+        }
+    }
+
+    private func progressTint(_ state: String) -> Color {
+        switch state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "running": return .piAccent
+        case "failed", "budget_exhausted": return .piDanger
+        default: return .piTextSecondary
+        }
+    }
 
     private func phaseIdentifier(_ phase: WorkflowTree.Phase) -> String {
         "workflow.\(index).phase.\(phase.index)"
@@ -911,7 +945,8 @@ private struct WorkflowTreeView: View {
     @ViewBuilder
     private func headDetail(_ tree: WorkflowTree) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            DSProgressBar(value: tree.doneAgents, total: tree.totalAgents)
+            DSProgressBar(value: tree.doneAgents, total: tree.totalAgents,
+                          tint: progressTint(tree.state))
                 .accessibilityLabel(Text(headTitle(tree)))
                 .accessibilityIdentifier("\(headIdentifier).progress")
             DSPhaseFlowStrip(steps: tree.phases.map {
@@ -992,6 +1027,29 @@ private struct WorkflowTreeView: View {
             }
             .frame(minHeight: 18, alignment: .leading)
         }
+    }
+}
+
+/// Rail row for running workflow/phase rows: reads the card's shared timeline phase so
+/// only animating rows participate in the 20 fps environment updates.
+private struct WorkflowAnimatedRailRow<Mark: View, Content: View>: View {
+    let state: String
+    let showsAbove: Bool
+    let showsBelow: Bool
+    @ViewBuilder let mark: () -> Mark
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.workflowScanPhase) private var flowPhase
+
+    var body: some View {
+        DSFlowRow(
+            state: state,
+            showsAbove: showsAbove,
+            showsBelow: showsBelow,
+            flowPhase: flowPhase,
+            mark: mark,
+            content: content
+        )
     }
 }
 

@@ -60,7 +60,7 @@ struct DSPhaseFlowStrip: View {
     private func stepView(_ step: Step) -> some View {
         let kind = DSPhaseFlowKind(state: step.state)
         return HStack(spacing: DSSpacing.xs) {
-            kind.glyph(scale: scale)
+            kind.glyph()
             Text(step.name)
                 .font(piFont(10.5, weight: kind.isRunning ? .semibold : .regular,
                              design: .monospaced, scale: scale))
@@ -95,7 +95,7 @@ private struct DSPhaseFlowKind {
     }
 
     @ViewBuilder
-    func glyph(scale: CGFloat) -> some View {
+    func glyph() -> some View {
         if isCompleted {
             DSIconView(icon: .checkmark, size: .tiny, weight: .semibold, label: "")
                 .foregroundStyle(Color.piTextSecondary)
