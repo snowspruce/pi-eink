@@ -16,7 +16,9 @@
 # Credentials / hosting (paths only; no secret contents live in this file):
 #   - Developer ID Application identity in the login keychain:
 #       "Developer ID Application: Yiwen Yao (MT6W7TB9G7)" (team MT6W7TB9G7)
-#   - Notarization keychain profile: pi-eink-notary (already stored). It was created with:
+#   - Notarization: keychain profile pi-eink-notary, OR PI_NOTARY_KEY_PATH +
+#     PI_NOTARY_KEY_ID + PI_NOTARY_ISSUER to use the ASC API key directly (headless).
+#     The profile was created with:
 #       xcrun notarytool store-credentials pi-eink-notary \
 #         --key ~/.appstoreconnect/private_keys/AuthKey_3DWJDWULSK.p8 \
 #         --key-id 3DWJDWULSK --issuer <ASC-API-issuer-uuid>
@@ -104,6 +106,17 @@ extract_marketing_version() {
 if [ -z "$VERSION" ]; then
   VERSION="$(extract_marketing_version)"
 fi
+
+# Notarization auth: keychain profile by default; PI_NOTARY_KEY_PATH (+ KEY_ID/ISSUER)
+# uses the App Store Connect API key directly so a locked/missing keychain profile
+# does not block headless releases.
+NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
+if [ -n "${PI_NOTARY_KEY_PATH:-}" ]; then
+  [ -n "${PI_NOTARY_KEY_ID:-}" ] || die "PI_NOTARY_KEY_PATH requires PI_NOTARY_KEY_ID"
+  [ -n "${PI_NOTARY_ISSUER:-}" ] || die "PI_NOTARY_KEY_PATH requires PI_NOTARY_ISSUER"
+  [ -f "$PI_NOTARY_KEY_PATH" ] || die "PI_NOTARY_KEY_PATH not found: $PI_NOTARY_KEY_PATH"
+  NOTARY_AUTH=(--key "$PI_NOTARY_KEY_PATH" --key-id "$PI_NOTARY_KEY_ID" --issuer "$PI_NOTARY_ISSUER")
+fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid --version '$VERSION' (expected X.Y.Z)"
 if [ -n "${PI_BUILD_NUMBER:-}" ]; then
   BUILD_NUMBER="$PI_BUILD_NUMBER"
@@ -142,11 +155,15 @@ preflight_credentials() {
     die "Sparkle EdDSA private key not found in login keychain (service $SPARKLE_KEY_SERVICE, account $SPARKLE_KEY_ACCOUNT); create it once with Sparkle's generate_keys"
   fi
   local notary_out
-  if ! notary_out="$(xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" 2>&1)"; then
+  if ! notary_out="$(xcrun notarytool history "${NOTARY_AUTH[@]}" 2>&1)"; then
     printf '%s\n' "$notary_out" >&2
-    die "notarytool keychain profile '$NOTARY_PROFILE' unavailable (create with: xcrun notarytool store-credentials $NOTARY_PROFILE --key ~/.appstoreconnect/private_keys/AuthKey_3DWJDWULSK.p8 --key-id 3DWJDWULSK --issuer <ASC-API-issuer-uuid>)"
+    die "notary credentials unavailable (profile '$NOTARY_PROFILE' or PI_NOTARY_KEY_PATH/PI_NOTARY_KEY_ID/PI_NOTARY_ISSUER; create a profile with: xcrun notarytool store-credentials $NOTARY_PROFILE --key ~/.appstoreconnect/private_keys/AuthKey_3DWJDWULSK.p8 --key-id 3DWJDWULSK --issuer <ASC-API-issuer-uuid>)"
   fi
-  log "credentials ok: $IDENTITY / notary profile $NOTARY_PROFILE / Sparkle key $SPARKLE_KEY_ACCOUNT"
+  if [ -n "${PI_NOTARY_KEY_PATH:-}" ]; then
+    log "credentials ok: $IDENTITY / notary API key $PI_NOTARY_KEY_ID / Sparkle key $SPARKLE_KEY_ACCOUNT"
+  else
+    log "credentials ok: $IDENTITY / notary profile $NOTARY_PROFILE / Sparkle key $SPARKLE_KEY_ACCOUNT"
+  fi
 }
 
 generate_project() {
@@ -291,15 +308,15 @@ PLIST
   codesign --force --timestamp --sign "$IDENTITY" "$dmg" || die "codesign failed for $dmg"
   codesign --verify --verbose=2 "$dmg" || die "codesign verification failed for $dmg"
 
-  log "submitting $dmg_name for notarization (profile: $NOTARY_PROFILE)"
+  log "submitting $dmg_name for notarization"
   local notary_out
-  if ! notary_out="$(xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)"; then
+  if ! notary_out="$(xcrun notarytool submit "$dmg" "${NOTARY_AUTH[@]}" --wait 2>&1)"; then
     printf '%s\n' "$notary_out" >&2
     die "notarytool submit failed for $dmg_name"
   fi
   printf '%s\n' "$notary_out"
   grep -q "status: Accepted" <<<"$notary_out" \
-    || die "notarization was not accepted for $dmg_name (inspect with: xcrun notarytool log --keychain-profile $NOTARY_PROFILE <submission-id>)"
+    || die "notarization was not accepted for $dmg_name (inspect with: xcrun notarytool log ${NOTARY_AUTH[*]} <submission-id>)"
   log "notarization accepted"
 
   xcrun stapler staple "$dmg" || die "stapler staple failed for $dmg_name"
