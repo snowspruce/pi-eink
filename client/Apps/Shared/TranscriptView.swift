@@ -1110,14 +1110,14 @@ private struct ActivityTapModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if let onTap {
-            content
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onTap)
-                .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint(Text(hint))
-                .accessibilityAction { onTap() }
-                .accessibilityIdentifier("activity.card")
+            Button(action: onTap) {
+                content
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .contain)
+            .accessibilityHint(Text(hint))
+            .accessibilityIdentifier("activity.card")
         } else {
             content
         }
