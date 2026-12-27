@@ -34,6 +34,7 @@ CHILD_NESTED_SID = "01a20000-0000-7000-8000-0000000000c2"
 CHILD_DIRECT_SID = "01a20000-0000-7000-8000-0000000000c3"
 CHILD_SESSION_IDS = [CHILD_ROOT_SID, CHILD_NESTED_SID, CHILD_DIRECT_SID]
 HISTORY_SID = "01a20000-0000-7000-8000-0000000000f1"
+BRANCHED_SID = "01a20000-0000-7000-8000-0000000000b1"
 HISTORY_MESSAGES = 140
 TEMP_CWD = "/tmp/pi-native-gate-temp"
 # Pre-seeded paired devices for device-management/caps gate tests (no pair needed).
@@ -181,6 +182,7 @@ class Fixture:
         self.session2_path = self.session_path.parent / (SID2 + ".jsonl")
         self.temp_session_path = self.session_path.parent / (TEMP_SID + ".jsonl")
         self.history_session_path = self.session_path.parent / (HISTORY_SID + ".jsonl")
+        self.branched_session_path = self.session_path.parent / (BRANCHED_SID + ".jsonl")
         self.lock = threading.RLock()
         self.spawned_bridges = {}
         self.spawned_paths = []
@@ -203,7 +205,10 @@ class Fixture:
         return {
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
             "spawn": True, "image": True, "armed": 0, "uiPrompt": None,
-            "protocol": 2, "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue"],
+            "protocol": 2,
+            "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust"],
+            "phase": "idle", "compactError": None, "trusted": True,
+            "resources": {"tools": 3, "toolsAvailable": 4, "commands": 5, "skills": 1, "prompts": 2},
             "legacyBridge": False, "legacySuggest": False,
             "model": "fixture/model", "thinking": "medium",
             "context": {"tokens": 1200, "window": 100000, "percent": 1.2},
@@ -227,6 +232,39 @@ class Fixture:
                 "message": {"role": "assistant", "content": [{"type": "text", "text": "history reply %03d" % index}]},
             })
         self.history_session_path.write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+
+    def write_branched_session(self):
+        """A tree-shaped session (id/parentId) with an abandoned branch, a branch_summary,
+        a compaction entry and the active leaf, for active-branch filtering tests.
+        Lives under alpha so the demo project's session list counts stay unchanged."""
+        cwd = str(self.projects_root / "alpha")
+        rows = [
+            {"type": "session", "version": 3, "id": BRANCHED_SID, "cwd": cwd},
+            {"type": "message", "id": "br-u1", "parentId": None, "timestamp": 1700000200000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "Branch root question"}]}},
+            {"type": "message", "id": "br-a1", "parentId": "br-u1", "timestamp": 1700000201000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Common answer"}]}},
+            {"type": "message", "id": "br-u2a", "parentId": "br-a1", "timestamp": 1700000202000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "Abandoned branch question"}]}},
+            {"type": "message", "id": "br-a2a", "parentId": "br-u2a", "timestamp": 1700000203000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Abandoned branch reply"}]}},
+            {"type": "branch_summary", "id": "br-sum", "parentId": "br-a1", "fromId": "br-a2a",
+             "timestamp": 1700000204000,
+             "summary": "## Goal\n- explored the abandoned branch\n\n## Key Decisions\n- none"},
+            {"type": "message", "id": "br-u2b", "parentId": "br-sum", "timestamp": 1700000205000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "Active branch question"}]}},
+            {"type": "message", "id": "br-a2b", "parentId": "br-u2b", "timestamp": 1700000206000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Active branch reply"}]}},
+            {"type": "compaction", "id": "br-cmp", "parentId": "br-a2b", "timestamp": 1700000207000,
+             "summary": "## Goal\n- compacted active branch", "tokensBefore": 42000,
+             "firstKeptEntryId": "br-u2b"},
+            {"type": "message", "id": "br-u3", "parentId": "br-cmp", "timestamp": 1700000208000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "After compaction question"}]}},
+            {"type": "message", "id": "br-a3", "parentId": "br-u3", "timestamp": 1700000209000,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "Final active answer"}]}},
+        ]
+        self.branched_session_path.write_text(
             "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
 
     def write_child_sessions(self):
@@ -360,6 +398,7 @@ class Fixture:
         self.write_bridges()
         self.write_child_sessions()
         self.write_history_session()
+        self.write_branched_session()
         if not first:
             time.sleep(0.02)
             os.utime(self.session_path, None)
@@ -385,7 +424,8 @@ class Fixture:
     def set_state(self, patch: dict):
         with self.lock:
             for key in ("idle", "pending", "queued", "model", "thinking", "spawn", "image",
-                        "armed", "context", "legacySuggest", "legacyBridge"):
+                        "armed", "context", "legacySuggest", "legacyBridge",
+                        "phase", "compactError", "trusted", "resources"):
                 if key in patch:
                     self.state[key] = patch[key]
             if "ask" in patch:
@@ -486,6 +526,7 @@ class Fixture:
                         "text": "/model " + model,
                         "desc": ("当前 · fixture" if model == current_model else "fixture"),
                         "current": model == current_model,
+                        "group": "model",
                     } for model in page]
                     if total > len(page):
                         items.append({
@@ -500,6 +541,7 @@ class Fixture:
                     "text": "/model " + model,
                     "desc": ("当前 · fixture" if model == current_model else "fixture"),
                     "current": model == current_model,
+                    "group": "model",
                 } for model in page]
                 has_more = start + len(page) < total
                 if has_more:
@@ -512,11 +554,18 @@ class Fixture:
                     "items": items, "total": total, "offset": start,
                     "limit": limit, "hasMore": has_more,
                 })
+            if low == "/":
+                items = [
+                    {"text": "/model", "desc": "pick model", "current": False, "group": "builtin"},
+                    {"text": "/review", "desc": "Review the diff", "current": False, "group": "prompt"},
+                    {"text": "/skill:triage", "desc": "Triage a bug", "current": False, "group": "skill"},
+                ]
+                return handler_reply(handler, 200, {"items": items})
             if low.startswith("/reload"):
-                items = [{"text": "/reload", "desc": "reload extensions", "current": False}]
+                items = [{"text": "/reload", "desc": "reload extensions", "current": False, "group": "builtin"}]
                 return handler_reply(handler, 200, {"items": items})
             if low.startswith("/mo"):
-                items = [{"text": "/model", "desc": "fixture model command", "current": False}]
+                items = [{"text": "/model", "desc": "fixture model command", "current": False, "group": "builtin"}]
                 return handler_reply(handler, 200, {"items": items})
             return handler_reply(handler, 200, {"items": []})
         if path == "/bglog":
@@ -565,6 +614,9 @@ class Fixture:
                                          {"ok": True, "msg": "思考强度已切为 " + level})
                 if not text.strip():
                     text = "[image]"
+                if str(form.get("deliverAs") or "").lower() == "steer":
+                    return handler_reply(handler, 200,
+                                         {"ok": True, "msg": "已插话，将在当前回合结束后送达"})
                 self.append_message("user", text)
                 return handler_reply(handler, 200, {"ok": True, "msg": "发送成功"})
             if action == "answer":
@@ -852,6 +904,7 @@ def main():
         "tempSessionId": TEMP_SID,
         "childSessionIds": CHILD_SESSION_IDS,
         "historySessionId": HISTORY_SID,
+        "branchedSessionId": BRANCHED_SID,
         "projectRoot": str(fixture.projects_root),
         "extraRoot": str(workdir / "extra-projects"),
         "projectDir": str(fixture.project_dir),

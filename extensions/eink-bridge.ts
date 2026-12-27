@@ -46,7 +46,7 @@ const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
 // Bump when the /state contract changes in a way clients must detect (protocol 2:
 // uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
 export const BRIDGE_PROTOCOL = 2;
-const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue"];
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi
@@ -575,6 +575,8 @@ const TEXT: Record<string, [string, string]> = {
 	bg_logs_fail: ["读不到任务日志", "Could not read task log"],
 	bg_bad_id: ["缺少任务 id", "Missing task id"],
 	too_big: ["内容太长", "Payload too large"],
+	steered: ["已插话，将在当前回合结束后送达", "Steered — delivered after the current turn"],
+	bad_deliver: ["deliverAs 参数无效", "Invalid deliverAs"],
 };
 
 /** The slash commands this bridge can actually perform, in the order the page offers
@@ -892,6 +894,51 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// preflight or a delaying hook is enough). `agent_start` is the fact; a timer is a
 	// guess, so the retry asks this instead of the clock.
 	let runStarted = false;
+	// Coarse run phase for clients that must distinguish "still settling/retrying"
+	// from a genuinely idle session (pi's agent_end is not final: retries, auto
+	// compaction, queued follow-ups and settle hooks can still follow). Derived from
+	// the extension lifecycle events; agent_settled is the only transition to idle.
+	let runPhase: "idle" | "running" | "settling" | "compacting" | "retrying" = "idle";
+	let inAgentRun = false;
+	let lastCompactError: string | null = null;
+	// Resource counts for the visible "what does this session have loaded" summary;
+	// refreshed lazily (tools/commands can change after /reload) with a short TTL so
+	// the 1–3 s /state polling never rebuilds the command table needlessly.
+	let resourcesCache: {
+		at: number;
+		value: { tools: number | null; toolsAvailable: number | null; commands: number | null; skills: number | null; prompts: number | null };
+	} | null = null;
+	const resourceSummary = () => {
+		const now = Date.now();
+		if (resourcesCache && now - resourcesCache.at < 5000) return resourcesCache.value;
+		const out = { tools: null as number | null, toolsAvailable: null as number | null, commands: null as number | null, skills: null as number | null, prompts: null as number | null };
+		try {
+			const active = (pi as unknown as { getActiveTools?: () => string[] }).getActiveTools;
+			const all = (pi as unknown as { getAllTools?: () => unknown[] }).getAllTools;
+			if (typeof active === "function") {
+				const list = active.call(pi);
+				if (Array.isArray(list)) out.tools = list.length;
+			}
+			if (typeof all === "function") {
+				const list = all.call(pi);
+				if (Array.isArray(list)) out.toolsAvailable = list.length;
+			}
+		} catch {
+			// older runtime without tool introspection: leave nulls, never fail /state
+		}
+		try {
+			const list = typeof pi.getCommands === "function" ? pi.getCommands() : null;
+			if (Array.isArray(list)) {
+				out.commands = list.length;
+				out.skills = list.filter((c) => c?.source === "skill").length;
+				out.prompts = list.filter((c) => c?.source === "prompt").length;
+			}
+		} catch {
+			// runner shut down / older runtime
+		}
+		resourcesCache = { at: now, value: out };
+		return out;
+	};
 	// Whether this process is allowed to deliver the queue by itself. Set by anything
 	// that queues here, and by a reload (so `/reload` is transparent). NOT set when a
 	// session is merely resumed: three messages queued before a crash must not fire by
@@ -1277,6 +1324,9 @@ export default function einkBridge(pi: ExtensionAPI) {
 				queue = [];
 				failedQueueIds.clear();
 				saveQueue();
+				runPhase = "idle";
+				inAgentRun = false;
+				runStarted = false;
 				ctx.abort();
 				reply(res, "stop", tt(lang, wasBusy ? "aborted" : "nothing_running")
 					+ (dropped > 0 ? tt(lang, "queue_dropped", dropped) : ""), req);
@@ -1498,6 +1548,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 						return;
 					}
 				}
+				const rawDeliver = (fields.get("deliverAs") ?? "").trim().toLowerCase();
+				const deliverAs = rawDeliver === "follow-up" ? "followup" : rawDeliver;
+				if (deliverAs && !["steer", "followup", "queue"].includes(deliverAs)) {
+					reply(res, "say", tt(lang, "bad_deliver"), req, 400);
+					return;
+				}
 				if (ctx.isIdle()) {
 					const payload = contentFor(image ? clipped : slashMapped(clipped), image);
 					try {
@@ -1516,8 +1572,23 @@ export default function einkBridge(pi: ExtensionAPI) {
 					reply(res, "say", tt(lang, "sent"), req);
 					return;
 				}
-				// Busy: join the box's queue instead of pi's unreadable one, so the
-				// message can be seen, edited, reordered and dropped from the page.
+				// Busy + explicit steer: pi injects the message after the current
+				// assistant turn (before the next model call) instead of waiting for the
+				// run to settle like the editable box queue does.
+				if (deliverAs === "steer") {
+					const payload = contentFor(image ? clipped : slashMapped(clipped), image);
+					try {
+						await pi.sendUserMessage(payload, { deliverAs: "steer" });
+					} catch (err) {
+						reply(res, "say", tt(lang, "failed", err instanceof Error ? err.message : String(err)), req, 400);
+						return;
+					}
+					reply(res, "say", tt(lang, "steered"), req);
+					return;
+				}
+				// Busy default / followUp / queue: join the box's queue instead of pi's
+				// unreadable one, so the message can be seen, edited, reordered and
+				// dropped from the page.
 				enqueue(clipped, lang, image);
 				reply(res, "say", tt(lang, "queued_n", queue.length), req);
 				return;
@@ -1556,17 +1627,17 @@ export default function einkBridge(pi: ExtensionAPI) {
 	const suggest = (raw: string, lang: Lang, offset = 0, limit = 20) => {
 		const start = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0));
 		const size = Math.min(50, Math.max(1, Math.floor(Number.isFinite(limit) ? limit : 20)));
-		const empty = { items: [] as { label: string; desc: string; insert: string }[], total: 0, offset: start, limit: size, hasMore: false };
+		const empty = { items: [] as { label: string; desc: string; insert: string; group?: string }[], total: 0, offset: start, limit: size, hasMore: false };
 		const m = raw.replace(/^\s+/, "").match(/^\/([a-z0-9:_-]*)([\s\S]*)$/i);
 		if (!m) return empty;
 		const name = m[1].toLowerCase();
 		const rest = m[2];
 		if (!/\s/.test(rest)) {
 			// the command name is still being typed: no space yet, so no argument
-			const out: { label: string; desc: string; insert: string }[] = [];
+			const out: { label: string; desc: string; insert: string; group?: string }[] = [];
 			for (const c of COMMAND_SUGGESTIONS) {
 				if (!c.name.startsWith(name)) continue;
-				out.push({ label: "/" + c.name, desc: tt(lang, c.desc), insert: "/" + c.name + (c.arg ? " " : "") });
+				out.push({ label: "/" + c.name, desc: tt(lang, c.desc), insert: "/" + c.name + (c.arg ? " " : ""), group: "builtin" });
 			}
 			let registered: { name?: string; description?: string }[] = [];
 			try {
@@ -1581,7 +1652,9 @@ export default function einkBridge(pi: ExtensionAPI) {
 				if (!cname || cname.startsWith("eink:")) continue;
 				if (!cname.toLowerCase().startsWith(name)) continue;
 				if (out.some((it) => it.label === "/" + cname)) continue;
-				out.push({ label: "/" + cname, desc: String(c?.description ?? ""), insert: "/" + cname + " " });
+				const source = String((c as { source?: string } | null)?.source ?? "");
+				const group = source === "skill" ? "skill" : source === "prompt" ? "prompt" : "extension";
+				out.push({ label: "/" + cname, desc: String(c?.description ?? ""), insert: "/" + cname + " ", group });
 			}
 			const total = out.length;
 			return { items: out.slice(start, start + size), total, offset: start, limit: size, hasMore: start + size < total };
@@ -1609,11 +1682,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 			label: x.id,
 			desc: x.full === cur ? tt(lang, "suggest_current") + " · " + x.provider : x.provider,
 			insert: "/model " + x.full + " ",
+			group: "model",
 		}));
 		const hasMore = start + slice.length < total;
 		if (hasMore) {
 			// a row with no insert: the page renders it as text, not as a tap target
-			out.push({ label: "", desc: tt(lang, "suggest_more", total - start - slice.length), insert: "" });
+			out.push({ label: "", desc: tt(lang, "suggest_more", total - start - slice.length), insert: "", group: "model" });
 		}
 		return { items: out, total, offset: start, limit: size, hasMore };
 	};
@@ -1691,6 +1765,21 @@ export default function einkBridge(pi: ExtensionAPI) {
 					thinking: ctx?.thinkingLevel ?? null,
 					context: usage ? { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } : null,
 					uiPrompt: uiPrompt ? { active: true, ...uiPrompt } : null,
+					// Defensive: if a compaction/retry end event was ever lost (or a manual
+					// /compact has no agent_settled follow-up), an idle session must not
+					// report compacting/retrying for ever.
+					phase: ((runPhase === "compacting" || runPhase === "retrying")
+						&& !inAgentRun && !runStarted && ctx && ctx.isIdle()) ? "idle" : runPhase,
+					compactError: lastCompactError,
+					trusted: (() => {
+						try {
+							const fn = (ctx as unknown as { isProjectTrusted?: () => boolean } | null)?.isProjectTrusted;
+							return typeof fn === "function" && ctx ? Boolean(fn.call(ctx)) : null;
+						} catch {
+							return null;
+						}
+					})(),
+					resources: resourceSummary(),
 					protocol: BRIDGE_PROTOCOL,
 					features: BRIDGE_FEATURES,
 				});
@@ -1980,6 +2069,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 		// execute by themselves a week later.
 		armed = event?.reason === "reload";
 		failedQueueIds.clear();
+		runPhase = "idle";
+		inAgentRun = false;
+		lastCompactError = null;
+		resourcesCache = null;
 		const restored = loadQueue();
 		if (restored > 0 && armed) void deliverNext();
 		if (server) {
@@ -2017,10 +2110,46 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// ("continue queued messages") is not what a panic button should do here.
 	pi.on("agent_start", async () => {
 		runStarted = true;
+		inAgentRun = true;
+		runPhase = "running";
+	});
+
+	// agent_end is not final: retries, auto-compaction, queued follow-ups and
+	// settle hooks can still run. Only agent_settled returns to idle.
+	pi.on("agent_end", async () => {
+		if (runPhase !== "compacting") runPhase = "settling";
+	});
+
+	pi.on("agent_before_settle", async () => {
+		if (runPhase !== "compacting") runPhase = "settling";
+	});
+
+	pi.on("session_before_compact", async () => {
+		runPhase = "compacting";
+		lastCompactError = null;
+	});
+
+	pi.on("session_compact", async (event) => {
+		const willRetry = Boolean((event as { willRetry?: boolean } | null)?.willRetry);
+		if (willRetry) runPhase = "retrying";
+		else if (inAgentRun) runPhase = "running";
+		else runPhase = "idle";
+	});
+
+	pi.on("session_compact_failed", async (event) => {
+		const rec = (event && typeof event === "object" ? event : {}) as { errorMessage?: unknown; aborted?: unknown; willRetry?: unknown };
+		lastCompactError = typeof rec.errorMessage === "string" && rec.errorMessage
+			? rec.errorMessage
+			: (rec.aborted === true ? "" : "compaction failed");
+		if (rec.willRetry === true) runPhase = "retrying";
+		else if (inAgentRun) runPhase = "running";
+		else runPhase = "idle";
 	});
 
 	pi.on("agent_settled", async () => {
 		runStarted = false;
+		inAgentRun = false;
+		runPhase = "idle";
 		uiPrompt = null;
 		await deliverNext();
 	});

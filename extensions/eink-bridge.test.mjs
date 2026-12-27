@@ -108,6 +108,8 @@ const pi = {
 		{ name: "review", description: "Review the diff", source: "prompt", sourceInfo: {} },
 		{ name: "skill:triage", description: "Triage a bug", source: "skill", sourceInfo: {} },
 	],
+	getActiveTools: () => ["read", "bash", "edit"],
+	getAllTools: () => [{ name: "read" }, { name: "bash" }, { name: "edit" }, { name: "write" }],
 	sendUserMessage: async (text, opts) => {
 		sent.push({ text, opts });
 	},
@@ -143,6 +145,7 @@ const ctx = {
 	},
 	scopedModels: [],
 	abort: () => { aborted += 1; },
+	isProjectTrusted: () => true,
 	hasPendingMessages: () => false,
 	model: { provider: "test", id: "model" },
 	thinkingLevel: "high",
@@ -216,6 +219,69 @@ describe("eink bridge", () => {
 		assert.ok(body.features.includes("reload"));
 		assert.ok(body.features.includes("suggestPaging"));
 		assert.ok(body.features.includes("uiPrompt"));
+	});
+
+	it("reports run phase, project trust and resource counts without failing on old runtimes", async () => {
+		const readState = async () => {
+			const res = await fetch(`http://127.0.0.1:${port}/state`, {
+				headers: { Cookie: `pieink=${TOKEN}` },
+			});
+			return res.json();
+		};
+		await handlers.agent_settled({ aborted: false }, ctx);
+		let state = await readState();
+		assert.equal(state.phase, "idle");
+		assert.equal(state.trusted, true);
+		assert.deepEqual(state.resources, {
+			tools: 3, toolsAvailable: 4, commands: 3, skills: 1, prompts: 1,
+		});
+		assert.ok(state.features.includes("phase"));
+		assert.ok(state.features.includes("steer"));
+		assert.ok(state.features.includes("trust"));
+
+		const wasIdle = ctx.isIdle;
+		await handlers.agent_start({}, ctx);
+		assert.equal((await readState()).phase, "running");
+		// agent_end is not final: pi may still retry/compact/settle
+		await handlers.agent_end({ messages: [] }, ctx);
+		assert.equal((await readState()).phase, "settling");
+		await handlers.agent_before_settle({}, ctx);
+		assert.equal((await readState()).phase, "settling");
+
+		// auto-compaction mid-run -> compacting, then back to running. ctx.isIdle() is
+		// false while pi compacts (otherwise the stale-phase guard would say idle).
+		ctx.isIdle = () => false;
+		await handlers.session_before_compact({ reason: "threshold", willRetry: false }, ctx);
+		assert.equal((await readState()).phase, "compacting");
+		await handlers.session_compact({ reason: "threshold", willRetry: false }, ctx);
+		assert.equal((await readState()).phase, "running");
+		// overflow recovery compaction with retry
+		await handlers.session_before_compact({ reason: "overflow", willRetry: true }, ctx);
+		await handlers.session_compact_failed({ reason: "overflow", willRetry: true, aborted: false, errorMessage: "boom" }, ctx);
+		state = await readState();
+		assert.equal(state.phase, "retrying");
+		assert.equal(state.compactError, "boom");
+		// manual /compact while idle has no agent_settled follow-up: must return to idle
+		await handlers.agent_settled({ aborted: false }, ctx);
+		await handlers.session_before_compact({ reason: "manual", willRetry: false }, ctx);
+		assert.equal((await readState()).phase, "compacting");
+		await handlers.session_compact({ reason: "manual", willRetry: false }, ctx);
+		state = await readState();
+		assert.equal(state.phase, "idle");
+		assert.equal(state.compactError, null);
+
+		// Stale-phase guard: a lost compact-end event while pi is idle must report idle.
+		await handlers.session_before_compact({ reason: "manual", willRetry: false }, ctx);
+		ctx.isIdle = wasIdle;
+		await handlers.agent_settled({ aborted: false }, ctx);
+		runPhaseReset: {
+			// simulate the lost end event by setting compacting again without an active run
+			await handlers.session_before_compact({ reason: "manual", willRetry: false }, ctx);
+			state = await readState();
+			assert.equal(state.phase, "idle");
+		}
+		await handlers.session_compact({ reason: "manual", willRetry: false }, ctx);
+		assert.equal((await readState()).phase, "idle");
 	});
 
 	it("exposes blocking ctx.ui prompts as observe-only waiting state", async () => {
@@ -640,6 +706,44 @@ describe("eink bridge", () => {
 		}
 	});
 
+	it("steers a busy session explicitly without enqueueing it", async () => {
+		await post("/act/qclear");
+		sent = [];
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			const res = await post("/act/say", "text=" + encodeURIComponent("change direction")
+				+ "&deliverAs=steer");
+			assert.equal(res.status, 200, JSON.stringify(res.json));
+			assert.match(res.json.msg, /插话|Steered/);
+			assert.equal(sent.length, 1);
+			assert.equal(sent[0].text, "change direction");
+			assert.equal(sent[0].opts?.deliverAs, "steer");
+			assert.equal(sent[0].opts?.expandPromptTemplates, undefined);
+			assert.deepEqual(await queued(), [], "steer must not land in the editable queue");
+			// invalid deliverAs is rejected loudly instead of silently queueing
+			const bad = await post("/act/say", "text=hello&deliverAs=teleport");
+			assert.equal(bad.status, 400);
+			assert.equal(bad.json.ok, false);
+			// followUp is the explicit alias for the editable box queue
+			const follow = await post("/act/say", "text=" + encodeURIComponent("after that")
+				+ "&deliverAs=followUp");
+			assert.equal(follow.status, 200, JSON.stringify(follow.json));
+			assert.match(follow.json.msg, /排队|queued/i);
+			assert.equal((await queued())[0]?.text, "after that");
+			assert.equal(sent.length, 1, "followUp must queue, not send directly");
+		} finally {
+			ctx.isIdle = wasIdle;
+			await post("/act/qclear");
+		}
+		// idle + deliverAs=steer is just a normal prompt
+		sent = [];
+		const idle = await post("/act/say", "text=hello&deliverAs=steer");
+		assert.equal(idle.status, 200);
+		assert.equal(sent.length, 1);
+		assert.equal(sent[0].opts?.deliverAs, undefined);
+	});
+
 	it("suggests the slash commands this bridge can actually perform", async () => {
 		const get = async (q) => {
 			const res = await fetch(`http://127.0.0.1:${port}/suggest?q=${encodeURIComponent(q)}`, {
@@ -659,6 +763,13 @@ describe("eink bridge", () => {
 			assert.ok(labels.includes(want), `${want} missing from ${labels.join(" ")}`);
 		}
 		assert.ok(!labels.some((l) => l.startsWith("/eink:")), labels.join(" "));
+		// items carry a stable group so clients can section commands/skills/prompts/models
+		const groupOf = (label) => all.find((i) => i.label === label)?.group;
+		assert.equal(groupOf("/compact"), "builtin");
+		assert.equal(groupOf("/review"), "prompt");
+		assert.equal(groupOf("/skill:triage"), "skill");
+		const modelList = await get("/model ");
+		assert.ok(modelList.every((i) => i.group === "model"));
 		// TUI-only built-ins would answer 400, so they are not offered at all
 		assert.ok(!labels.includes("/settings"), labels.join(" "));
 		// a prefix narrows to both the built-in and the registered prompt
