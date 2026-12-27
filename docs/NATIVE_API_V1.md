@@ -46,6 +46,11 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `POST /projects/roots` body `{"roots":["/abs/dir", ...]}` → 200 `{"ok":true,"roots":[...]}`；校验绝对路径/存在且为目录/最多 20 个/至少一个，写入 `~/.pi/eink/project-roots.json`（0600），覆盖 `EINK_PROJECT_ROOTS` 默认值；错误 `{"ok":false,"error":"..."}` 400，只读 caps 403。
 - `GET /version` → `{"apiVersion":"1","viewerRev":"<git rev>","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id","title","cwd","live":true,"busy":false,"protocol":2|null,"features":[...],"legacy":false,"canReload":true}]}`：列出运行中的主会话 bridge 协议/能力；旧 bridge 无 `protocol/features` 时 `legacy=true`；`canReload` 仅在非 busy 且支持 reload 时为 true。
 - `POST /maintenance/reload-sessions`（full caps；body `{}` 或 `{"ids":[...]}`）→ `{"ok":true,"reloaded":[ids],"skipped":[{"id","reason":"busy|unsupported|offline"}],"failed":[{"id","msg"}]}`；默认只重载 `legacy && !busy` 的主会话，逐个转发 bridge `/act/say` `text=/reload`；busy 不调用 bridge。
+- `GET /files?project=/abs&path=<相对路径>` → `{"root":"...","path":"src","parent":"","entries":[{"name","path","kind":"dir|file","size":int,"mtime":"..."}],"truncated":bool}`：列项目内目录（目录优先、名称升序、跳过 `.git`、上限 1000 条；`project` 必须在 `project_roots()` 之下且通过 `is_main_workdir`，否则 404 `project_not_found`）。`path` 相对 project，`..` / 符号链接逃逸 → 400 `outside_project`，目录按文件读 → 400 `is_a_directory`。
+- `GET /file?project=/abs&path=<相对路径>[&raw=1]` →
+  - 文本：200 `{"kind":"text","path","size":int,"truncated":bool,"language":"python|...","content":"..."}`（最多 512 KiB，超出 truncated=true）
+  - 图片（png/jpg/jpeg/gif/webp）：无 `raw=1` 返回 `{"kind":"image","path","size":int,"mime":"image/png"}`；`&raw=1` 直接返回图片字节 + `Content-Type: image/*`（>512 KiB → 413 `too_large`）
+  - 其它二进制：`{"kind":"binary","path","size":int,"mime":"application/octet-stream"}`（不含内容）
 - `GET /sessions?project=/abs` → `{"sessions":[{"id","project","cwd","title","live":bool,"port":int|null,"busy":bool,"waiting":"approval|ask|ui|","updatedAt":"...","messageCount":int}]}`（live 优先，最近 50；`busy` 仅 live 会话可能为 true，来自 bridge `/state` 的 `idle is False`，非 live 恒 false；`waiting` 仅 live 会话可能非空，按优先级 `approval`（`pending.json` 且归属该 bridge 端口）> `ask`（`/state.ask` 且有有效问卷）> `ui`（`/state.uiPrompt` 活跃），其余为 `""`；只读 caps 只报 `ui`（只读设备看不到审批/问卷卡片））
 - `GET /sessions/{sid}/snapshot?limit=50` →
 ```json

@@ -1596,6 +1596,167 @@ def _version_overview(srv) -> dict:
     }
 
 
+# ------------------------------------------------------------ file browser
+
+_FILE_TEXT_MAX = 512 * 1024
+_FILE_LIST_MAX = 1000
+_FILE_SKIP = {".git"}
+_FILE_IMAGE_MIMES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".gif": "image/gif", ".webp": "image/webp",
+}
+_FILE_LANGUAGE = {
+    ".py": "python", ".ts": "typescript", ".tsx": "typescript", ".js": "javascript",
+    ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".json": "json",
+    ".swift": "swift", ".md": "markdown", ".sh": "bash", ".bash": "bash", ".zsh": "bash",
+    ".yml": "yaml", ".yaml": "yaml", ".toml": "toml", ".sql": "sql", ".css": "css",
+    ".html": "html", ".htm": "html", ".xml": "html", ".rs": "rust", ".go": "go",
+    ".c": "c", ".h": "c", ".cpp": "cpp", ".hpp": "cpp", ".java": "java",
+    ".kt": "kotlin", ".rb": "ruby", ".php": "php", ".txt": "text",
+}
+
+
+def _file_root(srv, project: str):
+    """Validated real path of a project root, or None."""
+    raw = srv.as_text(project or "").strip()
+    if not raw or "\x00" in raw:
+        return None
+    try:
+        root = Path(_real(raw))
+    except Exception:
+        return None
+    if not root.is_dir():
+        return None
+    roots = srv.project_roots()
+    if not srv.is_main_workdir(str(root), roots):
+        return None
+    # Only directories under the configured project roots are browsable (never an
+    # arbitrary absolute path from the query string).
+    if not _under_root(str(root), roots):
+        return None
+    return root
+
+
+def _file_target(root: Path, rel: str):
+    """(real target path, relative path) inside root, or (None, error code).
+
+    Containment is checked after realpath, so `../` and symlinks that escape the
+    project root are refused.
+    """
+    raw = str(rel or "")
+    if "\x00" in raw:
+        return None, "invalid_path"
+    rel = raw.lstrip("/")
+    try:
+        target = Path(_real(str(root / rel))) if rel else Path(_real(str(root)))
+    except Exception:
+        return None, "invalid_path"
+    rs, ts = str(root).rstrip("/"), str(target).rstrip("/")
+    if ts != rs and not ts.startswith(rs + "/"):
+        return None, "outside_project"
+    return target, ("" if ts == rs else ts[len(rs) + 1:])
+
+
+def _files_listing(srv, q):
+    """(payload, status, error) for GET /files?project=&path="""
+    root = _file_root(srv, (q.get("project") or [""])[0])
+    if root is None:
+        return None, 404, "project_not_found"
+    target, rel = _file_target(root, (q.get("path") or [""])[0])
+    if target is None:
+        return None, 400, rel
+    if not target.exists():
+        return None, 404, "not_found"
+    if not target.is_dir():
+        return None, 400, "not_a_directory"
+    entries = []
+    try:
+        with os.scandir(target) as it:
+            for entry in it:
+                if entry.name in _FILE_SKIP:
+                    continue
+                try:
+                    # Follow symlinks so a linked directory is browsable (the realpath
+                    # containment check in _file_target still refuses escapes on open).
+                    is_dir = entry.is_dir(follow_symlinks=True)
+                    st = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                entries.append({
+                    "name": entry.name,
+                    "path": ((rel + "/") if rel else "") + entry.name,
+                    "kind": "dir" if is_dir else "file",
+                    "size": 0 if is_dir else int(st.st_size),
+                    "mtime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(st.st_mtime)),
+                })
+    except OSError:
+        return None, 500, "read_failed"
+    entries.sort(key=lambda e: (0 if e["kind"] == "dir" else 1, e["name"].lower()))
+    truncated = len(entries) > _FILE_LIST_MAX
+    if truncated:
+        entries = entries[:_FILE_LIST_MAX]
+    parent = "" if not rel else "/".join(rel.split("/")[:-1])
+    return {"root": str(root), "path": rel, "parent": parent,
+            "entries": entries, "truncated": truncated}, 200, None
+
+
+def _file_reply(handler, srv, q) -> None:
+    """GET /file?project=&path=[&raw=1] — text (truncated), image raw, or metadata."""
+    root = _file_root(srv, (q.get("project") or [""])[0])
+    if root is None:
+        _error(handler, 404, "project_not_found")
+        return
+    target, rel = _file_target(root, (q.get("path") or [""])[0])
+    if target is None:
+        _error(handler, 400, rel)
+        return
+    if not target.exists():
+        _error(handler, 404, "not_found")
+        return
+    if target.is_dir():
+        _error(handler, 400, "is_a_directory")
+        return
+    try:
+        size = int(target.stat().st_size)
+    except OSError:
+        _error(handler, 404, "not_found")
+        return
+    ext = target.suffix.lower()
+    image_mime = _FILE_IMAGE_MIMES.get(ext, "")
+    raw = (q.get("raw") or [""])[0].strip().lower() in ("1", "true", "yes")
+    if raw and image_mime:
+        if size > _FILE_TEXT_MAX:
+            _error(handler, 413, "too_large")
+            return
+        try:
+            data = target.read_bytes()
+        except OSError:
+            _error(handler, 500, "read_failed")
+            return
+        _send_bytes(handler, 200, data, image_mime, cache="private, max-age=60")
+        return
+    if image_mime:
+        _send_json(handler, 200, {"kind": "image", "path": rel, "size": size, "mime": image_mime})
+        return
+    try:
+        with target.open("rb") as fh:
+            chunk = fh.read(_FILE_TEXT_MAX + 1)
+    except OSError:
+        _error(handler, 500, "read_failed")
+        return
+    truncated = len(chunk) > _FILE_TEXT_MAX
+    head = chunk[:_FILE_TEXT_MAX]
+    if b"\x00" in head[:8192]:
+        _send_json(handler, 200, {"kind": "binary", "path": rel, "size": size,
+                                  "mime": "application/octet-stream"})
+        return
+    _send_json(handler, 200, {
+        "kind": "text", "path": rel, "size": size, "truncated": truncated,
+        "language": _FILE_LANGUAGE.get(ext, ""),
+        "content": head.decode("utf-8", errors="replace"),
+    })
+
+
 def _handle_get(handler, srv, parts, q, ident) -> None:
     caps = "full" if ident.get("caps") == "full" else "readonly"
     if parts == ["me"]:
@@ -1620,6 +1781,16 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]
         _send_json(handler, 200, _sessions(srv, project, caps))
+        return
+    if parts == ["files"]:
+        payload, code, err = _files_listing(srv, q)
+        if err:
+            _error(handler, code, err)
+        else:
+            _send_json(handler, 200, payload)
+        return
+    if parts == ["file"]:
+        _file_reply(handler, srv, q)
         return
     if len(parts) >= 3 and parts[0] == "sessions":
         sid = parts[1]

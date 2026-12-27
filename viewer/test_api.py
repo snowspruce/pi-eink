@@ -123,6 +123,151 @@ def cleanup_session(path):
     server.SESSION_META_CACHE.clear()
 
 
+class FileBrowserApi(unittest.TestCase):
+    """GET /api/v1/files + /api/v1/file: listing, text/image reads, path fences."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.viewer = Viewer()
+        cls.tmp = tempfile.mkdtemp(prefix="pi-eink-files-")
+        root = pathlib.Path(cls.tmp)
+        (root / "src").mkdir()
+        (root / "src" / "main.py").write_text("print('hi')\n")
+        (root / "README.md").write_text("# Title\n\nbody\n")
+        (root / ".git").mkdir()
+        (root / ".git" / "config").write_text("[core]\n")
+        (root / "bin.dat").write_bytes(b"\x00\x01\x02")
+        (root / "pixel.png").write_bytes(base64.b64decode(PNG_B64))
+        (root / "big.txt").write_text("a" * (server.api._FILE_TEXT_MAX + 10))
+        os.symlink(str(root / "src"), str(root / "srclink"))
+        os.symlink("/etc", str(root / "etclink"))
+        cls.patch = [
+            mock.patch.object(server, "project_roots", lambda: [cls.tmp]),
+            mock.patch.object(server, "is_temp_dir", lambda path, roots=None: False),
+            mock.patch.object(server, "is_worktree_dir", lambda path: False),
+        ]
+        for item in cls.patch:
+            item.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        for item in reversed(cls.patch):
+            item.stop()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        cls.viewer.close()
+
+    def get(self, path):
+        return api_request(self.viewer.port, path, token=TOKEN)
+
+    def files_url(self, **params):
+        return "/api/v1/files?" + urllib.parse.urlencode(params)
+
+    def file_url(self, **params):
+        return "/api/v1/file?" + urllib.parse.urlencode(params)
+
+    def test_list_root_sorts_dirs_first_and_skips_git(self):
+        status, data, _h = self.get(self.files_url(project=self.tmp))
+        self.assertEqual(status, 200, data[:200])
+        listing = json.loads(data)
+        names = [e["name"] for e in listing["entries"]]
+        self.assertEqual(listing["entries"][0]["kind"], "dir")
+        self.assertLess(names.index("src"), names.index("README.md"))
+        self.assertNotIn(".git", names)
+        self.assertIn("README.md", names)
+        self.assertEqual(listing["path"], "")
+        self.assertEqual(listing["parent"], "")
+        src = next(e for e in listing["entries"] if e["name"] == "src")
+        self.assertEqual(src["kind"], "dir")
+        self.assertEqual(src["path"], "src")
+
+    def test_list_subdir_reports_parent(self):
+        status, data, _h = self.get(self.files_url(project=self.tmp, path="src"))
+        self.assertEqual(status, 200, data[:200])
+        listing = json.loads(data)
+        self.assertEqual([e["name"] for e in listing["entries"]], ["main.py"])
+        self.assertEqual(listing["path"], "src")
+        self.assertEqual(listing["parent"], "")
+
+    def test_text_file_content_and_language(self):
+        status, data, _h = self.get(self.file_url(project=self.tmp, path="README.md"))
+        self.assertEqual(status, 200, data[:200])
+        payload = json.loads(data)
+        self.assertEqual(payload["kind"], "text")
+        self.assertEqual(payload["language"], "markdown")
+        self.assertIn("# Title", payload["content"])
+        self.assertFalse(payload["truncated"])
+        status, data, _h = self.get(self.file_url(project=self.tmp, path="src/main.py"))
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual(json.loads(data)["language"], "python")
+
+    def test_big_text_is_truncated(self):
+        status, data, _h = self.get(self.file_url(project=self.tmp, path="big.txt"))
+        self.assertEqual(status, 200, data[:200])
+        payload = json.loads(data)
+        self.assertTrue(payload["truncated"])
+        self.assertEqual(len(payload["content"]), server.api._FILE_TEXT_MAX)
+        self.assertEqual(payload["size"], server.api._FILE_TEXT_MAX + 10)
+
+    def test_binary_returns_metadata_only(self):
+        status, data, _h = self.get(self.file_url(project=self.tmp, path="bin.dat"))
+        self.assertEqual(status, 200, data[:200])
+        payload = json.loads(data)
+        self.assertEqual(payload["kind"], "binary")
+        self.assertNotIn("content", payload)
+
+    def test_image_metadata_and_raw_bytes(self):
+        status, data, _h = self.get(self.file_url(project=self.tmp, path="pixel.png"))
+        self.assertEqual(status, 200, data[:200])
+        payload = json.loads(data)
+        self.assertEqual(payload["kind"], "image")
+        self.assertEqual(payload["mime"], "image/png")
+        self.assertNotIn("content", payload)
+        status, raw, headers = self.get(self.file_url(project=self.tmp, path="pixel.png", raw=1))
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        self.assertEqual(raw, base64.b64decode(PNG_B64))
+
+    def test_symlinked_directory_is_browsable_but_escape_is_refused(self):
+        status, data, _h = self.get(self.files_url(project=self.tmp))
+        self.assertEqual(status, 200)
+        by_name = {e["name"]: e for e in json.loads(data)["entries"]}
+        self.assertEqual(by_name["srclink"]["kind"], "dir")
+        status, data, _h = self.get(self.files_url(project=self.tmp, path="srclink"))
+        self.assertEqual(status, 200, data[:200])
+        self.assertEqual([e["name"] for e in json.loads(data)["entries"]], ["main.py"])
+        status, data, _h = self.get(self.files_url(project=self.tmp, path="etclink"))
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(data)["error"], "outside_project")
+
+    def test_path_escapes_are_refused(self):
+        status, data, _h = self.get(self.files_url(project=self.tmp, path="../../etc"))
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(data)["error"], "outside_project")
+        status, data, _h = self.get(self.file_url(project=self.tmp, path="../../etc/passwd"))
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(data)["error"], "outside_project")
+        # A leading slash is still resolved inside the project root, never against /.
+        status, _d, _h = self.get(self.file_url(project=self.tmp, path="/etc/passwd"))
+        self.assertEqual(status, 404)
+
+    def test_directory_as_file_and_unknown_file(self):
+        status, data, _h = self.get(self.file_url(project=self.tmp, path="src"))
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(data)["error"], "is_a_directory")
+        status, _d, _h = self.get(self.file_url(project=self.tmp, path="nope.txt"))
+        self.assertEqual(status, 404)
+
+    def test_project_outside_roots_is_rejected(self):
+        status, data, _h = self.get(self.files_url(project="/etc"))
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(data)["error"], "project_not_found")
+
+    def test_files_requires_auth(self):
+        status, _d, _h = api_request(
+            self.viewer.port, self.files_url(project=self.tmp), token=None)
+        self.assertEqual(status, 401)
+
+
 class AuthAndPair(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

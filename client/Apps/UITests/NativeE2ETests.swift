@@ -847,6 +847,7 @@ final class NativeE2ETests: XCTestCase {
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
         app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
         app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_SETTINGS_HOOK"] = "1"
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
@@ -1476,6 +1477,35 @@ final class NativeE2ETests: XCTestCase {
         }, "draft should be restored after relaunch, got: \(String(describing: restored.value))")
     }
 
+    /// Project file browser: the session header file button lists the working directory,
+    /// directories push a level and files open their content.
+    func testNativeE2EFileBrowser() throws {
+        if !isDeviceFixtureMode { resetFixture() }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if isDeviceFixtureMode { allowLocalNetworkIfNeeded(app) }
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        tap(waitForElement(app, "session.files", timeout: 15), in: app)
+        XCTAssertTrue(waitForElement(app, "files.list", timeout: 15).exists, "file browser list missing")
+        let readme = waitForElement(app, "files.entry.README.md", timeout: 15)
+        XCTAssertTrue(readme.exists, "README.md should be listed in the project root")
+        tap(readme, in: app)
+        XCTAssertTrue(waitForElement(app, "file.text", timeout: 15).exists, "file content missing")
+        tap(waitForElement(app, "file.done", timeout: 10), in: app)
+        let src = waitForElement(app, "files.entry.src", timeout: 15)
+        tap(src, in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "files.entry.src/main.py").exists },
+                      "subdirectory entries missing")
+        tap(descendant(app, "files.entry.src/main.py"), in: app)
+        XCTAssertTrue(waitForElement(app, "file.text", timeout: 15).exists, "python file content missing")
+        tap(waitForElement(app, "file.done", timeout: 10), in: app)
+        tap(waitForElement(app, "files.done", timeout: 10), in: app)
+    }
+
     private func waitForElement(
         _ app: XCUIApplication,
         _ identifier: String,
@@ -1596,6 +1626,7 @@ final class NativeE2ETests: XCTestCase {
         app.launchEnvironment["PI_E2E_A11Y_PROBE"] = "1"
         app.launchEnvironment["PI_E2E_MARKDOWN_CACHE_PROBE"] = "1"
         app.launchEnvironment["PI_E2E_NOTES_JSON"] = notesJSON
+        app.launchEnvironment["PI_E2E_SETTINGS_HOOK"] = "1"
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
@@ -1609,6 +1640,7 @@ final class NativeE2ETests: XCTestCase {
             cleanup.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
             cleanup.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
             cleanup.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+            cleanup.launchEnvironment["PI_E2E_SETTINGS_HOOK"] = "1"
             cleanup.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
             cleanup.launch()
             defer { cleanup.terminate() }

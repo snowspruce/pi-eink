@@ -224,6 +224,51 @@ public final class APIClient: @unchecked Sendable {
         return response.sessions
     }
 
+    /// Lists a directory inside a project working directory (`GET /files`).
+    public func files(project: String, path: String = "") async throws -> FileListing {
+        var query = [URLQueryItem(name: "project", value: project)]
+        if !path.isEmpty { query.append(URLQueryItem(name: "path", value: path)) }
+        let request = try makeRequest(method: "GET", path: "files", query: query)
+        return try await perform(request, as: FileListing.self)
+    }
+
+    /// Reads a project file (`GET /file`): text content, or image/binary metadata.
+    public func file(project: String, path: String) async throws -> FileContent {
+        let request = try makeRequest(
+            method: "GET",
+            path: "file",
+            query: [
+                URLQueryItem(name: "project", value: project),
+                URLQueryItem(name: "path", value: path),
+            ]
+        )
+        return try await perform(request, as: FileContent.self)
+    }
+
+    /// Raw bytes for an image project file (`GET /file?raw=1`).
+    public func fileRaw(project: String, path: String) async throws -> ImageData {
+        let request = try makeRequest(
+            method: "GET",
+            path: "file",
+            query: [
+                URLQueryItem(name: "project", value: project),
+                URLQueryItem(name: "path", value: path),
+                URLQueryItem(name: "raw", value: "1"),
+            ],
+            accept: "image/*, */*"
+        )
+        let (data, response) = try await execute(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw Self.error(status: http.statusCode, data: data)
+        }
+        let mime = Self.normalizedMimeType(http.value(forHTTPHeaderField: "Content-Type"))
+            ?? "application/octet-stream"
+        return ImageData(data: data, mimeType: mime)
+    }
+
     public func snapshot(sessionId: String, limit: Int = 50) async throws -> SessionSnapshot {
         let request = try makeSessionRequest(
             method: "GET",
