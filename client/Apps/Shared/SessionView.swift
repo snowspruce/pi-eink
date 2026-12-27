@@ -19,9 +19,10 @@ struct SessionView: View {
     @StateObject private var vm: SessionViewModel
     @State private var showSettings = false
     @State private var showFiles = false
-    @State private var bottomPanelHeight: CGFloat = 0
     @State private var showQueue = false
     @State private var showExecutionDetail = false
+    @State private var headerBottom: CGFloat = 0
+    @State private var bottomPanelTop: CGFloat = .greatestFiniteMagnitude
     #if os(macOS)
     /// Owner token for the MenuBarExtra running-session registry (one per window, so a
     /// duplicate window closing never removes a session another window still shows).
@@ -59,6 +60,9 @@ struct SessionView: View {
             },
             onOpenActivity: {
                 showExecutionDetail = true
+            },
+            onOpenFilesSwipe: {
+                showFiles = true
             }
         )
             .environmentObject(vm.imageLoader)
@@ -72,6 +76,15 @@ struct SessionView: View {
                     compactHeader
                     topBanner
                 }
+                .background(Color.piBackground)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: SessionHeaderBottomKey.self,
+                            value: geo.frame(in: .named("sessionRoot")).maxY
+                        )
+                    }
+                )
             }
             #else
             .navigationTitle(titleText)
@@ -79,26 +92,6 @@ struct SessionView: View {
             .safeAreaInset(edge: .top, spacing: 0) { topBanner }
             #endif
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
-            #if os(iOS)
-            .overlay(alignment: .trailing) {
-                // Left swipe from the trailing edge opens the project file browser without
-                // stealing the transcript's horizontal scrolling or the back-edge gesture.
-                Color.clear
-                    .frame(width: 24)
-                    .padding(.bottom, bottomPanelHeight)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 24)
-                            .onEnded { value in
-                                if value.translation.width < -40 { showFiles = true }
-                            }
-                    )
-                    .accessibilityHidden(true)
-            }
-            #endif
-            .onPreferenceChange(BottomPanelHeightKey.self) { height in
-                bottomPanelHeight = height
-            }
             .task {
                 await vm.start()
             }
@@ -191,6 +184,36 @@ struct SessionView: View {
                     .sheetSizing(minWidth: 520, minHeight: 520)
             }
             #endif
+            .coordinateSpace(name: "sessionRoot")
+            .onPreferenceChange(SessionHeaderBottomKey.self) { height in
+                if abs(headerBottom - height) > 0.5 { headerBottom = height }
+            }
+            .onPreferenceChange(SessionBottomPanelTopKey.self) { top in
+                if abs(bottomPanelTop - top) > 0.5 { bottomPanelTop = top }
+            }
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    if headerBottom > 0 {
+                        DSVerticalFade(
+                            orientation: .topOpaque,
+                            height: DSFade.chromeHeight
+                        )
+                        .frame(maxWidth: .infinity)
+                        .offset(y: headerBottom)
+                    }
+                    if bottomPanelTop.isFinite, bottomPanelTop > 0 {
+                        DSVerticalFade(
+                            orientation: .bottomOpaque,
+                            height: DSFade.chromeHeight
+                        )
+                        .frame(maxWidth: .infinity)
+                        .offset(y: max(0, bottomPanelTop - DSFade.chromeHeight))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             .toastOverlay($vm.toast)
             .overlay(alignment: .topLeading) { debugLinkProbeOverlay }
             .macSessionFocusedCommands(macSessionActions)
@@ -547,19 +570,27 @@ struct SessionView: View {
         }
         .background(Color.piBackground)
         .background(
-            GeometryReader { proxy in
-                Color.clear.preference(key: BottomPanelHeightKey.self, value: proxy.size.height)
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: SessionBottomPanelTopKey.self,
+                    value: geo.frame(in: .named("sessionRoot")).minY
+                )
             }
         )
     }
 }
 
-/// Height of the bottom panel (status bar + composer) so the trailing-edge file swipe
-/// strip can stop above it instead of swallowing taps on the send button.
-private struct BottomPanelHeightKey: PreferenceKey {
+private struct SessionHeaderBottomKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+private struct SessionBottomPanelTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = .greatestFiniteMagnitude
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
     }
 }
 

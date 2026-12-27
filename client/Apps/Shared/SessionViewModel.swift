@@ -50,9 +50,25 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var busySinceMs: Int?
     @Published private(set) var queue: [QueueItem] = []
     @Published var toast: ToastMessage?
+    /// Compact index of every human input in the session (whole history outline).
+    @Published private(set) var inputOutline: [SessionInputOutline] = []
+    /// True while the transcript is showing a lazily loaded historical window
+    /// instead of the live tail; exiting restores the merged live messages.
+    @Published private(set) var isDetachedWindow = false
+    @Published private(set) var hasNewerHistory = false
+    @Published private(set) var isLoadingNewer = false
+    @Published private(set) var hasNewLiveWhileDetached = false
 
     private var olderMessages: [Message] = []
     private var tailMessages: [Message] = []
+    private var detachedMessages: [Message] = []
+    private var detachedNextBefore: String?
+    private var detachedNextAfter: String?
+    private var inputOutlineSupported = true
+    private var outlineRefreshInFlight = false
+    private var outlineRefreshPending = false
+    private var outlineRequestSerial = 0
+    private var windowRequestSerial = 0
     private var appliedSnapshotEpoch = ""
     private var appliedSnapshotSeq = 0
     private var loadedAllOlder = false
@@ -116,6 +132,7 @@ final class SessionViewModel: ObservableObject {
             await refreshSnapshot(silent: true)
         }
         subscribe()
+        Task { await refreshInputOutline() }
     }
 
     /// Cancels the active event stream. Called when the view disappears or the session
@@ -214,14 +231,36 @@ final class SessionViewModel: ObservableObject {
 
     func loadOlder() async {
         guard !isLoadingOlder, hasMoreHistory else { return }
-        guard let before = messages.first?.id, !before.isEmpty else {
+        guard let before = (isDetachedWindow ? detachedMessages.first?.id : messages.first?.id),
+              !before.isEmpty else {
             hasMoreHistory = false
             return
         }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
+        let detachedRequest = isDetachedWindow
+        let serial = windowRequestSerial
         do {
             let page = try await api.messages(sessionId: sessionId, before: before, limit: Self.pageSize)
+            guard serial == windowRequestSerial else { return }
+            if detachedRequest {
+                guard isDetachedWindow else { return }
+                if page.messages.isEmpty {
+                    detachedNextBefore = nil
+                    hasMoreHistory = false
+                    return
+                }
+                var seen = Set(detachedMessages.map(\.id))
+                var prepended: [Message] = []
+                for message in page.messages where seen.insert(message.id).inserted {
+                    prepended.append(message)
+                }
+                detachedMessages = prepended + detachedMessages
+                detachedNextBefore = page.nextBefore
+                hasMoreHistory = page.nextBefore != nil
+                messages = detachedMessages
+                return
+            }
             if page.messages.isEmpty {
                 loadedAllOlder = true
                 hasMoreHistory = false
@@ -250,6 +289,164 @@ final class SessionViewModel: ObservableObject {
             if APIErrorMessage.isCancellation(error) { return }
             showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
         }
+    }
+
+    /// Append the next page while viewing a detached historical window.
+    func loadNewer() async {
+        guard isDetachedWindow, !isLoadingNewer, let after = detachedNextAfter, !after.isEmpty else {
+            return
+        }
+        isLoadingNewer = true
+        defer { isLoadingNewer = false }
+        let serial = windowRequestSerial
+        do {
+            let page = try await api.messages(
+                sessionId: sessionId, after: after, limit: Self.pageSize
+            )
+            guard serial == windowRequestSerial, isDetachedWindow else { return }
+            if page.messages.isEmpty {
+                detachedNextAfter = nil
+                hasNewerHistory = false
+                return
+            }
+            var seen = Set(detachedMessages.map(\.id))
+            var appended: [Message] = []
+            for message in page.messages where seen.insert(message.id).inserted {
+                appended.append(message)
+            }
+            detachedMessages += appended
+            detachedNextAfter = page.nextAfter
+            hasNewerHistory = page.nextAfter != nil
+            hasNewLiveWhileDetached = false
+            messages = detachedMessages
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+        }
+    }
+
+    /// Lazily load a bounded window around an input that is not in the currently
+    /// rendered page. Replaces the visible transcript with that window (keeping the
+    /// live tail in memory separately) so jumping across a huge session never loads
+    /// all intervening messages at once.
+    func loadWindow(around anchorId: String) async -> Bool {
+        guard !anchorId.isEmpty else { return false }
+        windowRequestSerial += 1
+        let serial = windowRequestSerial
+        do {
+            let page = try await api.messages(
+                sessionId: sessionId, anchor: anchorId, limit: Self.pageSize
+            )
+            guard serial == windowRequestSerial, !Task.isCancelled else { return false }
+            guard !page.messages.isEmpty,
+                  page.messages.contains(where: { $0.id == anchorId }) else {
+                showToast(settings.t("transcript.windowLoadFailed"), style: .error)
+                return false
+            }
+            detachedMessages = page.messages
+            detachedNextBefore = page.nextBefore
+            detachedNextAfter = page.nextAfter
+            isDetachedWindow = true
+            hasMoreHistory = page.nextBefore != nil
+            hasNewerHistory = page.nextAfter != nil
+            hasNewLiveWhileDetached = false
+            messages = detachedMessages
+            return true
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return false }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return false
+        }
+    }
+
+    /// Invalidate any in-flight lazy window request (e.g. a newer rail jump or
+    /// returning to the live tail) so a late response cannot overwrite the view.
+    func cancelPendingWindowLoad() {
+        windowRequestSerial += 1
+    }
+
+    /// Leave the detached historical window and restore the live tail transcript.
+    func exitDetachedWindow() {
+        guard isDetachedWindow else { return }
+        windowRequestSerial += 1
+        isDetachedWindow = false
+        detachedMessages = []
+        detachedNextBefore = nil
+        detachedNextAfter = nil
+        hasNewerHistory = false
+        hasNewLiveWhileDetached = false
+        rebuildMessages()
+        updateHistoryFlag(tailCount: tailMessages.count)
+    }
+
+    private func outlineItem(for message: Message) -> SessionInputOutline? {
+        guard message.role == .user else { return nil }
+        let text = message.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasImage = message.blocks.contains { block in
+            if case .image = block { return true }
+            return false
+        }
+        guard !text.isEmpty || hasImage else { return nil }
+        let limit = 280
+        let scalars = text.unicodeScalars
+        let truncated = scalars.count > limit
+        let preview = truncated
+            ? String(String.UnicodeScalarView(scalars.prefix(limit)))
+            : text
+        return SessionInputOutline(
+            id: message.id,
+            preview: preview,
+            hasImage: hasImage,
+            truncated: truncated
+        )
+    }
+
+    private func rebuildLocalInputOutline() {
+        guard !inputOutlineSupported else { return }
+        inputOutline = messages.compactMap { outlineItem(for: $0) }
+    }
+
+    private func syncOutlineAfterSnapshot(_ incoming: [Message]) {
+        guard inputOutlineSupported else {
+            rebuildLocalInputOutline()
+            return
+        }
+        guard let lastUser = incoming.last(where: { $0.role == .user }) else { return }
+        if inputOutline.last?.id != lastUser.id {
+            Task { await refreshInputOutline() }
+        }
+    }
+
+    func refreshInputOutline() async {
+        guard inputOutlineSupported else {
+            rebuildLocalInputOutline()
+            return
+        }
+        if outlineRefreshInFlight {
+            outlineRefreshPending = true
+            return
+        }
+        outlineRefreshInFlight = true
+        defer { outlineRefreshInFlight = false }
+        repeat {
+            outlineRefreshPending = false
+            outlineRequestSerial += 1
+            let serial = outlineRequestSerial
+            do {
+                let response = try await api.inputs(sessionId: sessionId)
+                guard serial == outlineRequestSerial else { continue }
+                inputOutline = response.inputs
+            } catch {
+                guard serial == outlineRequestSerial else { continue }
+                if APIErrorMessage.isCancellation(error) { return }
+                if let apiError = error as? APIError, apiError.statusCode == 404 {
+                    // Older viewer without /inputs: fall back to loaded user inputs.
+                    inputOutlineSupported = false
+                    rebuildLocalInputOutline()
+                    return
+                }
+            }
+        } while outlineRefreshPending
     }
 
     func refreshQueue(showErrors: Bool = true) async {
@@ -291,6 +488,16 @@ final class SessionViewModel: ObservableObject {
                 appliedSnapshotSeq = 0
                 olderMessages = []
                 loadedAllOlder = false
+                windowRequestSerial += 1
+                outlineRequestSerial += 1
+                isDetachedWindow = false
+                detachedMessages = []
+                detachedNextBefore = nil
+                detachedNextAfter = nil
+                hasNewerHistory = false
+                hasNewLiveWhileDetached = false
+                inputOutlineSupported = true
+                Task { await refreshInputOutline() }
                 if !snap.cursor.isEmpty {
                     lastEventId = snap.cursor
                 } else {
@@ -372,10 +579,20 @@ final class SessionViewModel: ObservableObject {
             }
         }
         #endif
-        if tailChanged || olderMessages.isEmpty {
-            rebuildMessages()
+        if !isDetachedWindow {
+            if tailChanged || olderMessages.isEmpty {
+                rebuildMessages()
+            }
+            updateHistoryFlag(tailCount: tailMessages.count)
+        } else if tailChanged, let newLast = tailMessages.last,
+                  !detachedMessages.contains(where: { $0.id == newLast.id }) {
+            hasNewLiveWhileDetached = true
+            if detachedNextAfter == nil {
+                detachedNextAfter = detachedMessages.last?.id
+                hasNewerHistory = detachedNextAfter != nil
+            }
         }
-        updateHistoryFlag(tailCount: tailMessages.count)
+        syncOutlineAfterSnapshot(incoming)
 
         if lastEventId == nil, !snap.cursor.isEmpty {
             lastEventId = snap.cursor
@@ -435,6 +652,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func rebuildMessages() {
+        guard !isDetachedWindow else { return }
         var seen = Set<String>()
         var merged: [Message] = []
         merged.reserveCapacity(olderMessages.count + tailMessages.count)
@@ -446,6 +664,9 @@ final class SessionViewModel: ObservableObject {
         }
         if merged != messages {
             messages = merged
+        }
+        if !inputOutlineSupported {
+            inputOutline = messages.compactMap { outlineItem(for: $0) }
         }
     }
 

@@ -204,6 +204,9 @@ enum L10n {
         "transcript.inputRail.hint": "拖动选择用户输入，松开跳转到对应消息",
         "transcript.inputRail.imageOnly": "图片消息",
         "transcript.inputRail.previewTruncated": "仅预览前 10 行，完整内容见会话",
+        "transcript.windowLoadFailed": "加载对应对话失败，请重试",
+        "transcript.loadNewer": "加载更新消息",
+        "transcript.loadingNewer": "正在加载更新消息…",
 
         "role.assistant": "助手",
         "role.user": "你",
@@ -656,6 +659,9 @@ enum L10n {
         "transcript.inputRail.hint": "Drag to preview a user message; release to jump to it",
         "transcript.inputRail.imageOnly": "Image message",
         "transcript.inputRail.previewTruncated": "Previewing first 10 lines · full message in transcript",
+        "transcript.windowLoadFailed": "Could not load that conversation window. Try again.",
+        "transcript.loadNewer": "Load newer messages",
+        "transcript.loadingNewer": "Loading newer messages…",
 
         "role.assistant": "Assistant",
         "role.user": "You",

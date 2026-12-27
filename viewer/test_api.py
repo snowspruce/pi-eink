@@ -544,6 +544,27 @@ class LoadingOptimizationsRegression(unittest.TestCase):
         finally:
             cleanup_session(path)
 
+    def test_inputs_outline_preview_truncation_and_image_only(self):
+        rows = [
+            {"type": "message", "id": "u1", "timestamp": 1,
+             "message": {"role": "user", "content": [{"type": "text", "text": "x" * 320}]}},
+            {"type": "message", "id": "a1", "timestamp": 2,
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "nope"}]}},
+            {"type": "message", "id": "u2", "timestamp": 3,
+             "message": {"role": "user", "content": [{"type": "image", "data": PNG_B64,
+                                                      "mimeType": "image/png"}]}},
+            {"type": "message", "id": "empty", "timestamp": 4,
+             "message": {"role": "user", "content": [{"type": "text", "text": "  "}]}},
+        ]
+        items = server.api._input_outline_from_rows(server, rows)
+        self.assertEqual([i["id"] for i in items], ["u1", "u2"])
+        self.assertEqual(len(items[0]["preview"]), 280)
+        self.assertTrue(items[0]["truncated"])
+        self.assertFalse(items[0]["hasImage"])
+        self.assertEqual(items[1]["preview"], "")
+        self.assertTrue(items[1]["hasImage"])
+        self.assertFalse(items[1]["truncated"])
+
     def test_messages_cache_uses_loaded_rows_stamp(self):
         sid = "99990000-1111-2222-3333-444455556668"
         path = write_session(sid, "/tmp/api-demo", [
@@ -662,6 +683,42 @@ class SessionApi(unittest.TestCase):
         self.assertEqual(notes[0]["text"], "visible note")
         self.assertEqual(notes[1]["text"], "sub done")
         self.assertEqual(snap["messages"][-1]["role"], "compaction")
+
+    def test_inputs_outline_and_anchor_after_pages(self):
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/inputs" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:200])
+        payload = json.loads(data)
+        self.assertEqual(payload["total"], 2)
+        self.assertEqual([i["id"] for i in payload["inputs"]], ["m1", "m4"])
+        self.assertEqual(payload["inputs"][0]["preview"], "hello")
+        self.assertFalse(payload["inputs"][0]["hasImage"])
+        self.assertEqual(payload["inputs"][1]["preview"], "look")
+        self.assertTrue(payload["inputs"][1]["hasImage"])
+        self.assertNotIn(PNG_B64.encode(), data)
+
+        status, data, _h = api_request(
+            self.viewer.port,
+            "/api/v1/sessions/%s/messages?limit=4&anchor=m4" % self.SID, token=TOKEN)
+        page = json.loads(data)
+        self.assertEqual(status, 200)
+        self.assertEqual([m["id"] for m in page["messages"]], ["m3", "m4", "cm1", "cm3"])
+        self.assertEqual(page["nextBefore"], "m3")
+        self.assertEqual(page["nextAfter"], "cm3")
+        self.assertEqual(page["total"], 8)
+        status, data, _h = api_request(
+            self.viewer.port,
+            "/api/v1/sessions/%s/messages?limit=2&after=cm3" % self.SID, token=TOKEN)
+        page = json.loads(data)
+        self.assertEqual([m["id"] for m in page["messages"]], ["cm4", "cp1"])
+        self.assertIsNone(page["nextAfter"])
+        status, data, _h = api_request(
+            self.viewer.port,
+            "/api/v1/sessions/%s/messages?limit=4&anchor=missing" % self.SID, token=TOKEN)
+        page = json.loads(data)
+        self.assertEqual(page["messages"], [])
+        self.assertIsNone(page["nextBefore"])
+        self.assertIsNone(page["nextAfter"])
 
     def test_messages_pagination_tail_and_before_cursor(self):
         status, data, _h = api_request(

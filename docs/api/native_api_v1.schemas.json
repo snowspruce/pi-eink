@@ -411,6 +411,27 @@
       "properties": {
         "messages": {"type": "array", "items": {"$ref": "#/$defs/Message"}},
         "nextBefore": {"type": ["string", "null"]},
+        "nextAfter": {"type": ["string", "null"], "description": "Cursor for messages newer than this page; optional for old servers."},
+        "total": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "SessionInput": {
+      "type": "object",
+      "required": ["id", "preview", "hasImage", "truncated"],
+      "properties": {
+        "id": {"type": "string"},
+        "preview": {"type": "string"},
+        "hasImage": {"type": "boolean"},
+        "truncated": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "SessionInputsResponse": {
+      "type": "object",
+      "required": ["inputs", "total"],
+      "properties": {
+        "inputs": {"type": "array", "items": {"$ref": "#/$defs/SessionInput"}},
         "total": {"type": "integer", "minimum": 0}
       },
       "additionalProperties": false

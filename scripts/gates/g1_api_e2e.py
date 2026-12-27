@@ -512,6 +512,24 @@ def main():
           and [m["id"] for m in page3.get("messages", [])] == ["m1"]
           and page3.get("nextBefore") is None, page3)
     validate_contract("contract message oldest page schema", page3, "MessagePage")
+    status, _h, _raw, anchored = request(
+        base, "/api/v1/sessions/%s/messages?limit=2&anchor=m3" % sid, token=device)
+    anchor_ids = [m["id"] for m in anchored.get("messages", [])]
+    check("messages anchor page", status == 200 and anchor_ids == ["m3", "n1"]
+          and anchored.get("nextAfter") == "n1" and anchored.get("total") == 5, anchored)
+    validate_contract("contract message anchor page schema", anchored, "MessagePage")
+    status, _h, _raw, after_page = request(
+        base, "/api/v1/sessions/%s/messages?limit=2&after=m3" % sid, token=device)
+    check("messages after page", status == 200
+          and [m["id"] for m in after_page.get("messages", [])] == ["n1", "n2"]
+          and after_page.get("nextAfter") is None, after_page)
+    validate_contract("contract message after page schema", after_page, "MessagePage")
+    status, _h, _raw, inputs = request(
+        base, "/api/v1/sessions/%s/inputs" % sid, token=device)
+    check("session inputs outline", status == 200 and inputs.get("total", 0) >= 1
+          and inputs.get("inputs", [{}])[0].get("id") == "m1"
+          and "preview" in inputs["inputs"][0], inputs)
+    validate_contract("contract session inputs schema", inputs, "SessionInputsResponse")
 
     # --- suggest / history
     status, _h, _raw, sug = request(base, "/api/v1/sessions/%s/suggest?q=/mo" % sid,

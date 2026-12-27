@@ -837,25 +837,79 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
 public struct MessagePage: Codable, Sendable, Equatable, Hashable {
     public var messages: [Message]
     public var nextBefore: String?
+    public var nextAfter: String?
     public var total: Int
 
-    public init(messages: [Message] = [], nextBefore: String? = nil, total: Int? = nil) {
+    public init(
+        messages: [Message] = [],
+        nextBefore: String? = nil,
+        nextAfter: String? = nil,
+        total: Int? = nil
+    ) {
         self.messages = messages
         self.nextBefore = nextBefore
+        self.nextAfter = nextAfter
         self.total = total ?? messages.count
     }
 
     private enum CodingKeys: String, CodingKey {
-        case messages, nextBefore, total
+        case messages, nextBefore, nextAfter, total
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedMessages = container.lossyArray(Message.self, forKey: .messages)
         let next = container.optionalString(.nextBefore)
+        let after = container.optionalString(.nextAfter)
         self.messages = decodedMessages
         self.nextBefore = next?.isEmpty == true ? nil : next
+        self.nextAfter = after?.isEmpty == true ? nil : after
         self.total = container.hasValue(.total) ? container.int(.total, default: 0) : decodedMessages.count
+    }
+}
+
+/// Compact outline of one human input in a session (used by the transcript
+/// input minimap to show every input without loading all message bodies).
+public struct SessionInputOutline: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var preview: String
+    public var hasImage: Bool
+    public var truncated: Bool
+
+    public init(id: String, preview: String = "", hasImage: Bool = false, truncated: Bool = false) {
+        self.id = id
+        self.preview = preview
+        self.hasImage = hasImage
+        self.truncated = truncated
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, preview, hasImage, truncated }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = container.string(.id)
+        self.preview = container.string(.preview)
+        self.hasImage = container.bool(.hasImage, default: false)
+        self.truncated = container.bool(.truncated, default: false)
+    }
+}
+
+public struct SessionInputsResponse: Codable, Sendable, Equatable, Hashable {
+    public var inputs: [SessionInputOutline]
+    public var total: Int
+
+    public init(inputs: [SessionInputOutline] = [], total: Int? = nil) {
+        self.inputs = inputs
+        self.total = total ?? inputs.count
+    }
+
+    private enum CodingKeys: String, CodingKey { case inputs, total }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decoded = container.lossyArray(SessionInputOutline.self, forKey: .inputs)
+        self.inputs = decoded
+        self.total = container.hasValue(.total) ? container.int(.total, default: 0) : decoded.count
     }
 }
 

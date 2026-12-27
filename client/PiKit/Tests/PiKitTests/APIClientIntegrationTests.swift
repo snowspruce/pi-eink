@@ -404,6 +404,19 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertEqual(oldest.messages.map(\.id), ["m1"])
         XCTAssertNil(oldest.nextBefore)
         XCTAssertEqual(oldest.total, 5)
+
+        let anchored = try await client.messages(sessionId: env.sessionId, anchor: "m3", limit: 2)
+        XCTAssertEqual(anchored.messages.map(\.id), ["m3", "n1"])
+        XCTAssertEqual(anchored.nextAfter, "n1")
+
+        let after = try await client.messages(sessionId: env.sessionId, after: "m3", limit: 2)
+        XCTAssertEqual(after.messages.map(\.id), ["n1", "n2"])
+        XCTAssertNil(after.nextAfter)
+
+        let inputs = try await client.inputs(sessionId: env.sessionId)
+        XCTAssertGreaterThanOrEqual(inputs.total, 1)
+        XCTAssertEqual(inputs.inputs.first?.id, "m1")
+        XCTAssertFalse(inputs.inputs.first?.preview.isEmpty ?? true)
     }
 
     func testImageDataReturnsPNGBytes() async throws {

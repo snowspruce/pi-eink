@@ -867,6 +867,66 @@ final class NativeE2ETests: XCTestCase {
                       "releasing the second tick should jump to the second input")
     }
 
+    /// Overflowing minimap: >35 human inputs use minimum spacing with a sliding
+    /// window (edge auto-scroll); dragging to the oldest tick lazily loads a bounded
+    /// historical window around that input instead of loading all messages up front.
+    func testNativeE2EInputMinimapOverflowAndLazyLoad() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("input minimap overflow drives the simulator fixture control plane")
+        }
+        resetFixture()
+        var sessionRows: [[String: Any]] = []
+        for index in 1...60 {
+            sessionRows.append([
+                "type": "message", "id": "ov-u\(index)", "timestamp": 1700000300000 + index * 2000,
+                "message": ["role": "user", "content": [
+                    ["type": "text", "text": "Overflow question \(index)"] as [String: Any],
+                ] as [Any]],
+            ])
+            sessionRows.append([
+                "type": "message", "id": "ov-a\(index)", "timestamp": 1700000301000 + index * 2000,
+                "message": ["role": "assistant", "content": [
+                    ["type": "text", "text": "Reply \(index)"] as [String: Any],
+                ] as [Any]],
+            ])
+        }
+        setFixtureState(["idle": true, "sessionRows": sessionRows])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+
+        let rail = reveal(app, "transcript.inputRail", timeout: 20)
+        // Whole-session outline includes base m1 + 60 custom inputs = 61 markers,
+        // even though the tail snapshot only loaded the latest 100 messages.
+        XCTAssertTrue(waitUntil(timeout: 8) { ((rail.value as? String) ?? "").hasSuffix("/61") },
+                      "rail should outline all 61 human inputs, value=\(String(describing: rail.value))")
+        let oldestHeader = descendant(app, "user.header.m1")
+        XCTAssertFalse(oldestHeader.exists,
+                       "oldest input should be outside the initially loaded tail window")
+
+        // Drag to the top edge and hold: the rail auto-slides to the earliest ticks.
+        let bottom = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.9))
+        let top = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.02))
+        bottom.press(forDuration: 0.2, thenDragTo: top, withVelocity: .slow,
+                     thenHoldForDuration: 2.8)
+        let preview = descendant(app, "transcript.inputPreview")
+        XCTAssertTrue(preview.waitForExistence(timeout: 3),
+                      "overflow rail touch should preview the earliest input")
+        XCTAssertTrue(preview.label.contains("Native E2E Session"),
+                      "earliest preview label was: \(preview.label)")
+        XCTAssertTrue(oldestHeader.waitForExistence(timeout: 8),
+                      "jumping to an unloaded input should lazily load its window")
+
+        // Returning to the live tail exits the detached history window.
+        tap(waitForElement(app, "transcript.jumpBottom", timeout: 10), in: app)
+        XCTAssertTrue(descendant(app, "user.header.ov-u60").waitForExistence(timeout: 10),
+                      "jump-to-bottom should restore the live tail after lazy history load")
+    }
+
     func testNativeE2EModelPickerReloadLegacyBridge() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("legacy bridge reload probe drives the simulator fixture control plane")
@@ -1566,6 +1626,16 @@ final class NativeE2ETests: XCTestCase {
             let value = (restored.value as? String) ?? ""
             return value.contains(draft)
         }, "draft should be restored after relaunch, got: \(String(describing: restored.value))")
+        // Finish the restored draft with a real send so the stored draft is cleared; a
+        // left-over draft would be restored into every later test that opens this
+        // fixture session and break their composer assertions.
+        let send = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { send.isEnabled }, "composer.send disabled after draft restore")
+        tap(send, in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            let value = (descendant(app, "composer.editor").value as? String) ?? ""
+            return !value.contains(draft)
+        }, "sending the restored draft should clear the composer")
     }
 
     /// Project file browser: the session header file button lists the working directory,

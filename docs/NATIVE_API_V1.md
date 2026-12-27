@@ -69,7 +69,10 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `waitingForUser`：可选对象 `{active:true, kind:"select|confirm|input|editor|custom", title:"...", at?:ms}`，来自 bridge `/state.uiPrompt`（Pi 原生 `ui_prompt_start/ui_prompt_end` 生命周期的 observe-only 状态）；没有阻塞式 `ctx.ui` 对话框或旧 bridge 时为 `null`。**不可操作**：API 不提供该对象的 respond 路由，App 只显示「等待电脑端完成交互」横幅，不会伪造按钮。
 - `activity` / `activityKind`：`activity` 保持 Web 端原有 `▸ ...` 单行文本；`activityKind` 为 `tool`（当前有未返回的 toolCall，`activity` 为工具名+参数摘要）、`thinking`（最新 thinking）、`text`（最新 assistant 文本）或 `""`（本轮尚未产出/空闲）。原生客户端用它渲染阶段文案（正在执行工具/正在思考/正在回复）与本地 elapsed，不再从字符串猜阶段。
 - `GET /sessions/{sid}/messages?limit=50&before=<messageId>` →
-  `{"messages":[Message],"nextBefore":"<id or null>","total":N}`（无 before 取尾部）
+  `{"messages":[Message],"nextBefore":"<id or null>","nextAfter":"<id or null>","total":N}`（无 before 取尾部）
+  `anchor=<messageId>` 取目标附近的有限窗口（目标在前约 1/4 处，返回 `nextBefore`/`nextAfter`）；`after=<messageId>` 追加更新窗口，用于历史窗口懒加载而不一次拉全会话。同时传多个游标时优先级为 `anchor > after > before`；`nextAfter` 对旧 server 可缺省（客户端按 nil 兼容）。
+- `GET /sessions/{sid}/inputs` →
+  `{"inputs":[{"id":"...","preview":"<=280 chars","hasImage":false,"truncated":false}],"total":N}`（全会话 human input 轻量索引，不含图片/助手正文；客户端输入定位轨用它显示所有条目，跳转时只懒加载目标窗口）
 - Message:
 ```json
 {"id":"...","role":"user|assistant|tool|system|note|compaction","timestamp":123,

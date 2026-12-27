@@ -118,6 +118,14 @@ extension Color {
 
     /// Stronger horizontal rule for Markdown tables (#8e8e93 / #7a7a7a).
     static var piTableSeparator: Color { PiPalette.tableSeparator.color }
+
+    /// Functional fade endpoint: same hue as page background with zero alpha, so
+    /// background-to-transparent gradients never blend through black/gray.
+    static var piBackgroundTransparent: Color { PiPalette.background.color.opacity(0) }
+    /// Semi-transparent user-input minimap ticks (inactive/active). Decorative
+    /// markers intentionally use alpha; text contrast rules do not apply to them.
+    static var piRailMarker: Color { PiPalette.secondaryText.color.opacity(0.45) }
+    static var piRailMarkerActive: Color { PiPalette.accent.color.opacity(0.9) }
 }
 
 #if os(iOS)

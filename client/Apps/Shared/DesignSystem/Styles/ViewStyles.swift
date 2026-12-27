@@ -50,3 +50,92 @@ extension View {
         ))
     }
 }
+
+
+/// Functional fade tokens (header/footer edge masks + overflow rail fade). These are
+/// the only permitted gradients in feature views; see DESIGN.md.
+enum DSFade {
+    /// Height of the top/bottom chrome fade strips (header/bottom panel edges).
+    static let chromeHeight: CGFloat = 24
+    /// Length of the fade at the top/bottom of a scrollable input rail.
+    static let railMaskLength: CGFloat = 24
+}
+
+/// Vertical background-to-transparent fade strip. `.topOpaque` is opaque at the top
+/// (header edge fading out downwards); `.bottomOpaque` is opaque at the bottom
+/// (bottom panel edge fading in from above).
+struct DSVerticalFade: View {
+    enum Orientation {
+        case topOpaque
+        case bottomOpaque
+    }
+
+    let orientation: Orientation
+    let height: CGFloat
+
+    var body: some View {
+        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+            .frame(height: height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var stops: [Gradient.Stop] {
+        switch orientation {
+        case .topOpaque:
+            return [
+                .init(color: Color.piBackground, location: 0),
+                .init(color: Color.piBackgroundTransparent, location: 1),
+            ]
+        case .bottomOpaque:
+            return [
+                .init(color: Color.piBackgroundTransparent, location: 0),
+                .init(color: Color.piBackground, location: 1),
+            ]
+        }
+    }
+}
+
+private struct DSVerticalFadeMaskModifier: ViewModifier {
+    let top: CGFloat
+    let bottom: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if top <= 0 && bottom <= 0 {
+            content
+        } else {
+            content.mask(
+                GeometryReader { proxy in
+                    let height = max(proxy.size.height, 1)
+                    let topEnd = top > 0 ? min(max(top / height, 0), 0.5) : 0
+                    let bottomStart = bottom > 0 ? max(min(1 - bottom / height, 1), 0.5) : 1
+                    let stops: [Gradient.Stop] = {
+                        var stops: [Gradient.Stop] = []
+                        if top > 0 {
+                            stops.append(.init(color: Color.piBackgroundTransparent, location: 0))
+                            stops.append(.init(color: Color.piBackground, location: topEnd))
+                        } else {
+                            stops.append(.init(color: Color.piBackground, location: 0))
+                        }
+                        if bottom > 0 {
+                            stops.append(.init(color: Color.piBackground, location: bottomStart))
+                            stops.append(.init(color: Color.piBackgroundTransparent, location: 1))
+                        } else {
+                            stops.append(.init(color: Color.piBackground, location: 1))
+                        }
+                        return stops
+                    }()
+                    LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+                }
+            )
+        }
+    }
+}
+
+extension View {
+    /// Mask a scrollable minimap/rail layer so ticks fade in/out at the clipped edges.
+    func dsVerticalFadeMask(top: CGFloat, bottom: CGFloat) -> some View {
+        modifier(DSVerticalFadeMaskModifier(top: top, bottom: bottom))
+    }
+}

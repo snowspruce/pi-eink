@@ -624,6 +624,10 @@ def _note_details(srv, custom_type: str, raw):
 _MESSAGES_CACHE: dict = {}
 _MESSAGES_CACHE_MAX = 4
 _MESSAGES_CACHE_LOCK = threading.Lock()
+_INPUTS_CACHE: dict = {}
+_INPUTS_CACHE_MAX = 8
+_INPUTS_CACHE_LOCK = threading.Lock()
+_INPUT_PREVIEW_LIMIT = 280
 _PERF_SLOW_MS = 100.0
 
 
@@ -631,10 +635,97 @@ def clear_api_caches() -> None:
     """Test/fixture reset helper for the module-level API caches."""
     with _MESSAGES_CACHE_LOCK:
         _MESSAGES_CACHE.clear()
+    with _INPUTS_CACHE_LOCK:
+        _INPUTS_CACHE.clear()
     with _SNAPSHOT_LOCK:
         _SNAPSHOT_CACHE.clear()
     with _SEQ_LOCK:
         _SEQ_STATE.clear()
+
+
+def _input_outline_from_rows(srv, rows: list) -> list:
+    """Compact user-input index for the whole session, without converting images
+    or assistant/tool blocks. Used by clients' input minimap so they can outline
+    every human input while lazily loading only the target message window."""
+    out = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or row.get("type") != "message":
+            continue
+        message = row.get("message")
+        if not isinstance(message, dict):
+            continue
+        if srv.as_text(message.get("role") or "") != "user":
+            continue
+        content = message.get("content")
+        parts = []
+        has_image = False
+        if isinstance(content, str):
+            text = content.strip()
+        elif isinstance(content, list):
+            for block in content:
+                if isinstance(block, str):
+                    if block:
+                        parts.append(block)
+                    continue
+                if not isinstance(block, dict):
+                    continue
+                kind = block.get("type")
+                if kind == "image":
+                    has_image = True
+                elif kind in ("thinking", "toolCall", "tool_call"):
+                    continue
+                else:
+                    # Matches _convert_blocks: text/legacy blocks and unknown blocks
+                    # carrying a string `text` are visible as text.
+                    value = block.get("text")
+                    if isinstance(value, str) and value:
+                        parts.append(value)
+            text = "\n".join(parts).strip()
+        else:
+            # _convert_blocks only accepts str/list content; other shapes render no
+            # blocks, so they must not produce an unreachable minimap tick.
+            text = ""
+        if not text and not has_image:
+            continue
+        entry_id = srv.as_text(row.get("id") or ("row-%d" % index))
+        truncated = len(text) > _INPUT_PREVIEW_LIMIT
+        item = {
+            "id": entry_id,
+            "preview": text[:_INPUT_PREVIEW_LIMIT],
+            "hasImage": has_image,
+            "truncated": truncated,
+        }
+        out.append(item)
+    return out
+
+
+def _inputs_for_path(srv, path, rows: list, sid: str) -> list:
+    if path is None:
+        return _input_outline_from_rows(srv, rows)
+    key_path = str(path)
+    stamps = getattr(srv, "ROWS_STAMPS", None)
+    stamp = stamps.get(key_path) if isinstance(stamps, dict) else None
+    if stamp is None:
+        try:
+            st = path.stat()
+            stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return _input_outline_from_rows(srv, rows)
+    key = (key_path, stamp, sid)
+    with _INPUTS_CACHE_LOCK:
+        hit = _INPUTS_CACHE.get(key)
+        if hit is not None:
+            _INPUTS_CACHE.pop(key)
+            _INPUTS_CACHE[key] = hit
+            return hit
+    items = _input_outline_from_rows(srv, rows)
+    with _INPUTS_CACHE_LOCK:
+        for old_key in [k for k in _INPUTS_CACHE if k[0] == key_path and k != key]:
+            _INPUTS_CACHE.pop(old_key, None)
+        if len(_INPUTS_CACHE) >= _INPUTS_CACHE_MAX and key not in _INPUTS_CACHE:
+            _INPUTS_CACHE.pop(next(iter(_INPUTS_CACHE)), None)
+        _INPUTS_CACHE[key] = items
+    return items
 
 
 def _messages_for_path(srv, path, rows: list, sid: str) -> list:
@@ -1403,7 +1494,8 @@ def _sessions(srv, project: str, caps: str = "full") -> dict:
     return {"sessions": out[:50]}
 
 
-def _messages_page(srv, sid: str, limit: int, before: str) -> dict:
+def _messages_page(srv, sid: str, limit: int, before: str,
+                   anchor: str = "", after: str = "") -> dict:
     path = _resolve_path(srv, sid)
     if path is not None:
         rows, _totals = srv.load_rows(path)
@@ -1411,6 +1503,38 @@ def _messages_page(srv, sid: str, limit: int, before: str) -> dict:
         rows = []
     messages = _messages_for_path(srv, path, rows, sid)
     total = len(messages)
+
+    def page_payload(start: int, end: int) -> dict:
+        start = max(0, min(start, total))
+        end = max(start, min(end, total))
+        page = messages[start:end]
+        return {
+            "messages": page,
+            "nextBefore": page[0]["id"] if page and start > 0 else None,
+            "nextAfter": page[-1]["id"] if page and end < total else None,
+            "total": total,
+        }
+
+    if anchor:
+        found = next((i for i, m in enumerate(messages) if m["id"] == anchor), None)
+        if found is None:
+            return {"messages": [], "nextBefore": None, "nextAfter": None, "total": total}
+        # Put the target near the top third and include following context without
+        # loading the whole intervening history.
+        lead = min(limit // 4, 40)
+        start = max(0, found - lead)
+        end = min(total, start + limit)
+        if end - start < limit:
+            start = max(0, end - limit)
+        return page_payload(start, end)
+
+    if after:
+        found = next((i for i, m in enumerate(messages) if m["id"] == after), None)
+        if found is None:
+            return {"messages": [], "nextBefore": None, "nextAfter": None, "total": total}
+        start = found + 1
+        return page_payload(start, start + limit)
+
     end = total
     if before:
         for index, message in enumerate(messages):
@@ -1418,9 +1542,17 @@ def _messages_page(srv, sid: str, limit: int, before: str) -> dict:
                 end = index
                 break
     start = max(0, end - limit)
-    page = messages[start:end]
-    next_before = page[0]["id"] if page and start > 0 else None
-    return {"messages": page, "nextBefore": next_before, "total": total}
+    return page_payload(start, end)
+
+
+def _inputs_payload(srv, sid: str) -> dict:
+    path = _resolve_path(srv, sid)
+    if path is not None:
+        rows, _totals = srv.load_rows(path)
+    else:
+        rows = []
+    items = _inputs_for_path(srv, path, rows, sid)
+    return {"inputs": items, "total": len(items)}
 
 
 def _history_items(srv, sid: str) -> list:
@@ -1844,7 +1976,7 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
         sid = parts[1]
         sub = parts[2]
         if len(parts) == 3 and sub in (
-                "snapshot", "messages", "history", "suggest", "events", "queue", "bglog"):
+                "snapshot", "messages", "inputs", "history", "suggest", "events", "queue", "bglog"):
             if not _session_valid(srv, sid):
                 _error(handler, 404, "session_not_found")
                 return
@@ -1856,7 +1988,13 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
             if sub == "messages":
                 limit = srv.qint(q, "limit", 50, 1, 200)
                 before = (q.get("before") or [""])[0]
-                _send_json(handler, 200, _messages_page(srv, sid, limit, before))
+                anchor = (q.get("anchor") or [""])[0]
+                after = (q.get("after") or [""])[0]
+                _send_json(handler, 200, _messages_page(srv, sid, limit, before,
+                                                       anchor=anchor, after=after))
+                return
+            if sub == "inputs":
+                _send_json(handler, 200, _inputs_payload(srv, sid))
                 return
             if sub == "history":
                 _send_json(handler, 200, {"items": _history_items(srv, sid)})

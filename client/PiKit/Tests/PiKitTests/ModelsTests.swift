@@ -393,6 +393,28 @@ final class ModelsTests: XCTestCase {
         let missingTotal = try decode(MessagePage.self, #"{"messages": [{"id":"m"}], "nextBefore": ""}"#)
         XCTAssertNil(missingTotal.nextBefore)
         XCTAssertEqual(missingTotal.total, 1)
+
+        let anchored = try decode(
+            MessagePage.self,
+            #"{"messages": [{"id":"m"}], "nextBefore": "p", "nextAfter": "n", "total": 3}"#
+        )
+        XCTAssertEqual(anchored.nextBefore, "p")
+        XCTAssertEqual(anchored.nextAfter, "n")
+        let legacy = try decode(
+            MessagePage.self,
+            #"{"messages": [], "nextBefore": null, "total": 0}"#
+        )
+        XCTAssertNil(legacy.nextAfter)
+
+        let outline = try decode(
+            SessionInputsResponse.self,
+            #"{"inputs": [{"id":"u1","preview":"hello","hasImage":false,"truncated":true}, {"id":"u2"}], "total": 2}"#
+        )
+        XCTAssertEqual(outline.total, 2)
+        XCTAssertEqual(outline.inputs.map(\.id), ["u1", "u2"])
+        XCTAssertTrue(outline.inputs[0].truncated)
+        XCTAssertFalse(outline.inputs[1].hasImage)
+        XCTAssertEqual(outline.inputs[1].preview, "")
     }
 
     func testDecodesProjectsAndSessionsLeniently() throws {

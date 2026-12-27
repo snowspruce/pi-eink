@@ -279,10 +279,22 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: SessionSnapshot.self)
     }
 
-    public func messages(sessionId: String, before: String? = nil, limit: Int = 50) async throws -> MessagePage {
+    public func messages(
+        sessionId: String,
+        before: String? = nil,
+        anchor: String? = nil,
+        after: String? = nil,
+        limit: Int = 50
+    ) async throws -> MessagePage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before, !before.isEmpty {
             query.append(URLQueryItem(name: "before", value: before))
+        }
+        if let anchor, !anchor.isEmpty {
+            query.append(URLQueryItem(name: "anchor", value: anchor))
+        }
+        if let after, !after.isEmpty {
+            query.append(URLQueryItem(name: "after", value: after))
         }
         let request = try makeSessionRequest(
             method: "GET",
@@ -291,6 +303,16 @@ public final class APIClient: @unchecked Sendable {
             query: query
         )
         return try await perform(request, as: MessagePage.self)
+    }
+
+    /// Lightweight index of every human input in the session (no message bodies/images).
+    public func inputs(sessionId: String) async throws -> SessionInputsResponse {
+        let request = try makeSessionRequest(
+            method: "GET",
+            sessionId: sessionId,
+            suffix: ["inputs"]
+        )
+        return try await perform(request, as: SessionInputsResponse.self)
     }
 
     public func sendMessage(

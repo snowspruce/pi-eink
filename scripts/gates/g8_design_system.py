@@ -229,6 +229,33 @@ def main():
     check("DSRunningDots defined", "struct DSRunningDots" in dots_def)
     check("DSRunningDots used by ChatRoleHeader.swift",
           "DSRunningDots(" in (DS / "Components/ChatRoleHeader.swift").read_text(encoding="utf-8"))
+    styles_src = (DS / "Styles/ViewStyles.swift").read_text(encoding="utf-8")
+    session_src = (SHARED / "SessionView.swift").read_text(encoding="utf-8")
+    transcript_src = (SHARED / "TranscriptView.swift").read_text(encoding="utf-8")
+    color_src = (DS / "Tokens/Color+DS.swift").read_text(encoding="utf-8")
+    check("DSFade tokens and DSVerticalFade defined",
+          "enum DSFade" in styles_src and "struct DSVerticalFade" in styles_src)
+    check("DS fade mask modifier defined",
+          "func dsVerticalFadeMask" in styles_src)
+    check("DS chrome fades used by SessionView.swift",
+          "DSVerticalFade(" in session_src
+          and "orientation: .topOpaque" in session_src
+          and "orientation: .bottomOpaque" in session_src)
+    check("DS rail fade mask used by TranscriptView.swift",
+          "dsVerticalFadeMask" in transcript_src)
+    gradient_bad = []
+    for path in files:
+        r = rel(path)
+        if r.startswith("DesignSystem/"):
+            continue
+        if "LinearGradient" in path.read_text(encoding="utf-8"):
+            gradient_bad.append(r)
+    check("no ad-hoc gradients outside DesignSystem", not gradient_bad, str(sorted(set(gradient_bad))))
+    check("translucent rail marker tokens defined and used",
+          "static var piRailMarker:" in color_src
+          and "static var piRailMarkerActive:" in color_src
+          and "Color.piRailMarker" in transcript_src
+          and "Color.piRailMarkerActive" in transcript_src)
     # DesignSystem must not depend on feature-layer types (dependency points feature -> DS).
     ds_feature_bad = []
     feature_type_re = re.compile(r"\b(?:AppSettings|AgentRunningDots|TranscriptView|SessionView|SettingsView|HomeView)\b")

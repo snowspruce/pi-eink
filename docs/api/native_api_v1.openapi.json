@@ -87,6 +87,18 @@
         "required": false,
         "schema": {"type": "string"}
       },
+      "anchor": {
+        "name": "anchor",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string"}
+      },
+      "after": {
+        "name": "after",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string"}
+      },
       "suggestQuery": {
         "name": "q",
         "in": "query",
@@ -570,12 +582,14 @@
     "/sessions/{sid}/messages": {
       "get": {
         "operationId": "listMessages",
-        "summary": "Message page (tail by default, before=<messageId> for older pages)",
-        "description": "Message is defined in native_api_v1.schemas.json (#/$defs/Message). role=note items for customType background-task-notification / subagent-notify / intercom_message may carry a whitelisted structured `details` object: BackgroundTaskDetails (status/name/id/exitCode/startTime/endTime/durationMs/outputPath/command/error, durationMs derived from endTime-startTime when absent), SubagentNotifyDetails (runs[] with agent/status/durationMs), or IntercomMessageDetails (fromName/fromCwd/messageId/bodyText/replyCommand/expectsReply). Clients must tolerate `details` being absent.",
+        "summary": "Message page (tail by default; before/anchor/after cursors)",
+        "description": "Message is defined in native_api_v1.schemas.json (#/$defs/Message). role=note items for customType background-task-notification / subagent-notify / intercom_message may carry a whitelisted structured `details` object: BackgroundTaskDetails (status/name/id/exitCode/startTime/endTime/durationMs/outputPath/command/error, durationMs derived from endTime-startTime when absent), SubagentNotifyDetails (runs[] with agent/status/durationMs), or IntercomMessageDetails (fromName/fromCwd/messageId/bodyText/replyCommand/expectsReply). Clients must tolerate `details` being absent. `anchor=<id>` returns a bounded window around the target with `nextBefore`/`nextAfter`; `after=<id>` loads newer messages for a detached window. If multiple cursors are sent, priority is anchor > after > before. `nextAfter` is optional for old servers.",
         "parameters": [
           {"$ref": "#/components/parameters/sid"},
           {"$ref": "#/components/parameters/limit50"},
-          {"$ref": "#/components/parameters/before"}
+          {"$ref": "#/components/parameters/before"},
+          {"$ref": "#/components/parameters/anchor"},
+          {"$ref": "#/components/parameters/after"}
         ],
         "responses": {
           "200": {
@@ -687,6 +701,26 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"$ref": "#/components/responses/NotFound"},
           "502": {"$ref": "#/components/responses/BadGateway"}
+        }
+      }
+    },
+    "/sessions/{sid}/inputs": {
+      "get": {
+        "operationId": "listSessionInputs",
+        "summary": "Compact outline of every human input in the session",
+        "description": "Returns id/preview/hasImage/truncated per user message without converting images or assistant blocks; used by the native input minimap to outline the full session while lazily loading target message windows.",
+        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "responses": {
+          "200": {
+            "description": "Session inputs outline",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionInputsResponse"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     },
