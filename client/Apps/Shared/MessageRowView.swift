@@ -164,6 +164,14 @@ struct AssistantMessageView: View {
                     scale: scale
                 )
             }
+            if let elapsedMs = message.elapsedMs, elapsedMs >= 0 {
+                Text(String(format: settings.t("assistant.elapsed"),
+                            AppFormatting.turnElapsed(milliseconds: elapsedMs,
+                                                      language: settings.effectiveLanguage) as NSString))
+                    .font(piFont(12, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("assistant.elapsed.\(message.id)")
+            }
             if let runningActivity {
                 RunningActivityLine(
                     activity: runningActivity,

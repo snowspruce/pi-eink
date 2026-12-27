@@ -74,6 +74,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
    {"type":"image","mime":"image/jpeg","url":"/api/v1/sessions/<sid>/images/<messageId>/<blockIndex>"}]}
 ```
    `role=note` 附带 `customType` 与 `text`（如 `subagent-notify`、`background-task-notification`、其它可见 custom_message）。
+   `role=assistant` 附带 `stopReason`（`stop|toolUse|error|aborted|length`，取 jsonl 的 `message.stopReason`）；干净结束（`stopReason=stop`）的那条 assistant 消息额外附带 `elapsedMs`（= 该轮首条 user 消息 timestamp 到本条 timestamp 的毫秒差，轮内工具调用时间计入；`error/aborted/length` 或缺失 timestamp 不下发）。
    `background-task-notification`、`subagent-notify` 与 `intercom_message` 还可附带结构化 `details`（白名单字段，未知/空/非法值省略；其它 customType 不下发 `details`；老会话可能缺失，客户端必须容忍缺字段）。`intercom_message` 的 `IntercomMessageDetails` 字段：`fromName` / `fromCwd` / `messageId` / `bodyText`（取自 `details.bodyText`，缺省回退 `message.content.text`）/ `replyCommand` / `expectsReply`（布尔）；App 用它渲染发送者、完整 Markdown 正文（含结构化问卷选项）与「等待回复」徽标，不再使用 280 字纯文本预览：
 ```json
 {"id":"n1","role":"note","timestamp":1700000004000,

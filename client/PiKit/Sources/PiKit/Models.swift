@@ -760,6 +760,11 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var text: String?
     public var blocks: [MessageBlock]
     public var details: MessageDetails?
+    /// Last turn stop reason (`stop|toolUse|error|aborted|length`); only set on assistant rows.
+    public var stopReason: String?
+    /// Completed-turn duration in ms: first user message of the turn → final `stop`
+    /// assistant message. Only present on cleanly finished assistant rows.
+    public var elapsedMs: Int?
 
     public init(
         id: String,
@@ -770,7 +775,9 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         customType: String? = nil,
         text: String? = nil,
         blocks: [MessageBlock] = [],
-        details: MessageDetails? = nil
+        details: MessageDetails? = nil,
+        stopReason: String? = nil,
+        elapsedMs: Int? = nil
     ) {
         self.id = id
         self.role = role
@@ -781,10 +788,13 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         self.text = text
         self.blocks = blocks
         self.details = details
+        self.stopReason = stopReason
+        self.elapsedMs = elapsedMs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, timestamp, name, isError, customType, text, blocks, details
+        case id, role, timestamp, name, isError, customType, text, blocks, details,
+             stopReason, elapsedMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -807,6 +817,9 @@ public struct Message: Codable, Sendable, Equatable, Hashable, Identifiable {
         // History rows may have no details, and a malformed payload must never fail
         // the whole snapshot/message-page decode.
         self.details = try? container.decode(MessageDetails.self, forKey: .details)
+        let decodedStop = container.optionalString(.stopReason)
+        self.stopReason = decodedStop?.isEmpty == true ? nil : decodedStop
+        self.elapsedMs = container.optionalInt(.elapsedMs)
     }
 
     /// Text for simple display: the concatenated text blocks, falling back to the

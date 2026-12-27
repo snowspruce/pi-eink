@@ -184,6 +184,50 @@ class NoteDetailsApi(unittest.TestCase):
     def messages(self, rows):
         return server.api._messages_from_rows(server, rows, "sid")
 
+    def test_assistant_turn_elapsed_from_user_start(self):
+        rows = [
+            {"type": "message", "id": "u1", "timestamp": 1700000000000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}},
+            {"type": "message", "id": "a1", "timestamp": 1700000001500,
+             "message": {"role": "assistant", "stopReason": "toolUse",
+                         "content": [{"type": "toolCall", "name": "bash", "arguments": {}}]}},
+            {"type": "message", "id": "a2", "timestamp": 1700000009000,
+             "message": {"role": "assistant", "stopReason": "stop",
+                         "content": [{"type": "text", "text": "done"}]}},
+            {"type": "message", "id": "u2", "timestamp": 1700000010000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "again"}]}},
+            {"type": "message", "id": "a3", "timestamp": 1700000012500,
+             "message": {"role": "assistant", "stopReason": "aborted",
+                         "content": [{"type": "text", "text": "stopped"}]}},
+            {"type": "message", "id": "u3", "timestamp": 1700000013000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "next"}]}},
+            {"type": "message", "id": "a4", "timestamp": 1700000014000,
+             "message": {"role": "assistant", "stopReason": "stop",
+                         "content": [{"type": "text", "text": "ok"}]}},
+        ]
+        out = {m["id"]: m for m in self.messages(rows)}
+        self.assertEqual(out["a1"]["stopReason"], "toolUse")
+        self.assertNotIn("elapsedMs", out["a1"])
+        self.assertEqual(out["a2"]["stopReason"], "stop")
+        self.assertEqual(out["a2"]["elapsedMs"], 9000)
+        self.assertEqual(out["a3"]["stopReason"], "aborted")
+        self.assertNotIn("elapsedMs", out["a3"])
+        # aborted closes the turn; the next user message starts a fresh one.
+        self.assertEqual(out["a4"]["elapsedMs"], 1000)
+        self.assertNotIn("elapsedMs", out["u1"])
+
+    def test_compaction_clears_turn_start(self):
+        rows = [
+            {"type": "message", "id": "u1", "timestamp": 1700000000000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}},
+            {"type": "compaction", "id": "c1", "timestamp": 1700000001000, "summary": "s"},
+            {"type": "message", "id": "a1", "timestamp": 1700000005000,
+             "message": {"role": "assistant", "stopReason": "stop",
+                         "content": [{"type": "text", "text": "done"}]}},
+        ]
+        out = {m["id"]: m for m in self.messages(rows)}
+        self.assertNotIn("elapsedMs", out["a1"])
+
     def test_background_details_whitelist_and_duration(self):
         rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
                  "customType": "background-task-notification", "display": True,

@@ -19,6 +19,8 @@ All notable changes to this project. The format follows
 
 ### Changed
 
+- **assistant 每轮完成用时（2026-12-27）**：`_messages_from_rows` 为 assistant 消息下发 `stopReason`（jsonl `message.stopReason`），并对 `stopReason=stop` 的干净结束消息附加 `elapsedMs`（本轮首条 user 消息 timestamp → 本条 timestamp，工具调用时间计入；`toolUse/error/aborted/length` 不产生，error/aborted 关闭本轮）；`Message` schema/文档、PiKit `Message.stopReason/elapsedMs` 同步；`AssistantMessageView` 在回复/产出物下方以 12pt secondary 展示本地化「用时 X/ Took X」（`assistant.elapsed`，`AppFormatting.turnElapsed` 支持 s/m/h；`accessibilityIdentifier` `assistant.elapsed.<id>`）。测试：viewer `test_assistant_turn_elapsed_from_user_start`、PiKit `testMessageStopReasonAndElapsedDecoding`。
+
 - **waiting 审查修复（2026-12-27）**：`_waiting_kind` 只读 caps 不再报 `approval`/`ask`（与 snapshot 隐藏卡片一致，仅 `ui` 可见）；ask 判定改为轻量结构检查（不再为判空构造完整 HTML）；`pending_approval()` 在 `_sessions` 循环外读一次复用。测试：viewer `test_waiting_kind_hides_approval_and_ask_from_readonly`。
 
 - **会话列表待审批/待回答状态（2026-12-27）**：`GET /api/v1/sessions` 为 live 会话新增 `waiting`（`approval`（`pending.json` 且 `pending_owned_by` 该端口）> `ask`（`/state.ask` 且 `ask_boxes` 有效）> `ui`（`/state.uiPrompt` 活跃）> `""`；非 live 恒空）；PiKit `SessionSummary.waiting`；`SessionRow` 状态优先级改为 `waiting`（8pt `piWarning` 圆点 + `session.waiting.*` 文案）> 执行中动效 > 待命蓝点；schemas/`NATIVE_API_V1.md`/`DESIGN.md` 同步。APNs 推送不变（已覆盖 approval/ask）；intercom 推送未做（仅会话内卡片）。测试：viewer `test_sessions_list_reports_waiting_kind`、PiKit `testSessionSummaryDecodesWaitingKind`。
