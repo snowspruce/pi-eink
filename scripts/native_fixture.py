@@ -789,6 +789,45 @@ class Fixture:
             body = read_json(handler)
             self.set_state(body)
             return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/supervisor" and handler.command == "POST":
+            body = read_json(handler)
+            sup_dir = self.eink_dir / "supervisor"
+            with self.lock:
+                sup_dir.mkdir(parents=True, exist_ok=True)
+                if "config" in body:
+                    cfg = body.get("config")
+                    cfg_path = self.eink_dir / "supervisor.json"
+                    if cfg is None:
+                        try:
+                            cfg_path.unlink()
+                        except FileNotFoundError:
+                            pass
+                    else:
+                        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2),
+                                            encoding="utf-8")
+                if "brief" in body:
+                    brief = body.get("brief")
+                    brief_path = sup_dir / "brief.json"
+                    if brief is None:
+                        try:
+                            brief_path.unlink()
+                        except FileNotFoundError:
+                            pass
+                    else:
+                        brief_path.write_text(json.dumps(brief, ensure_ascii=False, indent=2),
+                                              encoding="utf-8")
+                if "state" in body:
+                    state = body.get("state")
+                    state_path = sup_dir / "state.json"
+                    if state is None:
+                        try:
+                            state_path.unlink()
+                        except FileNotFoundError:
+                            pass
+                    else:
+                        state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2),
+                                              encoding="utf-8")
+            return handler_reply(handler, 200, {"ok": True})
         if path == "/__control/queue/run" and handler.command == "POST":
             with self.lock:
                 items = list(self.queue)

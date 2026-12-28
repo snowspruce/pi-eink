@@ -2762,6 +2762,37 @@ class WorkLedgerAndSupervisorApi(unittest.TestCase):
             status, payload = self.request("/api/v1/supervisor/run", "POST", {})
             self.assertEqual((status, payload["error"]), (503, "supervisor_unavailable"))
 
+    def test_supervisor_enabled_run_is_202_async_and_single_flight(self):
+        self.sup_cfg.write_text(json.dumps({
+            "enabled": True, "sessionId": "sup-1", "intervalSeconds": 86400,
+            "projectCwd": str(self.root),
+        }), encoding="utf-8")
+        snap = {"generatedAt": int(time.time() * 1000), "windowStart": 0,
+                "watchlist": [], "projects": []}
+        with mock.patch.object(server, "live_bridges",
+                               return_value={"sup-1": {"port": 8001, "cwd": str(self.root)}}), \
+             mock.patch.object(server, "live_bridge_is_main", lambda info: True), \
+             mock.patch.object(server, "agent_state",
+                               lambda port, timeout=1.0: {"idle": True}), \
+             mock.patch.object(server.supervisor, "collect_snapshot", return_value=snap), \
+             mock.patch.object(server.supervisor, "_default_send",
+                               return_value={"ok": True}):
+            started = time.monotonic()
+            status, payload = self.request("/api/v1/supervisor/run", "POST", {})
+            elapsed = time.monotonic() - started
+            self.assertEqual((status, payload), (202, {"ok": True, "accepted": True}))
+            self.assertLess(elapsed, 1.0, "manual run must not block on snapshot/send")
+            deadline = time.time() + 3
+            while time.time() < deadline:
+                if server.supervisor._load_state(server).get("lastPromptId"):
+                    break
+                time.sleep(0.02)
+            state = server.supervisor._load_state(server)
+            self.assertTrue(state.get("lastPromptId"), state)
+            self.assertNotIn("manualQueuedAt", state)
+            status, payload = self.request("/api/v1/supervisor/run", "POST", {})
+            self.assertEqual((status, payload.get("error")), (409, "supervisor_busy"))
+
     def test_portfolio_live_cache_is_short_lived_and_caps_scoped(self):
         srv = PortfolioApi.make_srv(self.root, {"lines": [{"id": "a", "name": "A"}]})
         srv.SESSIONS = self.root / "sessions"

@@ -20,6 +20,7 @@ final class NativeE2ETests: XCTestCase {
             lanHost.isEmpty ? "http://127.0.0.1:8138" : "http://\(lanHost):8138"
         }
         static let token = String(repeating: "a", count: 32)
+        static let readonlyToken = String(repeating: "d", count: 43)
         static let sessionId = "01a20000-0000-7000-8000-000000000001"
         static let sessionId2 = "01a20000-0000-7000-8000-000000000002"
         static let tempSessionId = "01a20000-0000-7000-8000-000000000003"
@@ -2621,6 +2622,86 @@ final class NativeE2ETests: XCTestCase {
         return condition()
     }
 
+    /// Supervisor brief state machine + readonly gating (ledger edit / supervisor run).
+    func testNativeE2ESupervisorStatesAndReadOnly() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("simulator control-plane test")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let attention = waitForElement(app, "home.workLedgerAttention", timeout: 20)
+        XCTAssertTrue(attention.exists, "aggregate attention row missing")
+        tap(attention, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
+        tap(waitForElement(app, "workLedger.briefEntry", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.project.demo-line", timeout: 15).exists)
+
+        // Full caps can run; supervisor disabled config returns 409 mapped to localized copy.
+        let run = waitForElement(app, "supervisor.run", timeout: 10)
+        XCTAssertTrue(run.exists, "ready brief header should expose run for full caps")
+        tap(run, in: app)
+        let runError = waitForElement(app, "supervisor.error", timeout: 12)
+        XCTAssertEqual(runError.label, "The supervisor session is not enabled yet")
+
+        // Existing valid brief plus newer lastError: ready state shows the warning banner.
+        setSupervisorFixture(["state": ["lastError": "report_invalid:probe"]])
+        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.lastError", timeout: 12).exists,
+                      "ready brief should surface the latest failed run")
+
+        // unavailable / invalid / never states.
+        setSupervisorFixture(["brief": NSNull(),
+                              "state": ["lastError": "supervisor_unavailable"]])
+        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.unavailable", timeout: 12).exists)
+        setSupervisorFixture(["brief": NSNull(),
+                              "state": ["lastError": "report_invalid:probe"]])
+        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.invalid", timeout: 12).exists)
+        setSupervisorFixture(["brief": NSNull(), "state": [:]])
+        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.never", timeout: 12).exists)
+        XCTAssertTrue(descendant(app, "supervisor.run").exists)
+        app.terminate()
+
+        // Readonly device token: hide ledger edit + supervisor run and never mark brief read.
+        resetFixture()
+        let ro = XCUIApplication()
+        ro.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        ro.launchEnvironment["PI_E2E_TOKEN"] = Fixture.readonlyToken
+        ro.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        ro.launch()
+        let roAttention = waitForElement(ro, "home.workLedgerAttention", timeout: 20)
+        XCTAssertTrue(roAttention.exists)
+        // Let /me caps refresh land before opening write-gated surfaces.
+        Thread.sleep(forTimeInterval: 0.8)
+        tap(roAttention, in: ro)
+        XCTAssertTrue(waitForElement(ro, "portfolioList.back", timeout: 15).exists)
+        tap(waitForElement(ro, "workLedger.filter.all", timeout: 10), in: ro)
+        let demo = waitForElement(ro, "portfolioList.line.demo-line", timeout: 15)
+        XCTAssertTrue(demo.exists)
+        tap(demo, in: ro)
+        XCTAssertTrue(waitForElement(ro, "portfolio.back", timeout: 15).exists)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(ro, "ledger.edit").exists },
+                      "readonly detail must hide edit")
+        tap(waitForElement(ro, "portfolio.back", timeout: 10), in: ro)
+        XCTAssertTrue(waitForElement(ro, "portfolioList.back", timeout: 15).exists)
+        tap(waitForElement(ro, "workLedger.briefEntry", timeout: 10), in: ro)
+        XCTAssertTrue(waitForElement(ro, "supervisor.project.demo-line", timeout: 15).exists)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(ro, "supervisor.run").exists },
+                      "readonly brief must hide run")
+        tap(waitForElement(ro, "supervisor.back", timeout: 10), in: ro)
+        XCTAssertTrue(waitForElement(ro, "portfolioList.back", timeout: 15).exists)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            descendant(ro, "workLedger.briefEntry").label.lowercased().contains("unread")
+        }, "readonly must not mark the brief read")
+    }
+
     /// Render-cache probe (`PI_E2E_MARKDOWN_CACHE_PROBE=1`): re-rendering the transcript
     /// at a different in-app text size must reuse the parsed block cache (block misses
     /// unchanged, hits grow) while inline AttributedString is re-derived per scale, and
@@ -3058,6 +3139,16 @@ final class NativeE2ETests: XCTestCase {
     private func setFixtureState(_ state: [String: Any]) {
         let response = controlRequest(method: "POST", path: "/__control/set", json: state)
         XCTAssertEqual(response.status, 200, "fixture set failed")
+    }
+
+    private func setSupervisorFixture(_ body: [String: Any]) {
+        let response = controlRequest(
+            method: "POST",
+            path: "/__control/supervisor",
+            json: body
+        )
+        XCTAssertEqual(response.status, 200, "fixture supervisor update failed")
+        controlRequest(method: "DELETE", path: "/__control/actions")
     }
 
     private func popActions() -> [[String: Any]] {

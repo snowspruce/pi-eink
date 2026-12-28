@@ -30,6 +30,7 @@ private struct MessageViewportPreferenceKey: PreferenceKey {
 private struct ScrollFollowModifier: ViewModifier {
     @Binding var distanceFromBottom: CGFloat
     @Binding var userScrolling: Bool
+    @Binding var viewportHeight: CGFloat
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
@@ -38,6 +39,13 @@ private struct ScrollFollowModifier: ViewModifier {
                     let user = newPhase == .tracking || newPhase == .interacting || newPhase == .decelerating
                     if userScrolling != user {
                         userScrolling = user
+                    }
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.containerSize.height
+                } action: { _, newHeight in
+                    if abs(viewportHeight - newHeight) > 0.5 {
+                        viewportHeight = newHeight
                     }
                 }
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -102,6 +110,8 @@ struct TranscriptScrollView: View {
     @State private var railEdgeDirection = 0
     @State private var autoLoadingNewer = false
     @State private var useStaticTranscriptStack = false
+    @State private var repinTask: Task<Void, Never>?
+    @State private var scrollViewportHeight: CGFloat = 0
 
     private let bottomID = "pi.transcript.bottom"
     private static let transcriptStackSpacing: CGFloat = 32
@@ -182,7 +192,8 @@ struct TranscriptScrollView: View {
                 .modifier(
                     ScrollFollowModifier(
                         distanceFromBottom: $distanceFromBottom,
-                        userScrolling: $userScrolling
+                        userScrolling: $userScrolling,
+                        viewportHeight: $scrollViewportHeight
                     )
                 )
                 .simultaneousGesture(
@@ -238,6 +249,8 @@ struct TranscriptScrollView: View {
                 }
                 .onAppear {
                     refreshStaticTranscriptStack(vm.messages)
+                    repinTask?.cancel()
+                    repinTask = nil
                     lastSeenTailId = vm.messages.last?.id
                     railHideTask?.cancel()
                     railHideTask = nil
@@ -273,8 +286,12 @@ struct TranscriptScrollView: View {
                         lastSeenTailId = newLast?.id
                         return
                     }
-                    if isFollowing && !userScrolling && useStaticTranscriptStack {
-                        proxy.scrollTo(bottomID, anchor: .bottom)
+                    if isFollowing && !userScrolling {
+                        if useStaticTranscriptStack {
+                            proxy.scrollTo(bottomID, anchor: .bottom)
+                        } else {
+                            scheduleRepin(proxy: proxy, delayMs: 30)
+                        }
                     } else if !isFollowing, let newLast, newLast.id != lastSeenTailId {
                         unreadWhileAway = true
                     }
@@ -282,6 +299,10 @@ struct TranscriptScrollView: View {
                 }
                 .onChange(of: liveTailSignature) { _, _ in
                     cardsChanged(proxy: proxy)
+                }
+                .onChange(of: scrollViewportHeight) { oldHeight, newHeight in
+                    guard oldHeight > 0, newHeight > 0, abs(oldHeight - newHeight) > 0.5 else { return }
+                    scheduleRepin(proxy: proxy, delayMs: 80)
                 }
                 .onPreferenceChange(ScrollBottomPreferenceKey.self) { bottomY in
                     guard !modernScrollAPI else { return }
@@ -1129,10 +1150,32 @@ struct TranscriptScrollView: View {
 
     private func cardsChanged(proxy: ScrollViewProxy) {
         guard !vm.isDetachedWindow else { return }
-        if isFollowing && !userScrolling && useStaticTranscriptStack {
-            proxy.scrollTo(bottomID, anchor: .bottom)
+        if isFollowing && !userScrolling {
+            if useStaticTranscriptStack {
+                proxy.scrollTo(bottomID, anchor: .bottom)
+            } else {
+                scheduleRepin(proxy: proxy, delayMs: 30)
+            }
         } else if !isFollowing {
             unreadWhileAway = true
+        }
+    }
+
+    /// Re-pin the live tail after layout-only changes (keyboard/bottom inset/viewport
+    /// shrink) or LazyVStack append; unlike the scroll-geometry observer this runs
+    /// outside layout, avoiding scrollTo oscillation and keeping pending cards hit-testable.
+    private func scheduleRepin(proxy: ScrollViewProxy, delayMs: UInt64) {
+        guard isFollowing, !userScrolling, !vm.isDetachedWindow else { return }
+        repinTask?.cancel()
+        repinTask = Task { @MainActor in
+            if delayMs > 0 {
+                try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+            } else {
+                await Task.yield()
+            }
+            guard !Task.isCancelled, isFollowing, !userScrolling,
+                  !vm.isDetachedWindow else { return }
+            proxy.scrollTo(bottomID, anchor: .bottom)
         }
     }
 

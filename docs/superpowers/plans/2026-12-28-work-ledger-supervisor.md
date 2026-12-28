@@ -226,7 +226,8 @@
 - M0–M2 已实现：`viewer/work_ledger.py`、`viewer/supervisor.py`、`viewer/api.py`/`server.py`、PiKit `Models/APIClient`、`WorkbenchView`/`PortfolioView`/`SupervisorBriefView`/`MacHomeView`/`HomeView`、fixture/G1/G3/PiKit tests、schemas/OpenAPI/文档。
 - 与计划的差异：金标用例集中在 `scripts/eval/supervisor/cases.json`（15 条）+ `baseline.json`，由 `scripts/eval_supervisor.py` 执行（确定性 schema/evidence/业务词；真实 LLM 基线仍为人工/后续项）；runner 单测文件名为 `viewer/test_supervisor_eval.py`；snapshot 的 `todos`/`tests` 字段仅在行数据提供时出现（v1 collector 未主动读取 session transcript todo）；报告未保留历史副本（仅当前 brief）。
 - 审查闭环：code-reviewer + backend + client-ui 三路只读审查（无 P0）发现的 P1/P2 已修：双字段必填+富化 edit 响应、写锁/读改写锁、严格 schema（quote 必填/额外键/唯一 id/逐项目证据/generatedAt 窗口与拒旧）、202 异步手动 run、main session+projectCwd 校验、readonly portfolio caps、10s 缓存、fixture 相对时间、错误码与状态映射；客户端只读门控/独立错误态/44pt 过滤/文案本地化/简报错误与运行/复制反馈/证据 quote/无障碍/ Mac hover 与单 sheet 转场。
-- 未完成/未验证：Task 7 的真实 LLM 金标 rubric 基线、APNs opt-in brief kind、全量 `ci_local.sh --gates`/G5a；G3 仅跑 Workbench（readonly 与 supervisor 三态 UI 未机器覆盖，API/单测覆盖）。
+- 测试验证补齐（2026-12-29）：fixture 新增 `/__control/supervisor`；G3 `testNativeE2ESupervisorStatesAndReadOnly` 覆盖 ready 错误 banner、disabled 本地化错误、unavailable/invalid/never、readonly 隐藏编辑/运行且不标记已读；API 单测覆盖 enabled 202 异步单飞；`testNativeE2EAdaptiveA11y` 暴露键盘/发送后 LazyVStack 未重钉（approval 不可点），修复 `ScrollFollowModifier` viewportHeight + `scheduleRepin` 后转绿，滚动定向回归全过。
+- 未完成/未验证：Task 7 的真实 LLM 金标 rubric 基线、APNs opt-in brief kind、全量 `ci_local.sh --gates`/G5a；Mac 新 UI 无 UI test；全量 G3 未重跑。
 
 ## 5. 实施顺序与验收命令
 
