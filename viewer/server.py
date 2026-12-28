@@ -15,6 +15,7 @@ import hmac
 import html
 import ipaddress
 import json
+import mmap
 import os
 import re
 import secrets
@@ -725,52 +726,113 @@ def session_last_user(path: Path, chunk: int = 128 * 1024, budget: int = 1024 * 
     return text
 
 
-def session_name(path: Path, chunk: int = 128 * 1024, budget: int = 1024 * 1024) -> str:
-    """The custom session title (pi `session_info` name), or "" when unset/cleared.
+def _session_info_names_in(data: bytes) -> list:
+    """Names from complete `session_info` JSONL lines in `data`, oldest first."""
+    if b"session_info" not in data:
+        return []
+    out = []
+    for raw in data.split(b"\n"):
+        if b"session_info" not in raw:
+            continue
+        try:
+            row = json.loads(raw.decode("utf-8", "replace"))
+        except Exception:
+            continue
+        if isinstance(row, dict) and row.get("type") == "session_info":
+            out.append(" ".join(str(row.get("name") or "").split()))
+    return out
 
-    pi appends a `session_info` entry every time the name changes (the latest one wins and
-    an empty name clears it), so a name set from the App (/rename, setSessionName) lands at
-    the tail of the transcript - after the 60-line head scan `session_meta` does. Read
-    backwards in chunks, like session_last_user.
-    """
-    key = "name:" + str(path)
-    try:
-        st = path.stat()
-    except Exception:
-        return ""
-    cached = SESSION_META_CACHE.get(key)
-    if cached and cached[0] == (st.st_mtime, st.st_size):
-        return cached[1]
-    found = None
+
+_SESSION_INFO_PATTERNS = (b'"type":"session_info"', b'"type": "session_info"')
+
+
+def _last_session_info_name_mmap(path: Path, size: int):
+    """Last `session_info` name anywhere in a large file, via mmap reverse search."""
+    if size <= 0:
+        return None
     try:
         with path.open("rb") as fh:
-            fh.seek(0, 2)
-            end = fh.tell()
-            carry = b""
-            seen = 0
-            while end > 0 and seen < budget and found is None:
-                start = max(0, end - chunk)
-                fh.seek(start)
-                blob = fh.read(end - start)
-                seen += len(blob)
-                lines = (blob + carry).split(b"\n")
-                carry = lines[0] if start > 0 else b""
-                for raw in reversed(lines[1:] if start > 0 else lines):
-                    raw = raw.strip()
-                    if not raw:
-                        continue
+            with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                pos = size
+                while pos > 0:
+                    idx = -1
+                    for pat in _SESSION_INFO_PATTERNS:
+                        at = mm.rfind(pat, 0, pos)
+                        if at > idx:
+                            idx = at
+                    if idx < 0:
+                        return None
+                    start = mm.rfind(b"\n", 0, idx) + 1
+                    end = mm.find(b"\n", idx)
+                    if end < 0:
+                        end = size
+                    raw = mm[start:end]
+                    pos = start
                     try:
                         row = json.loads(raw.decode("utf-8", "replace"))
                     except Exception:
                         continue
                     if isinstance(row, dict) and row.get("type") == "session_info":
-                        found = row
-                        break
-                end = start
+                        return " ".join(str(row.get("name") or "").split())
     except Exception:
-        found = None
-    name = " ".join(str(found.get("name") or "").split()) if found else ""
-    SESSION_META_CACHE[key] = ((st.st_mtime, st.st_size), name)
+        return None
+    return None
+
+
+def session_name(path: Path, chunk: int = 128 * 1024, budget: int = 1024 * 1024) -> str:
+    """The custom session title (pi `session_info` name), or "" when unset/cleared.
+
+    pi appends a `session_info` entry every time the name changes (the latest one wins and
+    an empty name clears it). Names can sit near the top of a newly created session or
+    become more than `budget` bytes away from the tail after a long conversation, so the
+    cold path scans the tail first and falls back to an mmap reverse search over the whole
+    file; append-only growth is then tracked incrementally from the last scanned offset.
+    """
+    key = "name:" + str(path)
+    try:
+        st = path.stat()
+        dev, ino, size, mtime_ns = st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    except Exception:
+        return ""
+    cached = SESSION_META_CACHE.get(key)
+    if isinstance(cached, tuple) and len(cached) == 5:
+        c_dev, c_ino, c_mtime, c_size, c_name = cached
+        if c_dev == dev and c_ino == ino and c_size == size and c_mtime == mtime_ns:
+            return c_name
+        if c_dev == dev and c_ino == ino and size > c_size:
+            try:
+                with path.open("rb") as fh:
+                    fh.seek(c_size)
+                    delta = fh.read(size - c_size)
+                nl = delta.rfind(b"\n")
+                if nl < 0:
+                    return c_name
+                names = _session_info_names_in(delta[: nl + 1])
+                name = names[-1] if names else c_name
+                new_size = c_size + nl + 1
+                SESSION_META_CACHE[key] = (dev, ino, mtime_ns, new_size, name)
+                return name
+            except Exception:
+                pass
+    name = ""
+    try:
+        with path.open("rb") as fh:
+            start = max(0, size - budget)
+            fh.seek(start)
+            tail = fh.read(size - start)
+        if start > 0:
+            nl = tail.find(b"\n")
+            tail = tail[nl + 1:] if nl >= 0 else b""
+        names = _session_info_names_in(tail)
+        if names:
+            name = names[-1]
+        else:
+            found = _last_session_info_name_mmap(path, size)
+            if found is not None:
+                name = found
+    except Exception:
+        name = ""
+    SESSION_META_CACHE[key] = (dev, ino, mtime_ns, size, name)
     return name
 
 

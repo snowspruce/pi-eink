@@ -1094,6 +1094,38 @@ class LiveActions(unittest.TestCase):
             path.write_text(original)
             server.SESSION_META_CACHE.clear()
 
+    def test_session_name_found_early_after_large_transcript_and_updates_incrementally(self):
+        path = self.path
+        original = path.read_text()
+        try:
+            rows = [
+                {"type": "session", "id": self.SID, "cwd": self.tmp},
+                {"type": "session_info", "id": "si-early", "name": "早上会话"},
+                {"type": "message", "id": "u1", "timestamp": 1,
+                 "message": {"role": "user", "content": "first"}},
+                {"type": "message", "id": "a1", "timestamp": 2,
+                 "message": {"role": "assistant", "content": [{"type": "text", "text": "x" * 1_200_000}]}},
+                {"type": "message", "id": "u2", "timestamp": 3,
+                 "message": {"role": "user", "content": "last question"}},
+            ]
+            path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+            server.SESSION_META_CACHE.clear()
+            self.assertEqual(server.session_name(path), "早上会话")
+            self.assertEqual(server.session_title(path), "早上会话")
+            # The cached scan advances incrementally as the append-only file grows.
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "session_info", "id": "si-late", "name": "新名字"},
+                                    ensure_ascii=False) + "\n")
+            self.assertEqual(server.session_name(path), "新名字")
+            self.assertEqual(server.session_title(path), "新名字")
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "session_info", "id": "si-clear", "name": ""}) + "\n")
+            self.assertEqual(server.session_name(path), "")
+            self.assertEqual(server.session_title(path), "last question")
+        finally:
+            path.write_text(original)
+            server.SESSION_META_CACHE.clear()
+
     def test_answer_action_maps_json_to_bridge_form(self):
         body = {"toolCallId": "tc1", "cancel": False,
                 "answers": [{"questionIndex": 0, "optionIndexes": [0], "text": ""}]}
