@@ -377,6 +377,12 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 用户输入定位轨两模式 + 近大远小镜头（2026-12-28，0.1.4 之后）
+
+- 未按住直接滑动 = 仅滚动滑轨横线窗口（不预览/不跳转）；220ms 按住后拖动/轻点 = 定位并跳转；沿用手势边缘自动滚动与 VoiceOver adjustable。
+- 手指触摸滑轨期间按 84pt 半径平滑计算近大远小（1.45×→0.70×、透明度 1→0.55），跟随手指与边缘滚动。
+- 验证：G3 `UserInputMinimap` 10.2s、`InputMinimapOverflowAndLazyLoad` 16.6s（含 browse 不跳转断言）；iOS/macOS build；G8 113。
+
 ### 重命名旧扩展自动重载 + 错误去重（2026-12-28，0.1.4 之后）
 
 - 根因：长生命周期 pi 进程 bridge 仍是旧扩展（features 无 `title`）→ App 501 unsupported；`SessionRenameSheet` 同时经 `DSInputField(error:)` 与额外 Text 渲染错误导致重复两行。

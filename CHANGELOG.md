@@ -1,3 +1,7 @@
+- **用户输入定位轨两模式 + 近大远小镜头（2026-12-28）**
+  - 交互拆成两态：**轻点/按住约 220ms 后拖动** = 对话定位（预览气泡、松手跳转、边缘自动滚动、VoiceOver 可调步进保留）；**未按住直接上下滑动** = 只滚动滑轨横线窗口（浏览大量隐藏条目），不预览、不跳转、不改变对话位置。
+  - 滑轨上任意手指触摸期间应用手指中心镜头：距手指 84pt 内平滑衰减，近处横线最大 1.45×/全透明度，远处 0.70×/0.55 透明度；随手指移动和边缘自动滚动实时更新，active 仍用 `piRailMarkerActive` 高亮；按住激活与切换条目有 selection 触感。
+  - 验证：G3 `testNativeE2EUserInputMinimap` 10.2s、`testNativeE2EInputMinimapOverflowAndLazyLoad` 16.6s（新增“未长按拖动只滚定位轨、不预览/不跳转”断言）通过；iOS/macOS build 通过；G8 113。
 - **重命名旧扩展自动重载 + 错误展示去重（2026-12-28）**
   - 根因：运行已久的 pi 进程内 bridge 仍是旧扩展（`/state.features` 缺 `title`），App 重命名得到 501 `unsupported`；之前只能手动去会话设置重载扩展。且 `SessionRenameSheet` 同时把 error 传给 `DSInputField` 又额外渲染一条错误，截图出现重复两行。
   - 修复：`POST /sessions/{sid}/title` 检测到旧 bridge 时，若 idle 且支持 reload，自动调用该 bridge `/act/say` `/reload`，轮询最长 8s 等新 bridge 注册（features 含 `title`）后对**新端口**继续 `/act/title`；busy 返回 423 `bridge_busy`（客户端映射 `session.rename.running`），reload 失败/超时返回 503/504 msg，不可重载旧 bridge 仍 501；`DSInputField` 新增 `errorIdentifier`，`SessionRenameSheet` 只保留字段内一处错误（`session.rename.error`）并保留保存中指示。

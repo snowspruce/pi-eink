@@ -904,9 +904,9 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(descendant(app, "user.header.rail-u1").waitForExistence(timeout: 5),
                       "releasing the first tick should jump to the first input")
 
-        // Drag from first to second tick; preview updates and release jumps to the second.
+        // Press-and-hold, then drag from first to second tick; preview updates and release jumps.
         let second = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 5.0 / 8.0))
-        first.press(forDuration: 0.2, thenDragTo: second)
+        first.press(forDuration: 0.4, thenDragTo: second)
         let secondPreview = descendant(app, "transcript.inputPreview")
         XCTAssertTrue(secondPreview.waitForExistence(timeout: 2))
         XCTAssertTrue(secondPreview.label.contains("Second rail question"),
@@ -956,10 +956,20 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertFalse(oldestHeader.exists,
                        "oldest input should be outside the initially loaded tail window")
 
-        // Drag to the top edge and hold: the rail auto-slides to the earliest ticks.
+        // Plain drag scrolls only the rail tick window; no preview and no jump.
         let bottom = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.9))
         let top = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.02))
-        bottom.press(forDuration: 0.2, thenDragTo: top, withVelocity: .slow,
+        bottom.press(forDuration: 0.01, thenDragTo: top, withVelocity: .fast,
+                     thenHoldForDuration: 0)
+        let previewWhileBrowsing = descendant(app, "transcript.inputPreview")
+        XCTAssertFalse(previewWhileBrowsing.waitForExistence(timeout: 0.6),
+                       "browsing the rail without holding must not preview or jump")
+        XCTAssertFalse(oldestHeader.exists,
+                       "browsing the rail must not load or jump to old inputs")
+
+        // Press-and-hold, drag to the top edge and keep holding: the rail auto-slides
+        // to the earliest ticks and release jumps to the earliest input.
+        bottom.press(forDuration: 0.4, thenDragTo: top, withVelocity: .slow,
                      thenHoldForDuration: 2.8)
         let preview = descendant(app, "transcript.inputPreview")
         XCTAssertTrue(preview.waitForExistence(timeout: 3),
