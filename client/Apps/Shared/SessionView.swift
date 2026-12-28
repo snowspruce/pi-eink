@@ -4,6 +4,7 @@ import PiKit
 struct SessionView: View {
     let sessionId: String
     let initialTitle: String
+    private let onOpenSession: ((String, String) -> Void)?
 
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: AppSettings
@@ -39,10 +40,12 @@ struct SessionView: View {
         initialTitle: String,
         api: APIClient,
         cache: SessionCache,
-        settings: AppSettings
+        settings: AppSettings,
+        onOpenSession: ((String, String) -> Void)? = nil
     ) {
         self.sessionId = sessionId
         self.initialTitle = initialTitle
+        self.onOpenSession = onOpenSession
         _vm = StateObject(
             wrappedValue: SessionViewModel(
                 sessionId: sessionId,
@@ -68,6 +71,9 @@ struct SessionView: View {
             },
             onOpenDocument: { path in
                 openDocumentArtifact(path)
+            },
+            onFork: { message in
+                Task { await openFork(at: message) }
             }
         )
             .environmentObject(vm.imageLoader)
@@ -302,6 +308,21 @@ struct SessionView: View {
                 .allowsHitTesting(false)
                 .accessibilityLabel(linkProbe.lastURL)
                 .accessibilityIdentifier("debug.openedURL")
+        }
+        #endif
+    }
+
+    /// Fork at an assistant reply: original session stays untouched, the new fork opens
+    /// in a new page (iOS push / macOS window).
+    private func openFork(at message: Message) async {
+        guard let newId = await vm.fork(at: message.id) else { return }
+        #if os(macOS)
+        openWindow(id: MacWindowID.session, value: newId)
+        #else
+        if let onOpenSession {
+            onOpenSession(newId, "")
+        } else {
+            app.pendingSessionId = newId
         }
         #endif
     }

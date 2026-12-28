@@ -360,6 +360,73 @@ def main():
               and snap_after.get("session", {}).get("waitingForUser") is None,
               snap_after.get("session", {}))
 
+        # Real fork at an assistant reply: original session file stays untouched, the
+        # fork session is created with parentSession, contains the history through that
+        # reply, and registers a new live bridge whose session id comes back to the app.
+        original_text = session_file.read_text()
+        # Use the entry id from the session file itself (pi migrates legacy rows to
+        # generated ids on load; the raw-appended SSE row is not in pi's in-memory tree).
+        assistant_entry = None
+        for line in original_text.splitlines():
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            if (row.get("type") == "message"
+                    and (row.get("message") or {}).get("role") == "assistant"):
+                assistant_entry = row.get("id")
+                break
+        check("fork target assistant entry is addressable",
+              isinstance(assistant_entry, str) and len(assistant_entry) > 0, assistant_entry)
+        status, _h, _raw, fork_res = request(
+            base, "/api/v1/sessions/%s/actions/fork" % SID, "POST",
+            body={"entryId": assistant_entry, "position": "at"})
+        new_sid = (fork_res or {}).get("sessionId") if isinstance(fork_res, dict) else None
+        check("real fork returns ok and a new session id",
+              status == 200 and fork_res.get("ok") is True
+              and isinstance(new_sid, str) and new_sid and new_sid != SID,
+              (status, fork_res))
+        check("original session file unchanged after fork",
+              session_file.read_text() == original_text)
+        new_bridge = None
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                registry = json.loads((eink / "bridges.json").read_text())
+            except Exception:
+                registry = {}
+            if new_sid in registry:
+                new_bridge = registry[new_sid]
+                break
+            time.sleep(0.25)
+        check("fork registers a new live bridge", isinstance(new_bridge, dict)
+              and new_bridge.get("sessionId") == new_sid, new_bridge)
+        fork_path = None
+        if isinstance(new_bridge, dict) and new_bridge.get("sessionFile"):
+            fork_path = Path(str(new_bridge.get("sessionFile")))
+        check("fork session file created", bool(fork_path) and fork_path.is_file(), fork_path)
+        if fork_path and fork_path.is_file():
+            fork_rows = [json.loads(line) for line in fork_path.read_text().splitlines() if line.strip()]
+            header = fork_rows[0] if fork_rows else {}
+            check("fork header links parentSession to original",
+                  header.get("id") == new_sid
+                  and header.get("parentSession") == str(session_file), header)
+            fork_texts = [b.get("text", "") for r in fork_rows
+                          if r.get("type") == "message"
+                          for b in (r.get("message", {}).get("content") or [])
+                          if isinstance(b, dict) and b.get("type") == "text"]
+            check("fork keeps history through the reply",
+                  any("G6 hello" in t for t in fork_texts)
+                  and any("G6 reply" in t for t in fork_texts), fork_texts)
+            check("fork excludes later appended messages",
+                  not any("G6 real bridge SSE update" in t for t in fork_texts), fork_texts)
+        status, _h, _raw, new_snap = request(
+            base, "/api/v1/sessions/%s/snapshot?limit=20" % new_sid) if new_sid else (0, {}, b"", None)
+        check("viewer serves the forked session",
+              status == 200 and isinstance(new_snap, dict)
+              and new_snap.get("session", {}).get("id") == new_sid,
+              (status, new_sid))
+
         # verify safety: no queue file entries created / no pending touched
         check("no real queue file mutation", not (eink / "queue.json").exists()
               or json.loads((eink / "queue.json").read_text() or "{}") == {})

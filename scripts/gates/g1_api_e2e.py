@@ -563,6 +563,24 @@ def main():
     check("stale uianswer is refused", status == 409
           and (stale or {}).get("ok") is False, (status, stale))
     control(control_url, "/__control/set", "POST", {"uiDialog": None})
+    # --- fork a session at a transcript entry (original kept; response carries new id)
+    control(control_url, "/__control/actions", "DELETE")
+    status, _h, _raw, forked = request(
+        base, "/api/v1/sessions/%s/actions/fork" % sid, "POST", token=device,
+        body={"entryId": "m1", "position": "at"})
+    check("fork action 200 returns new session id", status == 200
+          and (forked or {}).get("ok") is True
+          and forked.get("sessionId") == "01a2f0f0-0000-7000-8000-0000000000f0",
+          (status, forked))
+    acts = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw fork", len(acts) == 1 and acts[0].get("action") == "fork"
+          and acts[0].get("fields", {}).get("entryId") == "m1"
+          and acts[0].get("fields", {}).get("position") == "at", acts)
+    status, _h, _raw, bad_fork = request(
+        base, "/api/v1/sessions/%s/actions/fork" % sid, "POST", token=device,
+        body={"entryId": ""})
+    check("fork rejects missing entryId", status == 400
+          and (bad_fork or {}).get("ok") is False, (status, bad_fork))
     status, _h, _raw, snap_cleared = request(
         base, "/api/v1/sessions/%s/snapshot?limit=50" % sid, token=device)
     check("snapshot waitingForUser clears after prompt end",

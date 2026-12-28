@@ -1095,6 +1095,46 @@ final class SessionViewModel: ObservableObject {
         )
     }
 
+    /// Fork the conversation at a message entry: the original session stays untouched
+    /// and a new session (with history through that entry) opens. Returns the new id.
+    @discardableResult
+    func fork(at entryId: String) async -> String? {
+        guard busyAction == nil else { return nil }
+        guard !sessionInfo.busy else {
+            showToast(settings.t("session.fork.busy"), style: .info)
+            return nil
+        }
+        busyAction = "fork:\(entryId)"
+        defer { busyAction = nil }
+        do {
+            let result = try await api.fork(sessionId: sessionId, entryId: entryId)
+            let newId = (result.sessionId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if result.ok, !newId.isEmpty {
+                showToast(settings.t("session.fork.opened"), style: .success)
+                return newId
+            }
+            let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
+            showToast(msg.isEmpty ? settings.t("session.fork.failed") : msg, style: .error)
+            return nil
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return nil }
+            if let apiError = error as? APIError {
+                switch apiError.statusCode {
+                case 409, 423:
+                    showToast(settings.t("session.fork.busy"), style: .info)
+                    return nil
+                case 404, 501:
+                    showToast(settings.t("session.fork.unsupported"), style: .info)
+                    return nil
+                default:
+                    break
+                }
+            }
+            showToast(APIErrorMessage.describe(error, settings: settings), style: .error)
+            return nil
+        }
+    }
+
     func cancelAsk(toolCallId: String) async {
         _ = await runAction(
             "answer",

@@ -1,3 +1,8 @@
+- **回复下方分叉按钮（2026-12-29）**
+  - 复用 pi 原生 `ctx.fork(entryId, {position:"at"})`：每条 assistant 回复底部新增「分叉/Fork」按钮（`fork.<messageId>`，`.branch` 图标，busy/非 live/只读禁用）；原会话文件保持不变，新分叉写入带 `parentSession` 的新 JSONL，原 pi 进程切到新会话（新 bridge 以新 sessionId 注册），App 在新页面打开（iOS 推进 `SessionView`、macOS 新开 session 窗口）。
+  - 契约：`POST /sessions/{sid}/actions/fork`（`ForkActionRequest {entryId, position? at|before}`）→ bridge `/act/fork`（隐藏命令 `eink:fork` 提供 `ExtensionCommandContext.fork`，`withSession` 捕获新 sessionId）；`BRIDGE_FEATURES` 新增 `forkAt` 并加入空闲旧 bridge 自动回填（`_BACKFILL_BRIDGE_FEATURES`）；`ActionName`/schema/openapi 文档同步。
+  - 客户端：PiKit `APIClient.fork(...)`（ActionResult.sessionId）；`SessionViewModel.fork(at:)` + toast；`MessageRow`/`TranscriptScrollView`/`SessionView` 通路；`HomeView` iOS 推新页面。本地化 zh/en、DESIGN 同步。
+  - 验证：真实 pi 实测 fork 返回新 sessionId、新 bridge 注册、原文件不变、新文件 `parentSession` 链回原会话；viewer 单测（fork 表单/400）、fixture + G1（fork 200/sessionId/表单/缺 entryId 400）、G6 真 pi fork 断言、PiKit/App 构建与门禁。
 - **会话内容与定位轨复查（2026-12-28）**
   - 复现并修复当前位置高亮滞后一整轮：旧实现取「最后一个 y<=0 的行」，会被 LazyVStack 保留在视口上方/头部遮罩后的旧行抢走；且坐标锚点未扣安全区。改为收集各行 **global frame**，与 `outer.frame(in:.global) ± safeAreaInsets` 的实际可见区求交，取仍与阅读区相交的最顶行再映射到所属 user input。新增 G3 回归：跳到第二个输入并等 2s 预览清理后，rail value 仍为 `2/4`（修复前为 `1/4`）。
   - 定位轨 44pt 框内**仅右侧 24pt 作为触控形状**（`RailTouchShape`），左侧 20pt 对正文滚动/按钮/链接/文本选择完全透明；横线整体右移（`trailingInset` 2pt，去掉外层 4pt padding），正常 tick 不再压到正文右缘、活动 tick 也基本离开 text/代码复制按钮。原右侧 44pt 整条吞掉纵向滑动（<35 输入时 browse 无内容，形成死区）的问题解决；G3 新增断言：从 rail 框左缘 `dx=0.90` 上滑必须滚动 transcript。

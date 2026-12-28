@@ -46,7 +46,7 @@ const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
 // Bump when the /state contract changes in a way clients must detect (protocol 2:
 // uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
 export const BRIDGE_PROTOCOL = 2;
-const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "uiAnswerLive", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "uiAnswerLive", "forkAt", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi
@@ -499,6 +499,11 @@ const TEXT: Record<string, [string, string]> = {
 	sent_steer: ["已插入当前运行（立即执行）", "Sent into the current run"],
 	sent: ["已发送", "Sent"],
 	already_answered: ["该确认已处理，无需再点", "Already answered"],
+	fork_ok: ["已在新分叉打开", "Forked"],
+	fork_bad: ["缺少要分叉的消息", "Missing entry to fork"],
+	fork_busy: ["会话正忙或已有分叉在进行", "Session is busy or a fork is already in flight"],
+	fork_timeout: ["分叉超时", "Fork timed out"],
+	fork_cancelled: ["分叉已取消", "Fork cancelled"],
 	ui_answer_ok: ["已回复", "Answered"],
 	ui_answer_gone: ["该对话框已不在等待回复", "This dialog is no longer waiting"],
 	ui_answer_bad: ["回复内容不匹配：%s", "Invalid answer: %s"],
@@ -792,6 +797,14 @@ export default function einkBridge(pi: ExtensionAPI) {
 	};
 	let uiDialog: UiDialogView | null = null;
 	let uiDialogAnswer: ((answer: { value?: string | boolean; cancel?: boolean }) => void) | null = null;
+	// In-flight /act/fork waiters: the action handler resolves after the eink:fork command
+	// handler finishes cctx.fork (which tears this session down and starts the fork).
+	let forkRequest: {
+		token: symbol;
+		entryId: string;
+		position: "at" | "before";
+		resolve: (result: { ok: boolean; msg?: string; sessionId?: string; cancelled?: boolean; code?: number }) => void;
+	} | null = null;
 	const uiDialogPatched = new WeakSet<object>();
 	const installUiDialogBridge = (uiContext: unknown): void => {
 		if (!uiContext || typeof uiContext !== "object") return;
@@ -1325,6 +1338,52 @@ export default function einkBridge(pi: ExtensionAPI) {
 				const task = result.task && typeof result.task === "object"
 					? (result.task as Record<string, unknown>) : {};
 				reply(res, "bgkill", tt(lang, "bg_killed", String(task.name || task.id || id)), req);
+				return;
+			}
+			if (action === "fork") {
+				const params = new URLSearchParams(body);
+				const entryId = (params.get("entryId") ?? "").trim();
+				const rawPosition = (params.get("position") ?? "at").trim().toLowerCase();
+				const position: "at" | "before" = rawPosition === "before" ? "before" : "at";
+				if (!entryId) {
+					reply(res, "fork", tt(lang, "fork_bad"), req, 400);
+					return;
+				}
+				if (!ctx || !ctx.isIdle() || forkRequest) {
+					reply(res, "fork", tt(lang, "fork_busy"), req, 409);
+					return;
+				}
+				const token = Symbol("fork");
+				const result = await new Promise<{ ok: boolean; msg?: string; sessionId?: string; cancelled?: boolean; code?: number }>((resolve) => {
+					const timer = setTimeout(() => {
+						if (forkRequest && forkRequest.token === token) forkRequest = null;
+						resolve({ ok: false, code: 504, msg: tt(lang, "fork_timeout") });
+					}, 15000);
+					forkRequest = {
+						token, entryId, position,
+						resolve: (value) => {
+							clearTimeout(timer);
+							resolve(value);
+						},
+					};
+					void (async () => {
+						try {
+							await pi.sendUserMessage("/eink:fork", { expandPromptTemplates: true });
+						} catch (err) {
+							if (forkRequest && forkRequest.token === token) forkRequest = null;
+							clearTimeout(timer);
+							resolve({ ok: false, code: 400, msg: String((err as { message?: string })?.message ?? err) });
+						}
+					})();
+				});
+				const code = result.code ?? (result.ok ? 200 : 400);
+				res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+				res.end(JSON.stringify({
+					ok: result.ok,
+					msg: result.msg ?? (result.ok ? tt(lang, "fork_ok") : ""),
+					...(result.sessionId ? { sessionId: result.sessionId } : {}),
+					...(result.cancelled ? { cancelled: true } : {}),
+				}));
 				return;
 			}
 			if (action === "uianswer") {
@@ -2233,6 +2292,34 @@ export default function einkBridge(pi: ExtensionAPI) {
 		publishedSessionId = nextId;
 	};
 
+	pi.registerCommand("eink:fork", {
+		description: "Kindle: fork this session at an entry (new session, original kept)",
+		handler: async (_args, cctx) => {
+			const pending = forkRequest;
+			if (!pending) return;
+			forkRequest = null;
+			let sessionId = "";
+			let cancelled = false;
+			try {
+				const result = await cctx.fork(pending.entryId, {
+					position: pending.position,
+					withSession: async (nextCtx) => {
+						try {
+							sessionId = String(nextCtx.sessionManager.getSessionId() ?? "");
+						} catch {
+							// keep empty; viewer can still resolve the new bridge later
+						}
+					},
+				});
+				cancelled = Boolean(result?.cancelled);
+				pending.resolve(cancelled
+					? { ok: false, cancelled: true, code: 409, msg: tt("zh", "fork_cancelled") }
+					: { ok: true, sessionId });
+			} catch (err) {
+				pending.resolve({ ok: false, code: 400, msg: String((err as { message?: string })?.message ?? err) });
+			}
+		},
+	});
 	pi.registerCommand("eink:reload", {
 		description: "Kindle: reload extensions, skills, prompts, themes",
 		// the reply has to flush before the runtime (and this HTTP server) is replaced

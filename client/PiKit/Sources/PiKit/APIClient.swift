@@ -390,6 +390,26 @@ public final class APIClient: @unchecked Sendable {
         return try await performActionResult(request)
     }
 
+    /// Fork a session at a transcript entry (`actions/fork`). `entryId` is a message id
+    /// from the snapshot; `position` "at" keeps history through that entry, "before"
+    /// forks before a user message. The original session file is kept; the response
+    /// carries the new session id in `sessionId`.
+    public func fork(sessionId: String, entryId: String, position: String = "at") async throws -> ActionResult {
+        struct ForkBody: Encodable {
+            let entryId: String
+            let position: String
+        }
+        let body = try encodeBody(ForkBody(entryId: entryId, position: position))
+        let request = try makeSessionRequest(
+            method: "POST",
+            sessionId: sessionId,
+            suffix: ["actions", "fork"],
+            body: body,
+            contentType: "application/json"
+        )
+        return try await performActionResult(request)
+    }
+
     public func queue(sessionId: String) async throws -> Queue {
         let request = try makeSessionRequest(method: "GET", sessionId: sessionId, suffix: ["queue"])
         return try await perform(request, as: Queue.self)

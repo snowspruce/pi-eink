@@ -74,7 +74,10 @@ struct HomeView: View {
                         initialTitle: title,
                         api: app.api,
                         cache: app.cache,
-                        settings: app.settings
+                        settings: app.settings,
+                        onOpenSession: { newId, newTitle in
+                            path.append(.session(id: newId, title: newTitle))
+                        }
                     )
                 }
             }

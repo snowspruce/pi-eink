@@ -26,6 +26,7 @@ enum DSIcon: String, CaseIterable {
     case arrowUpCircleFill = "arrow.up.circle.fill"
     case arrowDownCircleFill = "arrow.down.circle.fill"
     case newSession = "square.and.pencil"
+    case branch = "arrow.triangle.branch"
     case macWindowNew = "macwindow.badge.plus"
     case lock = "lock.fill"
     case sidebarLeft = "sidebar.left"

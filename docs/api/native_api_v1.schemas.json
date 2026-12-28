@@ -919,7 +919,7 @@
     "ActionName": {
       "type": "string",
       "enum": ["stop", "continue", "review", "execute", "status", "approve", "deny",
-               "bgkill", "answer", "uianswer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun"]
+               "bgkill", "answer", "uianswer", "fork", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun"]
     },
     "ActionResponse": {
       "description": "Bridge action JSON passthrough; ok/msg are the shared fields.",
@@ -955,6 +955,16 @@
         "answers": {"type": "array", "items": {"$ref": "#/$defs/AnswerItem"}}
       },
       "additionalProperties": true
+    },
+    "ForkActionRequest": {
+      "type": "object",
+      "required": ["entryId"],
+      "description": "Fork the session at a transcript entry (message id): position at duplicates the active path through the entry; before forks before a user message. Original session file is kept; response carries the new sessionId.",
+      "properties": {
+        "entryId": {"type": "string", "minLength": 1},
+        "position": {"type": "string", "enum": ["at", "before"]}
+      },
+      "additionalProperties": false
     },
     "UiAnswerActionRequest": {
       "type": "object",
@@ -1006,6 +1016,7 @@
       "anyOf": [
         {"$ref": "#/$defs/AnswerActionRequest"},
         {"$ref": "#/$defs/UiAnswerActionRequest"},
+        {"$ref": "#/$defs/ForkActionRequest"},
         {"$ref": "#/$defs/BgkillActionRequest"},
         {"$ref": "#/$defs/QAddActionRequest"},
         {"$ref": "#/$defs/QEditActionRequest"},

@@ -46,6 +46,8 @@ struct MessageRow: View, Equatable {
     let artifacts: [TurnArtifact]
     let onOpenActivity: (() -> Void)?
     let onOpenDocument: ((String) -> Void)?
+    let forkDisabled: Bool
+    let onFork: (() -> Void)?
 
     init(
         message: Message,
@@ -56,7 +58,9 @@ struct MessageRow: View, Equatable {
         runningActivityStartedAt: Int? = nil,
         artifacts: [TurnArtifact] = [],
         onOpenActivity: (() -> Void)? = nil,
-        onOpenDocument: ((String) -> Void)? = nil
+        onOpenDocument: ((String) -> Void)? = nil,
+        forkDisabled: Bool = true,
+        onFork: (() -> Void)? = nil
     ) {
         self.message = message
         self.sessionId = sessionId
@@ -67,6 +71,8 @@ struct MessageRow: View, Equatable {
         self.artifacts = artifacts
         self.onOpenActivity = onOpenActivity
         self.onOpenDocument = onOpenDocument
+        self.forkDisabled = forkDisabled
+        self.onFork = onFork
     }
 
     static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
@@ -77,6 +83,7 @@ struct MessageRow: View, Equatable {
             && lhs.runningActivityKind == rhs.runningActivityKind
             && lhs.runningActivityStartedAt == rhs.runningActivityStartedAt
             && lhs.artifacts == rhs.artifacts
+            && lhs.forkDisabled == rhs.forkDisabled
     }
 
     var body: some View {
@@ -94,7 +101,9 @@ struct MessageRow: View, Equatable {
                     runningActivityStartedAt: runningActivityStartedAt,
                     artifacts: artifacts,
                     onOpenActivity: onOpenActivity,
-                    onOpenDocument: onOpenDocument
+                    onOpenDocument: onOpenDocument,
+                    forkDisabled: forkDisabled,
+                    onFork: onFork
                 )
             } else {
                 EmptyView()
@@ -154,6 +163,8 @@ struct AssistantMessageView: View {
     var artifacts: [TurnArtifact] = []
     var onOpenActivity: (() -> Void)? = nil
     var onOpenDocument: ((String) -> Void)? = nil
+    var forkDisabled: Bool = true
+    var onFork: (() -> Void)? = nil
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -177,13 +188,27 @@ struct AssistantMessageView: View {
                     onOpenDocument: onOpenDocument
                 )
             }
-            if let elapsedMs = message.elapsedMs, elapsedMs >= 0 {
-                Text(String(format: settings.t("assistant.elapsed"),
-                            AppFormatting.turnElapsed(milliseconds: elapsedMs,
-                                                      language: settings.effectiveLanguage) as NSString))
-                    .font(piFont(12, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .accessibilityIdentifier("assistant.elapsed.\(message.id)")
+            if (message.elapsedMs != nil && (message.elapsedMs ?? -1) >= 0) || onFork != nil {
+                HStack(alignment: .center, spacing: DSSpacing.md) {
+                    if let elapsedMs = message.elapsedMs, elapsedMs >= 0 {
+                        Text(String(format: settings.t("assistant.elapsed"),
+                                    AppFormatting.turnElapsed(milliseconds: elapsedMs,
+                                                              language: settings.effectiveLanguage) as NSString))
+                            .font(piFont(12, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .accessibilityIdentifier("assistant.elapsed.\(message.id)")
+                    }
+                    Spacer(minLength: 0)
+                    if let onFork {
+                        Button(action: onFork) {
+                            DSLabel(title: settings.t("session.fork"), icon: .branch)
+                        }
+                        .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+                        .disabled(forkDisabled)
+                        .accessibilityLabel(settings.t("session.fork"))
+                        .accessibilityIdentifier("fork.\(message.id)")
+                    }
+                }
             }
             if let runningActivity {
                 RunningActivityLine(

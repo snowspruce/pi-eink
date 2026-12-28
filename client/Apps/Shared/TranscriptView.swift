@@ -62,6 +62,7 @@ struct TranscriptScrollView: View {
     let onOpenActivity: () -> Void
     let onOpenFilesSwipe: (() -> Void)?
     let onOpenDocument: ((String) -> Void)?
+    let onFork: ((Message) -> Void)?
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -96,19 +97,22 @@ struct TranscriptScrollView: View {
     @State private var autoLoadingNewer = false
 
     private let bottomID = "pi.transcript.bottom"
+    private static let transcriptStackSpacing: CGFloat = 32
 
     init(
         vm: SessionViewModel,
         onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in },
         onOpenActivity: @escaping () -> Void = {},
         onOpenFilesSwipe: (() -> Void)? = nil,
-        onOpenDocument: ((String) -> Void)? = nil
+        onOpenDocument: ((String) -> Void)? = nil,
+        onFork: ((Message) -> Void)? = nil
     ) {
         self.vm = vm
         self.onOpenBgLog = onOpenBgLog
         self.onOpenActivity = onOpenActivity
         self.onOpenFilesSwipe = onOpenFilesSwipe
         self.onOpenDocument = onOpenDocument
+        self.onFork = onFork
         if #available(iOS 18.0, macOS 15.0, *) {
             _modernScrollAPI = State(initialValue: true)
         }
@@ -127,56 +131,24 @@ struct TranscriptScrollView: View {
             ScrollViewReader { proxy in
                 ZStack(alignment: .trailing) {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 32) {
-                        if vm.hasMoreHistory && !vm.messages.isEmpty {
-                            loadOlderRow(proxy: proxy)
-                        }
-                        if visible.isEmpty {
-                            emptyOrLoadingState
-                        } else {
-                            ForEach(visible) { message in
-                                MessageRow(
-                                    message: message,
-                                    sessionId: vm.sessionId,
-                                    scale: scale,
-                                    runningActivity: message.id == runningAssistantId ? activityText : nil,
-                                    runningActivityKind: activityKind,
-                                    runningActivityStartedAt: vm.busySinceMs,
-                                    artifacts: message.role == .assistant
-                                        ? (artifactsByAssistant[message.id] ?? [])
-                                        : [],
-                                    onOpenActivity: onOpenActivity,
-                                    onOpenDocument: onOpenDocument
+                    Group {
+                        if usesStaticTranscriptStack(visible) {
+                            VStack(alignment: .leading, spacing: Self.transcriptStackSpacing) {
+                                transcriptContent(
+                                    visible: visible,
+                                    artifactsByAssistant: artifactsByAssistant,
+                                    proxy: proxy
                                 )
-                                .equatable()
-                                .id(message.id)
-                                .background(alignment: .top) {
-                                    GeometryReader { geo in
-                                        Color.clear.preference(
-                                            key: MessageViewportPreferenceKey.self,
-                                            value: [
-                                                message.id: geo.frame(in: .global)
-                                            ]
-                                        )
-                                    }
-                                }
+                            }
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: Self.transcriptStackSpacing) {
+                                transcriptContent(
+                                    visible: visible,
+                                    artifactsByAssistant: artifactsByAssistant,
+                                    proxy: proxy
+                                )
                             }
                         }
-                        if vm.showsLiveTailState && vm.sessionInfo.busy && runningAssistantId == nil {
-                            WorkingAgentRow(
-                                activity: activityText,
-                                activityKind: activityKind,
-                                startedAtMs: vm.busySinceMs,
-                                onOpenActivity: onOpenActivity
-                            )
-                        }
-                        if vm.showsLiveTailState {
-                            RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
-                            askCardsSection
-                            approvalCardSection
-                            uiDialogSection
-                        }
-                        bottomAnchor
                     }
                     .padding(.horizontal, DSSpacing.gutter)
                     .padding(.top, 14)
@@ -285,7 +257,7 @@ struct TranscriptScrollView: View {
                         lastSeenTailId = newLast?.id
                         return
                     }
-                    if isFollowing && !userScrolling {
+                    if isFollowing && !userScrolling && usesStaticTranscriptStack(visibleMessages) {
                         proxy.scrollTo(bottomID, anchor: .bottom)
                     } else if !isFollowing, let newLast, newLast.id != lastSeenTailId {
                         unreadWhileAway = true
@@ -346,6 +318,79 @@ struct TranscriptScrollView: View {
                 }
             }
         }
+    }
+
+    /// LazyVStack's height estimation can park the viewport in a blank virtual gap
+    /// when a single row is extremely tall (thousands of lines). Use a fully-measured
+    /// VStack only for that pathological shape; normal transcripts keep the
+    /// virtualized stack (lazy rows/images and lower memory on long sessions).
+    private func usesStaticTranscriptStack(_ visible: [Message]) -> Bool {
+        var total = 0
+        for message in visible {
+            let count = message.plainText.count
+            if count > 6_000 { return true }
+            total += count
+            if total > 32_000 { return true }
+        }
+        return false
+    }
+
+    @ViewBuilder
+    private func transcriptContent(visible: [Message],
+                                   artifactsByAssistant: [String: [TurnArtifact]],
+                                   proxy: ScrollViewProxy) -> some View {
+        if vm.hasMoreHistory && !vm.messages.isEmpty {
+            loadOlderRow(proxy: proxy)
+        }
+        if visible.isEmpty {
+            emptyOrLoadingState
+        } else {
+            ForEach(visible) { message in
+                MessageRow(
+                    message: message,
+                    sessionId: vm.sessionId,
+                    scale: scale,
+                    runningActivity: message.id == runningAssistantId ? activityText : nil,
+                    runningActivityKind: activityKind,
+                    runningActivityStartedAt: vm.busySinceMs,
+                    artifacts: message.role == .assistant
+                        ? (artifactsByAssistant[message.id] ?? [])
+                        : [],
+                    onOpenActivity: onOpenActivity,
+                    onOpenDocument: onOpenDocument,
+                    forkDisabled: !vm.sessionInfo.canWrite || vm.sessionInfo.busy
+                        || vm.busyAction != nil || !vm.sessionInfo.live,
+                    onFork: onFork.map { handler in { handler(message) } }
+                )
+                .equatable()
+                .id(message.id)
+                .background(alignment: .top) {
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: MessageViewportPreferenceKey.self,
+                            value: [
+                                message.id: geo.frame(in: .global)
+                            ]
+                        )
+                    }
+                }
+            }
+        }
+        if vm.showsLiveTailState && vm.sessionInfo.busy && runningAssistantId == nil {
+            WorkingAgentRow(
+                activity: activityText,
+                activityKind: activityKind,
+                startedAtMs: vm.busySinceMs,
+                onOpenActivity: onOpenActivity
+            )
+        }
+        if vm.showsLiveTailState {
+            RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
+            askCardsSection
+            approvalCardSection
+            uiDialogSection
+        }
+        bottomAnchor
     }
 
     // MARK: - User input minimap
@@ -1054,7 +1099,7 @@ struct TranscriptScrollView: View {
 
     private func cardsChanged(proxy: ScrollViewProxy) {
         guard !vm.isDetachedWindow else { return }
-        if isFollowing && !userScrolling {
+        if isFollowing && !userScrolling && usesStaticTranscriptStack(visibleMessages) {
             proxy.scrollTo(bottomID, anchor: .bottom)
         } else if !isFollowing {
             unreadWhileAway = true

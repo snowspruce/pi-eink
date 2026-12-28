@@ -2237,7 +2237,7 @@ _UI_ANSWER_UPGRADE_LOCK = threading.Lock()
 _UI_ANSWER_UPGRADE: dict = {}
 _UI_ANSWER_UPGRADE_COOLDOWN = 30.0
 _UI_ANSWER_UPGRADE_MAX_TRIES = 3
-_BACKFILL_BRIDGE_FEATURES = ("uiAnswer", "uiAnswerLive", "multiImage")
+_BACKFILL_BRIDGE_FEATURES = ("uiAnswer", "uiAnswerLive", "forkAt", "multiImage")
 
 
 def _maybe_upgrade_ui_answer(srv, sid: str, info, state) -> bool:
@@ -2891,6 +2891,14 @@ def _action_form(srv, action: str, body: dict):
             return None, "answers must be JSON serializable"
         return [("id", tool_call_id), ("cancel", "1" if cancel else "0"),
                 ("answers", answers_json)], None
+    if action == "fork":
+        entry_id = srv.as_text(body.get("entryId") or "").strip()
+        if not entry_id:
+            return None, "entryId required"
+        position = srv.as_text(body.get("position") or "at").strip().lower()
+        if position not in ("at", "before"):
+            return None, "position must be at or before"
+        return [("entryId", entry_id), ("position", position)], None
     if action == "uianswer":
         dialog_id = srv.as_text(body.get("id") or "").strip()
         if not dialog_id:
@@ -3020,7 +3028,7 @@ def _post_title(handler, srv, sid: str, lang: str) -> None:
 def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     allowed = {
         "stop", "continue", "review", "execute", "status", "approve", "deny",
-        "bgkill", "answer", "uianswer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun",
+        "bgkill", "answer", "uianswer", "fork", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun",
         "reload",
     }
     if action not in allowed:

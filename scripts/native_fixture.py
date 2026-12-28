@@ -215,7 +215,7 @@ class Fixture:
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
             "spawn": True, "image": True, "armed": 0, "uiPrompt": None, "uiDialog": None,
             "protocol": 2,
-            "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "uiAnswerLive", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"],
+            "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "uiAnswerLive", "forkAt", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"],
             "phase": "idle", "runStartedAt": None, "compactError": None, "trusted": True,
             "resources": {"tools": 3, "toolsAvailable": 4, "commands": 5, "skills": 1, "prompts": 2},
             "legacyBridge": False, "legacySuggest": False,
@@ -653,6 +653,17 @@ class Fixture:
                         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
                 return handler_reply(handler, 200, {
                     "ok": True, "msg": "已重命名" if title else "已清除自定义标题"})
+            if action == "fork":
+                entry_id = str(form.get("entryId") or "").strip()
+                if not entry_id:
+                    return handler_reply(handler, 400, {"ok": False, "msg": "entryId required"})
+                position = str(form.get("position") or "at").strip().lower()
+                if position not in ("at", "before"):
+                    return handler_reply(handler, 400, {"ok": False, "msg": "position must be at or before"})
+                return handler_reply(handler, 200, {
+                    "ok": True, "msg": "已在新分叉打开",
+                    "sessionId": "01a2f0f0-0000-7000-8000-0000000000f0",
+                })
             if action == "uianswer":
                 with self.lock:
                     dialog = self.state.get("uiDialog")

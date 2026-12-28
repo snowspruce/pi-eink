@@ -876,8 +876,8 @@ class LiveActions(unittest.TestCase):
                 "context": {"tokens": 10, "window": 100, "percent": 10},
                 "runStartedAt": 1700000000123,
                 "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer",
-                              "uiAnswerLive", "spawn", "image", "multiImage", "queue", "phase",
-                              "steer", "trust", "title", "runStartedAt"],
+                              "uiAnswerLive", "forkAt", "spawn", "image", "multiImage", "queue",
+                              "phase", "steer", "trust", "title", "runStartedAt"],
             },
             "/queue": {"items": [{"i": 1, "text": "queued", "at": 123}],
                        "pending": False, "armed": True},
@@ -1326,6 +1326,34 @@ class LiveActions(unittest.TestCase):
                 self.assertIsNone(json.loads(data)["session"]["uiDialog"])
         finally:
             ApiBridge.routes["/state"] = original
+
+    def test_fork_action_maps_json_to_bridge_and_returns_session_id(self):
+        ApiBridge.seen = []
+        ApiBridge.routes["/act/fork"] = {
+            "ok": True, "msg": "已在新分叉打开",
+            "sessionId": "01a2f0f0-0000-7000-8000-0000000000f0",
+        }
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/actions/fork" % self.SID, "POST",
+                token=TOKEN, body={"entryId": "a1b2c3d4", "position": "at"})
+            self.assertEqual(status, 200, data[:200])
+            payload = json.loads(data)
+            self.assertEqual(payload.get("sessionId"), "01a2f0f0-0000-7000-8000-0000000000f0")
+            seen = ApiBridge.seen[-1]
+            self.assertEqual(seen["path"], "/act/fork")
+            self.assertEqual(urllib.parse.parse_qs(seen["body"]),
+                             {"entryId": ["a1b2c3d4"], "position": ["at"]})
+            status, _d, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/actions/fork" % self.SID, "POST",
+                token=TOKEN, body={"entryId": ""})
+            self.assertEqual(status, 400)
+            status, _d, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/actions/fork" % self.SID, "POST",
+                token=TOKEN, body={"entryId": "x", "position": "bogus"})
+            self.assertEqual(status, 400)
+        finally:
+            ApiBridge.routes.pop("/act/fork", None)
 
     def test_uianswer_action_maps_json_to_bridge_form(self):
         ApiBridge.seen = []
