@@ -584,6 +584,47 @@ extension MarkdownTextView {
     static func attributedForTesting(_ markdown: String) -> AttributedString {
         attributed(markdown)
     }
+
+    /// Plain readable text for clipboard actions across all markdown blocks.
+    /// `Text` selection cannot cross separate SwiftUI Text views, so copies of
+    /// multi-paragraph/list replies need one flattened representation.
+    static func plainText(_ markdown: String) -> String {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace,
+            failurePolicy: .returnPartiallyParsedIfPossible
+        )
+        func inline(_ raw: String) -> String {
+            if let parsed = try? AttributedString(markdown: raw, options: options) {
+                return String(parsed.characters)
+            }
+            return raw
+        }
+        let blocks = MarkdownParser.parse(markdown)
+        let parts: [String] = blocks.compactMap { block in
+            switch block {
+            case .paragraph(let text):
+                return inline(text)
+            case .heading(_, let text):
+                return inline(text)
+            case .code(_, let code):
+                return code
+            case .bulletList(let items):
+                return items.map { "• " + inline($0) }.joined(separator: "\n")
+            case .numberedList(let items):
+                return items.enumerated().map { "\($0.offset + 1). " + inline($0.element) }.joined(separator: "\n")
+            case .quote(let lines):
+                return lines.map(inline).joined(separator: "\n")
+            case .table(let headers, let rows):
+                return ([headers] + rows)
+                    .map { $0.map(inline).joined(separator: "\t") }
+                    .joined(separator: "\n")
+            case .rule:
+                return nil
+            }
+        }
+        return parts.joined(separator: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 // MARK: - Syntax highlighting

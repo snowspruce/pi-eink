@@ -5,6 +5,17 @@ import PiKit
 /// snapshot arrives (only rows whose message or display settings changed re-render).
 
 extension Message {
+    /// Plain text for copying one complete message (across markdown blocks).
+    var copyableText: String {
+        let source = blocks.compactMap { block -> String? in
+            if case .text(let text) = block { return text }
+            return nil
+        }.joined(separator: "\n\n")
+        let raw = source.isEmpty ? (text ?? plainText) : source
+        let flat = MarkdownTextView.plainText(raw)
+        return flat.isEmpty ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : flat
+    }
+
     /// Whether a row has anything the Web-mobile transcript would show. Thinking,
     /// tool-call blocks and tool results are intentionally hidden; an assistant message
     /// with only those produces no row (avoiding repeated blank "agent" headers).
@@ -127,6 +138,40 @@ struct MessageRow: View, Equatable {
     }
 }
 
+/// Compact 44pt copy control for a complete message. Native SwiftUI text selection
+/// cannot span the separate Text views used for markdown blocks/lists/tables, so this
+/// is the reliable way to copy a multi-line reply.
+struct MessageCopyButton: View {
+    let text: String
+    let messageId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            PlatformPasteboard.copy(text)
+            PlatformHaptics.play(.light, tag: "copy")
+            copied = true
+            Task {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                copied = false
+            }
+        } label: {
+            DSIconView(icon: copied ? .checkmark : .docOnDoc, size: .small, weight: .medium)
+                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(copied ? Color.piSuccess : Color.piTextSecondary)
+        .disabled(text.isEmpty)
+        .accessibilityLabel(copied ? settings.t("common.copied") : settings.t("message.copy"))
+        .help(settings.t("message.copy"))
+        .accessibilityIdentifier("message.copy.\(messageId)")
+    }
+}
+
 // MARK: - Role bodies
 
 struct UserMessageView: View {
@@ -143,6 +188,9 @@ struct UserMessageView: View {
                 scale: scale,
                 nameIdentifier: "user.header.\(message.id)"
             )
+            .overlay(alignment: .trailing) {
+                MessageCopyButton(text: message.copyableText, messageId: message.id, scale: scale)
+            }
             BlocksView(message: message, sessionId: sessionId, scale: scale)
             let timeText = AppFormatting.messageTime(message.timestamp)
             if !timeText.isEmpty {
@@ -184,6 +232,9 @@ struct AssistantMessageView: View {
                 dotsIdentifier: "activity.dots",
                 runningLabel: settings.t("cards.running")
             )
+            .overlay(alignment: .trailing) {
+                MessageCopyButton(text: message.copyableText, messageId: message.id, scale: scale)
+            }
             BlocksView(message: message, sessionId: sessionId, scale: scale)
             if !artifacts.isEmpty {
                 TurnArtifactsView(

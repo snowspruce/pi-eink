@@ -1,3 +1,8 @@
+- **修复：复制页面/消息文字只能复制一行（2026-12-29）**
+  - 根因：`MarkdownTextView` 把 markdown 段落/标题/列表项/引用/表格单元格拆成多个独立 SwiftUI `Text` 并各自启用 `.textSelection(.enabled)`；iOS 文本选择不能跨多个 `Text` 视图，导致多段/多行回复只能复制当前块（通常一行）。
+  - 修复：新增 `MarkdownTextView.plainText(_:)` 将全部 block 扁平为可读纯文本；每条用户/助手消息 header 右侧新增 44pt 复制按钮（`message.copy.<id>`，`doc.on.doc` 图标，复制整条消息，含代码/列表/表格文本）；
+  - `session.share` 改为菜单：新增「复制页面文字」（复制当前已加载的可见消息全文，toast「已复制页面文字」）并保留「分享会话」ShareLink；原生拖选选择仍限于单个 Text 块（SwiftUI 限制），改用复制按钮即可。
+  - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-004032`）；G3 `testNativeE2EFlow` passed（64.2s，`/tmp/pi-copy-g3.log`，新增 `message.copy.m2` 断言）；`scripts/ui_snapshot.sh` PIXEL OK（`/tmp/pi-ui-shots/20261229-004243`，截图核对复制图标位置正常）。
 - **App 队列页明示电脑端 pi 原生队列（2026-12-29）**
   - 推荐 v1.0 方案落地：两套队列保留（电脑终端用 pi 原生队列，App/网页用 bridge `queue.json`），不劫持终端输入。
   - App：`QueueSheet` 在 `sessionInfo.pending == true` 时显示 `DSBanner`「电脑端另有 pi 原生排队消息（App 无法查看或编辑）」（`queue.desktopPending`，zh/en 本地化）；`session.queued` 仍只显示/编辑 bridge 自身队列；G3 `testNativeE2EFlow` 新增 `pending=true` 提示断言。

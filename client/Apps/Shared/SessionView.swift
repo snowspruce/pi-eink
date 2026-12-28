@@ -463,7 +463,16 @@ struct SessionView: View {
     @ViewBuilder
     private var shareToolbarButton: some View {
         if let shareURL {
-            ShareLink(item: shareURL) {
+            Menu {
+                Button {
+                    copyPageText()
+                } label: {
+                    Text(settings.t("session.copyText"))
+                }
+                ShareLink(item: shareURL) {
+                    Text(settings.t("session.share"))
+                }
+            } label: {
                 DSIconView(icon: .share, size: .control)
                     .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
                     .contentShape(Rectangle())
@@ -473,6 +482,18 @@ struct SessionView: View {
             .help(settings.t("session.share"))
             .accessibilityIdentifier("session.share")
         }
+    }
+
+    private func copyPageText() {
+        let text = vm.messages
+            .filter(\.hasVisibleContent)
+            .map(\.copyableText)
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+        guard !text.isEmpty else { return }
+        PlatformPasteboard.copy(text)
+        PlatformHaptics.play(.light, tag: "copy")
+        vm.toast = ToastMessage(text: settings.t("session.copiedText"), style: .success)
     }
 
     /// E2E only: the production session header no longer carries a settings button

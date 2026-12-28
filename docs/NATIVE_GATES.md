@@ -599,3 +599,9 @@ scripts/native_device_gate.sh
 - 推荐 v1.0 方案：保留两套队列（pi 原生终端队列 + bridge `queue.json`），不拦截终端输入；App `QueueSheet` 当 `sessionInfo.pending == true` 显示 `queue.desktopPending` 提示（DSBanner info），`session.queued` 仍为 bridge 队列；zh/en 本地化与 G3 `testNativeE2EFlow` 断言同步。
 - 文档：README/README.zh、`docs/SUPPORT.md`、线上 support.html 补充两队列独立与投递顺序（pi 原生先跑；bridge 队列 `agent_settled` 后逐条）；`docs/NATIVE_API_V1.md` 明确 `queued`（bridge 队列条数）与 `pending`（pi 原生队列布尔）语义；支持页 HTTPS 200。
 - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-002541`，viewer/ruff/G8/bridge/PiKit/双端构建）；G3 `testNativeE2EFlow` passed（64.0s，`/tmp/pi-queue-notice-g3.log`，含 `queue.desktopPending` 断言）。
+
+### 修复：复制页面/消息文字只能复制一行（2026-12-29）
+
+- 根因：`MarkdownTextView` 按 block 拆成多个 `Text`（段落/标题/列表项/引用/表格单元格各自 `.textSelection(.enabled)`）；iOS 文本选择无法跨多个 Text，多行/多段回复只能复制单个 block。
+- 修复：`MarkdownTextView.plainText(_:)` 扁平化全部 markdown block；用户/助手消息 header 右侧 `MessageCopyButton`（`message.copy.<id>`，44pt，复制整条消息）；`session.share` 改为菜单，新增「复制页面文字」（复制当前已加载可见消息全文 + toast）并保留 ShareLink；G3 Flow 增加 `message.copy.m2` 断言。
+- 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-004032`）；G3 `testNativeE2EFlow` passed（64.2s，`/tmp/pi-copy-g3.log`）；`scripts/ui_snapshot.sh` PIXEL OK（`/tmp/pi-ui-shots/20261229-004243`）。

@@ -190,6 +190,8 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: "HelloNativeE2E", timeout: 20)
         XCTAssertTrue(waitForElement(app, "session.share", timeout: 10).exists,
                       "share link button is missing")
+        XCTAssertTrue(descendant(app, "message.copy.m2").exists,
+                      "per-message copy button missing")
         XCTAssertFalse(descendant(app, "msg.share.m2").exists,
                        "per-message share button must be removed")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "fixture thinking")).firstMatch.exists,
