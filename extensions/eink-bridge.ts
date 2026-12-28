@@ -803,7 +803,8 @@ export default function einkBridge(pi: ExtensionAPI) {
 		token: symbol;
 		entryId: string;
 		position: "at" | "before";
-		resolve: (result: { ok: boolean; msg?: string; sessionId?: string; cancelled?: boolean; code?: number }) => void;
+		lang: string;
+		resolve: (result: { ok: boolean; msg?: string; sessionId?: string; sessionFile?: string; cancelled?: boolean; code?: number }) => void;
 	} | null = null;
 	const uiDialogPatched = new WeakSet<object>();
 	const installUiDialogBridge = (uiContext: unknown): void => {
@@ -1354,13 +1355,13 @@ export default function einkBridge(pi: ExtensionAPI) {
 					return;
 				}
 				const token = Symbol("fork");
-				const result = await new Promise<{ ok: boolean; msg?: string; sessionId?: string; cancelled?: boolean; code?: number }>((resolve) => {
+				const result = await new Promise<{ ok: boolean; msg?: string; sessionId?: string; sessionFile?: string; cancelled?: boolean; code?: number }>((resolve) => {
 					const timer = setTimeout(() => {
 						if (forkRequest && forkRequest.token === token) forkRequest = null;
 						resolve({ ok: false, code: 504, msg: tt(lang, "fork_timeout") });
 					}, 15000);
 					forkRequest = {
-						token, entryId, position,
+						token, entryId, position, lang,
 						resolve: (value) => {
 							clearTimeout(timer);
 							resolve(value);
@@ -1382,6 +1383,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					ok: result.ok,
 					msg: result.msg ?? (result.ok ? tt(lang, "fork_ok") : ""),
 					...(result.sessionId ? { sessionId: result.sessionId } : {}),
+					...(result.sessionFile ? { sessionFile: result.sessionFile } : {}),
 					...(result.cancelled ? { cancelled: true } : {}),
 				}));
 				return;
@@ -2298,7 +2300,13 @@ export default function einkBridge(pi: ExtensionAPI) {
 			const pending = forkRequest;
 			if (!pending) return;
 			forkRequest = null;
+			if (!cctx.isIdle()) {
+				// Idle at the HTTP check but a run started before the command was dispatched.
+				pending.resolve({ ok: false, code: 409, msg: tt(pending.lang === "en" ? "en" : "zh", "fork_busy") });
+				return;
+			}
 			let sessionId = "";
+			let sessionFile = "";
 			let cancelled = false;
 			try {
 				const result = await cctx.fork(pending.entryId, {
@@ -2306,6 +2314,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					withSession: async (nextCtx) => {
 						try {
 							sessionId = String(nextCtx.sessionManager.getSessionId() ?? "");
+							sessionFile = String(nextCtx.sessionManager.getSessionFile() ?? "");
 						} catch {
 							// keep empty; viewer can still resolve the new bridge later
 						}
@@ -2313,8 +2322,8 @@ export default function einkBridge(pi: ExtensionAPI) {
 				});
 				cancelled = Boolean(result?.cancelled);
 				pending.resolve(cancelled
-					? { ok: false, cancelled: true, code: 409, msg: tt("zh", "fork_cancelled") }
-					: { ok: true, sessionId });
+					? { ok: false, cancelled: true, code: 409, msg: tt(pending.lang === "en" ? "en" : "zh", "fork_cancelled") }
+					: { ok: true, sessionId, sessionFile });
 			} catch (err) {
 				pending.resolve({ ok: false, code: 400, msg: String((err as { message?: string })?.message ?? err) });
 			}

@@ -512,6 +512,27 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(request5.value(forHTTPHeaderField: "Content-Type"))
     }
 
+    func testForkPostsEntryIdAndDecodesSessionId() async throws {
+        MockURLProtocol.setHandler { _ in
+            MockURLProtocol.Response(json: #"{"ok":true,"msg":"已在新分叉打开","sessionId":"new-sid-1"}"#)
+        }
+        let (client, _) = TestEnv.makeClient()
+
+        let result = try await client.fork(sessionId: "sess-1", entryId: "a1b2c3d4", position: "at")
+        XCTAssertTrue(result.ok)
+        XCTAssertEqual(result.msg, "已在新分叉打开")
+        XCTAssertEqual(result.sessionId, "new-sid-1")
+
+        let request = try XCTUnwrap(MockURLProtocol.request(at: 0))
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/api/v1/sessions/sess-1/actions/fork")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        let body = try bodyObject(0)
+        XCTAssertEqual(body["entryId"] as? String, "a1b2c3d4")
+        XCTAssertEqual(body["position"] as? String, "at")
+        XCTAssertEqual(body.count, 2)
+    }
+
     func testActionEmptySuccessfulBodyBecomesOK() async throws {
         MockURLProtocol.setHandler { _ in
             MockURLProtocol.Response(statusCode: 200, headers: [:], body: Data())

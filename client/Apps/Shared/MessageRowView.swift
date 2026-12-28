@@ -188,7 +188,7 @@ struct AssistantMessageView: View {
                     onOpenDocument: onOpenDocument
                 )
             }
-            if (message.elapsedMs != nil && (message.elapsedMs ?? -1) >= 0) || onFork != nil {
+            if onFork != nil || (message.elapsedMs ?? -1) >= 0 {
                 HStack(alignment: .center, spacing: DSSpacing.md) {
                     if let elapsedMs = message.elapsedMs, elapsedMs >= 0 {
                         Text(String(format: settings.t("assistant.elapsed"),

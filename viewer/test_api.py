@@ -1329,9 +1329,13 @@ class LiveActions(unittest.TestCase):
 
     def test_fork_action_maps_json_to_bridge_and_returns_session_id(self):
         ApiBridge.seen = []
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as fh:
+            fh.write(json.dumps({"type": "session", "id": "new-fork-sid", "cwd": "/tmp"}) + "\n")
+            fork_file = fh.name
+        new_sid = "01a2f0f0-0000-7000-8000-0000000000f0"
         ApiBridge.routes["/act/fork"] = {
             "ok": True, "msg": "已在新分叉打开",
-            "sessionId": "01a2f0f0-0000-7000-8000-0000000000f0",
+            "sessionId": new_sid, "sessionFile": fork_file,
         }
         try:
             status, data, _h = api_request(
@@ -1339,11 +1343,16 @@ class LiveActions(unittest.TestCase):
                 token=TOKEN, body={"entryId": "a1b2c3d4", "position": "at"})
             self.assertEqual(status, 200, data[:200])
             payload = json.loads(data)
-            self.assertEqual(payload.get("sessionId"), "01a2f0f0-0000-7000-8000-0000000000f0")
+            self.assertEqual(payload.get("sessionId"), new_sid)
             seen = ApiBridge.seen[-1]
             self.assertEqual(seen["path"], "/act/fork")
             self.assertEqual(urllib.parse.parse_qs(seen["body"]),
                              {"entryId": ["a1b2c3d4"], "position": ["at"]})
+            # The viewer primes the fork session path so the very next snapshot is not
+            # a transient 404 while the live-bridge registry cache expires.
+            status, snap, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % new_sid, token=TOKEN)
+            self.assertEqual(status, 200, snap[:200])
             status, _d, _h = api_request(
                 self.viewer.port, "/api/v1/sessions/%s/actions/fork" % self.SID, "POST",
                 token=TOKEN, body={"entryId": ""})
@@ -1354,6 +1363,10 @@ class LiveActions(unittest.TestCase):
             self.assertEqual(status, 400)
         finally:
             ApiBridge.routes.pop("/act/fork", None)
+            try:
+                os.unlink(fork_file)
+            except OSError:
+                pass
 
     def test_uianswer_action_maps_json_to_bridge_form(self):
         ApiBridge.seen = []

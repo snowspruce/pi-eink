@@ -1,4 +1,4 @@
-- **回复下方分叉按钮（2026-12-29）**
+- **回复下方分叉按钮（2026-12-28）**
   - 复用 pi 原生 `ctx.fork(entryId, {position:"at"})`：每条 assistant 回复底部新增「分叉/Fork」按钮（`fork.<messageId>`，`.branch` 图标，busy/非 live/只读禁用）；原会话文件保持不变，新分叉写入带 `parentSession` 的新 JSONL，原 pi 进程切到新会话（新 bridge 以新 sessionId 注册），App 在新页面打开（iOS 推进 `SessionView`、macOS 新开 session 窗口）。
   - 契约：`POST /sessions/{sid}/actions/fork`（`ForkActionRequest {entryId, position? at|before}`）→ bridge `/act/fork`（隐藏命令 `eink:fork` 提供 `ExtensionCommandContext.fork`，`withSession` 捕获新 sessionId）；`BRIDGE_FEATURES` 新增 `forkAt` 并加入空闲旧 bridge 自动回填（`_BACKFILL_BRIDGE_FEATURES`）；`ActionName`/schema/openapi 文档同步。
   - 客户端：PiKit `APIClient.fork(...)`（ActionResult.sessionId）；`SessionViewModel.fork(at:)` + toast；`MessageRow`/`TranscriptScrollView`/`SessionView` 通路；`HomeView` iOS 推新页面。本地化 zh/en、DESIGN 同步。

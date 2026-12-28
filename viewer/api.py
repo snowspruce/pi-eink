@@ -3064,6 +3064,16 @@ def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     data = urlencode(fields).encode("utf-8") if fields else b""
     status, raw, _headers = _bridge_request(
         srv, port, "POST", "/act/" + action, data=data, lang=lang)
+    if action == "fork" and raw is not None:
+        # Remember the new session file immediately so the App's follow-up snapshot
+        # request for `sessionId` does not hit a transient 404 while the 1s live-bridge
+        # registry cache is still stale.
+        forked = _parse_bridge_body(raw)
+        if isinstance(forked, dict) and forked.get("ok") is True:
+            new_sid = srv.as_text(forked.get("sessionId") or "").strip()
+            new_file = srv.as_text(forked.get("sessionFile") or "").strip()
+            if new_sid and new_file:
+                _remember_session_path(srv, new_sid, Path(new_file))
     _proxy_json(handler, srv, status, raw, lang, "action failed")
 
 

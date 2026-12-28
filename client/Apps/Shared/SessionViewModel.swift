@@ -1121,7 +1121,9 @@ final class SessionViewModel: ObservableObject {
             if let apiError = error as? APIError {
                 switch apiError.statusCode {
                 case 409, 423:
-                    showToast(settings.t("session.fork.busy"), style: .info)
+                    let message = apiError.message.trimmingCharacters(in: .whitespacesAndNewlines)
+                    showToast(message.isEmpty ? settings.t("session.fork.busy") : message,
+                              style: .info)
                     return nil
                 case 404, 501:
                     showToast(settings.t("session.fork.unsupported"), style: .info)
