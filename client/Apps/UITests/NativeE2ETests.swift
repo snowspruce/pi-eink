@@ -2345,40 +2345,65 @@ final class NativeE2ETests: XCTestCase {
             homeList.swipeDown()
         }
 
-        // Home no longer renders every declared business line above current work:
-        // healthy lines stay behind the quiet entry; only blocker/waiting lines surface.
-        XCTAssertFalse(descendant(app, "home.portfolio.demo-line").exists,
-                       "non-attention business line must stay off the workbench home")
-        let exceptionCard = waitForElement(app, "home.portfolio.alpha-line", timeout: 15)
-        XCTAssertTrue(exceptionCard.exists && exceptionCard.isHittable,
-                      "blocked business line should surface as an exception card")
-        XCTAssertTrue(exceptionCard.label.contains("Alpha Line"), exceptionCard.label)
-        XCTAssertTrue(exceptionCard.label.contains("盈利模式未定"), exceptionCard.label)
-        tap(exceptionCard, in: app)
-        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
-                      "business-line exception should open its detail")
-        tap(waitForElement(app, "portfolio.back", timeout: 10), in: app)
-        XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
-
-        // Quiet entry -> secondary business-lines list -> line detail -> project -> back.
-        let portfolioEntry = descendant(app, "home.portfolioEntry")
-        for _ in 0..<8 where !(portfolioEntry.exists && portfolioEntry.isHittable) {
-            if homeList.exists { homeList.swipeUp() }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
-        XCTAssertTrue(waitUntil(timeout: 5) { portfolioEntry.exists && portfolioEntry.isHittable },
-                      "quiet business-lines entry missing on workbench home")
-        tap(portfolioEntry, in: app)
-        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists,
-                      "business-lines list should open from the quiet entry")
+        // Home renders no business-line cards at all: only one aggregate attention row
+        // when a line needs action + a quiet bottom entry.
+        XCTAssertFalse(descendant(app, "home.portfolio.demo-line").exists)
+        XCTAssertFalse(descendant(app, "home.portfolio.alpha-line").exists)
+        let ledgerAttention = waitForElement(app, "home.workLedgerAttention", timeout: 15)
+        XCTAssertTrue(ledgerAttention.exists && ledgerAttention.isHittable,
+                      "blocked/no-next business line should surface as one aggregate row")
+        tap(ledgerAttention, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
+        let alphaRow = waitForElement(app, "portfolioList.line.alpha-line", timeout: 15)
+        XCTAssertTrue(alphaRow.exists, "needs-action filter should show alpha-line")
+        XCTAssertFalse(descendant(app, "portfolioList.line.demo-line").exists,
+                       "healthy demo-line is hidden under the needs-action default filter")
+        tap(waitForElement(app, "workLedger.filter.all", timeout: 10), in: app)
         let demoLine = waitForElement(app, "portfolioList.line.demo-line", timeout: 15)
-        XCTAssertTrue(demoLine.exists, "declared business-line row missing in list")
-        XCTAssertTrue(demoLine.label.contains("Demo Line"), demoLine.label)
+        XCTAssertTrue(demoLine.exists, "all filter should show demo-line")
         XCTAssertTrue(demoLine.label.contains("完成第二租户上线"), demoLine.label)
+        tap(waitForElement(app, "workLedger.filter.blocked", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "portfolioList.line.alpha-line", timeout: 10).exists)
-        tap(demoLine, in: app)
+        XCTAssertFalse(descendant(app, "portfolioList.line.demo-line").exists,
+                       "blocked filter should only show lines with a blocker")
+        tap(waitForElement(app, "workLedger.filter.all", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.line.demo-line", timeout: 10).exists)
+
+        // Supervisor brief entry inside the ledger; opening marks it read.
+        let briefEntry = waitForElement(app, "workLedger.briefEntry", timeout: 10)
+        XCTAssertTrue(briefEntry.exists, "supervisor brief entry missing")
+        XCTAssertTrue(briefEntry.label.lowercased().contains("unread"),
+                      "fixture brief should be unread: \(briefEntry.label)")
+        tap(briefEntry, in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.back", timeout: 15).exists)
+        XCTAssertTrue(waitForElement(app, "supervisor.project.demo-line", timeout: 10).exists)
+        XCTAssertTrue(reveal(app, "supervisor.suggestion.s1", timeout: 10).exists)
+        tap(waitForElement(app, "supervisor.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            !descendant(app, "workLedger.briefEntry").label.lowercased().contains("unread")
+        }, "opening the supervisor brief should clear its unread marker")
+
+        // Line detail -> project -> back; ledger edit sheet is available on live data.
+        tap(waitForElement(app, "portfolioList.line.demo-line", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
-                      "business-line detail should open from the list")
+                      "business-line detail should open")
+        tap(waitForElement(app, "ledger.edit", timeout: 10), in: app)
+        let ledgerInput = waitForElement(app, "ledger.edit.next", timeout: 15)
+        XCTAssertTrue(ledgerInput.exists, "ledger edit input missing")
+        let existingNext = (ledgerInput.value as? String) ?? ""
+        tap(ledgerInput, in: app)
+        if !existingNext.isEmpty {
+            ledgerInput.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
+                                        count: existingNext.count))
+        }
+        ledgerInput.typeText("Edited next step")
+        tap(waitForElement(app, "ledger.edit.save", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { !descendant(app, "ledger.edit.next").exists },
+                      "ledger edit sheet should dismiss after saving")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            app.staticTexts.matching(NSPredicate(format: "label == %@", "Edited next step")).firstMatch.exists
+        }, "edited next step should render on the line detail")
         let lineProject = waitForElement(app, "portfolio.project.demo", timeout: 15)
         XCTAssertTrue(lineProject.exists, "declared project missing from line detail")
         tap(lineProject, in: app)
@@ -2389,7 +2414,23 @@ final class NativeE2ETests: XCTestCase {
                       "back from project should return to the line detail")
         tap(waitForElement(app, "portfolio.back", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists,
-                      "back from line detail should return to the business-lines list")
+                      "back from line detail should return to the ledger list")
+        tap(waitForElement(app, "portfolioList.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
+
+        // Quiet bottom entry also opens the ledger (all lines available via filter).
+        let portfolioEntry = descendant(app, "home.portfolioEntry")
+        for _ in 0..<8 where !(portfolioEntry.exists && portfolioEntry.isHittable) {
+            if homeList.exists { homeList.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertTrue(waitUntil(timeout: 5) { portfolioEntry.exists && portfolioEntry.isHittable },
+                      "quiet business-lines entry missing on workbench home")
+        XCTAssertFalse(portfolioEntry.label.lowercased().contains("brief unread"),
+                       "brief unread marker should clear on home after reading: \(portfolioEntry.label)")
+        tap(portfolioEntry, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
+        XCTAssertTrue(waitForElement(app, "portfolioList.line.alpha-line", timeout: 10).exists)
         tap(waitForElement(app, "portfolioList.back", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
 

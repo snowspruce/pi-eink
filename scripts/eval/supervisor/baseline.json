@@ -1,0 +1,21 @@
+{
+  "total": 15,
+  "passed": 15,
+  "cases": [
+    "valid_crm",
+    "valid_shop_blocked",
+    "valid_both_projects",
+    "valid_session_evidence",
+    "valid_commit_evidence",
+    "valid_file_evidence",
+    "valid_git_evidence",
+    "valid_summary_terms",
+    "invalid_missing_evidence",
+    "invalid_unknown_ref",
+    "invalid_wrong_schema",
+    "invalid_missing_summary",
+    "invalid_no_evidence_kind",
+    "valid_no_forbidden_claim",
+    "valid_english"
+  ]
+}

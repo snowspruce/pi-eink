@@ -162,64 +162,71 @@
 
 **Files:** `viewer/test_work_ledger.py`(新), `viewer/test_supervisor.py`(新), `scripts/eval/supervisor/cases/`(新), `docs/api/native_api_v1.schemas.json`, `docs/NATIVE_API_V1.md`
 
-- [ ] 写失败测试：`test_work_ledger.py::test_ledger_contract_fields` 断言 GET 返回 line 含 `next/blocker/reviewedAt/derived` 且 malformed 文件返回空 lines；`test_supervisor.py::test_report_schema_rejects_missing_evidence` 断言无 evidence suggestion 拒绝。
-- [ ] 运行 `python3 -m unittest viewer.test_work_ledger viewer.test_supervisor`，预期 FAIL（模块/字段缺失）。
-- [ ] 在 `docs/api/native_api_v1.schemas.json` 增 `PortfolioLine.reviewedAt/derived`、`WorkLedgerMeta`、`SupervisorBrief`/`Report` schema；`docs/NATIVE_API_V1.md` 加 2.1–2.3 契约；`scripts/eval/supervisor/cases/` 先放 3 条最小 case（healthy/blocked/invalid-evidence）。
-- [ ] 运行 `python3 -m unittest viewer.test_contract` 确认 schema 校验入口通过；commit `docs(ledger): freeze work ledger and supervisor contracts`。
+- [x] 写失败测试：`test_work_ledger.py::test_ledger_contract_fields` 断言 GET 返回 line 含 `next/blocker/reviewedAt/derived` 且 malformed 文件返回空 lines；`test_supervisor.py::test_report_schema_rejects_missing_evidence` 断言无 evidence suggestion 拒绝。
+- [x] 运行 `python3 -m unittest viewer.test_work_ledger viewer.test_supervisor`，预期 FAIL（模块/字段缺失）。
+- [x] 在 `docs/api/native_api_v1.schemas.json` 增 `PortfolioLine.reviewedAt/derived`、`WorkLedgerMeta`、`SupervisorBrief`/`Report` schema；`docs/NATIVE_API_V1.md` 加 2.1–2.3 契约；`scripts/eval/supervisor/cases/` 先放 3 条最小 case（healthy/blocked/invalid-evidence）。
+- [x] 运行 `python3 -m unittest viewer.test_contract` 确认 schema 校验入口通过；commit `docs(ledger): freeze work ledger and supervisor contracts`。
 
 ### Task 2（M1）：Ledger 解析/写回/派生状态 backend
 
 **Files:** 新建 `viewer/work_ledger.py`；修改 `viewer/api.py`（`_portfolio_lines`/`_portfolio`/route `/portfolio` + `POST /lines/{id}`）、`viewer/server.py`（`PORTFOLIO_FILE`/常量，如有需要暴露 `STALE_REVIEW_DAYS`）、`viewer/test_work_ledger.py`
 
-- [ ] 写失败测试 `test_derived_state_priority`、`test_update_line_preserves_unknown_keys_and_sets_reviewed_at`、`test_update_line_rejects_long_and_unknown`、`test_atomic_write_uses_pid_tmp`（patch `os.replace`/检查 tmp 名含 pid）。
-- [ ] 运行 `python3 -m unittest viewer.test_work_ledger` 预期 FAIL。
-- [ ] 在 `viewer/work_ledger.py` 实现 `load_lines(path)`、`save_line(path,id,next,blocker,now_ms)`、`derived_line_state(srv,line,projects,attention,sessions,now_ms,stale_days=7)`；所有写走 `_atomic_write_json(path, data)`（`tmp = f"{path}.{os.getpid()}.tmp"`, `os.chmod(0o600)`, `os.replace`）；未知 key 保留；`summary/stage/metrics` 原样返回但不影响 derived。
-- [ ] `viewer/api.py` GET `/portfolio` 用 `work_ledger` 组装并返回 `meta`；新增 `POST /api/v1/portfolio/lines/{id}`：`_read_json_body` + caps check（full 否则 403）+ 长度/字符校验 + 404/400/500 映射 + 返回 `{line: ...}`；不破坏旧 `readonly GET` 200。
-- [ ] 运行 `python3 -m unittest viewer.test_work_ledger viewer.test_api`、`ruff check viewer/` 预期 PASS；commit `feat(ledger): expose editable next/blocker with derived state`。
+- [x] 写失败测试 `test_derived_state_priority`、`test_update_line_preserves_unknown_keys_and_sets_reviewed_at`、`test_update_line_rejects_long_and_unknown`、`test_atomic_write_uses_pid_tmp`（patch `os.replace`/检查 tmp 名含 pid）。
+- [x] 运行 `python3 -m unittest viewer.test_work_ledger` 预期 FAIL。
+- [x] 在 `viewer/work_ledger.py` 实现 `load_lines(path)`、`save_line(path,id,next,blocker,now_ms)`、`derived_line_state(srv,line,projects,attention,sessions,now_ms,stale_days=7)`；所有写走 `_atomic_write_json(path, data)`（`tmp = f"{path}.{os.getpid()}.tmp"`, `os.chmod(0o600)`, `os.replace`）；未知 key 保留；`summary/stage/metrics` 原样返回但不影响 derived。
+- [x] `viewer/api.py` GET `/portfolio` 用 `work_ledger` 组装并返回 `meta`；新增 `POST /api/v1/portfolio/lines/{id}`：`_read_json_body` + caps check（full 否则 403）+ 长度/字符校验 + 404/400/500 映射 + 返回 `{line: ...}`；不破坏旧 `readonly GET` 200。
+- [x] 运行 `python3 -m unittest viewer.test_work_ledger viewer.test_api`、`ruff check viewer/` 预期 PASS；commit `feat(ledger): expose editable next/blocker with derived state`。
 
 ### Task 3（M1）：Ledger PiKit/API/G1/App 二级页与 Home 入口
 
 **Files:** `client/PiKit/Sources/PiKit/Models.swift`, `client/PiKit/Sources/PiKit/APIClient.swift`, `client/PiKit/Tests/PiKitTests/APIClientTests.swift`, `scripts/native_fixture.py`, `scripts/gates/g1_api_e2e.py`, `client/Apps/Shared/PortfolioView.swift`, `client/Apps/Shared/WorkbenchView.swift`, `client/Apps/Shared/HomeView.swift`, `client/Apps/Shared/MacHomeView.swift`, `client/Apps/Shared/Localization.swift`, `client/Apps/UITests/NativeE2ETests.swift`, `DESIGN.md`
 
-- [ ] 写失败 PiKit 测试：decode `PortfolioLine.reviewedAt/derived`，`APIClient.updatePortfolioLine` 发 `POST /portfolio/lines/ai-crm` body `{"next":"...","blocker":"..."}`；写失败 G1 断言（GET portfolio 含 reviewedAt/derived；POST 200/400/403；readonly GET 200）。
-- [ ] 写失败 G3：Workbench Home 不含 `home.portfolio.<id>`，`home.portfolioEntry` 副标题计数正确；进入二级页默认「需处理」，过滤「有阻塞」见 alpha-line；点行→>`WorkLedgerEditSheet` 改 next/blocker 保存→行内显示新 next 且 reviewedAt 刷新；`home.workLedgerAttention` 仅一条聚合行（waiting 时）。
-- [ ] 运行 G3 预期 FAIL（UI 标识/旧 PortfolioListView 结构缺失）。
-- [ ] 实现 PiKit 模型/API；fixture 的 `portfolio.json` 加 `reviewedAt` 与可编辑接口响应；App 改造：`PortfolioListView`→`WorkLedgerView` 过滤+紧凑行+编辑 sheet；`WorkbenchHomeView` 删除业务线异常卡片，Home 只保留入口 + 最多一条聚合行；Mac 同规则收敛到 `WorkLedgerSheet`；新增 zh/en 文案；DESIGN 记录 Home 不变量与新过滤/编辑规则；G8 通过（新增控件先入 DS，不在 feature 写 raw 样式）。
-- [ ] 运行 `xcodegen generate`（若 project.yml/新文件）、PiKit tests、`xcodebuild build` iOS/macOS、G1 定向、G3 `testNativeE2EWorkbench` 预期 PASS；commit `feat(ledger): edit next/blocker from compact work ledger`。
+- [x] 写失败 PiKit 测试：decode `PortfolioLine.reviewedAt/derived`，`APIClient.updatePortfolioLine` 发 `POST /portfolio/lines/ai-crm` body `{"next":"...","blocker":"..."}`；写失败 G1 断言（GET portfolio 含 reviewedAt/derived；POST 200/400/403；readonly GET 200）。
+- [x] 写失败 G3：Workbench Home 不含 `home.portfolio.<id>`，`home.portfolioEntry` 副标题计数正确；进入二级页默认「需处理」，过滤「有阻塞」见 alpha-line；点行→>`WorkLedgerEditSheet` 改 next/blocker 保存→行内显示新 next 且 reviewedAt 刷新；`home.workLedgerAttention` 仅一条聚合行（waiting 时）。
+- [x] 运行 G3 预期 FAIL（UI 标识/旧 PortfolioListView 结构缺失）。
+- [x] 实现 PiKit 模型/API；fixture 的 `portfolio.json` 加 `reviewedAt` 与可编辑接口响应；App 改造：`PortfolioListView`→`WorkLedgerView` 过滤+紧凑行+编辑 sheet；`WorkbenchHomeView` 删除业务线异常卡片，Home 只保留入口 + 最多一条聚合行；Mac 同规则收敛到 `WorkLedgerSheet`；新增 zh/en 文案；DESIGN 记录 Home 不变量与新过滤/编辑规则；G8 通过（新增控件先入 DS，不在 feature 写 raw 样式）。
+- [x] 运行 `xcodegen generate`（若 project.yml/新文件）、PiKit tests、`xcodebuild build` iOS/macOS、G1 定向、G3 `testNativeE2EWorkbench` 预期 PASS；commit `feat(ledger): edit next/blocker from compact work ledger`。
 
 ### Task 4（M2）：Supervisor collector/snapshot
 
 **Files:** 新建 `viewer/supervisor.py`, `viewer/test_supervisor.py`, `viewer/server.py`（常量/测试注入）
 
-- [ ] 写失败测试：`collect_snapshot` 对 3 个 mock 项目（含 git dirty/commit、live busy/waiting session、todos、ledger next/blocker）输出完整 snapshot；不包含 secret/env/完整消息正文；20 项目耗时上限由 mock 时钟验证；无 git 二进制时不抛异常（`git` 字段 marked unavailable）。
-- [ ] 在 `viewer/supervisor.py` 实现只读 collector：watchlist 来自 ledger dirs + live/recent sessions；`git -C <root> status --porcelain=v2 --branch`/`log -1 --format=...` 使用绝对路径 `/usr/bin/git` 或 `shutil.which`，2s timeout，输出截断；session 摘要取 `workbench`/rows 的 live/busy/waiting/lastActivityAt/todos，不读完整 transcript；写 `~/.pi/eink/supervisor/snapshot.json` 0600 原子写。
-- [ ] 运行 `python3 -m unittest viewer.test_supervisor`、`ruff check viewer/` PASS；commit `feat(supervisor): collect deterministic project snapshot`。
+- [x] 写失败测试：`collect_snapshot` 对 3 个 mock 项目（含 git dirty/commit、live busy/waiting session、todos、ledger next/blocker）输出完整 snapshot；不包含 secret/env/完整消息正文；20 项目耗时上限由 mock 时钟验证；无 git 二进制时不抛异常（`git` 字段 marked unavailable）。
+- [x] 在 `viewer/supervisor.py` 实现只读 collector：watchlist 来自 ledger dirs + live/recent sessions；`git -C <root> status --porcelain=v2 --branch`/`log -1 --format=...` 使用绝对路径 `/usr/bin/git` 或 `shutil.which`，2s timeout，输出截断；session 摘要取 `workbench`/rows 的 live/busy/waiting/lastActivityAt/todos，不读完整 transcript；写 `~/.pi/eink/supervisor/snapshot.json` 0600 原子写。
+- [x] 运行 `python3 -m unittest viewer.test_supervisor`、`ruff check viewer/` PASS；commit `feat(supervisor): collect deterministic project snapshot`。
 
 ### Task 5（M2）：Supervisor watcher/session trigger/report validation
 
 **Files:** `viewer/supervisor.py`, `viewer/api.py`（`/supervisor/brief`/`read`/`run`）、`viewer/server.py`（`start_supervisor_watcher` 与 push 同启动点）、`viewer/test_supervisor.py`, `viewer/test_api.py`
 
-- [ ] 写失败测试（mock clock/bridge/HTTP）：disabled/quietHours/busy 不发送；report invalid 不替换 last valid；valid 报告替换 `brief.json` 并 unread；手动 run 202/409/503；`GET brief` never/ready/unavailable/invalid + read 幂等；prompt 包含 `supervisor_prompt_v1`/snapshot 路径/incoming 路径，不包含用户秘密。
-- [ ] 实现 `supervisor_prompt_v1` 模板 + `validate_report(report, snapshot)`（schemaVersion/projects/suggestion evidence allowlist/长度上限）；`start_supervisor_watcher(server_module)` daemon 轮询（默认 30s tick，interval 满足且未 busy/quiet/已触发才发送）；通过 bridge `/act/say` 发送固定 prompt；发送后轮询 incoming 文件（最大 10min），校验成功原子更新 brief/state，失败记录 lastError；`server.py` `main()` 在 push watcher 旁启动（功能 disabled 时一行日志）。
-- [ ] API 实现；只读 caps 可 GET brief，POST run/read 要 full caps（403）；未在线 supervisor 返回 `unavailable` 不报错。
-- [ ] 运行 `python3 -m unittest viewer.test_supervisor viewer.test_api viewer.test_contract`、`ruff` PASS；commit `feat(supervisor): schedule read-only supervisor briefs`。
+- [x] 写失败测试（mock clock/bridge/HTTP）：disabled/quietHours/busy 不发送；report invalid 不替换 last valid；valid 报告替换 `brief.json` 并 unread；手动 run 202/409/503；`GET brief` never/ready/unavailable/invalid + read 幂等；prompt 包含 `supervisor_prompt_v1`/snapshot 路径/incoming 路径，不包含用户秘密。
+- [x] 实现 `supervisor_prompt_v1` 模板 + `validate_report(report, snapshot)`（schemaVersion/projects/suggestion evidence allowlist/长度上限）；`start_supervisor_watcher(server_module)` daemon 轮询（默认 30s tick，interval 满足且未 busy/quiet/已触发才发送）；通过 bridge `/act/say` 发送固定 prompt；发送后轮询 incoming 文件（最大 10min），校验成功原子更新 brief/state，失败记录 lastError；`server.py` `main()` 在 push watcher 旁启动（功能 disabled 时一行日志）。
+- [x] API 实现；只读 caps 可 GET brief，POST run/read 要 full caps（403）；未在线 supervisor 返回 `unavailable` 不报错。
+- [x] 运行 `python3 -m unittest viewer.test_supervisor viewer.test_api viewer.test_contract`、`ruff` PASS；commit `feat(supervisor): schedule read-only supervisor briefs`。
 
 ### Task 6（M2）：Supervisor G1 fixture + App brief 页面/提示
 
 **Files:** `scripts/native_fixture.py`, `scripts/gates/g1_api_e2e.py`, `client/PiKit/Sources/PiKit/Models.swift`, `client/PiKit/Sources/PiKit/APIClient.swift`, `client/Apps/Shared/PortfolioView.swift`（或新 `SupervisorView.swift`）, `WorkbenchView.swift`, `HomeView.swift`, `Localization.swift`, `client/Apps/UITests/NativeE2ETests.swift`, `docs/api/native_api_v1.schemas.json`, `docs/NATIVE_API_V1.md`, `DESIGN.md`
 
-- [ ] fixture 写 `~/.pi/eink/supervisor/brief.json` 的 ready case 及 `supervisor.json` 配置（测试隔离 HOME）；G1 断言 `GET /supervisor/brief` schema、read 后 unread=false、run readonly 403；G3 断言 Home 入口显示未读、点入口→简报页显示项目/evidence/建议、点已读后 Home 未读消失；never/unavailable/invalid 状态分别可测。
-- [ ] 写失败测试后实现 PiKit 模型/API（`SupervisorBrief`、`SupervisorReport`、`updatePortfolioLine`、`supervisorBrief/read/run`），App `SupervisorBriefView` 复用 DS 组件；入口放在 WorkLedger 二级页顶部/同一入口，不在 Home 加第二张卡；suggestion 只有 `打开会话`/`复制`，不自动执行。
-- [ ] 运行 PiKit tests、`xcodebuild build` 双端、G1/G3 定向、G8 113+、截图核对（亮/暗）PASS；commit `feat(supervisor): surface unread brief in work ledger`。
+- [x] fixture 写 `~/.pi/eink/supervisor/brief.json` 的 ready case 及 `supervisor.json` 配置（测试隔离 HOME）；G1 断言 `GET /supervisor/brief` schema、read 后 unread=false、run readonly 403；G3 断言 Home 入口显示未读、点入口→简报页显示项目/evidence/建议、点已读后 Home 未读消失；never/unavailable/invalid 状态分别可测。
+- [x] 写失败测试后实现 PiKit 模型/API（`SupervisorBrief`、`SupervisorReport`、`updatePortfolioLine`、`supervisorBrief/read/run`），App `SupervisorBriefView` 复用 DS 组件；入口放在 WorkLedger 二级页顶部/同一入口，不在 Home 加第二张卡；suggestion 只有 `打开会话`/`复制`，不自动执行。
+- [x] 运行 PiKit tests、`xcodebuild build` 双端、G1/G3 定向、G8 113+、截图核对（亮/暗）PASS；commit `feat(supervisor): surface unread brief in work ledger`。
 
 ### Task 7（M3）：评测、硬化和发布门禁
 
 **Files:** `scripts/eval_supervisor.py`/`scripts/eval/supervisor/*`, `docs/NATIVE_GATES.md`, `docs/LOADING_PERF_BASELINE.md`(如需), `scripts/ci_local.sh`/`scripts/native_gate.sh`（仅接确定性测试；真实 LLM eval 走手动）, `docs/PRIVACY_POLICY.md`（若报告文件含项目信息）
 
-- [ ] 写 `scripts/eval_supervisor.py`：读取 15 cases + 固定 fixture snapshot，对 mock/真实 LLM 输出跑 schema/evidence/rubric，输出 JSON 并 exit 0/1；实现 `--json`、`--update-baseline`；单测 `test_eval_supervisor.py` 用固定输出验证通过/失败分支。
+- [x] 写 `scripts/eval_supervisor.py`：读取 15 cases + 固定 fixture snapshot，对 mock/真实 LLM 输出跑 schema/evidence/rubric，输出 JSON 并 exit 0/1；实现 `--json`、`--update-baseline`；单测 `test_eval_supervisor.py` 用固定输出验证通过/失败分支。
 - [ ] 对 `supervisor_prompt_v1` 在 15 金标上跑基线，记录通过率与成本；任何 prompt/collector/schema 改动重跑；把结果写 `docs/NATIVE_GATES.md`。
 - [ ] 硬化：watchdog 不重入、报告文件超大拒绝、watchlist 上限 20 项目、时间/超时、日志只记 id/耗时/错误不记 token/完整报告；默认 APNs 不推送主管简报（留 `brief` push kind 未来 opt-in，开启需独立变更/验收）。
 - [ ] 全量门禁：`scripts/ci_local.sh --gates` + 真机 G5a（若需）；更新 manifest/CHANGELOG/NATIVE_CLIENT_PLAN；单份全绿日志后提交/发布；失败时保留旧报告/旧 UI 可回滚（关闭 supervisor 配置即停）。
+
+## 4.1 实施记录（2026-12-28/29，as-built）
+
+- M0–M2 已实现：`viewer/work_ledger.py`、`viewer/supervisor.py`、`viewer/api.py`/`server.py`、PiKit `Models/APIClient`、`WorkbenchView`/`PortfolioView`/`SupervisorBriefView`/`MacHomeView`/`HomeView`、fixture/G1/G3/PiKit tests、schemas/OpenAPI/文档。
+- 与计划的差异：金标用例集中在 `scripts/eval/supervisor/cases.json`（15 条）+ `baseline.json`，由 `scripts/eval_supervisor.py` 执行（确定性 schema/evidence/业务词；真实 LLM 基线仍为人工/后续项）；runner 单测文件名为 `viewer/test_supervisor_eval.py`；snapshot 的 `todos`/`tests` 字段仅在行数据提供时出现（v1 collector 未主动读取 session transcript todo）；报告未保留历史副本（仅当前 brief）。
+- 审查闭环：code-reviewer + backend + client-ui 三路只读审查（无 P0）发现的 P1/P2 已修：双字段必填+富化 edit 响应、写锁/读改写锁、严格 schema（quote 必填/额外键/唯一 id/逐项目证据/generatedAt 窗口与拒旧）、202 异步手动 run、main session+projectCwd 校验、readonly portfolio caps、10s 缓存、fixture 相对时间、错误码与状态映射；客户端只读门控/独立错误态/44pt 过滤/文案本地化/简报错误与运行/复制反馈/证据 quote/无障碍/ Mac hover 与单 sheet 转场。
+- 未完成/未验证：Task 7 的真实 LLM 金标 rubric 基线、APNs opt-in brief kind、全量 `ci_local.sh --gates`/G5a；G3 仅跑 Workbench（readonly 与 supervisor 三态 UI 未机器覆盖，API/单测覆盖）。
 
 ## 5. 实施顺序与验收命令
 

@@ -4,7 +4,8 @@ import PiKit
 enum HomeRoute: Hashable {
     case projects(openSearch: Bool)
     case project(Project)
-    case portfolioList
+    case portfolioList(filter: WorkLedgerFilter)
+    case supervisorBrief
     case portfolioLine(id: String, name: String)
     case session(id: String, title: String)
 }
@@ -42,11 +43,8 @@ struct HomeView: View {
                 onOpenProjects: {
                     path.append(.projects(openSearch: false))
                 },
-                onOpenPortfolioLine: { line in
-                    path.append(.portfolioLine(id: line.id, name: line.name))
-                },
-                onOpenPortfolioList: {
-                    path.append(.portfolioList)
+                onOpenPortfolioList: { filter in
+                    path.append(.portfolioList(filter: filter))
                 }
             )
             .safeAreaInset(edge: .top, spacing: 0) { workbenchHeader }
@@ -60,15 +58,29 @@ struct HomeView: View {
                     ProjectSessionsView(project: project, api: app.api) { sessionId, title in
                         path.append(.session(id: sessionId, title: title))
                     }
-                case .portfolioList:
-                    PortfolioListView(vm: vm) { line in
+                case .portfolioList(let filter):
+                    PortfolioListView(
+                        vm: vm,
+                        initialFilter: filter,
+                        onOpenBrief: { path.append(.supervisorBrief) }
+                    ) { line in
                         path.append(.portfolioLine(id: line.id, name: line.name))
                     }
+                case .supervisorBrief:
+                    SupervisorBriefView(
+                        vm: vm,
+                        canWrite: app.canWrite,
+                        onOpenSession: { sessionId in
+                            path.append(.session(id: sessionId, title: ""))
+                        }
+                    )
+                    .environmentObject(app)
                 case .portfolioLine(let id, let name):
                     PortfolioLineDetailView(
                         lineId: id,
                         fallbackName: name,
                         vm: vm,
+                        canEdit: app.canWrite,
                         onOpenSession: { session in
                             path.append(.session(id: session.id, title: session.title))
                         },

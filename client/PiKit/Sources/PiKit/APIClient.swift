@@ -228,6 +228,38 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: PortfolioResponse.self)
     }
 
+    /// Save the editable `next`/`blocker` fields of one work-ledger line; the server
+    /// stamps `reviewedAt` and recomputes derived state on the next portfolio read.
+    public func updatePortfolioLine(lineId: String, next: String,
+                                    blocker: String) async throws -> PortfolioLineUpdateResponse {
+        struct Body: Encodable { let next: String; let blocker: String }
+        let path = "portfolio/lines/" + Self.escapePathComponent(lineId)
+        let request = try makeRequest(
+            method: "POST",
+            path: path,
+            body: try encodeBody(Body(next: next, blocker: blocker)),
+            contentType: "application/json"
+        )
+        return try await perform(request, as: PortfolioLineUpdateResponse.self)
+    }
+
+    public func supervisorBrief() async throws -> SupervisorBrief {
+        let request = try makeRequest(method: "GET", path: "supervisor/brief")
+        return try await perform(request, as: SupervisorBrief.self)
+    }
+
+    public func markSupervisorRead() async throws -> SupervisorReadResponse {
+        let request = try makeRequest(method: "POST", path: "supervisor/read",
+                                      body: Data("{}".utf8), contentType: "application/json")
+        return try await perform(request, as: SupervisorReadResponse.self)
+    }
+
+    public func runSupervisor() async throws -> SupervisorRunResponse {
+        let request = try makeRequest(method: "POST", path: "supervisor/run",
+                                      body: Data("{}".utf8), contentType: "application/json")
+        return try await perform(request, as: SupervisorRunResponse.self)
+    }
+
     public func sessions(project: String) async throws -> [SessionSummary] {
         let request = try makeRequest(
             method: "GET",

@@ -22,6 +22,7 @@
 		191F9F07D2DF5AAAFAA64FD4 /* InputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83660BC8BA142759978E62DC /* InputField.swift */; };
 		1DC923936A70D6EEED98FAE3 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A1D05A388B2EBDFE7C95F2 /* ImageLoader.swift */; };
 		20D55DD42C540418DBC4ACE3 /* SessionRenameSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09CCBC83F441A7EF9DDFBEC9 /* SessionRenameSheet.swift */; };
+		2111995131D0B146B89E0819 /* SupervisorBriefView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB510FE232A020DC71A8A111 /* SupervisorBriefView.swift */; };
 		220A9D8AD18812AE056B741A /* PlatformHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E32A82EB36A69962229BA2E /* PlatformHaptics.swift */; };
 		22BD90992611EF993F7545D1 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 258DF7E280C23190D8CCE3D1 /* PiApp.swift */; };
 		2534DB0139B2E4EC406847CB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C745DEBE1255952B2321785 /* AppSettings.swift */; };
@@ -56,6 +57,7 @@
 		4E9BA761D3CA95F6CEDD082F /* Card.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA376B2BE87491C052ED18F5 /* Card.swift */; };
 		4FB316066E36450AF39FEBD4 /* Spacing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE016A986447CAA5C2C7615 /* Spacing.swift */; };
 		50E67FE6CEB310FACC977462 /* QueueSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43EC510BEA8D54B05826337 /* QueueSheet.swift */; };
+		514AF76779E4125CE4EEDCD2 /* SupervisorBriefView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB510FE232A020DC71A8A111 /* SupervisorBriefView.swift */; };
 		52EE1166BCE9DEB7AA6C6653 /* CardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7199F8C54F158E5BC0D96CA7 /* CardsView.swift */; };
 		53805D5355E35E5C32403187 /* QueueSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43EC510BEA8D54B05826337 /* QueueSheet.swift */; };
 		547622B707C784AD9709245C /* MessageRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFAA00705DC68CF01961B66A /* MessageRowView.swift */; };
@@ -210,6 +212,7 @@
 		C6B3760808D10594FD2D0CCA /* PiAppUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PiAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C945C29D02A88B7C9B1592C0 /* Buttons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Buttons.swift; sourceTree = "<group>"; };
 		CAA35166DE69B0395BEEEE8B /* FileBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileBrowserView.swift; sourceTree = "<group>"; };
+		CB510FE232A020DC71A8A111 /* SupervisorBriefView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupervisorBriefView.swift; sourceTree = "<group>"; };
 		D83C9082EB2A8466A32FBEA7 /* Typography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Typography.swift; sourceTree = "<group>"; };
 		D9BDF05B0B9B7FF35DFF4CE7 /* RunningDots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunningDots.swift; sourceTree = "<group>"; };
 		DBB15239CA2A08F935319C47 /* Icon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Icon.swift; sourceTree = "<group>"; };
@@ -332,6 +335,7 @@
 				1509F4777C475529CDC0DC3B /* SessionView.swift */,
 				61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */,
 				AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */,
+				CB510FE232A020DC71A8A111 /* SupervisorBriefView.swift */,
 				B63CE64D11C26553444558F3 /* Theme.swift */,
 				DEC3EE495771B9F039448D51 /* Toast.swift */,
 				705EFB912831D94C7CEBC325 /* TranscriptView.swift */,
@@ -600,6 +604,7 @@
 				82FCEB4D026D393EB7D1E008 /* SheetScaffold.swift in Sources */,
 				C626E26F2CDD8AD4E06ACE5C /* Spacing.swift in Sources */,
 				EE357EF27909A3A21579F9C1 /* StateViews.swift in Sources */,
+				2111995131D0B146B89E0819 /* SupervisorBriefView.swift in Sources */,
 				2C047E8E56F7620D8960FD9C /* Theme.swift in Sources */,
 				41134C2D974230AF2C0A41E0 /* Toast.swift in Sources */,
 				A3FFEE43277DF4A245A93817 /* ToastView.swift in Sources */,
@@ -667,6 +672,7 @@
 				703EDCAC0F703F023C60AF83 /* SheetScaffold.swift in Sources */,
 				4FB316066E36450AF39FEBD4 /* Spacing.swift in Sources */,
 				5CFE9510F2EF7BC26667D9B7 /* StateViews.swift in Sources */,
+				514AF76779E4125CE4EEDCD2 /* SupervisorBriefView.swift in Sources */,
 				C770434E6A59C4E41963DAA7 /* Theme.swift in Sources */,
 				00C56A0F4D809B3F337097E4 /* Toast.swift in Sources */,
 				30B429BD44025CDA3FF78FA2 /* ToastView.swift in Sources */,

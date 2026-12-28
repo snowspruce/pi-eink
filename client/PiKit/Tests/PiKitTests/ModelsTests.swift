@@ -88,6 +88,27 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(try decode(PortfolioResponse.self, #"{"other":1}"#).lines, [])
     }
 
+    func testPortfolioLedgerAndSupervisorModelsDecode() throws {
+        let json = #"{"lines":[{"id":"core","name":"核心","next":"ship","blocker":"wait","reviewedAt":1798461900000,"derived":{"liveCount":1,"busyCount":0,"waitingCount":0,"lastActivityAt":"2026-12-28T12:00:00Z","status":"live","attentionReasons":["blocker"]},"dirs":["demo"],"projects":[]}],"meta":{"generatedAt":1798461900000,"staleAfterDays":7,"counts":{"total":1,"attention":1,"unreadBrief":true}}}"#
+        let portfolio = try decode(PortfolioResponse.self, json)
+        let line = portfolio.lines[0]
+        XCTAssertEqual(line.reviewedAt, 1798461900000)
+        XCTAssertEqual(line.derived?.status, "live")
+        XCTAssertEqual(line.derived?.attentionReasons, ["blocker"])
+        XCTAssertEqual(line.dirs, ["demo"])
+        XCTAssertEqual(portfolio.meta?.counts.unreadBrief, true)
+        let update = try decode(PortfolioLineUpdateResponse.self,
+            #"{"ok":true,"line":{"id":"core","name":"核心","next":"edited","blocker":"","reviewedAt":2}}"#)
+        XCTAssertTrue(update.ok)
+        XCTAssertEqual(update.line?.next, "edited")
+        let brief = try decode(SupervisorBrief.self, #"{"state":"ready","generatedAt":5,"read":false,"report":{"schemaVersion":1,"generatedAt":5,"summary":"ok","projects":[{"lineId":"core","name":"Core","status":"live","progress":"p","changes":[],"risks":[],"suggestions":[{"id":"s1","title":"t","rationale":"r","nextAction":"n","evidence":[{"kind":"ledger","ref":"core","quote":"q"}]}]}]},"error":null}"#)
+        XCTAssertEqual(brief.state, "ready")
+        XCTAssertFalse(brief.read)
+        XCTAssertEqual(brief.report?.projects.first?.suggestions.first?.evidence.first?.ref, "core")
+        let empty = try decode(SupervisorBrief.self, #"{"state":"never","generatedAt":null,"read":true,"report":null,"error":null}"#)
+        XCTAssertNil(empty.report)
+    }
+
     func testVersionInfoDecodesProtocolAndSessions() throws {
         let json = #"{"apiVersion":"1","viewerRev":"abc123","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id":"s1","title":"Demo","cwd":"/tmp/demo","live":true,"busy":false,"protocol":2,"features":["reload","suggestPaging"],"legacy":false,"canReload":true},{"id":"s2","title":"Old","cwd":"/tmp/old","live":true,"busy":true,"protocol":null,"features":[],"legacy":true,"canReload":false}]}"#
         let info = try decode(VersionInfo.self, json)

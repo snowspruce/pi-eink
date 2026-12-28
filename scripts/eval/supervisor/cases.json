@@ -1,0 +1,2085 @@
+{
+  "cases": [
+    {
+      "name": "valid_crm",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-crm",
+                    "quote": "ship"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_shop_blocked",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "def5678",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-shop",
+                    "quote": "pricing"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_both_projects",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-crm",
+                    "quote": "ship"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "status": "blocked",
+            "progress": "blocked",
+            "changes": [],
+            "risks": [
+              "pricing"
+            ],
+            "suggestions": []
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_session_evidence",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "session",
+                    "ref": "sess-1",
+                    "quote": "tenant"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_commit_evidence",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "commit",
+                    "ref": "abc1234",
+                    "quote": "tenant"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_file_evidence",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "file",
+                    "ref": "README.md",
+                    "quote": "readme"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_git_evidence",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "git",
+                    "ref": "main",
+                    "quote": "branch"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_summary_terms",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "AI CRM 已推进；下一步完成租户上线",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-crm",
+                    "quote": "ship"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [
+        "租户",
+        "下一步"
+      ],
+      "forbidden_terms": []
+    },
+    {
+      "name": "invalid_missing_evidence",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": []
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": false,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "invalid_unknown_ref",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "session",
+                    "ref": "ghost",
+                    "quote": "x"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": false,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "invalid_wrong_schema",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 2,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-crm",
+                    "quote": "ship"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": false,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "invalid_missing_summary",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-crm",
+                    "quote": "ship"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": false,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "invalid_no_evidence_kind",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "progress",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "unknown",
+                    "ref": "ai-crm",
+                    "quote": "x"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": false,
+      "required_terms": [],
+      "forbidden_terms": []
+    },
+    {
+      "name": "valid_no_forbidden_claim",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "AI CRM 推进顺利",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-crm",
+                    "quote": "ship"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [],
+      "forbidden_terms": [
+        "已完成上线"
+      ]
+    },
+    {
+      "name": "valid_english",
+      "snapshot": {
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "watchlist": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "dirs": [
+              "ai-crm"
+            ]
+          },
+          {
+            "lineId": "ai-shop",
+            "name": "AI Shop",
+            "dirs": [
+              "ai-shop"
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "path": "/p/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": false,
+              "ahead": 0,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "abc1234",
+                "subject": "tenant",
+                "at": "2026-12-28T10:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 1,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "2026-12-28T12:00:00Z",
+              "recent": [
+                {
+                  "id": "sess-1",
+                  "title": "tenant",
+                  "updatedAt": "2026-12-28T12:00:00Z"
+                }
+              ]
+            },
+            "ledger": {
+              "next": "ship tenant",
+              "blocker": "",
+              "reviewedAt": 1798461800000
+            },
+            "files": [
+              "README.md"
+            ]
+          },
+          {
+            "path": "/p/ai-shop",
+            "name": "ai-shop",
+            "lineId": "ai-shop",
+            "git": {
+              "available": true,
+              "branch": "main",
+              "dirty": true,
+              "ahead": 1,
+              "behind": 0,
+              "lastCommit": {
+                "sha": "def5678",
+                "subject": "wip",
+                "at": "2026-12-28T11:00:00Z"
+              }
+            },
+            "sessions": {
+              "live": 0,
+              "busy": 0,
+              "waiting": 0,
+              "lastActivityAt": "",
+              "recent": []
+            },
+            "ledger": {
+              "next": "",
+              "blocker": "pricing",
+              "reviewedAt": 0
+            },
+            "files": [
+              "README.md"
+            ]
+          }
+        ],
+        "previousBrief": null
+      },
+      "report": {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798375500000,
+        "windowEnd": 1798461900000,
+        "summary": "AI CRM progressing; next tenant rollout",
+        "projects": [
+          {
+            "lineId": "ai-crm",
+            "name": "AI CRM",
+            "status": "live",
+            "progress": "tenant rollout",
+            "changes": [
+              {
+                "kind": "commit",
+                "ref": "abc1234",
+                "summary": "tenant"
+              }
+            ],
+            "risks": [],
+            "suggestions": [
+              {
+                "id": "s1",
+                "title": "ship tenant",
+                "rationale": "r",
+                "nextAction": "complete rollout",
+                "evidence": [
+                  {
+                    "kind": "ledger",
+                    "ref": "ai-crm",
+                    "quote": "ship"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "openLoops": []
+      },
+      "expect_valid": true,
+      "required_terms": [
+        "AI CRM"
+      ],
+      "forbidden_terms": []
+    }
+  ]
+}

@@ -25,6 +25,9 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+import supervisor
+import work_ledger
+
 API_PREFIX = "/api/v1"
 VERSION = "1"
 EXPECTED_BRIDGE_PROTOCOL = 2
@@ -719,6 +722,8 @@ def clear_api_caches() -> None:
         _WORKBENCH_RECENT_CACHE["key"] = None
         _WORKBENCH_RECENT_CACHE["at"] = 0.0
         _WORKBENCH_RECENT_CACHE["rows"] = []
+    with _PORTFOLIO_LIVE_LOCK:
+        _PORTFOLIO_LIVE_CACHE.update(key=None, at=0.0, rows=[])
 
 
 def _input_outline_from_rows(srv, rows: list) -> list:
@@ -1566,68 +1571,41 @@ _WORKBENCH_RECENT_LIMIT = 12
 
 PORTFOLIO_MAX_LINES = 20
 PORTFOLIO_MAX_DIRS = 20
+_PORTFOLIO_LIVE_LOCK = threading.Lock()
+_PORTFOLIO_LIVE_CACHE = {"key": None, "at": 0.0, "rows": []}
+_PORTFOLIO_LIVE_TTL = 10.0
+
+
+def _portfolio_live_sessions(srv, caps: str) -> list:
+    """Live session rows for derived ledger state, cached briefly per (SESSIONS, roots, caps).
+
+    `/portfolio` shares the 2s Home poll with `/workbench`; without this cache each poll
+    would probe every live bridge `/state` a second time. State freshness stays within
+    10s and tests/fixtures clear it via `clear_api_caches`.
+    """
+    try:
+        roots = tuple(str(r) for r in (srv.project_roots() or []))
+    except Exception:
+        roots = ()
+    key = (str(getattr(srv, "SESSIONS", "")), roots, caps)
+    now = time.monotonic()
+    with _PORTFOLIO_LIVE_LOCK:
+        if _PORTFOLIO_LIVE_CACHE["key"] == key \
+                and now - float(_PORTFOLIO_LIVE_CACHE["at"] or 0) < _PORTFOLIO_LIVE_TTL:
+            return [dict(row) for row in _PORTFOLIO_LIVE_CACHE["rows"]]
+        payload = _sessions(srv, "", caps, include_dead=False, with_state=True)
+        rows = [dict(s) for s in (payload.get("sessions") or []) if isinstance(s, dict)]
+        _PORTFOLIO_LIVE_CACHE.update(key=key, at=now, rows=rows)
+        return [dict(row) for row in rows]
 
 
 def _portfolio_lines(srv) -> list:
-    """Declared business lines from `PORTFOLIO_FILE` (missing/malformed file → []).
-
-    Each line: id (defaults to name, first duplicate wins), name (required), summary,
-    stage, next, blocker, metrics [{label, value}] and dirs (project-root relative or
-    absolute). Only the first 20 lines / 20 dirs / 6 metrics are read; unknown keys are
-    ignored so the file can carry operator notes without breaking clients.
-    """
+    """Declared work-ledger lines from PORTFOLIO_FILE (missing/malformed → [])."""
     path = getattr(srv, "PORTFOLIO_FILE", None)
     if not path:
         return []
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception:
-        return []
-    raw_lines = data.get("lines") if isinstance(data, dict) else None
-    if not isinstance(raw_lines, list):
-        return []
-    out, seen = [], set()
-    for raw in raw_lines:
-        if not isinstance(raw, dict) or len(out) >= PORTFOLIO_MAX_LINES:
-            continue
-        name = srv.as_text(raw.get("name") or "").strip()
-        if not name:
-            continue
-        ident = srv.as_text(raw.get("id") or "").strip() or name
-        if ident in seen:
-            continue
-        seen.add(ident)
-        dirs = []
-        raw_dirs = raw.get("dirs")
-        if isinstance(raw_dirs, list):
-            for entry in raw_dirs[:PORTFOLIO_MAX_DIRS]:
-                text = srv.as_text(entry).strip()
-                if text and text not in dirs:
-                    dirs.append(text)
-        metrics = []
-        raw_metrics = raw.get("metrics")
-        if isinstance(raw_metrics, list):
-            for metric in raw_metrics[:6]:
-                if not isinstance(metric, dict):
-                    continue
-                label = srv.as_text(metric.get("label") or "").strip()
-                if not label:
-                    continue
-                metrics.append({
-                    "label": label,
-                    "value": srv.as_text(metric.get("value") or "").strip(),
-                })
-        out.append({
-            "id": ident,
-            "name": name,
-            "summary": srv.as_text(raw.get("summary") or "").strip(),
-            "stage": srv.as_text(raw.get("stage") or "").strip(),
-            "next": srv.as_text(raw.get("next") or "").strip(),
-            "blocker": srv.as_text(raw.get("blocker") or "").strip(),
-            "metrics": metrics,
-            "dirs": dirs,
-        })
-    return out
+    lines, _doc, _err = work_ledger.load_ledger(path)
+    return lines
 
 
 def _portfolio_dir_key(srv, entry: str, roots: list) -> str:
@@ -1646,26 +1624,33 @@ def _portfolio_dir_key(srv, entry: str, roots: list) -> str:
     return _real(os.path.abspath(os.path.join(os.path.expanduser(str(roots[0])), raw)))
 
 
-def _portfolio(srv) -> dict:
-    """Home portfolio: declared business lines enriched with their visible project rows.
-
-    Only main projects (same visibility rules as `/projects`) are attached. A directory
-    belongs to the first line that declares it; unknown/duplicate dirs are skipped so a
-    typo cannot show the same project twice.
-    """
+def _portfolio(srv, caps: str = "full") -> dict:
+    """Work ledger: declared lines + visible projects + derived live/busy/waiting state."""
     rows, roots = _project_rows(srv)
     by_path = {_real(row["path"]): row for row in rows}
     used = set()
+    try:
+        all_sessions = _portfolio_live_sessions(srv, caps)
+    except Exception:
+        all_sessions = []
+    now_ms = int(time.time() * 1000)
+    stale_days = work_ledger.DEFAULT_STALE_DAYS
     lines = []
+    attention_total = 0
     for line in _portfolio_lines(srv):
         projects = []
-        for entry in line["dirs"]:
+        for entry in line.get("dirs") or []:
             key = _portfolio_dir_key(srv, entry, roots)
             row = by_path.get(key) if key else None
             if row is None or key in used:
                 continue
             used.add(key)
             projects.append(row)
+        derived = work_ledger.derive_line(
+            line, projects, all_sessions, now_ms=now_ms, stale_days=stale_days
+        )
+        if derived["attentionReasons"]:
+            attention_total += 1
         lines.append({
             "id": line["id"],
             "name": line["name"],
@@ -1673,10 +1658,28 @@ def _portfolio(srv) -> dict:
             "stage": line["stage"],
             "next": line["next"],
             "blocker": line["blocker"],
+            "reviewedAt": line["reviewedAt"],
             "metrics": line["metrics"],
+            "dirs": line["dirs"],
+            "derived": derived,
             "projects": projects,
         })
-    return {"lines": lines}
+    try:
+        unread_brief = supervisor.is_unread(srv)
+    except Exception:
+        unread_brief = False
+    return {
+        "lines": lines,
+        "meta": {
+            "generatedAt": now_ms,
+            "staleAfterDays": stale_days,
+            "counts": {
+                "total": len(lines),
+                "attention": attention_total,
+                "unreadBrief": bool(unread_brief),
+            },
+        },
+    }
 
 
 def _workbench_recent_rows(srv) -> list:
@@ -2557,7 +2560,10 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
         _send_json(handler, 200, _workbench(srv, caps, focus_id))
         return
     if parts == ["portfolio"]:
-        _send_json(handler, 200, _portfolio(srv))
+        _send_json(handler, 200, _portfolio(srv, caps))
+        return
+    if parts == ["supervisor", "brief"]:
+        _send_json(handler, 200, supervisor.brief_payload(srv))
         return
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]
@@ -3351,6 +3357,70 @@ def _post_reload_sessions(handler, srv, lang: str) -> None:
     })
 
 
+def _post_portfolio_line(handler, srv, line_id: str) -> None:
+    body, err = _read_json_body(handler, _ACTION_BODY_MAX)
+    if err == 413:
+        _error(handler, 413, "payload_too_large", ok=False)
+        return
+    if err or not isinstance(body, dict):
+        _error(handler, 400, "invalid json", ok=False)
+        return
+    if "next" not in body or "blocker" not in body \
+            or not isinstance(body.get("next"), str) or not isinstance(body.get("blocker"), str):
+        _send_json(handler, 400, {"ok": False, "error": "invalid_line",
+                                   "msg": "invalid_line"})
+        return
+    path = getattr(srv, "PORTFOLIO_FILE", None)
+    if not path:
+        _send_json(handler, 500, {"ok": False, "error": "ledger_unreadable",
+                                   "msg": "ledger_unreadable"})
+        return
+    try:
+        updated = work_ledger.update_line(
+            path, line_id, body.get("next"), body.get("blocker"),
+            now_ms=int(time.time() * 1000),
+        )
+    except work_ledger.LedgerError as exc:
+        _send_json(handler, exc.status,
+                   {"ok": False, "error": exc.code, "msg": exc.code})
+        return
+    enriched = None
+    try:
+        portfolio = _portfolio(srv, "full")
+        enriched = next((line for line in portfolio.get("lines") or []
+                         if line.get("id") == line_id), None)
+    except Exception:
+        enriched = None
+    if enriched is None:
+        enriched = dict(updated)
+        enriched["projects"] = []
+        enriched["derived"] = work_ledger.derive_line(
+            updated, [], [], now_ms=int(time.time() * 1000))
+    _send_json(handler, 200, {"ok": True, "line": enriched})
+
+
+def _post_supervisor_read(handler, srv) -> None:
+    read_at = supervisor.mark_read(srv)
+    _send_json(handler, 200, {"ok": True, "readAt": read_at})
+
+
+def _post_supervisor_run(handler, srv) -> None:
+    out = supervisor.request_manual_run(srv)
+    if out.get("accepted"):
+        _send_json(handler, 202, {"ok": True, "accepted": True})
+        return
+    reason = str(out.get("reason") or "supervisor_unavailable")
+    if reason == "supervisor_busy" or reason == "busy":
+        _send_json(handler, 409, {"ok": False, "error": "supervisor_busy",
+                                   "msg": "supervisor_busy"})
+    elif reason == "disabled":
+        _send_json(handler, 409, {"ok": False, "error": "supervisor_disabled",
+                                   "msg": "supervisor_disabled"})
+    else:
+        _send_json(handler, 503, {"ok": False, "error": "supervisor_unavailable",
+                                   "msg": reason})
+
+
 def _handle_post(handler, srv, parts, q, ident) -> None:
     lang = _lang(handler, srv)
     if parts == ["maintenance", "reload-sessions"]:
@@ -3367,6 +3437,15 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
         return
     if parts == ["devices", "push"]:
         _post_device_push(handler, srv, ident)
+        return
+    if len(parts) == 3 and parts[0] == "portfolio" and parts[1] == "lines":
+        _post_portfolio_line(handler, srv, parts[2])
+        return
+    if parts == ["supervisor", "read"]:
+        _post_supervisor_read(handler, srv)
+        return
+    if parts == ["supervisor", "run"]:
+        _post_supervisor_run(handler, srv)
         return
     if parts == ["projects", "enter"]:
         _post_enter(handler, srv, lang)

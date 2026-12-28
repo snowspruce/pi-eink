@@ -658,9 +658,13 @@ private struct MacWorkbenchDetail: View {
     @State private var renameTarget: SessionSummary?
     @State private var showPortfolioSheet = false
     @State private var portfolioInitialLineId: String?
+    @State private var portfolioInitialFilter: WorkLedgerFilter = .needsAction
     @State private var portfolioSheetToken = UUID()
+    @State private var showSupervisorBrief = false
+    @State private var openBriefAfterPortfolio = false
     @State private var hoveredSessionId: String?
     @State private var hoveredPortfolioEntry = false
+    @State private var hoveredAttentionEntry = false
 
     private let contentMaxWidth: CGFloat = 760
 
@@ -676,11 +680,21 @@ private struct MacWorkbenchDetail: View {
     private var portfolioEntrySummary: String {
         let total = workbenchVM.portfolio.count
         let exceptions = portfolioExceptions.count
+        var text: String
         if exceptions > 0 {
-            return String(format: settings.t("home.portfolio.entrySummaryAttention"),
+            text = String(format: settings.t("home.portfolio.entrySummaryAttention"),
                           total, exceptions)
+        } else {
+            text = String(format: settings.t("home.portfolio.entrySummary"), total)
         }
-        return String(format: settings.t("home.portfolio.entrySummary"), total)
+        let unread = workbenchVM.supervisorBrief.map { $0.state == "ready" && !$0.read }
+            ?? (workbenchVM.portfolioMeta?.counts.unreadBrief ?? false)
+        if unread { text += " · " + settings.t("workLedger.briefUnread") }
+        return text
+    }
+
+    private var portfolioAttentionSummary: String {
+        String(format: settings.t("workLedger.attentionSummary"), portfolioExceptions.count)
     }
 
     private var summaryText: String {
@@ -734,16 +748,37 @@ private struct MacWorkbenchDetail: View {
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 220)
         }
-        .sheet(isPresented: $showPortfolioSheet) {
+        .sheet(isPresented: $showPortfolioSheet, onDismiss: {
+            if openBriefAfterPortfolio {
+                openBriefAfterPortfolio = false
+                showSupervisorBrief = true
+            }
+        }) {
             PortfolioListSheet(
                 lines: workbenchVM.portfolio,
                 attention: workbenchVM.attention,
                 initialLineId: portfolioInitialLineId,
-                onOpenProject: onOpenProject
+                initialFilter: portfolioInitialFilter,
+                brief: workbenchVM.supervisorBrief,
+                onOpenProject: onOpenProject,
+                onOpenBrief: {
+                    openBriefAfterPortfolio = true
+                    showPortfolioSheet = false
+                },
+                onSave: canWrite ? { id, next, blocker in
+                    _ = try await workbenchVM.updatePortfolioLine(id: id, next: next, blocker: blocker)
+                } : nil,
+                loadError: workbenchVM.portfolioError,
+                onRetry: { Task { await workbenchVM.refreshLedger() } }
             )
             .id(portfolioSheetToken)
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 480)
+        }
+        .sheet(isPresented: $showSupervisorBrief) {
+            SupervisorBriefView(vm: workbenchVM, canWrite: canWrite)
+                .environmentObject(settings)
+                .sheetSizing(minWidth: 460, minHeight: 560)
         }
         .task {
             await workbenchVM.loadIfNeeded()
@@ -811,9 +846,39 @@ private struct MacWorkbenchDetail: View {
                     )
                 }
 
-                if !visibleAttention.isEmpty {
+                if !visibleAttention.isEmpty || !portfolioExceptions.isEmpty {
                     VStack(alignment: .leading, spacing: DSSpacing.lg) {
-                        sectionHeader("home.workbench.attention", count: visibleAttention.count)
+                        sectionHeader("home.workbench.attention",
+                                      count: visibleAttention.count + (portfolioExceptions.isEmpty ? 0 : 1))
+                        if !portfolioExceptions.isEmpty {
+                            Button {
+                                portfolioInitialLineId = nil
+                                portfolioInitialFilter = .needsAction
+                                portfolioSheetToken = UUID()
+                                showPortfolioSheet = true
+                            } label: {
+                                DSListRow(
+                                    title: settings.t("workLedger.attention"),
+                                    subtitle: portfolioAttentionSummary,
+                                    icon: .warning,
+                                    iconColor: .piWarning,
+                                    showsChevron: true
+                                )
+                                .padding(.horizontal, DSSpacing.md)
+                                .padding(.vertical, DSSpacing.md)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(hoveredAttentionEntry ? Color.piSurface : Color.clear)
+                                .clipShape(RoundedRectangle(cornerRadius: DSRadius.field,
+                                                            style: .continuous))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hovering in
+                                hoveredAttentionEntry = hovering
+                            }
+                            .help(settings.t("home.workbench.open"))
+                            .accessibilityIdentifier("home.workLedgerAttention")
+                        }
                         let shown = expandedAttention
                             ? visibleAttention
                             : Array(visibleAttention.prefix(3))
@@ -883,28 +948,6 @@ private struct MacWorkbenchDetail: View {
                     }
                 }
 
-                if !portfolioExceptions.isEmpty {
-                    VStack(alignment: .leading, spacing: DSSpacing.lg) {
-                        sectionHeader("home.portfolio.attention", count: portfolioExceptions.count)
-                        ForEach(portfolioExceptions) { line in
-                            Button {
-                                portfolioInitialLineId = line.id
-                                portfolioSheetToken = UUID()
-                                showPortfolioSheet = true
-                            } label: {
-                                PortfolioLineCard(
-                                    line: line,
-                                    awaiting: line.attentionCount(in: workbenchVM.attention)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .contentShape(Rectangle())
-                            .help(settings.t("home.workbench.open"))
-                            .accessibilityIdentifier("home.portfolio.\(line.id)")
-                        }
-                    }
-                }
-
                 if !workbenchVM.recent.isEmpty {
                     VStack(alignment: .leading, spacing: DSSpacing.xs) {
                         sectionHeader("home.workbench.recent", count: workbenchVM.recent.count)
@@ -942,6 +985,7 @@ private struct MacWorkbenchDetail: View {
                 if !workbenchVM.portfolio.isEmpty {
                     Button {
                         portfolioInitialLineId = nil
+                        portfolioInitialFilter = .needsAction
                         portfolioSheetToken = UUID()
                         showPortfolioSheet = true
                     } label: {
@@ -965,7 +1009,8 @@ private struct MacWorkbenchDetail: View {
                     .accessibilityIdentifier("home.portfolioEntry")
                 }
 
-                if visibleAttention.isEmpty && workbenchVM.focus == nil && workbenchVM.recent.isEmpty {
+                if visibleAttention.isEmpty && portfolioExceptions.isEmpty
+                    && workbenchVM.focus == nil && workbenchVM.recent.isEmpty {
                     EmptyStateView(
                         icon: .bubbleLeftRight,
                         title: settings.t("home.workbench.empty.title"),

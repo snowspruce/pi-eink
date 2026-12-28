@@ -7,10 +7,14 @@
     "description": "Structured JSON + SSE API for the native iOS/macOS client. Contract counterpart of docs/NATIVE_API_V1.md. Payload schemas live in native_api_v1.schemas.json."
   },
   "servers": [
-    {"url": "/api/v1"}
+    {
+      "url": "/api/v1"
+    }
   ],
   "security": [
-    {"bearerAuth": []}
+    {
+      "bearerAuth": []
+    }
   ],
   "components": {
     "securitySchemes": {
@@ -25,109 +29,163 @@
         "name": "sid",
         "in": "path",
         "required": true,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "deviceId": {
         "name": "id",
         "in": "path",
         "required": true,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "entryId": {
         "name": "entryId",
         "in": "path",
         "required": true,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "blockIndex": {
         "name": "blockIndex",
         "in": "path",
         "required": true,
-        "schema": {"type": "integer", "minimum": 0}
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
       },
       "action": {
         "name": "action",
         "in": "path",
         "required": true,
-        "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ActionName"}
+        "schema": {
+          "$ref": "./native_api_v1.schemas.json#/$defs/ActionName"
+        }
       },
       "limit50": {
         "name": "limit",
         "in": "query",
         "required": false,
-        "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        }
       },
       "projectsLimit": {
         "name": "limit",
         "in": "query",
         "required": false,
-        "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40}
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 40
+        }
       },
       "offset": {
         "name": "offset",
         "in": "query",
         "required": false,
-        "schema": {"type": "integer", "minimum": 0, "default": 0}
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
       },
       "projectQuery": {
         "name": "q",
         "in": "query",
         "required": false,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "project": {
         "name": "project",
         "in": "query",
         "required": false,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "before": {
         "name": "before",
         "in": "query",
         "required": false,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "anchor": {
         "name": "anchor",
         "in": "query",
         "required": false,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "after": {
         "name": "after",
         "in": "query",
         "required": false,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "suggestQuery": {
         "name": "q",
         "in": "query",
         "required": false,
-        "schema": {"type": "string", "maxLength": 120}
+        "schema": {
+          "type": "string",
+          "maxLength": 120
+        }
       },
       "suggestOffset": {
         "name": "offset",
         "in": "query",
         "required": false,
-        "schema": {"type": "integer", "minimum": 0, "default": 0}
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
       },
       "suggestLimit": {
         "name": "limit",
         "in": "query",
         "required": false,
-        "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        }
       },
       "bgId": {
         "name": "id",
         "in": "query",
         "required": true,
-        "schema": {"type": "string"}
+        "schema": {
+          "type": "string"
+        }
       },
       "bgMax": {
         "name": "max",
         "in": "query",
         "required": false,
-        "schema": {"type": "integer", "minimum": 200, "maximum": 32000, "default": 8000}
+        "schema": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 32000,
+          "default": 8000
+        }
       }
     },
     "responses": {
@@ -135,7 +193,9 @@
         "description": "Invalid JSON or request field",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       },
@@ -143,7 +203,9 @@
         "description": "Missing or invalid Bearer token",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       },
@@ -151,7 +213,9 @@
         "description": "Device caps are readonly; write routes are forbidden",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       },
@@ -159,7 +223,9 @@
         "description": "Unknown route, session or device",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       },
@@ -167,7 +233,9 @@
         "description": "Bridged action conflict (for example approval already answered)",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       },
@@ -175,7 +243,9 @@
         "description": "Image or body above the configured limit",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       },
@@ -183,7 +253,9 @@
         "description": "Pair failures rate limited (5 per 600s per client IP)",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       },
@@ -191,7 +263,9 @@
         "description": "Bridge unavailable or action failed to reach pi",
         "content": {
           "application/json": {
-            "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+            "schema": {
+              "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+            }
           }
         }
       }
@@ -208,7 +282,9 @@
             "description": "Service healthy",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/HealthResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/HealthResponse"
+                }
               }
             }
           }
@@ -224,7 +300,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PairRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/PairRequest"
+              }
             }
           }
         },
@@ -233,21 +311,31 @@
             "description": "Device paired",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PairResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/PairResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "403": {
             "description": "Master token mismatch",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
               }
             }
           },
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
-          "429": {"$ref": "#/components/responses/TooManyRequests"}
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
         }
       }
     },
@@ -260,11 +348,15 @@
             "description": "Identity",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/MeResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/MeResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
@@ -277,11 +369,15 @@
             "description": "Devices",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/DevicesResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/DevicesResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
@@ -289,19 +385,31 @@
       "delete": {
         "operationId": "revokeDevice",
         "summary": "Revoke a device (full caps only)",
-        "parameters": [{"$ref": "#/components/parameters/deviceId"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/deviceId"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Revoked",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/OkResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/OkResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -313,7 +421,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterRequest"
+              }
             }
           }
         },
@@ -322,15 +432,27 @@
             "description": "Registered (device view carries pushEnabled only)",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
         }
       },
       "delete": {
@@ -341,13 +463,21 @@
             "description": "Unregistered",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/PushRegisterResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -355,12 +485,18 @@
       "post": {
         "operationId": "setDeviceCaps",
         "summary": "Change a device caps (full caps only; current device cannot self-downgrade)",
-        "parameters": [{"$ref": "#/components/parameters/deviceId"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/deviceId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/DeviceCapsRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/DeviceCapsRequest"
+              }
             }
           }
         },
@@ -369,15 +505,27 @@
             "description": "Updated device",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/DeviceCapsResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/DeviceCapsResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
         }
       }
     },
@@ -386,20 +534,30 @@
         "operationId": "listProjects",
         "summary": "Projects (live bridges + roots), paginated and searchable",
         "parameters": [
-          {"$ref": "#/components/parameters/projectsLimit"},
-          {"$ref": "#/components/parameters/offset"},
-          {"$ref": "#/components/parameters/projectQuery"}
+          {
+            "$ref": "#/components/parameters/projectsLimit"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/projectQuery"
+          }
         ],
         "responses": {
           "200": {
             "description": "Projects page",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ProjectsResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ProjectsResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
@@ -411,7 +569,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ProjectRootsRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/ProjectRootsRequest"
+              }
             }
           }
         },
@@ -420,14 +580,24 @@
             "description": "Stored roots",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ProjectRootsResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ProjectRootsResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
         }
       }
     },
@@ -438,9 +608,17 @@
         "responses": {
           "200": {
             "description": "Version overview",
-            "content": {"application/json": {"schema": {"$ref": "./native_api_v1.schemas.json#/$defs/VersionResponse"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/VersionResponse"
+                }
+              }
+            }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
@@ -451,10 +629,20 @@
         "responses": {
           "200": {
             "description": "Reload results",
-            "content": {"application/json": {"schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ReloadSessionsResponse"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ReloadSessionsResponse"
+                }
+              }
+            }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          }
         }
       }
     },
@@ -466,7 +654,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/EnterRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/EnterRequest"
+              }
             }
           }
         },
@@ -475,15 +665,27 @@
             "description": "Session to open",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionIdResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SessionIdResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
-          "502": {"$ref": "#/components/responses/BadGateway"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
         }
       }
     },
@@ -492,37 +694,51 @@
         "operationId": "getWorkbench",
         "summary": "Home workbench: attention items, current focus and recent sessions",
         "parameters": [
-          {"name": "focus", "in": "query", "required": false,
-           "schema": {"type": "string"},
-           "description": "Pinned focus session id; always wins when present (including a waiting/attention session; attention stays complete and clients de-duplicate); falls back to auto if missing/stale"}
+          {
+            "name": "focus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Pinned focus session id; always wins when present (including a waiting/attention session; attention stays complete and clients de-duplicate); falls back to auto if missing/stale"
+          }
         ],
         "responses": {
           "200": {
             "description": "Workbench summary",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/WorkbenchResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/WorkbenchResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
     "/portfolio": {
       "get": {
         "operationId": "getPortfolio",
-        "summary": "Home portfolio: declared business lines (stage/next/blocker/metrics) with their projects",
+        "summary": "Work ledger: declared lines with editable next/blocker/reviewedAt, derived state, projects and meta",
         "responses": {
           "200": {
             "description": "Portfolio lines",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PortfolioResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/PortfolioResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
@@ -530,17 +746,25 @@
       "get": {
         "operationId": "listSessions",
         "summary": "Sessions for a project (live first, up to 50)",
-        "parameters": [{"$ref": "#/components/parameters/project"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/project"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Sessions",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionsResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SessionsResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     },
@@ -549,22 +773,39 @@
         "operationId": "listFiles",
         "summary": "List a project directory (dirs first, .git skipped, up to 1000 entries)",
         "parameters": [
-          {"$ref": "#/components/parameters/project"},
-          {"name": "path", "in": "query", "required": false, "schema": {"type": "string"},
-           "description": "Path relative to the project root (empty = root)"}
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path relative to the project root (empty = root)"
+          }
         ],
         "responses": {
           "200": {
             "description": "Directory listing",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/FileListing"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/FileListing"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -573,25 +814,59 @@
         "operationId": "readFile",
         "summary": "Read a project file: text JSON (truncated at 512 KiB), image raw bytes (&raw=1), or binary metadata",
         "parameters": [
-          {"$ref": "#/components/parameters/project"},
-          {"name": "path", "in": "query", "required": true, "schema": {"type": "string"}},
-          {"name": "raw", "in": "query", "required": false, "schema": {"type": "string", "enum": ["1"]},
-           "description": "Image files only: return the bytes with their Content-Type"}
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Image files only: return the bytes with their Content-Type"
+          }
         ],
         "responses": {
           "200": {
             "description": "File content (JSON FileContent, or raw image bytes when raw=1)",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/FileContent"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/FileContent"
+                }
               },
-              "image/*": {"schema": {"type": "string", "format": "binary"}}
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
         }
       }
     },
@@ -601,20 +876,30 @@
         "summary": "Session runtime + tail messages + cards + seq cursor",
         "description": "Snapshot `runtime.epoch` changes when the viewer process restarts; clients compare (epoch, seq) and discard stale same-epoch snapshots (older epoch responses are also stale). `cursor` equals `runtime.seq`; SSE `id` matches it.",
         "parameters": [
-          {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/limit50"}
+          {
+            "$ref": "#/components/parameters/sid"
+          },
+          {
+            "$ref": "#/components/parameters/limit50"
+          }
         ],
         "responses": {
           "200": {
             "description": "Snapshot",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/Snapshot"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/Snapshot"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -624,34 +909,56 @@
         "summary": "Message page (tail by default; before/anchor/after cursors)",
         "description": "Message is defined in native_api_v1.schemas.json (#/$defs/Message). role=note items for customType background-task-notification / subagent-notify / intercom_message may carry a whitelisted structured `details` object: BackgroundTaskDetails (status/name/id/exitCode/startTime/endTime/durationMs/outputPath/command/error, durationMs derived from endTime-startTime when absent), SubagentNotifyDetails (runs[] with agent/status/durationMs), or IntercomMessageDetails (fromName/fromCwd/messageId/bodyText/replyCommand/expectsReply/replied). Clients must tolerate `details` being absent. `anchor=<id>` returns a bounded window around the target with `nextBefore`/`nextAfter`; `after=<id>` loads newer messages for a detached window. If multiple cursors are sent, priority is anchor > after > before. `nextAfter` is optional for old servers.",
         "parameters": [
-          {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/limit50"},
-          {"$ref": "#/components/parameters/before"},
-          {"$ref": "#/components/parameters/anchor"},
-          {"$ref": "#/components/parameters/after"}
+          {
+            "$ref": "#/components/parameters/sid"
+          },
+          {
+            "$ref": "#/components/parameters/limit50"
+          },
+          {
+            "$ref": "#/components/parameters/before"
+          },
+          {
+            "$ref": "#/components/parameters/anchor"
+          },
+          {
+            "$ref": "#/components/parameters/after"
+          }
         ],
         "responses": {
           "200": {
             "description": "Message page",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/MessagePage"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/MessagePage"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "post": {
         "operationId": "postMessage",
         "summary": "Send text (+ optional base64 image) through the session bridge",
-        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sid"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PostMessageRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/PostMessageRequest"
+              }
             }
           }
         },
@@ -660,16 +967,30 @@
             "description": "Bridge send result",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ActionResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ActionResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
-          "502": {"$ref": "#/components/responses/BadGateway"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
         }
       }
     },
@@ -677,12 +998,18 @@
       "post": {
         "operationId": "setSessionTitle",
         "summary": "Set or clear the session's custom title (pi session_info name) through its live bridge",
-        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sid"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionTitleRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/SessionTitleRequest"
+              }
             }
           }
         },
@@ -691,16 +1018,30 @@
             "description": "Updated title (what the pickers show)",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionTitleResult"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SessionTitleResult"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"},
-          "502": {"$ref": "#/components/responses/BadGateway"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
         }
       }
     },
@@ -710,22 +1051,39 @@
         "summary": "SSE stream: immediate snapshot event, then update on digest change, 15s ping",
         "description": "Structured SSE frames are documented by SseEvent in native_api_v1.schemas.json: `event: snapshot|update`, `id: <seq>`, `data: <Snapshot>`. `limit` defaults to 50 (1-200); clients use 100 to align with snapshot. Optional Last-Event-ID raises the seq floor; reconnect always receives a full snapshot. Snapshot `runtime.epoch` changes when the viewer process restarts; clients use (epoch, seq) to drop stale snapshots.",
         "parameters": [
-          {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/limit50"},
-          {"name": "Last-Event-ID", "in": "header", "required": false,
-           "schema": {"type": "string", "pattern": "^[0-9]+$"}}
+          {
+            "$ref": "#/components/parameters/sid"
+          },
+          {
+            "$ref": "#/components/parameters/limit50"
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "SSE stream of snapshot/update events",
             "content": {
               "text/event-stream": {
-                "schema": {"type": "string"}
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -733,19 +1091,31 @@
       "get": {
         "operationId": "getQueue",
         "summary": "Queue snapshot proxied from the session bridge",
-        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sid"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Queue",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/QueueResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/QueueResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "502": {"$ref": "#/components/responses/BadGateway"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
         }
       }
     },
@@ -754,23 +1124,39 @@
         "operationId": "getBgLog",
         "summary": "Background task log proxied from the session bridge",
         "parameters": [
-          {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/bgId"},
-          {"$ref": "#/components/parameters/bgMax"}
+          {
+            "$ref": "#/components/parameters/sid"
+          },
+          {
+            "$ref": "#/components/parameters/bgId"
+          },
+          {
+            "$ref": "#/components/parameters/bgMax"
+          }
         ],
         "responses": {
           "200": {
             "description": "Log text",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/BgLogResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/BgLogResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "502": {"$ref": "#/components/responses/BadGateway"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
         }
       }
     },
@@ -779,18 +1165,28 @@
         "operationId": "listSessionInputs",
         "summary": "Compact outline of every human input in the session",
         "description": "Returns id/preview/hasImage/truncated per user message without converting images or assistant blocks; used by the native input minimap to outline the full session while lazily loading target message windows.",
-        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sid"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Session inputs outline",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionInputsResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SessionInputsResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -799,22 +1195,36 @@
         "operationId": "getSuggest",
         "summary": "Slash-command suggestions proxied from the session bridge",
         "parameters": [
-          {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/suggestQuery"},
-          {"$ref": "#/components/parameters/suggestOffset"},
-          {"$ref": "#/components/parameters/suggestLimit"}
+          {
+            "$ref": "#/components/parameters/sid"
+          },
+          {
+            "$ref": "#/components/parameters/suggestQuery"
+          },
+          {
+            "$ref": "#/components/parameters/suggestOffset"
+          },
+          {
+            "$ref": "#/components/parameters/suggestLimit"
+          }
         ],
         "responses": {
           "200": {
             "description": "Suggestions",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SuggestResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SuggestResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -822,18 +1232,28 @@
       "get": {
         "operationId": "getHistory",
         "summary": "Merged command history + past user messages",
-        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sid"
+          }
+        ],
         "responses": {
           "200": {
             "description": "History items",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/HistoryResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/HistoryResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -842,21 +1262,34 @@
         "operationId": "getImage",
         "summary": "Raw image bytes for a message block (Bearer required)",
         "parameters": [
-          {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/entryId"},
-          {"$ref": "#/components/parameters/blockIndex"}
+          {
+            "$ref": "#/components/parameters/sid"
+          },
+          {
+            "$ref": "#/components/parameters/entryId"
+          },
+          {
+            "$ref": "#/components/parameters/blockIndex"
+          }
         ],
         "responses": {
           "200": {
             "description": "Image bytes with the block mime as Content-Type",
             "content": {
               "image/*": {
-                "schema": {"type": "string", "format": "binary"}
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -866,14 +1299,20 @@
         "summary": "Control actions + ask/approval/bgkill/queue mutations",
         "description": "Action bodies: stop/continue/review/execute/status/approve/deny/qclear/qrun/reload use EmptyActionRequest; answer -> AnswerActionRequest; bgkill -> BgkillActionRequest; qadd -> QAddActionRequest; qedit -> QEditActionRequest; qdel/qmove -> QMoveActionRequest. reload proxies bridge /act/say text=/reload (mapped /eink:reload inside the same pi process).",
         "parameters": [
-          {"$ref": "#/components/parameters/sid"},
-          {"$ref": "#/components/parameters/action"}
+          {
+            "$ref": "#/components/parameters/sid"
+          },
+          {
+            "$ref": "#/components/parameters/action"
+          }
         ],
         "requestBody": {
           "required": false,
           "content": {
             "application/json": {
-              "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ActionRequest"}
+              "schema": {
+                "$ref": "./native_api_v1.schemas.json#/$defs/ActionRequest"
+              }
             }
           }
         },
@@ -882,17 +1321,33 @@
             "description": "Bridge action result",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/ActionResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ActionResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"},
-          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
-          "502": {"$ref": "#/components/responses/BadGateway"}
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
         }
       }
     },
@@ -900,20 +1355,195 @@
       "post": {
         "operationId": "resumeSession",
         "summary": "Resume a dead session through a live bridge",
-        "parameters": [{"$ref": "#/components/parameters/sid"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sid"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Resumed session id",
             "content": {
               "application/json": {
-                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/SessionIdResponse"}
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SessionIdResponse"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Readonly"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "502": {"$ref": "#/components/responses/BadGateway"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        }
+      }
+    },
+    "/portfolio/lines/{id}": {
+      "post": {
+        "operationId": "updatePortfolioLine",
+        "summary": "Save editable next/blocker on one work-ledger line (server stamps reviewedAt; full caps)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "next",
+                  "blocker"
+                ],
+                "properties": {
+                  "next": {
+                    "type": "string"
+                  },
+                  "blocker": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/PortfolioLineUpdateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Line not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "description": "Ledger unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/supervisor/brief": {
+      "get": {
+        "operationId": "getSupervisorBrief",
+        "summary": "Latest validated read-only supervisor brief and unread state",
+        "responses": {
+          "200": {
+            "description": "Brief",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SupervisorBrief"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/supervisor/read": {
+      "post": {
+        "operationId": "markSupervisorBriefRead",
+        "summary": "Mark the current supervisor brief as read (full caps)",
+        "responses": {
+          "200": {
+            "description": "Read state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SupervisorReadResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/supervisor/run": {
+      "post": {
+        "operationId": "runSupervisorNow",
+        "summary": "Trigger one read-only supervisor collection/report run (full caps; 202 accepted/409 busy/503 unavailable)",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/SupervisorRunResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Busy/disabled"
+          },
+          "503": {
+            "description": "Unavailable"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
         }
       }
     }

@@ -48,6 +48,10 @@ EXPECTED_OPERATIONS = {
     ("/projects", "get"),
     ("/workbench", "get"),
     ("/portfolio", "get"),
+    ("/portfolio/lines/{id}", "post"),
+    ("/supervisor/brief", "get"),
+    ("/supervisor/read", "post"),
+    ("/supervisor/run", "post"),
     ("/projects/roots", "post"),
     ("/projects/enter", "post"),
     ("/sessions", "get"),
@@ -74,6 +78,10 @@ EXPECTED_SCHEMAS = {
     "OkResponse", "Project", "TempSession", "ProjectsResponse", "ProjectRootsRequest",
     "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
     "SessionsResponse", "WorkbenchResponse", "PortfolioResponse", "PortfolioLine",
+    "PortfolioLineDerived", "PortfolioCounts", "PortfolioMeta",
+    "PortfolioLineUpdateResponse", "SupervisorEvidence", "SupervisorChange",
+    "SupervisorSuggestion", "SupervisorProjectReport", "SupervisorReport",
+    "SupervisorBrief", "SupervisorReadResponse", "SupervisorRunResponse",
     "PortfolioMetric", "Message", "MessageBlock", "MessagePage", "SessionInput",
     "SessionInputsResponse", "PostMessageRequest",
     "BackgroundTaskDetails", "SubagentNotifyDetails", "SubagentNotifyRunDetails",
@@ -388,13 +396,18 @@ class ValidatorSelfTest(unittest.TestCase):
     def test_portfolio_schema_rejects_unknown_and_missing_fields(self):
         project = {"path": "/p/demo", "name": "demo", "shortPath": "~/p/demo",
                    "live": False, "sessionId": None, "sessionIds": []}
+        derived = {"liveCount": 0, "busyCount": 0, "waitingCount": 0,
+                   "lastActivityAt": "", "status": "no_sessions", "attentionReasons": []}
         line = {"id": "core", "name": "核心", "summary": "s", "stage": "上线中",
-                "next": "", "blocker": "", "metrics": [{"label": "租户", "value": "2"}],
+                "next": "", "blocker": "", "reviewedAt": 0, "derived": derived,
+                "dirs": ["demo"], "metrics": [{"label": "租户", "value": "2"}],
                 "projects": [project]}
-        self.assertEqual(self.validator.validate({"lines": [line]}, "PortfolioResponse"), [])
+        meta = {"generatedAt": 1, "staleAfterDays": 7,
+                "counts": {"total": 1, "attention": 0, "unreadBrief": False}}
+        self.assertEqual(self.validator.validate({"lines": [line], "meta": meta}, "PortfolioResponse"), [])
         self.assertEqual(self.validator.validate({"lines": []}, "PortfolioResponse"), [])
         leaky = json.loads(json.dumps(line))
-        leaky["dirs"] = ["demo"]
+        leaky["extra"] = True
         self.assertTrue(self.validator.validate({"lines": [leaky]}, "PortfolioResponse"))
         missing = json.loads(json.dumps(line))
         del missing["stage"]
@@ -402,7 +415,31 @@ class ValidatorSelfTest(unittest.TestCase):
         bad_metric = json.loads(json.dumps(line))
         bad_metric["metrics"] = [{"label": "租户", "value": 2}]
         self.assertTrue(self.validator.validate({"lines": [bad_metric]}, "PortfolioResponse"))
+        bad_derived = json.loads(json.dumps(line))
+        bad_derived["derived"]["status"] = "weird"
+        self.assertTrue(self.validator.validate({"lines": [bad_derived]}, "PortfolioResponse"))
         self.assertTrue(self.validator.validate({}, "PortfolioResponse"))
+        brief = {"state": "ready", "generatedAt": 1, "read": False,
+                 "report": {"schemaVersion": 1, "generatedAt": 1, "summary": "s",
+                            "projects": [{"lineId": "core", "name": "Core", "status": "live",
+                                          "progress": "p", "changes": [], "risks": [],
+                                          "suggestions": [{"id": "s1", "title": "t", "rationale": "r",
+                                                           "nextAction": "n",
+                                                           "evidence": [{"kind": "ledger", "ref": "core", "quote": "next"}]}]}]},
+                 "error": None}
+        self.assertEqual(self.validator.validate(brief, "SupervisorBrief"), [])
+        bad_brief = json.loads(json.dumps(brief))
+        bad_brief["report"]["projects"][0]["suggestions"][0]["evidence"] = []
+        self.assertTrue(self.validator.validate(bad_brief, "SupervisorBrief"))
+        no_quote = json.loads(json.dumps(brief))
+        del no_quote["report"]["projects"][0]["suggestions"][0]["evidence"][0]["quote"]
+        self.assertTrue(self.validator.validate(no_quote, "SupervisorBrief"))
+        no_generated = json.loads(json.dumps(brief))
+        del no_generated["report"]["generatedAt"]
+        self.assertTrue(self.validator.validate(no_generated, "SupervisorBrief"))
+        extra_project = json.loads(json.dumps(brief))
+        extra_project["report"]["projects"][0]["extra"] = 1
+        self.assertTrue(self.validator.validate(extra_project, "SupervisorBrief"))
 
     def test_ui_dialog_schema_and_action_request(self):
         dialog = {"id": "uid-1", "kind": "confirm", "title": "Send message",

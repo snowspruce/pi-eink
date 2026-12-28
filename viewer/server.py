@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit
 
 import api
 import push
+import supervisor
 
 PORT = int(os.environ.get("EINK_PORT", "8000"))
 # Bind one interface when the box has more (utun, docker bridges): 0.0.0.0 exposes
@@ -82,6 +83,8 @@ PROJECT_ROOTS = [p.strip() for p in
                  if p.strip()]
 PROJECT_ROOTS_FILE = Path.home() / ".pi/eink/project-roots.json"
 PORTFOLIO_FILE = Path.home() / ".pi/eink/portfolio.json"
+SUPERVISOR_DIR = Path.home() / ".pi/eink/supervisor"
+SUPERVISOR_CONFIG = Path.home() / ".pi/eink/supervisor.json"
 # A phone uploads a (canvas-resized) JPEG as base64 in the /act/say form; everything
 # else keeps the old 8 KB cap. The VPS edge allows 2 MB per request.
 SAY_BODY_MAX = 7_000_000
@@ -7083,6 +7086,7 @@ def main():
     # APNs push watcher: one line at startup whether enabled or disabled; a
     # missing credential never stops the viewer from serving pages.
     push.start_watcher(_server_module())
+    supervisor.start_watcher(_server_module())
     # A restart can fail to bind for a while: the previous instance left sockets in
     # CLOSE_WAIT, and launchd's KeepAlive then restarts in a tight loop - during which the
     # device sees "connection refused" and shows the retry page. Retry here instead, so a

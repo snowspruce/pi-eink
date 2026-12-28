@@ -485,11 +485,68 @@ def main():
           second_line.get("blocker") == "盈利模式未定"
           and [p.get("name") for p in second_line.get("projects", [])] == ["alpha"],
           second_line)
+    meta = portfolio.get("meta", {}) if isinstance(portfolio, dict) else {}
+    check("portfolio meta counts and derived state",
+          meta.get("staleAfterDays") == 7
+          and meta.get("counts", {}).get("total") == 2
+          and meta.get("counts", {}).get("attention") == 1
+          and isinstance(first_line.get("reviewedAt"), int)
+          and first_line.get("derived", {}).get("status") in ("waiting", "busy", "live")
+          and "blocker" in second_line.get("derived", {}).get("attentionReasons", [])
+          and "no_next" in second_line.get("derived", {}).get("attentionReasons", []),
+          (meta, first_line.get("derived"), second_line.get("derived")))
+    status, _h, _raw, updated = request(
+        base, "/api/v1/portfolio/lines/demo-line", "POST", token=device,
+        body={"next": "完成第三租户上线", "blocker": "等待合同"})
+    check("portfolio line edit 200 with reviewedAt",
+          status == 200 and (updated or {}).get("ok") is True
+          and (updated or {}).get("line", {}).get("next") == "完成第三租户上线"
+          and (updated or {}).get("line", {}).get("blocker") == "等待合同"
+          and int((updated or {}).get("line", {}).get("reviewedAt") or 0) > 0,
+          (status, updated))
+    validate_contract("contract portfolio edit schema", updated, "PortfolioLineUpdateResponse")
+    status, _h, _raw, _missing_key = request(
+        base, "/api/v1/portfolio/lines/demo-line", "POST", token=device, body={"next": "x"})
+    check("portfolio line edit missing blocker 400",
+          status == 400 and (_missing_key or {}).get("error") == "invalid_line",
+          (status, _missing_key))
+    status, _h, _raw, _after = request(base, "/api/v1/portfolio", token=device)
+    edited = next((l for l in (_after or {}).get("lines", []) if l.get("id") == "demo-line"), {})
+    check("portfolio line edit persists", edited.get("next") == "完成第三租户上线"
+          and edited.get("blocker") == "等待合同", edited)
+    status, _h, _raw, _bad = request(
+        base, "/api/v1/portfolio/lines/missing", "POST", token=device,
+        body={"next": "x", "blocker": ""})
+    check("portfolio edit unknown line 404", status == 404, (status, _bad))
+    status, _h, _raw, brief = request(base, "/api/v1/supervisor/brief", token=device)
+    check("supervisor brief 200 ready/unread", status == 200
+          and (brief or {}).get("state") == "ready"
+          and (brief or {}).get("read") is False, (status, brief))
+    validate_contract("contract supervisor brief schema", brief, "SupervisorBrief")
+    status, _h, _raw, read = request(base, "/api/v1/supervisor/read", "POST", token=device, body={})
+    check("supervisor mark read 200", status == 200 and (read or {}).get("ok") is True,
+          (status, read))
+    validate_contract("contract supervisor read schema", read, "SupervisorReadResponse")
+    status, _h, _raw, brief2 = request(base, "/api/v1/supervisor/brief", token=device)
+    check("supervisor brief read state persists", (brief2 or {}).get("read") is True, brief2)
+    status, _h, _raw, _run = request(base, "/api/v1/supervisor/run", "POST", token=device, body={})
+    check("supervisor run disabled 409", status == 409
+          and (_run or {}).get("error") == "supervisor_disabled", (status, _run))
     if readonly_device_token:
         status, _h, _raw, portfolio_ro = request(
             base, "/api/v1/portfolio", token=readonly_device_token)
         check("readonly device GET portfolio 200", status == 200
               and isinstance((portfolio_ro or {}).get("lines"), list), (status, portfolio_ro))
+        status, _h, _raw, _ro_edit = request(
+            base, "/api/v1/portfolio/lines/demo-line", "POST", token=readonly_device_token,
+            body={"next": "x", "blocker": ""})
+        check("readonly device edit portfolio 403", status == 403, (status, _ro_edit))
+        status, _h, _raw, _ro_brief = request(
+            base, "/api/v1/supervisor/brief", token=readonly_device_token)
+        check("readonly device GET supervisor brief 200", status == 200, (status, _ro_brief))
+        status, _h, _raw, _ro_read = request(
+            base, "/api/v1/supervisor/read", "POST", token=readonly_device_token, body={})
+        check("readonly device supervisor read 403", status == 403, (status, _ro_read))
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)
@@ -1070,23 +1127,11 @@ def main():
         "bg": [{"id": "bg-push-1", "name": "gate build", "status": "completed",
                 "startTime": 1700000000000, "endTime": 1700000007000}],
     })
-    captured = wait_apns(control_url,
-                         lambda rs: any(isinstance(r.get("body"), dict)
-                                        and r["body"].get("kind") == "bg"
-                                        and r["body"].get("taskId") == "bg-push-1"
-                                        for r in rs))
+    time.sleep(1.5)
+    captured = control(control_url, "/__control/apns").get("requests", [])
     bg_hits = [r for r in captured if isinstance(r.get("body"), dict)
-               and r["body"].get("kind") == "bg"
-               and r["body"].get("taskId") == "bg-push-1"]
-    check("watcher pushes completed background task", len(bg_hits) >= 1, len(captured))
-    bg_body = bg_hits[0].get("body", {}) if bg_hits else {}
-    # The fixture shares one fake bridge across its sessions, so the same completed
-    # task can be seen once per live session -> aggregate count is >= 1.
-    check("completed bg is a digest payload",
-          bg_body.get("digest") is True
-          and isinstance(bg_body.get("count"), int) and bg_body["count"] >= 1
-          and "后台任务完成" in str(bg_body.get("aps", {}).get("alert", {}).get("title") or ""),
-          bg_body)
+               and (r["body"].get("kind") == "bg" or r["body"].get("taskId") == "bg-push-1")]
+    check("background task status never pushes APNs", not bg_hits, bg_hits)
 
     # unregister stops delivery. Drain the watcher's in-flight poll after clearing
     # the fixture state (poll interval is 0.5s): otherwise a bg send started before

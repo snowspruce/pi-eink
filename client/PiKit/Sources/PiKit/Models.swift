@@ -253,6 +253,108 @@ public struct PortfolioMetric: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Server-derived work-ledger state for one line (computed from live sessions and
+/// project/session activity; never hand-entered in the declaration file).
+public struct PortfolioLineDerived: Codable, Sendable, Equatable, Hashable {
+    public var liveCount: Int
+    public var busyCount: Int
+    public var waitingCount: Int
+    public var lastActivityAt: String
+    public var status: String
+    public var attentionReasons: [String]
+
+    public init(liveCount: Int = 0, busyCount: Int = 0, waitingCount: Int = 0,
+                lastActivityAt: String = "", status: String = "no_sessions",
+                attentionReasons: [String] = []) {
+        self.liveCount = liveCount
+        self.busyCount = busyCount
+        self.waitingCount = waitingCount
+        self.lastActivityAt = lastActivityAt
+        self.status = status
+        self.attentionReasons = attentionReasons
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case liveCount, busyCount, waitingCount, lastActivityAt, status, attentionReasons
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.liveCount = c.int(.liveCount)
+        self.busyCount = c.int(.busyCount)
+        self.waitingCount = c.int(.waitingCount)
+        self.lastActivityAt = c.string(.lastActivityAt)
+        self.status = c.string(.status)
+        self.attentionReasons = c.lossyArray(String.self, forKey: .attentionReasons)
+    }
+}
+
+public struct PortfolioCounts: Codable, Sendable, Equatable, Hashable {
+    public var total: Int
+    public var attention: Int
+    public var unreadBrief: Bool
+
+    public init(total: Int = 0, attention: Int = 0, unreadBrief: Bool = false) {
+        self.total = total
+        self.attention = attention
+        self.unreadBrief = unreadBrief
+    }
+
+    private enum CodingKeys: String, CodingKey { case total, attention, unreadBrief }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.total = c.int(.total)
+        self.attention = c.int(.attention)
+        self.unreadBrief = c.bool(.unreadBrief, default: false)
+    }
+}
+
+public struct PortfolioMeta: Codable, Sendable, Equatable, Hashable {
+    public var generatedAt: Int?
+    public var staleAfterDays: Int
+    public var counts: PortfolioCounts
+
+    public init(generatedAt: Int? = nil, staleAfterDays: Int = 7,
+                counts: PortfolioCounts = PortfolioCounts()) {
+        self.generatedAt = generatedAt
+        self.staleAfterDays = staleAfterDays
+        self.counts = counts
+    }
+
+    private enum CodingKeys: String, CodingKey { case generatedAt, staleAfterDays, counts }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.generatedAt = c.optionalInt(.generatedAt)
+        self.staleAfterDays = c.int(.staleAfterDays, default: 7)
+        self.counts = (try? c.decode(PortfolioCounts.self, forKey: .counts)) ?? PortfolioCounts()
+    }
+}
+
+/// Response of `POST /portfolio/lines/{id}`: the updated parsed line.
+public struct PortfolioLineUpdateResponse: Codable, Sendable, Equatable {
+    public var ok: Bool
+    public var line: PortfolioLine?
+    public var error: String?
+
+    public init(ok: Bool = false, line: PortfolioLine? = nil, error: String? = nil) {
+        self.ok = ok
+        self.line = line
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey { case ok, line, error }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = c.bool(.ok, default: false)
+        self.line = try? c.decode(PortfolioLine.self, forKey: .line)
+        let err = c.string(.error)
+        self.error = err.isEmpty ? nil : err
+    }
+}
+
 /// One declared business line (stage/next/blocker/metrics) with the main projects
 /// whose directories it claims. Declaration lives in `~/.pi/eink/portfolio.json`.
 public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiable {
@@ -262,7 +364,10 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
     public var stage: String
     public var next: String
     public var blocker: String
+    public var reviewedAt: Int?
+    public var derived: PortfolioLineDerived?
     public var metrics: [PortfolioMetric]
+    public var dirs: [String]
     public var projects: [Project]
 
     public init(
@@ -272,7 +377,10 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
         stage: String = "",
         next: String = "",
         blocker: String = "",
+        reviewedAt: Int? = nil,
+        derived: PortfolioLineDerived? = nil,
         metrics: [PortfolioMetric] = [],
+        dirs: [String] = [],
         projects: [Project] = []
     ) {
         self.id = id
@@ -281,12 +389,15 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
         self.stage = stage
         self.next = next
         self.blocker = blocker
+        self.reviewedAt = reviewedAt
+        self.derived = derived
         self.metrics = metrics
+        self.dirs = dirs
         self.projects = projects
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, summary, stage, next, blocker, metrics, projects
+        case id, name, summary, stage, next, blocker, reviewedAt, derived, metrics, dirs, projects
     }
 
     public init(from decoder: Decoder) throws {
@@ -297,7 +408,10 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
         self.stage = container.string(.stage)
         self.next = container.string(.next)
         self.blocker = container.string(.blocker)
+        self.reviewedAt = container.optionalInt(.reviewedAt)
+        self.derived = try? container.decode(PortfolioLineDerived.self, forKey: .derived)
         self.metrics = container.lossyArray(PortfolioMetric.self, forKey: .metrics)
+        self.dirs = container.lossyArray(String.self, forKey: .dirs)
         self.projects = container.lossyArray(Project.self, forKey: .projects)
     }
 
@@ -324,18 +438,176 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
 /// Home portfolio (`GET /portfolio`): declared business lines in file order.
 public struct PortfolioResponse: Codable, Sendable, Equatable {
     public var lines: [PortfolioLine]
+    public var meta: PortfolioMeta?
 
-    public init(lines: [PortfolioLine] = []) {
+    public init(lines: [PortfolioLine] = [], meta: PortfolioMeta? = nil) {
         self.lines = lines
+        self.meta = meta
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lines
+        case lines, meta
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.lines = container.lossyArray(PortfolioLine.self, forKey: .lines)
+        self.meta = try? container.decode(PortfolioMeta.self, forKey: .meta)
+    }
+}
+
+// MARK: - Read-only supervisor brief
+
+public struct SupervisorEvidence: Codable, Sendable, Equatable, Hashable {
+    public var kind: String
+    public var ref: String
+    public var quote: String
+    public init(kind: String = "", ref: String = "", quote: String = "") {
+        self.kind = kind
+        self.ref = ref
+        self.quote = quote
+    }
+}
+
+public struct SupervisorChange: Codable, Sendable, Equatable, Hashable {
+    public var kind: String
+    public var ref: String
+    public var summary: String
+    public init(kind: String = "", ref: String = "", summary: String = "") {
+        self.kind = kind; self.ref = ref; self.summary = summary
+    }
+}
+
+public struct SupervisorSuggestion: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var title: String
+    public var rationale: String
+    public var nextAction: String
+    public var evidence: [SupervisorEvidence]
+    public init(id: String = "", title: String = "", rationale: String = "",
+                nextAction: String = "", evidence: [SupervisorEvidence] = []) {
+        self.id = id; self.title = title; self.rationale = rationale
+        self.nextAction = nextAction; self.evidence = evidence
+    }
+}
+
+public struct SupervisorProjectReport: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var lineId: String
+    public var name: String
+    public var status: String
+    public var progress: String
+    public var changes: [SupervisorChange]
+    public var risks: [String]
+    public var suggestions: [SupervisorSuggestion]
+    public var id: String { lineId.isEmpty ? name : lineId }
+
+    public init(lineId: String = "", name: String = "", status: String = "",
+                progress: String = "", changes: [SupervisorChange] = [],
+                risks: [String] = [], suggestions: [SupervisorSuggestion] = []) {
+        self.lineId = lineId; self.name = name; self.status = status
+        self.progress = progress; self.changes = changes; self.risks = risks
+        self.suggestions = suggestions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lineId, name, status, progress, changes, risks, suggestions
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.lineId = c.string(.lineId)
+        self.name = c.string(.name)
+        self.status = c.string(.status)
+        self.progress = c.string(.progress)
+        self.changes = c.lossyArray(SupervisorChange.self, forKey: .changes)
+        self.risks = c.lossyArray(String.self, forKey: .risks)
+        self.suggestions = c.lossyArray(SupervisorSuggestion.self, forKey: .suggestions)
+    }
+}
+
+public struct SupervisorReport: Codable, Sendable, Equatable {
+    public var schemaVersion: Int
+    public var generatedAt: Int?
+    public var summary: String
+    public var projects: [SupervisorProjectReport]
+
+    public init(schemaVersion: Int = 1, generatedAt: Int? = nil,
+                summary: String = "", projects: [SupervisorProjectReport] = []) {
+        self.schemaVersion = schemaVersion
+        self.generatedAt = generatedAt
+        self.summary = summary
+        self.projects = projects
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, generatedAt, summary, projects
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = c.int(.schemaVersion, default: 1)
+        self.generatedAt = c.optionalInt(.generatedAt)
+        self.summary = c.string(.summary)
+        self.projects = c.lossyArray(SupervisorProjectReport.self, forKey: .projects)
+    }
+}
+
+public struct SupervisorBrief: Codable, Sendable, Equatable {
+    public var state: String
+    public var generatedAt: Int?
+    public var read: Bool
+    public var report: SupervisorReport?
+    public var error: String?
+
+    public init(state: String = "never", generatedAt: Int? = nil, read: Bool = true,
+                report: SupervisorReport? = nil, error: String? = nil) {
+        self.state = state; self.generatedAt = generatedAt; self.read = read
+        self.report = report; self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case state, generatedAt, read, report, error
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rawState = c.string(.state)
+        self.state = rawState.isEmpty ? "never" : rawState
+        self.generatedAt = c.optionalInt(.generatedAt)
+        self.read = c.bool(.read, default: true)
+        self.report = try? c.decode(SupervisorReport.self, forKey: .report)
+        let err = c.string(.error)
+        self.error = err.isEmpty ? nil : err
+    }
+}
+
+public struct SupervisorReadResponse: Codable, Sendable, Equatable {
+    public var ok: Bool
+    public var readAt: Int?
+    public init(ok: Bool = false, readAt: Int? = nil) { self.ok = ok; self.readAt = readAt }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = c.bool(.ok, default: false)
+        self.readAt = c.optionalInt(.readAt)
+    }
+    private enum CodingKeys: String, CodingKey { case ok, readAt }
+}
+
+public struct SupervisorRunResponse: Codable, Sendable, Equatable {
+    public var ok: Bool
+    public var accepted: Bool
+    public var promptId: String?
+    public var error: String?
+    public init(ok: Bool = false, accepted: Bool = false, promptId: String? = nil,
+                error: String? = nil) {
+        self.ok = ok; self.accepted = accepted; self.promptId = promptId; self.error = error
+    }
+    private enum CodingKeys: String, CodingKey { case ok, accepted, promptId, error }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = c.bool(.ok, default: false)
+        self.accepted = c.bool(.accepted, default: c.bool(.ok, default: false))
+        let prompt = c.string(.promptId)
+        self.promptId = prompt.isEmpty ? nil : prompt
+        let err = c.string(.error)
+        self.error = err.isEmpty ? nil : err
     }
 }
 

@@ -9,6 +9,12 @@ final class WorkbenchViewModel: ObservableObject {
     @Published private(set) var focus: SessionSummary?
     @Published private(set) var recent: [SessionSummary] = []
     @Published private(set) var portfolio: [PortfolioLine] = []
+    @Published private(set) var portfolioMeta: PortfolioMeta?
+    @Published private(set) var supervisorBrief: SupervisorBrief?
+    @Published private(set) var portfolioError: Error?
+    @Published private(set) var supervisorBriefError: Error?
+    @Published private(set) var hasLoadedPortfolio = false
+    @Published private(set) var hasLoadedSupervisorBrief = false
     @Published private(set) var isLoading = false
     @Published private(set) var error: Error?
     @Published private(set) var hasLoaded = false
@@ -88,7 +94,9 @@ final class WorkbenchViewModel: ObservableObject {
             error = nil
             hasLoaded = true
             consecutiveFailures = 0
-            await refreshPortfolio()
+            async let ledger: Void = refreshLedger()
+            async let brief: Void = refreshSupervisorBrief()
+            _ = await (ledger, brief)
         } catch {
             guard generation == loadGeneration else { return }
             if APIErrorMessage.isCancellation(error) { return }
@@ -99,12 +107,65 @@ final class WorkbenchViewModel: ObservableObject {
         }
     }
 
-    /// Portfolio is additive: a failure keeps the last declared lines and never masks
-    /// the workbench rows with an error banner.
-    private func refreshPortfolio() async {
-        if let response = try? await api.portfolio() {
+    /// Ledger and supervisor brief are independent add-ons: each keeps its own error
+    /// and last value, so a slow/failed brief never blocks ledger loads or edits.
+    func refreshLedger() async {
+        do {
+            let response = try await api.portfolio()
             portfolio = response.lines
+            portfolioMeta = response.meta
+            portfolioError = nil
+        } catch {
+            if !APIErrorMessage.isCancellation(error) {
+                portfolioError = error
+            }
         }
+        hasLoadedPortfolio = true
+    }
+
+    func refreshSupervisorBrief() async {
+        do {
+            let brief = try await api.supervisorBrief()
+            supervisorBrief = brief
+            supervisorBriefError = nil
+        } catch {
+            if !APIErrorMessage.isCancellation(error) {
+                supervisorBriefError = error
+            }
+        }
+        hasLoadedSupervisorBrief = true
+    }
+
+    func refreshPortfolio() async {
+        async let ledger: Void = refreshLedger()
+        async let brief: Void = refreshSupervisorBrief()
+        _ = await (ledger, brief)
+    }
+
+    func updatePortfolioLine(id: String, next: String, blocker: String) async throws -> PortfolioLine {
+        let result = try await api.updatePortfolioLine(lineId: id, next: next, blocker: blocker)
+        guard result.ok, let line = result.line else {
+            throw APIError(kind: .invalidResponse, message: "update failed")
+        }
+        if let index = portfolio.firstIndex(where: { $0.id == id }) {
+            portfolio[index] = line
+        }
+        await refreshLedger()
+        return line
+    }
+
+    func markSupervisorRead() async {
+        if let result = try? await api.markSupervisorRead(), result.ok {
+            if var brief = supervisorBrief {
+                brief.read = true
+                supervisorBrief = brief
+            }
+            await refreshLedger()
+        }
+    }
+
+    func runSupervisor() async throws -> SupervisorRunResponse {
+        try await api.runSupervisor()
     }
 }
 
@@ -115,8 +176,7 @@ struct WorkbenchHomeView: View {
     @ObservedObject var vm: WorkbenchViewModel
     let onOpenSession: (SessionSummary) -> Void
     let onOpenProjects: () -> Void
-    var onOpenPortfolioLine: (PortfolioLine) -> Void = { _ in }
-    var onOpenPortfolioList: () -> Void = {}
+    var onOpenPortfolioList: (WorkLedgerFilter) -> Void = { _ in }
     var showsProjectsEntry: Bool = true
 
     @EnvironmentObject private var settings: AppSettings
@@ -152,11 +212,23 @@ struct WorkbenchHomeView: View {
     private var portfolioEntrySummary: String {
         let total = vm.portfolio.count
         let exceptions = portfolioExceptions.count
+        var text: String
         if exceptions > 0 {
-            return String(format: settings.t("home.portfolio.entrySummaryAttention"),
+            text = String(format: settings.t("home.portfolio.entrySummaryAttention"),
                           total, exceptions)
+        } else {
+            text = String(format: settings.t("home.portfolio.entrySummary"), total)
         }
-        return String(format: settings.t("home.portfolio.entrySummary"), total)
+        let unread = vm.supervisorBrief.map { $0.state == "ready" && !$0.read }
+            ?? (vm.portfolioMeta?.counts.unreadBrief ?? false)
+        if unread {
+            text += " · " + settings.t("workLedger.briefUnread")
+        }
+        return text
+    }
+
+    private var portfolioAttentionSummary: String {
+        String(format: settings.t("workLedger.attentionSummary"), portfolioExceptions.count)
     }
 
     var body: some View {
@@ -297,8 +369,27 @@ struct WorkbenchHomeView: View {
                                           bottom: DSSpacing.xs, trailing: DSSpacing.gutter))
             }
 
-            if !visibleAttention.isEmpty {
+            if !visibleAttention.isEmpty || !portfolioExceptions.isEmpty {
                 Section {
+                    if !portfolioExceptions.isEmpty {
+                        Button {
+                            onOpenPortfolioList(.needsAction)
+                        } label: {
+                            DSListRow(
+                                title: settings.t("workLedger.attention"),
+                                subtitle: portfolioAttentionSummary,
+                                icon: .warning,
+                                iconColor: .piWarning,
+                                showsChevron: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(cardInsets)
+                        .accessibilityHint(settings.t("home.workbench.open"))
+                        .accessibilityIdentifier("home.workLedgerAttention")
+                    }
                     let shownAttention = expandedAttention
                         ? visibleAttention
                         : Array(visibleAttention.prefix(3))
@@ -350,7 +441,8 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.attention.more")
                     }
                 } header: {
-                    sectionHeader("home.workbench.attention", count: visibleAttention.count)
+                    sectionHeader("home.workbench.attention",
+                                  count: visibleAttention.count + (portfolioExceptions.isEmpty ? 0 : 1))
                 }
             }
 
@@ -392,29 +484,6 @@ struct WorkbenchHomeView: View {
                 }
             }
 
-            if !portfolioExceptions.isEmpty {
-                Section {
-                    ForEach(portfolioExceptions) { line in
-                        Button {
-                            onOpenPortfolioLine(line)
-                        } label: {
-                            PortfolioLineCard(
-                                line: line,
-                                awaiting: line.attentionCount(in: vm.attention)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(cardInsets)
-                        .accessibilityHint(settings.t("home.workbench.open"))
-                        .accessibilityIdentifier("home.portfolio.\(line.id)")
-                    }
-                } header: {
-                    sectionHeader("home.portfolio.attention", count: portfolioExceptions.count)
-                }
-            }
-
             if !vm.recent.isEmpty {
                 Section {
                     ForEach(Array(vm.recent.enumerated()), id: \.element.id) { item in
@@ -444,7 +513,8 @@ struct WorkbenchHomeView: View {
                 }
             }
 
-            if visibleAttention.isEmpty && vm.focus == nil && vm.recent.isEmpty {
+            if visibleAttention.isEmpty && portfolioExceptions.isEmpty
+                && vm.focus == nil && vm.recent.isEmpty {
                 Section {
                     EmptyStateView(
                         icon: .bubbleLeftRight,
@@ -473,7 +543,9 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.projects")
                     }
                     if !vm.portfolio.isEmpty {
-                        Button(action: onOpenPortfolioList) {
+                        Button {
+                            onOpenPortfolioList(.needsAction)
+                        } label: {
                             DSListRow(
                                 title: settings.t("home.portfolio"),
                                 subtitle: portfolioEntrySummary,

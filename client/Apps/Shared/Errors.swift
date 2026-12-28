@@ -14,6 +14,16 @@ enum APIErrorMessage {
                 return "\(settings.t("error.network")): \(api.message)"
             case .http:
                 guard let status = api.statusCode else { return api.message }
+                let code = (api.code ?? "").lowercased()
+                let messageCode = api.message.lowercased()
+                func isCode(_ value: String) -> Bool { code == value || messageCode == value }
+                if isCode("invalid_line") { return settings.t("error.invalidLine") }
+                if isCode("line_not_found") { return settings.t("error.lineNotFound") }
+                if isCode("ledger_unreadable") { return settings.t("error.ledgerUnreadable") }
+                if isCode("supervisor_disabled") { return settings.t("error.supervisorDisabled") }
+                if isCode("supervisor_busy") { return settings.t("error.supervisorBusy") }
+                if isCode("supervisor_unavailable") { return settings.t("error.supervisorUnavailable") }
+                if isCode("ledger_error") { return settings.t("workLedger.save.failed") }
                 if status == 403, api.code == "readonly" || api.message.lowercased().contains("readonly") {
                     return settings.t("error.readonly")
                 }

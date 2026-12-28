@@ -1,39 +1,23 @@
 import SwiftUI
 import PiKit
 
-/// Home business-line card: declared stage/summary/next/blocker + live/awaiting counts
-/// and metric chips. Used by the iOS workbench list and the macOS workbench canvas.
-struct PortfolioLineCard: View {
-    let line: PortfolioLine
-    var awaiting: Int = 0
-    @EnvironmentObject private var settings: AppSettings
-    @Environment(\.appScale) private var scale
+enum WorkLedgerFilter: String, CaseIterable, Hashable, Identifiable {
+    case needsAction
+    case all
+    case blocked
+    case noNext
+    case stale
 
-    var body: some View {
-        DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
-            VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                HStack(alignment: .center, spacing: DSSpacing.sm) {
-                    Text(line.name)
-                        .font(piFont(17, weight: .semibold, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .lineLimit(1)
-                    if !line.stage.isEmpty {
-                        StatusBadge(text: line.stage, color: .piInfo)
-                    }
-                    Spacer(minLength: 0)
-                    DSIconView(icon: .chevronRight, size: .tiny)
-                        .foregroundStyle(Color.piTextSecondary)
-                }
-                PortfolioLineFacts(line: line)
-                PortfolioLineFooter(line: line, awaiting: awaiting)
-            }
+    var id: String { rawValue }
+
+    var titleKey: String {
+        switch self {
+        case .needsAction: return "workLedger.filter.needsAction"
+        case .all: return "workLedger.filter.all"
+        case .blocked: return "workLedger.filter.blocked"
+        case .noNext: return "workLedger.filter.noNext"
+        case .stale: return "workLedger.filter.stale"
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(
-            PortfolioLineFormatting.accessibilityLabel(
-                line: line, awaiting: awaiting, settings: settings)))
     }
 }
 
@@ -44,14 +28,8 @@ struct PortfolioLineFacts: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        if !line.summary.isEmpty || !line.next.isEmpty || !line.blocker.isEmpty {
+        if !line.next.isEmpty || !line.blocker.isEmpty {
             VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                if !line.summary.isEmpty {
-                    Text(line.summary)
-                        .font(piFont(13, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if !line.next.isEmpty {
                     factRow(settings.t("portfolio.next")) {
                         Text(line.next)
@@ -105,20 +83,22 @@ struct PortfolioLineFooter: View {
             if line.liveSessionCount > 0 {
                 LiveBadge(text: String(format: settings.t("portfolio.liveCount"),
                                        line.liveSessionCount))
-            } else {
-                Text(settings.t("portfolio.idle"))
-                    .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(1)
             }
             if awaiting > 0 {
                 LiveBadge(text: String(format: settings.t("portfolio.awaiting"), awaiting),
                           color: .piWarning)
             }
-            ForEach(line.metrics, id: \.self) { metric in
-                Text(metric.value.isEmpty ? metric.label : "\(metric.label) \(metric.value)")
+            if let status = line.derived?.status, !status.isEmpty,
+               line.liveSessionCount == 0 || status == "waiting" || status == "busy" {
+                Text(settings.t("workLedger.status.\(status)"))
+                    .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
+                    .foregroundStyle(status == "waiting" ? Color.piWarning
+                                     : (status == "busy" ? Color.piAccent
+                                        : (status == "live" ? Color.piSuccess : Color.piTextSecondary)))
+                    .lineLimit(1)
+            } else if line.liveSessionCount == 0 && line.derived == nil {
+                Text(settings.t("portfolio.idle"))
                     .font(piFont(11, design: .monospaced, scale: scale))
-                    .monospacedDigit()
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
             }
@@ -133,12 +113,14 @@ struct PortfolioLineDetailView: View {
     let lineId: String
     let fallbackName: String
     @ObservedObject var vm: WorkbenchViewModel
+    var canEdit: Bool = true
     let onOpenSession: (SessionSummary) -> Void
     let onOpenProject: (Project) -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
     @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
 
     private var line: PortfolioLine {
         vm.portfolio.first(where: { $0.id == lineId })
@@ -170,10 +152,25 @@ struct PortfolioLineDetailView: View {
                 Section {
                     DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
                         VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                            if !line.stage.isEmpty {
-                                StatusBadge(text: line.stage, color: .piInfo)
+                            if line.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text(settings.t("workLedger.noNext"))
+                                    .font(piFont(13, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
                             }
                             PortfolioLineFacts(line: line)
+                            if let reviewed = line.reviewedAt, reviewed > 0 {
+                                Text(String(format: settings.t("workLedger.reviewed"),
+                                            AppFormatting.sessionTime(String(reviewed),
+                                                                      language: settings.effectiveLanguage)))
+                                    .font(piFont(11, design: .monospaced, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
+                                    .accessibilityIdentifier("ledger.reviewedAt")
+                            } else {
+                                Text(settings.t("workLedger.neverReviewed"))
+                                    .font(piFont(11, design: .monospaced, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
+                                    .accessibilityIdentifier("ledger.reviewedAt")
+                            }
                             PortfolioLineFooter(
                                 line: line,
                                 awaiting: line.attentionCount(in: vm.attention)
@@ -253,6 +250,14 @@ struct PortfolioLineDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .edgeSwipeBack()
         #endif
+        .sheet(isPresented: $editing) {
+            WorkLedgerEditSheet(line: line) { next, blocker in
+                _ = try await vm.updatePortfolioLine(id: line.id, next: next, blocker: blocker)
+            }
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 280)
+        }
+        .task { await vm.refreshLedger() }
     }
 
     private var header: some View {
@@ -268,19 +273,24 @@ struct PortfolioLineDetailView: View {
             .foregroundStyle(Color.piTextPrimary)
             .accessibilityLabel(settings.t("common.back"))
             .accessibilityIdentifier("portfolio.back")
-            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                Text(line.name)
-                    .font(piFont(17, weight: .semibold, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
-                    .lineLimit(1)
-                if !line.stage.isEmpty {
-                    Text(line.stage)
-                        .font(piFont(11, design: .monospaced, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(1)
-                }
-            }
+            Text(line.name)
+                .font(piFont(17, weight: .semibold, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(1)
             Spacer(minLength: 0)
+            if canEdit {
+                Button {
+                    editing = true
+                } label: {
+                    DSIconView(icon: .pencil, size: .control)
+                        .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.piTextPrimary)
+                .accessibilityLabel(settings.t("workLedger.edit"))
+                .accessibilityIdentifier("ledger.edit")
+            }
         }
         .padding(.horizontal, DSSpacing.sm)
         .frame(minHeight: DSHitTarget.minimum)
@@ -300,70 +310,116 @@ struct PortfolioLineDetailView: View {
 }
 
 extension PortfolioLine {
-    /// A line demands a spot on the workbench only when it has a declared blocker or
-    /// one of its live sessions is waiting for the user; everything else lives behind
-    /// the secondary business-lines entry.
+    /// Server-derived attention reasons, with a local fallback for older servers.
+    var ledgerAttentionReasons: [String] {
+        if let derived { return derived.attentionReasons }
+        var reasons: [String] = []
+        if !blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { reasons.append("blocker") }
+        if next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { reasons.append("no_next") }
+        if reviewedAt == nil { reasons.append("stale_review") }
+        return reasons
+    }
+
+    /// A line needs action when the server-derived ledger marks any reason. The local
+    /// fallback covers old viewers without `derived`.
     func needsAttention(in sessions: [SessionSummary]) -> Bool {
-        !blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if derived != nil { return !ledgerAttentionReasons.isEmpty }
+        return !blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || attentionCount(in: sessions) > 0
+    }
+
+    func matchesLedgerFilter(_ filter: WorkLedgerFilter) -> Bool {
+        let reasons = Set(ledgerAttentionReasons)
+        switch filter {
+        case .needsAction: return !reasons.isEmpty
+        case .all: return true
+        case .blocked: return reasons.contains("blocker")
+        case .noNext: return reasons.contains("no_next")
+        case .stale: return reasons.contains("stale_review")
+        }
     }
 }
 
-/// Secondary business-lines browser opened from the workbench quiet entry. Lists all
-/// declared lines and pushes the existing line detail page.
+/// Secondary work-ledger browser opened from the workbench quiet entry. Compact rows,
+/// action filters, inline edit sheet and the supervisor-brief entry live here; Home
+/// never renders business-line cards.
 struct PortfolioListView: View {
     @ObservedObject var vm: WorkbenchViewModel
+    let initialFilter: WorkLedgerFilter
+    let onOpenBrief: () -> Void
     let onOpenLine: (PortfolioLine) -> Void
 
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
     @Environment(\.dismiss) private var dismiss
+    @State private var filter: WorkLedgerFilter
+    @State private var editTarget: PortfolioLine?
 
-    private let cardInsets = EdgeInsets(
-        top: DSSpacing.sm,
-        leading: DSSpacing.gutter,
-        bottom: DSSpacing.sm,
-        trailing: DSSpacing.gutter
-    )
+    init(
+        vm: WorkbenchViewModel,
+        initialFilter: WorkLedgerFilter = .needsAction,
+        onOpenBrief: @escaping () -> Void = {},
+        onOpenLine: @escaping (PortfolioLine) -> Void
+    ) {
+        self.vm = vm
+        self.initialFilter = initialFilter
+        self.onOpenBrief = onOpenBrief
+        self.onOpenLine = onOpenLine
+        _filter = State(initialValue: initialFilter)
+    }
+
+    private var filteredLines: [PortfolioLine] {
+        let matched = vm.portfolio.filter { $0.matchesLedgerFilter(filter) }
+        return matched.enumerated().sorted { lhs, rhs in
+            let lp = priority(lhs.element)
+            let rp = priority(rhs.element)
+            return lp == rp ? lhs.offset < rhs.offset : lp < rp
+        }.map(\.element)
+    }
+
+    private func priority(_ line: PortfolioLine) -> Int {
+        let reasons = Set(line.ledgerAttentionReasons)
+        if line.derived?.status == "waiting" || reasons.contains("waiting") { return 0 }
+        if reasons.contains("blocker") { return 1 }
+        if reasons.contains("no_next") { return 2 }
+        if reasons.contains("stale_review") { return 3 }
+        return 4
+    }
+
+    private var canWrite: Bool { app.canWrite }
 
     var body: some View {
         VStack(spacing: .zero) {
             header
+            filterBar
             if vm.portfolio.isEmpty {
-                EmptyStateView(
-                    icon: .flowchart,
-                    title: settings.t("portfolio.empty.title"),
-                    message: settings.t("portfolio.empty.message")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.piBackground.ignoresSafeArea())
-            } else {
-                List {
-                    ForEach(vm.portfolio) { line in
-                        Button {
-                            onOpenLine(line)
-                        } label: {
-                            PortfolioLineCard(
-                                line: line,
-                                awaiting: line.attentionCount(in: vm.attention)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(cardInsets)
-                        .accessibilityHint(settings.t("home.workbench.open"))
-                        .accessibilityIdentifier("portfolioList.line.\(line.id)")
+                if !vm.hasLoadedPortfolio && vm.portfolioError == nil {
+                    LoadingStateView(text: settings.t("common.loading"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.piBackground.ignoresSafeArea())
+                } else if let error = vm.portfolioError {
+                    ErrorStateView(
+                        message: APIErrorMessage.describe(error, settings: settings),
+                        retryTitle: settings.t("common.retry")
+                    ) {
+                        Task { await vm.refreshLedger() }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.piBackground.ignoresSafeArea())
+                    .accessibilityIdentifier("ledger.errorState")
+                } else {
+                    EmptyStateView(
+                        icon: .flowchart,
+                        title: settings.t("portfolio.empty.title"),
+                        message: settings.t("portfolio.empty.message")
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.piBackground.ignoresSafeArea())
                 }
-                .listStyle(.plain)
-                #if os(iOS)
-                .listSectionSpacing(DSSpacing.sm)
-                #endif
-                .scrollContentBackground(.hidden)
-                .refreshable { await vm.load(silent: true) }
-                .frame(maxWidth: PiLayout.regularMaxContentWidth)
-                .frame(maxWidth: .infinity)
+            } else {
+                ledgerList
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -373,7 +429,14 @@ struct PortfolioListView: View {
         .toolbar(.hidden, for: .navigationBar)
         .edgeSwipeBack()
         #endif
-        .task { await vm.load(silent: true) }
+        .task { await vm.refreshLedger() }
+        .sheet(item: $editTarget) { line in
+            WorkLedgerEditSheet(line: line) { next, blocker in
+                _ = try await vm.updatePortfolioLine(id: line.id, next: next, blocker: blocker)
+            }
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 280)
+        }
     }
 
     private var header: some View {
@@ -393,7 +456,7 @@ struct PortfolioListView: View {
                 .font(piFont(17, weight: .semibold, scale: scale))
                 .foregroundStyle(Color.piTextPrimary)
                 .lineLimit(1)
-            Text(verbatim: "\(vm.portfolio.count)")
+            Text(verbatim: "\(filteredLines.count)/\(vm.portfolio.count)")
                 .font(piFont(12, weight: .medium, design: .monospaced, scale: scale))
                 .monospacedDigit()
                 .foregroundStyle(Color.piTextSecondary)
@@ -404,6 +467,289 @@ struct PortfolioListView: View {
         .frame(minHeight: DSHitTarget.minimum)
         .background(Color.piBackground)
     }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DSSpacing.lg) {
+                ForEach(WorkLedgerFilter.allCases) { item in
+                    Button {
+                        filter = item
+                    } label: {
+                        Text(settings.t(item.titleKey))
+                            .font(piFont(13, weight: item == filter ? .semibold : .medium, scale: scale))
+                            .foregroundStyle(item == filter ? Color.piAccent : Color.piTextSecondary)
+                            .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(item == filter ? [.isSelected] : [])
+                    .accessibilityIdentifier("workLedger.filter.\(item.rawValue)")
+                }
+            }
+            .padding(.horizontal, DSSpacing.gutter)
+        }
+        .background(Color.piBackground)
+    }
+
+    private var ledgerList: some View {
+        List {
+            if let error = vm.portfolioError {
+                DSBanner(
+                    icon: .warning,
+                    text: APIErrorMessage.describe(error, settings: settings),
+                    color: .piWarning,
+                    retryTitle: settings.t("common.retry"),
+                    retryIdentifier: "ledger.retry",
+                    onRetry: { Task { await vm.refreshLedger() } },
+                    identifier: "ledger.error"
+                )
+                .listRowBackground(Color.piBackground)
+                .listRowSeparator(.hidden)
+                .listRowInsets(ledgerInsets)
+            }
+            Section {
+                Button {
+                    onOpenBrief()
+                } label: {
+                    DSListRow(
+                        title: settings.t("workLedger.briefEntry"),
+                        subtitle: briefSubtitle,
+                        icon: .sparkle,
+                        iconColor: briefUnread ? .piAccent : .piTextSecondary,
+                        showsChevron: true
+                    )
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Color.piBackground)
+                .listRowSeparator(.hidden)
+                .listRowInsets(ledgerInsets)
+                .accessibilityIdentifier("workLedger.briefEntry")
+            }
+
+            Section {
+                if filteredLines.isEmpty {
+                    Text(settings.t(filter == .needsAction
+                                    ? "workLedger.emptyFilter" : "workLedger.emptyFilterMatch"))
+                        .font(piFont(15, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(ledgerInsets)
+                        .accessibilityIdentifier("workLedger.empty")
+                } else {
+                    ForEach(filteredLines) { line in
+                        Button {
+                            onOpenLine(line)
+                        } label: {
+                            DSListRow(
+                                title: line.name,
+                                subtitle: line.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? settings.t("workLedger.noNext") : line.next,
+                                showsChevron: true,
+                                trailing: { ledgerTrailing(line) }
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparatorTint(Color.piSeparator)
+                        .listRowInsets(ledgerInsets)
+                        .accessibilityLabel(Text(ledgerRowLabel(line)))
+                        .accessibilityIdentifier("portfolioList.line.\(line.id)")
+                        #if os(iOS)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if canWrite {
+                                Button(settings.t("workLedger.edit")) {
+                                    editTarget = line
+                                }
+                                .tint(.piAccent)
+                            }
+                        }
+                        #else
+                        .contextMenu {
+                            if canWrite {
+                                Button(settings.t("workLedger.edit")) { editTarget = line }
+                            }
+                        }
+                        #endif
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .refreshable { await vm.refreshLedger() }
+        .frame(maxWidth: PiLayout.regularMaxContentWidth)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func ledgerRowLabel(_ line: PortfolioLine) -> String {
+        var parts = [line.name]
+        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
+        parts.append(next.isEmpty ? settings.t("workLedger.noNext") : next)
+        let blocker = line.blocker.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !blocker.isEmpty {
+            parts.append(settings.t("portfolio.blocker") + ": " + blocker)
+        }
+        if let status = line.derived?.status, !status.isEmpty {
+            parts.append(settings.t("workLedger.status.\(status)"))
+        }
+        parts.append(reviewedText(line.reviewedAt))
+        return parts.joined(separator: ", ")
+    }
+
+    private var ledgerInsets: EdgeInsets {
+        EdgeInsets(top: DSSpacing.xs, leading: DSSpacing.gutter,
+                   bottom: DSSpacing.xs, trailing: DSSpacing.gutter)
+    }
+
+    private var briefUnread: Bool {
+        if let brief = vm.supervisorBrief {
+            return brief.state == "ready" && !brief.read
+        }
+        return vm.portfolioMeta?.counts.unreadBrief ?? false
+    }
+
+    private var briefSubtitle: String {
+        guard let brief = vm.supervisorBrief else { return settings.t("workLedger.brief.never.title") }
+        switch brief.state {
+        case "ready":
+            if briefUnread { return settings.t("workLedger.briefUnread") }
+            if let generated = brief.generatedAt {
+                return AppFormatting.sessionTime(String(generated), language: settings.effectiveLanguage)
+            }
+            return settings.t("common.done")
+        case "unavailable": return settings.t("workLedger.brief.unavailable")
+        case "invalid": return settings.t("workLedger.brief.invalid")
+        default: return settings.t("workLedger.brief.never.title")
+        }
+    }
+
+    @ViewBuilder
+    private func ledgerTrailing(_ line: PortfolioLine) -> some View {
+        VStack(alignment: .trailing, spacing: DSSpacing.xxs) {
+            HStack(spacing: DSSpacing.xs) {
+                if !line.blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    DSIconView(icon: .warning, size: .tiny)
+                        .foregroundStyle(Color.piWarning)
+                        .accessibilityHidden(true)
+                }
+                let status = line.derived?.status ?? ""
+                if !status.isEmpty, status != "no_sessions" {
+                    Text(statusLabel(status))
+                        .font(piFont(11, weight: .semibold, scale: scale))
+                        .foregroundStyle(statusColor(status))
+                        .lineLimit(1)
+                }
+            }
+            Text(reviewedText(line.reviewedAt))
+                .font(piFont(10, design: .monospaced, scale: scale))
+                .foregroundStyle(Color.piTextSecondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func statusLabel(_ status: String) -> String {
+        settings.t("workLedger.status.\(status)")
+    }
+
+    private func statusColor(_ status: String) -> Color {
+        switch status {
+        case "waiting": return .piWarning
+        case "busy": return .piAccent
+        case "live": return .piSuccess
+        default: return .piTextSecondary
+        }
+    }
+
+    private func reviewedText(_ reviewedAt: Int?) -> String {
+        guard let reviewedAt, reviewedAt > 0 else { return settings.t("workLedger.neverReviewed") }
+        let raw = AppFormatting.sessionTime(String(reviewedAt), language: settings.effectiveLanguage)
+        return String(format: settings.t("workLedger.reviewed"), raw)
+    }
+}
+
+private struct WorkLedgerEditSheet: View {
+    let line: PortfolioLine
+    let onSave: (String, String) async throws -> Void
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+    @Environment(\.dismiss) private var dismiss
+    @State private var nextText: String
+    @State private var blockerText: String
+    @State private var errorText = ""
+    @State private var saving = false
+
+    init(line: PortfolioLine, onSave: @escaping (String, String) async throws -> Void) {
+        self.line = line
+        self.onSave = onSave
+        _nextText = State(initialValue: line.next)
+        _blockerText = State(initialValue: line.blocker)
+    }
+
+    var body: some View {
+        DSSheetScaffold(
+            title: line.name,
+            cancelTitle: settings.t("common.cancel"),
+            cancelIdentifier: "ledger.edit.cancel",
+            doneTitle: settings.t("common.save"),
+            doneIdentifier: "ledger.edit.save",
+            onDone: { save() }
+        ) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DSSpacing.lg) {
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        Text(settings.t("workLedger.next"))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                        DSInputField(
+                            text: $nextText,
+                            placeholder: settings.t("workLedger.next.placeholder"),
+                            error: errorText.isEmpty ? nil : errorText,
+                            errorIdentifier: "ledger.edit.error",
+                            identifier: "ledger.edit.next"
+                        )
+                    }
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        Text(settings.t("workLedger.blocker"))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                        DSInputField(
+                            text: $blockerText,
+                            placeholder: settings.t("workLedger.blocker.placeholder"),
+                            identifier: "ledger.edit.blocker"
+                        )
+                    }
+                    if saving {
+                        HStack(spacing: DSSpacing.sm) {
+                            ProgressView().controlSize(.small)
+                            Text(settings.t("common.loading"))
+                                .font(piFont(12, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
+                        }
+                    }
+                }
+                .padding(DSSpacing.gutter)
+            }
+        }
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        errorText = ""
+        Task { @MainActor in
+            do {
+                try await onSave(nextText, blockerText)
+                dismiss()
+            } catch {
+                let message = APIErrorMessage.describe(error, settings: settings)
+                errorText = message.isEmpty ? settings.t("workLedger.save.failed") : message
+                saving = false
+            }
+        }
+    }
 }
 
 #if os(macOS)
@@ -413,8 +759,15 @@ struct PortfolioListView: View {
 struct PortfolioListSheet: View {
     let lines: [PortfolioLine]
     let attention: [SessionSummary]
+    let brief: SupervisorBrief?
     let onOpenProject: (Project) -> Void
+    let onOpenBrief: () -> Void
+    let onSave: ((String, String, String) async throws -> Void)?
+    let loadError: Error?
+    let onRetry: (() -> Void)?
     @State private var selectedId: String?
+    @State private var filter: WorkLedgerFilter
+    @State private var editTarget: PortfolioLine?
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -424,17 +777,46 @@ struct PortfolioListSheet: View {
         lines: [PortfolioLine],
         attention: [SessionSummary],
         initialLineId: String? = nil,
-        onOpenProject: @escaping (Project) -> Void
+        initialFilter: WorkLedgerFilter = .needsAction,
+        brief: SupervisorBrief? = nil,
+        onOpenProject: @escaping (Project) -> Void,
+        onOpenBrief: @escaping () -> Void = {},
+        onSave: ((String, String, String) async throws -> Void)? = nil,
+        loadError: Error? = nil,
+        onRetry: (() -> Void)? = nil
     ) {
         self.lines = lines
         self.attention = attention
+        self.brief = brief
         self.onOpenProject = onOpenProject
+        self.onOpenBrief = onOpenBrief
+        self.onSave = onSave
+        self.loadError = loadError
+        self.onRetry = onRetry
         _selectedId = State(initialValue: initialLineId)
+        _filter = State(initialValue: initialFilter)
     }
 
     private var selectedLine: PortfolioLine? {
         guard let selectedId else { return nil }
         return lines.first(where: { $0.id == selectedId })
+    }
+
+    private var filteredLines: [PortfolioLine] {
+        lines.filter { $0.matchesLedgerFilter(filter) }.enumerated().sorted { lhs, rhs in
+            let lp = priority(lhs.element)
+            let rp = priority(rhs.element)
+            return lp == rp ? lhs.offset < rhs.offset : lp < rp
+        }.map(\.element)
+    }
+
+    private func priority(_ line: PortfolioLine) -> Int {
+        let reasons = Set(line.ledgerAttentionReasons)
+        if line.derived?.status == "waiting" || reasons.contains("waiting") { return 0 }
+        if reasons.contains("blocker") { return 1 }
+        if reasons.contains("no_next") { return 2 }
+        if reasons.contains("stale_review") { return 3 }
+        return 4
     }
 
     var body: some View {
@@ -447,6 +829,13 @@ struct PortfolioListSheet: View {
         ) {
             content(selected: selected)
         }
+        .sheet(item: $editTarget) { line in
+            WorkLedgerEditSheet(line: line) { next, blocker in
+                if let onSave { try await onSave(line.id, next, blocker) }
+            }
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 280)
+        }
     }
 
     private var backToListButton: some View {
@@ -455,6 +844,21 @@ struct PortfolioListSheet: View {
         }
         .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
         .accessibilityIdentifier("portfolioList.back")
+    }
+
+    private var briefSubtitle: String {
+        guard let brief else { return settings.t("workLedger.brief.never.title") }
+        switch brief.state {
+        case "ready":
+            if !brief.read { return settings.t("workLedger.briefUnread") }
+            if let generated = brief.generatedAt {
+                return AppFormatting.sessionTime(String(generated), language: settings.effectiveLanguage)
+            }
+            return settings.t("common.done")
+        case "unavailable": return settings.t("workLedger.brief.unavailable")
+        case "invalid": return settings.t("workLedger.brief.invalid")
+        default: return settings.t("workLedger.brief.never.title")
+        }
     }
 
     @ViewBuilder
@@ -470,26 +874,131 @@ struct PortfolioListSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.piBackground)
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DSSpacing.lg) {
-                    ForEach(lines) { line in
+            VStack(spacing: .zero) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: DSSpacing.lg) {
+                        ForEach(WorkLedgerFilter.allCases) { item in
+                            Button {
+                                filter = item
+                            } label: {
+                                Text(settings.t(item.titleKey))
+                                    .font(piFont(13, weight: item == filter ? .semibold : .medium, scale: scale))
+                                    .foregroundStyle(item == filter ? Color.piAccent : Color.piTextSecondary)
+                                    .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(item == filter ? [.isSelected] : [])
+                            .accessibilityIdentifier("workLedger.filter.\(item.rawValue)")
+                        }
+                    }
+                    .padding(.horizontal, DSSpacing.gutter)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DSSpacing.md) {
+                        if let loadError {
+                            DSBanner(
+                                icon: .warning,
+                                text: APIErrorMessage.describe(loadError, settings: settings),
+                                color: .piWarning,
+                                retryTitle: settings.t("common.retry"),
+                                retryIdentifier: "portfolio.retry",
+                                onRetry: onRetry,
+                                identifier: "portfolio.error"
+                            )
+                        }
                         Button {
-                            selectedId = line.id
+                            onOpenBrief()
                         } label: {
-                            PortfolioLineCard(
-                                line: line,
-                                awaiting: line.attentionCount(in: attention)
+                            DSListRow(
+                                title: settings.t("workLedger.briefEntry"),
+                                subtitle: briefSubtitle,
+                                icon: .sparkle,
+                                iconColor: (brief?.state == "ready" && brief?.read == false)
+                                    ? .piAccent : .piTextSecondary,
+                                showsChevron: true
                             )
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint(settings.t("home.workbench.open"))
-                        .accessibilityIdentifier("portfolioList.line.\(line.id)")
+                        .accessibilityIdentifier("workLedger.briefEntry")
+                        if filteredLines.isEmpty {
+                            Text(settings.t(filter == .needsAction
+                                            ? "workLedger.emptyFilter" : "workLedger.emptyFilterMatch"))
+                                .font(piFont(15, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
+                                .accessibilityIdentifier("workLedger.empty")
+                        } else {
+                            ForEach(filteredLines) { line in
+                                Button {
+                                    selectedId = line.id
+                                } label: {
+                                    DSListRow(
+                                        title: line.name,
+                                        subtitle: line.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            ? settings.t("workLedger.noNext") : line.next,
+                                        showsChevron: true,
+                                        trailing: {
+                                            VStack(alignment: .trailing, spacing: DSSpacing.xxs) {
+                                                HStack(spacing: DSSpacing.xs) {
+                                                    if !line.blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                                        DSIconView(icon: .warning, size: .tiny)
+                                                            .foregroundStyle(Color.piWarning)
+                                                            .accessibilityHidden(true)
+                                                    }
+                                                    if let status = line.derived?.status,
+                                                       status != "no_sessions" {
+                                                        Text(settings.t("workLedger.status.\(status)"))
+                                                            .font(piFont(11, weight: .semibold, scale: scale))
+                                                            .foregroundStyle(status == "waiting" ? Color.piWarning
+                                                                             : (status == "busy" ? Color.piAccent
+                                                                                : (status == "live" ? Color.piSuccess : Color.piTextSecondary)))
+                                                    }
+                                                }
+                                                Text(reviewedText(line.reviewedAt))
+                                                    .font(piFont(10, design: .monospaced, scale: scale))
+                                                    .foregroundStyle(Color.piTextSecondary)
+                                            }
+                                        }
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint(settings.t("home.workbench.open"))
+                                .accessibilityLabel(Text(macRowLabel(line)))
+                                .accessibilityIdentifier("portfolioList.line.\(line.id)")
+                                .contextMenu {
+                                    if onSave != nil {
+                                        Button(settings.t("workLedger.edit")) { editTarget = line }
+                                    }
+                                }
+                            }
+                        }
                     }
+                    .padding(DSSpacing.gutter)
                 }
-                .padding(DSSpacing.gutter)
             }
             .background(Color.piBackground)
         }
+    }
+
+    private func reviewedText(_ reviewedAt: Int?) -> String {
+        guard let reviewedAt, reviewedAt > 0 else { return settings.t("workLedger.neverReviewed") }
+        let raw = AppFormatting.sessionTime(String(reviewedAt), language: settings.effectiveLanguage)
+        return String(format: settings.t("workLedger.reviewed"), raw)
+    }
+
+    private func macRowLabel(_ line: PortfolioLine) -> String {
+        var parts = [line.name]
+        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
+        parts.append(next.isEmpty ? settings.t("workLedger.noNext") : next)
+        let blocker = line.blocker.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !blocker.isEmpty {
+            parts.append(settings.t("portfolio.blocker") + ": " + blocker)
+        }
+        if let status = line.derived?.status, !status.isEmpty {
+            parts.append(settings.t("workLedger.status.\(status)"))
+        }
+        parts.append(reviewedText(line.reviewedAt))
+        return parts.joined(separator: ", ")
     }
 
     private func lineDetail(_ line: PortfolioLine) -> some View {
@@ -497,14 +1006,26 @@ struct PortfolioListSheet: View {
             VStack(alignment: .leading, spacing: DSSpacing.lg) {
                 DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
                     VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                        if !line.stage.isEmpty {
-                            StatusBadge(text: line.stage, color: .piInfo)
+                        if line.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text(settings.t("workLedger.noNext"))
+                                .font(piFont(13, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
                         }
                         PortfolioLineFacts(line: line)
+                        Text(reviewedText(line.reviewedAt))
+                            .font(piFont(11, design: .monospaced, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
                         PortfolioLineFooter(
                             line: line,
                             awaiting: line.attentionCount(in: attention)
                         )
+                        if onSave != nil {
+                            Button(settings.t("workLedger.edit")) {
+                                editTarget = line
+                            }
+                            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+                            .accessibilityIdentifier("ledger.edit")
+                        }
                     }
                 }
                 DSSectionHeader(
@@ -547,30 +1068,3 @@ struct PortfolioListSheet: View {
     }
 }
 #endif
-
-enum PortfolioLineFormatting {
-    @MainActor
-    static func accessibilityLabel(
-        line: PortfolioLine,
-        awaiting: Int,
-        settings: AppSettings
-    ) -> String {
-        var parts: [String] = [line.name]
-        if !line.stage.isEmpty { parts.append(line.stage) }
-        if !line.summary.isEmpty { parts.append(line.summary) }
-        if !line.next.isEmpty { parts.append(settings.t("portfolio.next") + " " + line.next) }
-        if !line.blocker.isEmpty {
-            parts.append(settings.t("portfolio.blocker") + " " + line.blocker)
-        }
-        if line.liveSessionCount > 0 {
-            parts.append(String(format: settings.t("portfolio.liveCount"), line.liveSessionCount))
-        }
-        if awaiting > 0 {
-            parts.append(String(format: settings.t("portfolio.awaiting"), awaiting))
-        }
-        for metric in line.metrics where !metric.value.isEmpty {
-            parts.append("\(metric.label) \(metric.value)")
-        }
-        return parts.joined(separator: ", ")
-    }
-}

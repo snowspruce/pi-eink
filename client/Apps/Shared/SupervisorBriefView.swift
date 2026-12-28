@@ -1,0 +1,445 @@
+import SwiftUI
+import PiKit
+
+/// Read-only supervisor brief pushed from the work-ledger page. Shows the last
+/// schema-validated report (progress/changes/risks/suggestions + evidence); never
+/// executes suggestions automatically.
+struct SupervisorBriefView: View {
+    @ObservedObject var vm: WorkbenchViewModel
+    let canWrite: Bool
+    var onOpenSession: ((String) -> Void)? = nil
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+    @Environment(\.dismiss) private var dismiss
+    @State private var busy = false
+    @State private var actionError = ""
+    @State private var actionMessage = ""
+    @State private var copiedSuggestionId = ""
+
+    var body: some View {
+        VStack(spacing: .zero) {
+            header
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.piBackground.ignoresSafeArea())
+        #if os(iOS)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .edgeSwipeBack()
+        #endif
+        .task {
+            await vm.refreshSupervisorBrief()
+            markReadIfNeeded()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Button {
+                dismiss()
+            } label: {
+                DSIconView(icon: .chevronLeft, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("common.back"))
+            .accessibilityIdentifier("supervisor.back")
+            Text(settings.t("workLedger.briefEntry"))
+                .font(piFont(17, weight: .semibold, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(1)
+            Spacer(minLength: DSSpacing.sm)
+            if canWrite, vm.supervisorBrief?.state == "ready" {
+                DSIconButton(
+                    icon: .play,
+                    label: settings.t("workLedger.brief.run"),
+                    identifier: "supervisor.run",
+                    isDisabled: busy,
+                    isBusy: busy
+                ) {
+                    runSupervisor()
+                }
+            }
+            DSIconButton(
+                icon: .refresh,
+                label: settings.t("workLedger.brief.refresh"),
+                identifier: "supervisor.refresh",
+                isDisabled: busy,
+                isBusy: busy
+            ) {
+                refresh()
+            }
+        }
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(minHeight: DSHitTarget.minimum)
+        .background(Color.piBackground)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let brief = vm.supervisorBrief {
+            switch brief.state {
+            case "ready":
+                reportView(brief)
+            case "unavailable":
+                stateView(
+                    icon: .warning,
+                    title: settings.t("workLedger.brief.unavailable"),
+                    message: localizedBriefError(brief.error ?? ""),
+                    identifier: "supervisor.unavailable"
+                )
+            case "invalid":
+                stateView(
+                    icon: .warning,
+                    title: settings.t("workLedger.brief.invalid"),
+                    message: localizedBriefError(brief.error ?? ""),
+                    identifier: "supervisor.invalid"
+                )
+            default:
+                stateView(
+                    icon: .sparkle,
+                    title: settings.t("workLedger.brief.never.title"),
+                    message: settings.t("workLedger.brief.never.message"),
+                    identifier: "supervisor.never"
+                )
+            }
+        } else if vm.hasLoadedSupervisorBrief, let error = vm.supervisorBriefError {
+            ScrollView {
+                VStack(spacing: DSSpacing.lg) {
+                    ErrorStateView(
+                        message: APIErrorMessage.describe(error, settings: settings),
+                        retryTitle: settings.t("common.retry")
+                    ) {
+                        refresh()
+                    }
+                    .accessibilityIdentifier("supervisor.errorState")
+                    if !actionError.isEmpty {
+                        Text(actionError)
+                            .font(piFont(12, scale: scale))
+                            .foregroundStyle(Color.piDanger)
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("supervisor.error")
+                    }
+                }
+                .padding(DSSpacing.gutter)
+                .frame(maxWidth: PiLayout.regularMaxContentWidth)
+                .frame(maxWidth: .infinity)
+            }
+        } else {
+            LoadingStateView(text: settings.t("common.loading"))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func stateView(icon: DSIcon, title: String, message: String,
+                           identifier: String) -> some View {
+        ScrollView {
+            VStack(spacing: DSSpacing.lg) {
+                EmptyStateView(icon: icon, title: title, message: message)
+                    .accessibilityIdentifier(identifier)
+                if !actionError.isEmpty {
+                    Text(actionError)
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piDanger)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("supervisor.error")
+                }
+                if !actionMessage.isEmpty {
+                    Text(actionMessage)
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piSuccess)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("supervisor.message")
+                }
+                if canWrite {
+                    Button {
+                        runSupervisor()
+                    } label: {
+                        HStack(spacing: DSSpacing.sm) {
+                            if busy { ProgressView().controlSize(.small) }
+                            Text(settings.t("workLedger.brief.run"))
+                        }
+                    }
+                    .buttonStyle(DSSecondaryButtonStyle(scale: scale, size: .compact))
+                    .disabled(busy)
+                    .accessibilityIdentifier("supervisor.run")
+                } else {
+                    Text(settings.t("error.readonly"))
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(DSSpacing.gutter)
+            .frame(maxWidth: PiLayout.regularMaxContentWidth)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func reportView(_ brief: SupervisorBrief) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: DSSpacing.lg) {
+                if let rawError = brief.error, !rawError.isEmpty {
+                    DSBanner(
+                        icon: .warning,
+                        text: settings.t("workLedger.brief.lastError") + " · " + localizedBriefError(rawError),
+                        color: .piWarning,
+                        identifier: "supervisor.lastError"
+                    )
+                }
+                if !actionError.isEmpty {
+                    Text(actionError)
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piDanger)
+                        .accessibilityIdentifier("supervisor.error")
+                }
+                if !actionMessage.isEmpty {
+                    Text(actionMessage)
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piSuccess)
+                        .accessibilityIdentifier("supervisor.message")
+                }
+                if let report = brief.report {
+                    if !report.summary.isEmpty {
+                        DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+                            Text(report.summary)
+                                .font(piFont(15, scale: scale))
+                                .foregroundStyle(Color.piTextPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    if report.projects.isEmpty {
+                        Text(settings.t("workLedger.brief.emptyReport"))
+                            .font(piFont(13, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                    } else {
+                        ForEach(Array(report.projects.enumerated()), id: \.offset) { item in
+                            projectCard(item.element)
+                        }
+                    }
+                } else {
+                    Text(settings.t("workLedger.brief.emptyReport"))
+                        .font(piFont(13, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+            }
+            .padding(DSSpacing.gutter)
+            .frame(maxWidth: PiLayout.regularMaxContentWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .refreshable {
+            await vm.refreshSupervisorBrief()
+            markReadIfNeeded()
+        }
+    }
+
+    private func projectCard(_ project: SupervisorProjectReport) -> some View {
+        DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                HStack(alignment: .center, spacing: DSSpacing.sm) {
+                    Text(project.name.isEmpty ? project.lineId : project.name)
+                        .font(piFont(17, weight: .semibold, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("supervisor.project.\(project.id)")
+                    if !project.status.isEmpty {
+                        StatusBadge(text: statusLabel(project.status),
+                                    color: statusColor(project.status))
+                    }
+                    Spacer(minLength: 0)
+                }
+                if !project.progress.isEmpty {
+                    Text(project.progress)
+                        .font(piFont(13, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !project.changes.isEmpty {
+                    VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                        ForEach(Array(project.changes.enumerated()), id: \.offset) { item in
+                            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                                Text("\(item.element.kind):\(item.element.ref)")
+                                    .font(piFont(10, design: .monospaced, scale: scale))
+                                    .foregroundStyle(Color.piAccent)
+                                    .lineLimit(1)
+                                Text(item.element.summary)
+                                    .font(piFont(12, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
+                                    .lineLimit(2)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("\(item.element.kind):\(item.element.ref) \(item.element.summary)")
+                        }
+                    }
+                }
+                if !project.risks.isEmpty {
+                    VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                        ForEach(Array(project.risks.enumerated()), id: \.offset) { item in
+                            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                                DSIconView(icon: .warning, size: .tiny)
+                                    .foregroundStyle(Color.piWarning)
+                                Text(item.element)
+                                    .font(piFont(12, scale: scale))
+                                    .foregroundStyle(Color.piWarning)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                if !project.suggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                        ForEach(Array(project.suggestions.enumerated()), id: \.offset) { item in
+                            suggestionRow(item.element)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func suggestionRow(_ suggestion: SupervisorSuggestion) -> some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                Text(suggestion.title)
+                    .font(piFont(13, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if let onOpenSession,
+                   let sessionRef = suggestion.evidence.first(where: { $0.kind == "session" })?.ref,
+                   !sessionRef.isEmpty {
+                    Button(settings.t("workLedger.brief.openSession")) {
+                        onOpenSession(sessionRef)
+                    }
+                    .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .inline))
+                    .accessibilityIdentifier("supervisor.suggestion.open.\(suggestion.id)")
+                }
+                Button(copiedSuggestionId == suggestion.id
+                       ? settings.t("workLedger.brief.copied")
+                       : settings.t("workLedger.brief.copy")) {
+                    let text = [suggestion.title, suggestion.rationale, suggestion.nextAction]
+                        .filter { !$0.isEmpty }.joined(separator: "\n")
+                    PlatformPasteboard.copy(text)
+                    PlatformHaptics.play(.light, tag: "supervisor.copy")
+                    copiedSuggestionId = suggestion.id
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        if copiedSuggestionId == suggestion.id { copiedSuggestionId = "" }
+                    }
+                }
+                .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .inline))
+                .accessibilityIdentifier("supervisor.suggestion.copy.\(suggestion.id)")
+            }
+            if !suggestion.rationale.isEmpty {
+                Text(suggestion.rationale)
+                    .font(piFont(12, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !suggestion.nextAction.isEmpty {
+                Text(settings.t("workLedger.next") + ": " + suggestion.nextAction)
+                    .font(piFont(12, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(suggestion.evidence.enumerated()), id: \.offset) { item in
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    Text("\(item.element.kind):\(item.element.ref)")
+                        .font(piFont(10, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !item.element.quote.isEmpty {
+                        Text(item.element.quote)
+                            .font(piFont(11, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(item.element.kind):\(item.element.ref) \(item.element.quote)")
+            }
+        }
+        .padding(.top, DSSpacing.xs)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("supervisor.suggestion.\(suggestion.id)")
+    }
+
+    private func statusLabel(_ raw: String) -> String {
+        let key = "supervisor.status.\(raw.lowercased())"
+        let translated = settings.t(key)
+        return translated == key ? raw : translated
+    }
+
+    private func statusColor(_ status: String) -> Color {
+        switch status.lowercased() {
+        case "blocked", "failed", "paused", "waiting": return .piWarning
+        case "live", "completed", "done": return .piSuccess
+        case "busy", "running": return .piAccent
+        default: return .piInfo
+        }
+    }
+
+    private func localizedBriefError(_ raw: String) -> String {
+        let code = raw.lowercased()
+        if code.hasPrefix("report_invalid") { return settings.t("workLedger.brief.invalid") }
+        if code == "supervisor_unavailable" || code == "bridge_error"
+            || code == "report_timeout" || code.hasPrefix("supervisor_unavailable") {
+            return settings.t("workLedger.brief.unavailable")
+        }
+        return raw
+    }
+
+    private func markReadIfNeeded() {
+        guard canWrite, let brief = vm.supervisorBrief,
+              brief.state == "ready", !brief.read else { return }
+        Task { await vm.markSupervisorRead() }
+    }
+
+    private func refresh() {
+        guard !busy else { return }
+        busy = true
+        actionError = ""
+        actionMessage = ""
+        Task { @MainActor in
+            await vm.refreshSupervisorBrief()
+            if let error = vm.supervisorBriefError {
+                actionError = APIErrorMessage.describe(error, settings: settings)
+            }
+            markReadIfNeeded()
+            busy = false
+        }
+    }
+
+    private func runSupervisor() {
+        guard canWrite, !busy else { return }
+        busy = true
+        actionError = ""
+        actionMessage = ""
+        Task { @MainActor in
+            do {
+                let result = try await vm.runSupervisor()
+                if result.ok {
+                    actionMessage = settings.t("workLedger.brief.runQueued")
+                    if result.accepted {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        await vm.refreshSupervisorBrief()
+                        markReadIfNeeded()
+                    }
+                } else if let error = result.error, !error.isEmpty {
+                    actionError = localizedBriefError(error)
+                }
+            } catch {
+                actionError = APIErrorMessage.describe(error, settings: settings)
+            }
+            busy = false
+        }
+    }
+}

@@ -1,0 +1,338 @@
+"""Tests for the read-only supervisor collector/report/trigger (viewer/supervisor.py)."""
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import supervisor
+
+
+def snapshot_fixture(now_ms=1798461900000):
+    return {
+        "generatedAt": now_ms,
+        "windowStart": now_ms - 86400000,
+        "watchlist": [{"lineId": "ai-crm", "name": "AI CRM", "dirs": ["ai-crm"]}],
+        "projects": [{
+            "path": "/Users/wangke/Documents/Program/ai-crm",
+            "name": "ai-crm",
+            "lineId": "ai-crm",
+            "git": {"branch": "main", "dirty": False, "ahead": 0, "behind": 0,
+                    "lastCommit": {"sha": "abc1234", "subject": "fix", "at": "2026-12-28T10:00:00Z"}},
+            "sessions": {"live": 1, "busy": 0, "waiting": 0,
+                         "lastActivityAt": "2026-12-28T12:00:00Z",
+                         "recent": [{"id": "sess-1", "title": "ship tenant", "updatedAt": "2026-12-28T12:00:00Z"}]},
+            "ledger": {"next": "ship tenant", "blocker": "", "reviewedAt": now_ms - 3600000},
+            "files": ["README.md"],
+        }],
+    }
+
+
+def report_fixture(missing_evidence=False):
+    suggestion = {
+        "id": "s1", "title": "next", "rationale": "why", "nextAction": "do it",
+        "evidence": [] if missing_evidence else [
+            {"kind": "ledger", "ref": "ai-crm", "quote": "ship tenant"},
+            {"kind": "session", "ref": "sess-1", "quote": "ship tenant"},
+        ],
+    }
+    return {
+        "schemaVersion": 1,
+        "generatedAt": 1798461900000,
+        "windowStart": 1798461800000,
+        "windowEnd": 1798461900000,
+        "summary": "AI CRM progressing",
+        "projects": [{
+            "lineId": "ai-crm", "name": "AI CRM", "status": "live", "progress": "shipping",
+            "changes": [{"kind": "commit", "ref": "abc1234", "summary": "fix"}],
+            "risks": [], "suggestions": [suggestion],
+        }],
+        "openLoops": [],
+    }
+
+
+class SupervisorTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="pi-supervisor-")
+        self.root = pathlib.Path(self.tmp.name)
+        self.srv = SimpleNamespace(
+            SUPERVISOR_DIR=self.root / "supervisor",
+            SUPERVISOR_CONFIG=self.root / "supervisor.json",
+            PORTFOLIO_FILE=self.root / "portfolio.json",
+        )
+        self.srv.PORTFOLIO_FILE.write_text(json.dumps({"lines": [{"id": "ai-crm", "name": "AI CRM"}]}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_prompt_contract_contains_paths_and_version_not_secrets(self):
+        prompt = supervisor.build_prompt(
+            snapshot_path="/tmp/snap.json",
+            incoming_path="/tmp/incoming.json",
+            previous_brief_path="/tmp/brief.json",
+            prompt_id="p1",
+        )
+        self.assertIn(supervisor.PROMPT_VERSION, prompt)
+        self.assertIn("/tmp/snap.json", prompt)
+        self.assertIn("/tmp/incoming.json", prompt)
+        self.assertNotIn("APNS_TOKEN", prompt)
+
+    def test_validate_report_requires_evidence_and_allowlisted_refs(self):
+        snap = snapshot_fixture()
+        ok, err = supervisor.validate_report(report_fixture(), snap)
+        self.assertTrue(ok, err)
+        ok, err = supervisor.validate_report(report_fixture(missing_evidence=True), snap)
+        self.assertFalse(ok)
+        self.assertIn("evidence", err)
+        bad = report_fixture()
+        bad["projects"][0]["suggestions"][0]["evidence"][0]["ref"] = "ghost"
+        ok, err = supervisor.validate_report(bad, snap)
+        self.assertFalse(ok)
+        self.assertIn("unknown", err)
+
+    def test_collect_snapshot_uses_injected_git_and_excludes_secrets(self):
+        srv = self.srv
+        portfolio = {"lines": [{"id": "ai-crm", "name": "AI CRM", "next": "ship", "blocker": "",
+                                "reviewedAt": 1, "derived": {"liveCount": 1, "busyCount": 0,
+                                "waitingCount": 0, "lastActivityAt": "2026-12-28T12:00:00Z",
+                                "status": "live", "attentionReasons": []},
+                                "projects": [{"path": "/p/ai-crm", "name": "ai-crm",
+                                              "live": True, "sessionIds": ["sess-1"]}]}]}
+        sessions = [{"id": "sess-1", "cwd": "/p/ai-crm", "live": True, "busy": False,
+                     "waiting": "", "updatedAt": "2026-12-28T12:00:00Z"}]
+        def fake_git(path):
+            return {"branch": "main", "dirty": True, "ahead": 1, "behind": 0,
+                    "lastCommit": {"sha": "abc1234", "subject": "fix",
+                                   "at": "2026-12-28T10:00:00Z"}}
+        with mock.patch("api._portfolio", return_value=portfolio), \
+             mock.patch("api._sessions", return_value={"sessions": sessions}), \
+             mock.patch("api._workbench", return_value={"attention": [], "focus": None, "recent": []}):
+            snap = supervisor.collect_snapshot(
+                srv, now_ms=1798461900000, git_summary=fake_git)
+        self.assertEqual(snap["watchlist"][0]["lineId"], "ai-crm")
+        project = snap["projects"][0]
+        self.assertTrue(project["git"]["dirty"])
+        self.assertEqual(project["ledger"]["next"], "ship")
+        self.assertEqual(project["sessions"]["recent"][0]["id"], "sess-1")
+        self.assertNotIn("token", json.dumps(snap).lower())
+
+    def test_process_report_rejects_invalid_and_keeps_last_valid(self):
+        # No snapshot -> incoming report invalid.
+        supervisor.write_json(self.srv, "snapshot.json", snapshot_fixture())
+        incoming = supervisor.incoming_path(self.srv, "p1")
+        supervisor.write_json_path(incoming, report_fixture())
+        self.assertTrue(supervisor.process_incoming(self.srv, "p1"))
+        brief = supervisor.brief_payload(self.srv)
+        self.assertEqual(brief["state"], "ready")
+        self.assertTrue(brief["read"] is False)
+        # Invalid report must not replace the valid brief.
+        incoming.write_text("{broken", encoding="utf-8")
+        self.assertFalse(supervisor.process_incoming(self.srv, "p1"))
+        self.assertEqual(supervisor.brief_payload(self.srv)["state"], "ready")
+        self.assertIsNotNone(supervisor.brief_payload(self.srv)["report"])
+
+    def test_mark_read_and_missing_states(self):
+        brief = supervisor.brief_payload(self.srv)
+        self.assertEqual(brief["state"], "never")
+        supervisor.write_json(self.srv, "snapshot.json", snapshot_fixture())
+        incoming = supervisor.incoming_path(self.srv, "p1")
+        supervisor.write_json_path(incoming, report_fixture())
+        self.assertTrue(supervisor.process_incoming(self.srv, "p1"))
+        self.assertFalse(supervisor.brief_payload(self.srv)["read"])
+        supervisor.mark_read(self.srv, now_ms=1798462000000)
+        self.assertTrue(supervisor.brief_payload(self.srv)["read"])
+        # Unavailable state when configured but no live bridge.
+        cfg = {"enabled": True, "sessionId": "sup-1", "intervalSeconds": 60, "projectCwd": "/p"}
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        out = supervisor.trigger_once(
+            self.srv, now_ms=1798462000000, local_hour=12,
+            send=lambda sid, prompt: (_ for _ in ()).throw(AssertionError("must not send")),
+            port_for=lambda sid: None)
+        self.assertFalse(out["triggered"])
+        self.assertEqual(out["reason"], "supervisor_unavailable")
+
+    def test_trigger_once_respects_disabled_quiet_busy_and_interval(self):
+        cfg = {"enabled": False, "sessionId": "sup-1", "intervalSeconds": 60, "projectCwd": "/p"}
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        called = []
+
+        def send(sid, prompt):
+            called.append((sid, prompt))
+            return {"ok": True}
+
+        snapshot = snapshot_fixture()
+
+        def builder(srv):
+            return snapshot
+        out = supervisor.trigger_once(self.srv, now_ms=1, local_hour=12, send=send,
+                                      port_for=lambda sid: 8001, state_for=lambda port: {"idle": True},
+                                      snapshot_builder=builder)
+        self.assertEqual(out["reason"], "disabled")
+        cfg["enabled"] = True
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        out = supervisor.trigger_once(self.srv, now_ms=1, local_hour=12, send=send,
+                                      port_for=lambda sid: 8001, state_for=lambda port: {"idle": True},
+                                      snapshot_builder=builder)
+        self.assertTrue(out["triggered"], out)
+        self.assertEqual(len(called), 1)
+        out = supervisor.trigger_once(self.srv, now_ms=2, local_hour=12, send=send,
+                                      port_for=lambda sid: 8001, state_for=lambda port: {"idle": True},
+                                      snapshot_builder=builder)
+        self.assertEqual(out["reason"], "interval")
+        out = supervisor.trigger_once(self.srv, now_ms=61001, local_hour=12, send=send,
+                                      port_for=lambda sid: 8001, state_for=lambda port: {"idle": False},
+                                      snapshot_builder=builder)
+        self.assertEqual(out["reason"], "busy")
+        out = supervisor.trigger_once(self.srv, now_ms=122001, local_hour=23, send=send,
+                                      port_for=lambda sid: 8001, state_for=lambda port: {"idle": True},
+                                      snapshot_builder=builder)
+        self.assertEqual(out["reason"], "quiet")
+
+    def test_validate_report_strict_schema_and_project_scoped_refs(self):
+        snap = snapshot_fixture()
+        cases = []
+        bad = report_fixture()
+        del bad["projects"][0]["status"]
+        cases.append(bad)
+        bad = report_fixture()
+        bad["projects"][0]["risks"] = "not a list"
+        cases.append(bad)
+        bad = report_fixture()
+        bad["projects"][0]["extra"] = True
+        cases.append(bad)
+        bad = report_fixture()
+        bad["schemaVersion"] = True
+        cases.append(bad)
+        bad = report_fixture()
+        bad["projects"][0]["suggestions"][0]["title"] = ""
+        cases.append(bad)
+        bad = report_fixture()
+        del bad["projects"][0]["suggestions"][0]["evidence"][0]["quote"]
+        cases.append(bad)
+        bad = report_fixture()
+        bad["generatedAt"] = 1798461900000 + 48 * 60 * 60 * 1000
+        cases.append(bad)
+        for bad in cases:
+            ok, err = supervisor.validate_report(bad, snap)
+            self.assertFalse(ok, bad)
+            self.assertTrue(err)
+        # Evidence for ai-shop cannot cite ai-crm's session.
+        snap2 = snapshot_fixture()
+        snap2["watchlist"].append({"lineId": "ai-shop", "name": "AI Shop", "dirs": []})
+        snap2["projects"].append({
+            "path": "/p/shop", "name": "shop", "lineId": "ai-shop",
+            "git": {"branch": "dev", "lastCommit": {"sha": "def5678"}},
+            "sessions": {"recent": []}, "ledger": {"next": ""}, "files": ["README.md"],
+        })
+        cross = report_fixture()
+        cross["projects"].append({
+            "lineId": "ai-shop", "name": "AI Shop", "status": "live", "progress": "",
+            "changes": [], "risks": [],
+            "suggestions": [{"id": "s9", "title": "t", "rationale": "r", "nextAction": "n",
+                             "evidence": [{"kind": "session", "ref": "sess-1", "quote": "q"}]}],
+        })
+        ok, err = supervisor.validate_report(cross, snap2)
+        self.assertFalse(ok)
+        self.assertIn("evidence", err)
+        dup = report_fixture()
+        dup["projects"].append(dict(dup["projects"][0]))
+        ok, _err = supervisor.validate_report(dup, snap)
+        self.assertFalse(ok)
+
+    def test_process_incoming_rejects_oversize_stale_and_future_reports(self):
+        supervisor.write_json(self.srv, "snapshot.json", snapshot_fixture())
+        incoming = supervisor.incoming_path(self.srv, "p1")
+        cfg = {"enabled": False, "maxReportBytes": 1024}
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        big = report_fixture()
+        big["summary"] = "x" * 1500
+        supervisor.write_json_path(incoming, big)
+        self.assertFalse(supervisor.process_incoming(self.srv, "p1"))
+        self.assertIn("report_invalid", supervisor.brief_payload(self.srv)["error"])
+        supervisor.write_json_path(incoming, report_fixture())
+        self.assertTrue(supervisor.process_incoming(self.srv, "p1", now_ms=1798461900000))
+        older = report_fixture()
+        older["generatedAt"] = 1798461890000
+        supervisor.write_json_path(incoming, older)
+        self.assertFalse(supervisor.process_incoming(self.srv, "p1", now_ms=1798461900000))
+        self.assertEqual(supervisor.brief_payload(self.srv)["report"]["generatedAt"], 1798461900000)
+        future = report_fixture()
+        future["generatedAt"] = 1798461900000
+        supervisor.write_json_path(incoming, future)
+        self.assertFalse(supervisor.process_incoming(self.srv, "p1", now_ms=1798461800000))
+
+    def test_poll_once_report_timeout_and_error_state_mapping(self):
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps({"enabled": False}), encoding="utf-8")
+        supervisor.write_json(self.srv, "state.json", {
+            "lastPromptId": "p-old", "pendingSince": 1000, "lastTriggerAt": 1000,
+        })
+        out = supervisor.poll_once(self.srv, now_ms=1000 + 11 * 60 * 1000)
+        self.assertEqual(out, {"polled": "timeout"})
+        brief = supervisor.brief_payload(self.srv)
+        self.assertEqual(brief["state"], "unavailable")
+        self.assertEqual(brief["error"], "report_timeout")
+        supervisor.write_json(self.srv, "state.json", {"lastError": "bridge_error"})
+        self.assertEqual(supervisor.brief_payload(self.srv)["state"], "unavailable")
+        supervisor.write_json(self.srv, "state.json", {"lastError": "report_invalid:x"})
+        self.assertEqual(supervisor.brief_payload(self.srv)["state"], "invalid")
+
+    def test_trigger_requires_supervisor_session_in_project_cwd(self):
+        cfg = {"enabled": True, "sessionId": "sup-1", "intervalSeconds": 60,
+               "projectCwd": "/expected/supervisor"}
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        srv = SimpleNamespace(
+            SUPERVISOR_DIR=self.root / "supervisor", SUPERVISOR_CONFIG=self.srv.SUPERVISOR_CONFIG,
+            PORTFOLIO_FILE=self.srv.PORTFOLIO_FILE,
+            bridge_port_for=lambda sid: 8001,
+            live_bridges=lambda: {"sup-1": {"port": 8001, "cwd": "/other/project"}},
+            live_bridge_is_main=lambda info: True,
+            agent_state=lambda port, timeout=1.0: {"idle": True},
+        )
+        sent = []
+        out = supervisor.trigger_once(
+            srv, now_ms=1798461900000, local_hour=12,
+            send=lambda sid, prompt: sent.append(prompt) or {"ok": True},
+            snapshot_builder=lambda _srv: snapshot_fixture())
+        self.assertFalse(out["triggered"])
+        self.assertEqual(out["reason"], "supervisor_unavailable")
+        self.assertEqual(sent, [])
+        srv.live_bridges = lambda: {"sup-1": {"port": 8001, "cwd": "/expected/supervisor"}}
+        out = supervisor.trigger_once(
+            srv, now_ms=1798461900000, local_hour=12,
+            send=lambda sid, prompt: sent.append(prompt) or {"ok": True},
+            snapshot_builder=lambda _srv: snapshot_fixture())
+        self.assertTrue(out["triggered"], out)
+        self.assertEqual(len(sent), 1)
+
+    def test_request_manual_run_preflights_and_queues_once(self):
+        cfg = {"enabled": True, "sessionId": "sup-1", "intervalSeconds": 60,
+               "projectCwd": "/p"}
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        srv = SimpleNamespace(
+            SUPERVISOR_DIR=self.root / "supervisor", SUPERVISOR_CONFIG=self.srv.SUPERVISOR_CONFIG,
+            PORTFOLIO_FILE=self.srv.PORTFOLIO_FILE,
+            bridge_port_for=lambda sid: 8001,
+            live_bridges=lambda: {"sup-1": {"port": 8001, "cwd": "/p"}},
+            live_bridge_is_main=lambda info: True,
+            agent_state=lambda port, timeout=1.0: {"idle": False},
+        )
+        self.assertEqual(supervisor.request_manual_run(srv, now_ms=10, spawn=False)["reason"], "busy")
+        srv.agent_state = lambda port, timeout=1.0: {"idle": True}
+        sent = []
+        out = supervisor.request_manual_run(
+            srv, now_ms=10, spawn=False, snapshot_builder=lambda _srv: snapshot_fixture(),
+            send=lambda sid, prompt: sent.append(prompt) or {"ok": True})
+        self.assertTrue(out["accepted"], out)
+        self.assertEqual(len(sent), 1)
+        out = supervisor.request_manual_run(srv, now_ms=20, spawn=False)
+        self.assertEqual(out["reason"], "busy")
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps({"enabled": False}), encoding="utf-8")
+        self.assertEqual(supervisor.request_manual_run(srv, spawn=False)["reason"], "disabled")
+
+
+if __name__ == "__main__":
+    unittest.main()

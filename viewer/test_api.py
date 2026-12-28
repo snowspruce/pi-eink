@@ -1893,6 +1893,9 @@ class DeviceManagement(unittest.TestCase):
                 ("/api/v1/sessions/%s/actions/stop" % self.SID, "POST", None),
                 ("/api/v1/sessions/%s/resume" % self.SID, "POST", None),
                 ("/api/v1/devices/fixture-other/caps", "POST", {"caps": "full"}),
+                ("/api/v1/portfolio/lines/demo-line", "POST", {"next": "x", "blocker": ""}),
+                ("/api/v1/supervisor/read", "POST", {}),
+                ("/api/v1/supervisor/run", "POST", {}),
             ]
             for route, method, body in cases:
                 status, raw, _h = api_request(
@@ -2591,11 +2594,14 @@ class PortfolioApi(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             srv = self.make_srv(root, None)
-            self.assertEqual(server.api._portfolio(srv), {"lines": []})
-            srv.PORTFOLIO_FILE.write_text("{not json", encoding="utf-8")
-            self.assertEqual(server.api._portfolio(srv), {"lines": []})
-            srv.PORTFOLIO_FILE.write_text(json.dumps({"lines": "bad"}), encoding="utf-8")
-            self.assertEqual(server.api._portfolio(srv), {"lines": []})
+            for payload in (None, "{not json", json.dumps({"lines": "bad"})):
+                if payload is not None:
+                    srv.PORTFOLIO_FILE.write_text(payload, encoding="utf-8")
+                out = server.api._portfolio(srv)
+                self.assertEqual(out["lines"], [])
+                self.assertEqual(out["meta"]["counts"],
+                                 {"total": 0, "attention": 0, "unreadBrief": False})
+                self.assertEqual(out["meta"]["staleAfterDays"], 7)
 
     def test_portfolio_resolves_absolute_and_secondary_root_dirs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2646,3 +2652,128 @@ class PortfolioApi(unittest.TestCase):
         payload = json.loads(data)
         self.assertEqual(payload["lines"][0]["id"], "core")
         self.assertEqual(payload["lines"][0]["projects"], [])
+
+
+class WorkLedgerAndSupervisorApi(unittest.TestCase):
+    """HTTP routes for the editable ledger + read-only supervisor handshake."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.viewer = Viewer()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.viewer.close()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="pi-ledger-api-")
+        self.root = pathlib.Path(self.tmp.name)
+        self.portfolio = self.root / "portfolio.json"
+        self.sup_dir = self.root / "supervisor"
+        self.sup_cfg = self.root / "supervisor.json"
+        self.sup_dir.mkdir()
+        self.portfolio.write_text(json.dumps({"lines": [{
+            "id": "a", "name": "Alpha", "next": "old", "blocker": "",
+            "dirs": [], "metrics": [], "extra": "keep",
+        }]}), encoding="utf-8")
+        self.sup_cfg.write_text(json.dumps({"enabled": False}), encoding="utf-8")
+        now = int(time.time() * 1000)
+        (self.sup_dir / "brief.json").write_text(json.dumps({
+            "schemaVersion": 1,
+            "generatedAt": now - 3600000,
+            "summary": "s",
+            "projects": [{
+                "lineId": "a", "name": "Alpha", "status": "live", "progress": "",
+                "changes": [], "risks": [], "suggestions": [{
+                    "id": "s1", "title": "t", "rationale": "r", "nextAction": "n",
+                    "evidence": [{"kind": "ledger", "ref": "a", "quote": "q"}],
+                }],
+            }],
+        }), encoding="utf-8")
+        (self.sup_dir / "state.json").write_text("{}", encoding="utf-8")
+        self.patches = [
+            mock.patch.object(server, "PORTFOLIO_FILE", self.portfolio),
+            mock.patch.object(server, "SUPERVISOR_DIR", self.sup_dir),
+            mock.patch.object(server, "SUPERVISOR_CONFIG", self.sup_cfg),
+        ]
+        for item in self.patches:
+            item.start()
+        server.api.clear_api_caches()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        server.api.clear_api_caches()
+        self.tmp.cleanup()
+
+    def request(self, path, method="GET", body=None):
+        status, raw, _h = api_request(self.viewer.port, path, method, token=TOKEN, body=body)
+        return status, json.loads(raw or b"{}")
+
+    def test_portfolio_get_and_edit_response_matches_enriched_line(self):
+        status, payload = self.request("/api/v1/portfolio")
+        self.assertEqual(status, 200, payload)
+        line = payload["lines"][0]
+        self.assertEqual(line["derived"]["status"], "no_sessions")
+        self.assertEqual(line["derived"]["attentionReasons"], ["stale_review"])
+        self.assertEqual(payload["meta"]["counts"]["attention"], 1)
+        for body in ({}, {"next": "x"}, {"next": 1, "blocker": ""},
+                     {"next": "x" * 201, "blocker": ""}):
+            status, payload = self.request("/api/v1/portfolio/lines/a", "POST", body)
+            self.assertEqual(status, 400, (body, payload))
+            self.assertEqual(payload["error"], "invalid_line")
+        status, payload = self.request("/api/v1/portfolio/lines/a", "POST",
+                                       {"next": "new", "blocker": "blocked"})
+        self.assertEqual(status, 200, payload)
+        line = payload["line"]
+        self.assertEqual(line["next"], "new")
+        self.assertEqual(line["blocker"], "blocked")
+        self.assertGreater(line["reviewedAt"], 0)
+        self.assertIn("derived", line)
+        self.assertEqual(line["projects"], [])
+        self.assertNotIn("extra", line)
+        saved = json.loads(self.portfolio.read_text())
+        self.assertEqual(saved["lines"][0]["extra"], "keep")
+        status, payload = self.request("/api/v1/portfolio/lines/missing", "POST",
+                                       {"next": "x", "blocker": ""})
+        self.assertEqual((status, payload["error"]), (404, "line_not_found"))
+
+    def test_supervisor_brief_read_and_run_routes(self):
+        status, payload = self.request("/api/v1/supervisor/brief")
+        self.assertEqual(status, 200)
+        self.assertEqual((payload["state"], payload["read"]), ("ready", False))
+        self.assertEqual(self.request("/api/v1/portfolio")[1]["meta"]["counts"]["unreadBrief"], True)
+        status, payload = self.request("/api/v1/supervisor/read", "POST", {})
+        self.assertEqual((status, payload["ok"]), (200, True))
+        self.assertEqual(self.request("/api/v1/supervisor/brief")[1]["read"], True)
+        self.assertEqual(self.request("/api/v1/portfolio")[1]["meta"]["counts"]["unreadBrief"], False)
+        status, payload = self.request("/api/v1/supervisor/run", "POST", {})
+        self.assertEqual((status, payload["error"]), (409, "supervisor_disabled"))
+        with mock.patch.object(server.supervisor, "request_manual_run",
+                               return_value={"accepted": True}):
+            status, payload = self.request("/api/v1/supervisor/run", "POST", {})
+            self.assertEqual((status, payload), (202, {"ok": True, "accepted": True}))
+        with mock.patch.object(server.supervisor, "request_manual_run",
+                               return_value={"accepted": False, "reason": "busy"}):
+            status, payload = self.request("/api/v1/supervisor/run", "POST", {})
+            self.assertEqual((status, payload["error"]), (409, "supervisor_busy"))
+        with mock.patch.object(server.supervisor, "request_manual_run",
+                               return_value={"accepted": False, "reason": "offline"}):
+            status, payload = self.request("/api/v1/supervisor/run", "POST", {})
+            self.assertEqual((status, payload["error"]), (503, "supervisor_unavailable"))
+
+    def test_portfolio_live_cache_is_short_lived_and_caps_scoped(self):
+        srv = PortfolioApi.make_srv(self.root, {"lines": [{"id": "a", "name": "A"}]})
+        srv.SESSIONS = self.root / "sessions"
+        with mock.patch.object(server.api, "_sessions",
+                               return_value={"sessions": []}) as sessions:
+            server.api._portfolio(srv, "full")
+            server.api._portfolio(srv, "full")
+            self.assertEqual(sessions.call_count, 1)
+            self.assertEqual(sessions.call_args[0][2], "full")
+            server.api._portfolio(srv, "readonly")
+            self.assertEqual(sessions.call_count, 2)
+            self.assertEqual(sessions.call_args[0][2], "readonly")
+            server.api.clear_api_caches()
+            server.api._portfolio(srv, "full")
+            self.assertEqual(sessions.call_count, 3)

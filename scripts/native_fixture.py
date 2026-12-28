@@ -52,10 +52,11 @@ DEVICE_BASELINE = [
 PORTFOLIO_LINES = [
     {"id": "demo-line", "name": "Demo Line", "summary": "Fixture line",
      "stage": "上线中", "next": "完成第二租户上线", "blocker": "",
+     "reviewedAt": 1798461900000,
      "dirs": ["demo", "missing-dir"],
      "metrics": [{"label": "租户", "value": "2"}]},
     {"id": "alpha-line", "name": "Alpha Line", "summary": "", "stage": "开发中",
-     "next": "", "blocker": "盈利模式未定", "dirs": ["alpha"]},
+     "next": "", "blocker": "盈利模式未定", "reviewedAt": 0, "dirs": ["alpha"]},
 ]
 PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEsCAIAAACUnPcNAAAAAXNSR0IArs4c6QAAAERlWElm"
@@ -401,9 +402,40 @@ class Fixture:
             os.chmod(devices_file, 0o600)
         except OSError:
             pass
+        now_ms = int(time.time() * 1000)
+        fixture_lines = [dict(line) for line in PORTFOLIO_LINES]
+        fixture_lines[0]["reviewedAt"] = now_ms - 3600_000
         portfolio_file = self.eink_dir / "portfolio.json"
         portfolio_file.write_text(
-            json.dumps({"lines": PORTFOLIO_LINES}, ensure_ascii=False, indent=2))
+            json.dumps({"lines": fixture_lines}, ensure_ascii=False, indent=2))
+        supervisor_dir = self.eink_dir / "supervisor"
+        shutil.rmtree(supervisor_dir, ignore_errors=True)
+        supervisor_dir.mkdir(parents=True, exist_ok=True)
+        (self.eink_dir / "supervisor.json").write_text(json.dumps({
+            "enabled": False, "sessionId": "", "intervalSeconds": 86400,
+            "projectCwd": str(self.project_dir),
+        }, ensure_ascii=False, indent=2))
+        (supervisor_dir / "state.json").write_text("{}")
+        brief_ms = now_ms - 3600_000
+        (supervisor_dir / "brief.json").write_text(json.dumps({
+            "schemaVersion": 1,
+            "generatedAt": brief_ms,
+            "windowStart": brief_ms - 86400000,
+            "windowEnd": brief_ms,
+            "summary": "Fixture supervisor summary",
+            "projects": [{
+                "lineId": "demo-line", "name": "Demo Line", "status": "live",
+                "progress": "Tenant rollout in progress",
+                "changes": [{"kind": "commit", "ref": "abc1234", "summary": "fixture commit"}],
+                "risks": ["fixture risk"],
+                "suggestions": [{
+                    "id": "s1", "title": "Finish tenant rollout",
+                    "rationale": "fixture rationale", "nextAction": "Complete second tenant",
+                    "evidence": [{"kind": "ledger", "ref": "demo-line", "quote": "完成第二租户上线"}],
+                }],
+            }],
+            "openLoops": [],
+        }, ensure_ascii=False, indent=2))
         for extra_sid, title in ((SID2, "Second Demo Session"), (TEMP_SID, "Temp Session")):
             extra_rows = [
                 {"type": "session", "id": extra_sid,
