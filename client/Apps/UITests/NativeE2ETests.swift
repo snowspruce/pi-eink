@@ -856,11 +856,12 @@ final class NativeE2ETests: XCTestCase {
             ["type": "message", "id": "turn1-a", "timestamp": 1700000101000,
              "message": ["role": "assistant", "content": [
                 ["type": "toolCall", "name": "write", "arguments": ["path": "report.md"]] as [String: Any],
+                ["type": "toolCall", "name": "bash", "arguments": ["command": "grep -n unrelated.md docs/*.md"]] as [String: Any],
                 ["type": "text", "text": "First reply"] as [String: Any],
              ] as [Any]]],
             ["type": "message", "id": "turn1-t", "timestamp": 1700000102000,
              "message": ["role": "toolResult", "toolName": "write", "isError": false, "content": [
-                ["type": "text", "text": "wrote report"] as [String: Any],
+                ["type": "text", "text": "wrote report; mentioned ghost.md"] as [String: Any],
              ] as [Any]]],
             ["type": "message", "id": "turn2-u", "timestamp": 1700000103000,
              "message": ["role": "user", "content": [["type": "text", "text": "Second request"] as [String: Any]]]],
@@ -896,6 +897,10 @@ final class NativeE2ETests: XCTestCase {
                       "first turn should show report.md, label=\(firstDoc.label)")
         XCTAssertTrue(secondDoc.exists && secondDoc.label.contains("notes.md"),
                       "second turn should show notes.md, label=\(secondDoc.label)")
+        let leakedDoc = first.descendants(matching: .any)
+            .matching(identifier: "artifact.document.1").firstMatch
+        XCTAssertFalse(leakedDoc.exists,
+                       "read-only bash paths / tool output text must not become artifacts")
     }
 
     /// Right-edge user-input minimap: one rounded tick per human input; touching a

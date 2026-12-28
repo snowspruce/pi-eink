@@ -1,3 +1,7 @@
+- **产出物误报修复：只提取真实写入的文档（2026-12-28）**
+  - 根因：`TurnArtifactExtractor` 对 `bash`/工具输出文本做全量文档路径扫描，命令参数或日志里提到的任意 `.md`（包括只读 grep/ls 路径、测试 fixture 的 report.md/notes.md、`files.entry.README.md` 等）都被当成产出物，导致最后一个回复下堆积十几条假产出物。
+  - 修复：`bash/shell/exec/bg_run` 只提取显式输出目标（`> file`/`>> file`/`tee file`/`-o file`），不再扫描整段命令；工具结果文本不再提取文档路径（仅保留 tool-result 图片）；`write/edit/create_file/apply_patch` 仍按显式 path 参数提取。G3 `testNativeE2EArtifactsFollowTheirTurns` 增加只读 bash 参数/输出中的 `unrelated.md`/`ghost.md` 不得成为 artifact 的断言。
+  - 验证：G3 `testNativeE2EArtifactsFollowTheirTurns` 5.3s、`testNativeE2EExecutionDetailAndArtifacts` 19.0s passed；iOS build 通过。
 - **发布 0.1.5（2026-12-28）**
   - 范围：会话名超出尾部 1MB 仍正确解析（mmap 全文件搜索 + 增量缓存）、重命名旧桥自动 reload/错误去重、输入定位轨浏览/长按 scrub + 近大远小 + 当前位置变色、执行中任务卡片真实 `runStartedAt` 耗时、输入框草稿每次输入同步保存（离开页面/重启不丢）、产出物按对话 turn 归属（不再集中页面底部）、macOS 安静控制台全面优化（自定义 chrome/侧栏/工作台/项目/会话页头 + `DSIconButton`），以及并行提交的业务线 portfolio 与可应答 `ctx.ui` 对话框。
   - 门禁：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-165038`）：viewer **522 tests**、ruff、G8 **113**、npm bridge **105**、PiKit **138 tests（20 skip）**、iOS+macOS build；native gate `/tmp/pi-native-gate-logs/20261228-165124` → **ALL GATES GREEN**（G1 **381/381**、G2 138、G3 **34 tests 0 failures 698.3s**、G4 10/10、G6 29/29、G7 OK、G8 113）。

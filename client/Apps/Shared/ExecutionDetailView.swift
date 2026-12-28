@@ -92,10 +92,10 @@ enum TurnArtifactExtractor {
                             id: key,
                             kind: .image(entryId: message.id, blockIndex: index, mime: mime, url: url)
                         ))
-                    case .text(let text):
-                        if producingTools.contains((message.name ?? "").lowercased()) {
-                            extractPaths(fromText: text, into: &out, seen: &seenDocs)
-                        }
+                    case .text:
+                        // Tool output text often mentions paths that were read/grepped/tested,
+                        // not produced; only explicit file-producing tool calls count as docs.
+                        break
                     default:
                         break
                     }
@@ -140,12 +140,32 @@ enum TurnArtifactExtractor {
         return out
     }
 
+    private static let commandTools: Set<String> = ["bash", "shell", "exec", "bg_run"]
+
+    private static let redirectionRegex = try? NSRegularExpression(
+        pattern: "(?:^|[^<>&])>{1,2}\\s*(?:\"([^\"]+)\"|'([^']+)'|([^\\s;&|]+))"
+    )
+    private static let teeRegex = try? NSRegularExpression(
+        pattern: "\\btee\\s+(?:-[a-zA-Z]+\\s+)*(?:\"([^\"]+)\"|'([^']+)'|([^\\s;&|]+))"
+    )
+    private static let outputFlagRegex = try? NSRegularExpression(
+        pattern: "\\b(?:-o|--output)(?:=|\\s+)(?:\"([^\"]+)\"|'([^']+)'|([^\\s;&|]+))"
+    )
+
     private static func extractPaths(fromToolArguments arguments: String, toolName: String, into: inout [TurnArtifact], seen: inout Set<String>) {
-        // Only producing tools can create documents. Read/grep/ls arguments often
-        // name existing docs and must not show up as turn artifacts.
-        guard producingTools.contains(toolName.lowercased()) else { return }
+        // Only producing tools can create documents. Read/grep/ls arguments and bash
+        // output text often name existing docs and must not show up as turn artifacts.
+        let lower = toolName.lowercased()
+        guard producingTools.contains(lower) else { return }
         let trimmed = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if commandTools.contains(lower) {
+            // Shell/background commands only contribute explicit output targets
+            // (`> file.md`, `tee file.md`, `-o file.md`), never every path mentioned
+            // in the command or its output.
+            extractCommandOutputs(fromText: trimmed, into: &into, seen: &seen)
+            return
+        }
         if let data = trimmed.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) {
             collectPaths(fromJSON: json, into: &into, seen: &seen)
@@ -153,6 +173,24 @@ enum TurnArtifactExtractor {
         }
         // Malformed JSON fallback (rare): scan the raw string for path tokens.
         collectPathTokens(fromText: trimmed, into: &into, seen: &seen)
+    }
+
+    private static func extractCommandOutputs(fromText text: String, into: inout [TurnArtifact], seen: inout Set<String>) {
+        guard !text.isEmpty else { return }
+        let ns = text as NSString
+        for regex in [redirectionRegex, teeRegex, outputFlagRegex] {
+            guard let regex else { continue }
+            for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                for group in 1..<match.numberOfRanges {
+                    let range = match.range(at: group)
+                    guard range.location != NSNotFound else { continue }
+                    let candidate = ns.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if isDocumentPath(candidate) {
+                        addDocument(candidate, into: &into, seen: &seen)
+                    }
+                }
+            }
+        }
     }
 
     private static func collectPaths(fromJSON value: Any, pathKey: String = "", into: inout [TurnArtifact], seen: inout Set<String>) {
@@ -165,7 +203,7 @@ enum TurnArtifactExtractor {
                     extractPaths(fromText: string, into: &into, seen: &seen)
                 }
             } else if commandKeys.contains(key) {
-                extractPaths(fromText: string, into: &into, seen: &seen)
+                extractCommandOutputs(fromText: string, into: &into, seen: &seen)
             }
             return
         }

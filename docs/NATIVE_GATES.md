@@ -377,6 +377,12 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 产出物误报修复：只提取真实写入文档（2026-12-28，0.1.5 之后）
+
+- 根因：extractor 扫描 bash 命令参数/工具输出中的所有文档路径，只读 grep/ls 与测试 fixture 路径（report.md、notes.md、files.entry.README.md 等）都被当成产出物，堆积在最后回复下。
+- 修复：`bash/shell/exec/bg_run` 仅提取 `>`/`>>`/`tee`/`-o` 显式输出目标；工具结果文本不再提取文档（仍保留图片）；write/edit 等按显式 path 参数提取；G3 增加只读 bash 参数/输出不得成 artifact 断言。
+- 验证：G3 `testNativeE2EArtifactsFollowTheirTurns` 5.3s、`testNativeE2EExecutionDetailAndArtifacts` 19.0s passed；iOS build。
+
 ### 产出物按对话归属展示（2026-12-28）
 
 - 根因：`TranscriptView` 只把 artifacts 传给最后一条可见 assistant（且仅 live tail），产出物集中在底部、历史对话丢失。
