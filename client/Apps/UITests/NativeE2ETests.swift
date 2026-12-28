@@ -380,6 +380,35 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// A busy assistant message whose only content is text must render the full reply
+    /// above the activity card; the card must not duplicate/truncate that text.
+    func testNativeE2EActivityCardHidesTextDetail() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("activity text probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let marker = "FULL_REPLY_DECISION_MARKER"
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "reply-u", "timestamp": 1700000001000,
+             "message": ["role": "user", "content": [["type": "text", "text": "Check"] as [String: Any]]]],
+            ["type": "message", "id": "reply-a", "timestamp": 1700000002000,
+             "message": ["role": "assistant", "content": [["type": "text", "text": marker] as [String: Any]]]],
+        ]
+        setFixtureState(["replaceRows": rows, "idle": false])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(revealStaticText(app, label: marker, timeout: 20), "reply text missing")
+        let card = waitForElement(app, "activity.card", timeout: 15)
+        XCTAssertTrue(card.exists, "activity card missing")
+        XCTAssertFalse(card.label.contains(marker), "activity card must not repeat reply text: \(card.label)")
+        resetFixture()
+    }
+
     /// Deep link launch: `piapp://session/<sid>` routes straight to the session without
     /// any project/session taps, rendering the transcript and composer.
     func testNativeE2EDeepLink() throws {

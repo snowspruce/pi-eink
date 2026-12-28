@@ -1,7 +1,8 @@
 - **修复：运行中 streaming assistant 文字显示在活动卡片上方（2026-12-29）**
   - 根因：pi 只在 `message_end` 把 assistant 消息写入 session JSONL，模型流式输出的 `text`（文字决策/说明）在落盘前对 viewer/App 不可见；活动卡片 `RunningActivityLine` 只显示 tool/thinking activity，导致执行时文字决策输出缺失。
   - 修复：`eink-bridge` 监听 `message_start/message_update/message_end`，从 partial assistant message 的 `text` block 提取 `liveText`（截断 12k，message_end/agent_settled/stop/session_shutdown 清空）并通过 `/state.liveText` 下发；viewer snapshot（仅 `busy=true` 且非空时）透传 `session.liveText`，schema/PiKit `SessionInfo.liveText` 同步；App 在 `WorkingAgentRow`（无可见 assistant 时）与当前运行 assistant 的 `RunningActivityLine` 之前以 `MarkdownTextView` 渲染 `assistant.liveText`（卡片之外、卡片上方），落盘后切换回持久消息文本、不重复显示。
-  - 验证：bridge **107 tests**、viewer **550 tests**、PiKit **140 tests**、`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-005715`）；G3 新增 `testNativeE2EStreamingTextAboveActivityCard` passed（7.0s，`/tmp/pi-livetext-g3.log`，断言 liveText 位于 activity.card 上方）；fixture 截图核对 `/tmp/pi-livetext.png`。
+  - 补充：`RunningActivityLine` 的 `activityKind == "text"` 不再把回复/决策文字显示为卡片内被 `_one_line` 截断的一行（`detailRow` 对 text 返回 EmptyView）；完整文本只显示在卡片上方的 assistant 内容/liveText 中。新增 G3 `testNativeE2EActivityCardHidesTextDetail`，防止卡片重复/截断文本。
+  - 验证：bridge **107 tests**、viewer **550 tests**、PiKit **140 tests**、`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-005715`）；G3 `testNativeE2EStreamingTextAboveActivityCard` + `testNativeE2EActivityCardHidesTextDetail` passed（10.9s，`/tmp/pi-livetext-g3b.log`）；fixture 截图核对 `/tmp/pi-livetext.png`。
 - **修复：复制页面/消息文字只能复制一行（2026-12-29）**
   - 根因：`MarkdownTextView` 把 markdown 段落/标题/列表项/引用/表格单元格拆成多个独立 SwiftUI `Text` 并各自启用 `.textSelection(.enabled)`；iOS 文本选择不能跨多个 `Text` 视图，导致多段/多行回复只能复制当前块（通常一行）。
   - 修复：新增 `MarkdownTextView.plainText(_:)` 将全部 block 扁平为可读纯文本；每条用户/助手消息 header 右侧新增 44pt 复制按钮（`message.copy.<id>`，`doc.on.doc` 图标，复制整条消息，含代码/列表/表格文本）；

@@ -610,4 +610,5 @@ scripts/native_device_gate.sh
 
 - 根因：pi JSONL 只在 `message_end` 持久化 assistant 消息；模型流式输出 `text`（文字决策/说明）在落盘前 viewer/App 读不到；`RunningActivityLine` 只显示 tool/thinking activity，导致 agent 执行时文字决策不显示。
 - 修复：bridge 监听 `message_start/message_update/message_end` 提取 partial `text` blocks → `/state.liveText`（message_end/agent_settled/session_shutdown 清空）；viewer snapshot 仅在 `busy=true` 且非空时下发 `session.liveText`；PiKit `SessionInfo.liveText`；App 在 `WorkingAgentRow` 和运行中 assistant 的 `RunningActivityLine` 之前渲染 `MarkdownTextView`（`assistant.liveText`），位于活动卡片上方而非卡片内；持久消息落盘后由原 BlocksView 接替，不重复。
-- 验证：bridge **107 tests**、viewer **550 tests**、PiKit **140 tests**、`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-005715`）；G3 新增 `testNativeE2EStreamingTextAboveActivityCard` passed（7.0s，`/tmp/pi-livetext-g3.log`）。
+- 补充：`RunningActivityLine` 的 `activityKind == "text"` 不再在卡片内显示被 `_one_line` 截断的回复文字（`detailRow` 返回 EmptyView），完整内容仅由上方 assistant 文本/liveText 渲染；G3 新增 `testNativeE2EActivityCardHidesTextDetail` 防止回归。
+- 验证：bridge **107 tests**、viewer **550 tests**、PiKit **140 tests**、`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-005715`）；G3 `testNativeE2EStreamingTextAboveActivityCard` + `testNativeE2EActivityCardHidesTextDetail` passed（10.9s，`/tmp/pi-livetext-g3b.log`）。

@@ -1648,7 +1648,11 @@ struct RunningActivityLine: View {
 
     @ViewBuilder
     private var detailRow: some View {
-        if resolvedKind == "tool", !toolName.isEmpty {
+        if resolvedKind == "text" {
+            // The assistant's reply/decision text must be rendered as full Markdown
+            // above the activity card, never as a truncated one-line detail inside it.
+            EmptyView()
+        } else if resolvedKind == "tool", !toolName.isEmpty {
             HStack(spacing: DSSpacing.xs) {
                 Text(toolName)
                     .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
