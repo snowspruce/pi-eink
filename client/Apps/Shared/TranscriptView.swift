@@ -79,6 +79,8 @@ struct TranscriptScrollView: View {
     @State private var railLensY: CGFloat?
     @State private var railTouchMode: RailTouchMode?
     @State private var railTouchStartOffset: CGFloat = 0
+    @State private var railTouchTranslation: CGFloat = 0
+    @State private var lastRailHapticAt: TimeInterval = 0
     @State private var railHoldTask: Task<Void, Never>?
     @State private var railEdgeTask: Task<Void, Never>?
     @State private var railEdgeDirection = 0
@@ -236,6 +238,7 @@ struct TranscriptScrollView: View {
                     railTouchMode = nil
                     railLensY = nil
                     railTouchStartOffset = 0
+                    railTouchTranslation = 0
                     railDragY = nil
                     railActiveInputId = nil
                     railScrollOffset = 0
@@ -467,9 +470,11 @@ struct TranscriptScrollView: View {
             railTouchStartOffset = layout.clampedOffset(
                 railPinnedToEnd ? layout.maxOffset : railScrollOffset
             )
+            railTouchTranslation = translation
             startRailHoldTimer(layout: layout, inputs: inputs)
         }
         railLensY = y
+        railTouchTranslation = translation
         let mode = began ? RailTouchMode.undecided : (railTouchMode ?? .undecided)
         switch mode {
         case .undecided:
@@ -500,6 +505,7 @@ struct TranscriptScrollView: View {
         let mode = railTouchMode ?? .undecided
         railTouchMode = nil
         railLensY = nil
+        defer { railTouchTranslation = 0 }
         let y = min(max(localY, 0), layout.railHeight)
         let current = layout.clampedOffset(railPinnedToEnd ? layout.maxOffset : railScrollOffset)
         switch mode {
@@ -520,6 +526,12 @@ struct TranscriptScrollView: View {
         case .undecided:
             stopRailEdgeScroll()
             railDragY = nil
+            if abs(translation) > UserInputMinimapLayout.touchSlop {
+                railActiveInputId = nil
+                railPinnedToEnd = false
+                railScrollOffset = layout.clampedOffset(railTouchStartOffset - translation)
+                return
+            }
             let index = layout.index(atLocalY: y, offset: current)
             guard inputs.indices.contains(index) else { return }
             jumpToInput(inputs[index], proxy: proxy)
@@ -532,6 +544,7 @@ struct TranscriptScrollView: View {
         railHoldTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UserInputMinimapLayout.longPressDelayNs)
             guard !Task.isCancelled, railTouchMode == .undecided,
+                  abs(railTouchTranslation) <= UserInputMinimapLayout.touchSlop,
                   let y = railLensY else { return }
             let current = layout.clampedOffset(
                 railPinnedToEnd ? layout.maxOffset : railScrollOffset
@@ -542,7 +555,7 @@ struct TranscriptScrollView: View {
             railDragY = y
             selectRailInput(atLocalY: y, layout: layout, inputs: inputs, offset: current, haptic: false)
             if railActiveInputId != nil {
-                PlatformHaptics.play(.selection, tag: "transcript.inputRail.scrub")
+                playRailSelectionHaptic(tag: "transcript.inputRail.scrub")
             }
             updateRailEdgeScroll(localY: y, layout: layout, inputs: inputs)
         }
@@ -557,17 +570,25 @@ struct TranscriptScrollView: View {
         guard railActiveInputId != id else { return }
         railActiveInputId = id
         if haptic {
-            PlatformHaptics.play(.selection, tag: "transcript.inputRail.tick")
+            playRailSelectionHaptic(tag: "transcript.inputRail.tick")
         }
+    }
+
+    private func playRailSelectionHaptic(tag: String) {
+        let now = Date().timeIntervalSinceReferenceDate
+        guard now - lastRailHapticAt >= 0.09 else { return }
+        lastRailHapticAt = now
+        PlatformHaptics.play(.selection, tag: tag)
     }
 
     private func railStepped(delta: Int, layout: UserInputMinimapLayout,
                              inputs: [UserInputMinimapItem], proxy: ScrollViewProxy) {
         guard !inputs.isEmpty else { return }
-        let base = activeRailIndex ?? (delta > 0 ? -1 : 0)
+        let current = layout.clampedOffset(railPinnedToEnd ? layout.maxOffset : railScrollOffset)
+        let base = activeRailIndex
+            ?? layout.index(atLocalY: layout.railHeight / 2, offset: current)
         let target = min(max(base + delta, 0), inputs.count - 1)
         if layout.scrollable {
-            let current = layout.clampedOffset(railPinnedToEnd ? layout.maxOffset : railScrollOffset)
             let visibleY = layout.visibleCenterY(index: target, offset: current)
             let margin = UserInputMinimapLayout.markerHeight
             if visibleY < margin || visibleY > layout.railHeight - margin {
@@ -619,7 +640,6 @@ struct TranscriptScrollView: View {
                 let index = layout.index(atLocalY: currentY, offset: offset)
                 if inputs.indices.contains(index), railActiveInputId != inputs[index].id {
                     railActiveInputId = inputs[index].id
-                    PlatformHaptics.play(.selection, tag: "transcript.inputRail.tick")
                 }
             }
             if !Task.isCancelled {
@@ -863,6 +883,12 @@ struct TranscriptScrollView: View {
             railJumpTask = nil
             railHideTask?.cancel()
             railHideTask = nil
+            railHoldTask?.cancel()
+            railHoldTask = nil
+            railTouchMode = nil
+            railLensY = nil
+            railTouchStartOffset = 0
+            railTouchTranslation = 0
             stopRailEdgeScroll()
             railDragY = nil
             railActiveInputId = nil
@@ -1008,9 +1034,9 @@ private struct UserInputMinimapLayout {
     /// Height reserved for the tallest (active) marker in layout math.
     static let layoutMarkerHeight: CGFloat = 4
     /// Long-press hold before a rail touch enters scrub/positioning mode.
-    static let longPressDelayNs: UInt64 = 220_000_000
+    static let longPressDelayNs: UInt64 = 300_000_000
     /// Finger movement before the hold delay that turns the gesture into rail browsing.
-    static let touchSlop: CGFloat = 8
+    static let touchSlop: CGFloat = 6
     /// Finger-centered lens: ticks near the touch grow, distant ticks recede.
     static let lensRadius: CGFloat = 84
     static let lensMinScale: CGFloat = 0.70
@@ -1111,8 +1137,10 @@ private struct UserInputMinimapRail: View {
                 let active = index == activeIndex
                 let centerY = layout.visibleCenterY(index: index, offset: scrollOffset)
                 let proximity = railLensProximity(centerY: centerY, lensY: lensY)
-                let lensScale = UserInputMinimapLayout.lensMinScale
-                    + (UserInputMinimapLayout.lensMaxScale - UserInputMinimapLayout.lensMinScale) * proximity
+                let lensScale = lensY == nil
+                    ? 1.0
+                    : UserInputMinimapLayout.lensMinScale
+                        + (UserInputMinimapLayout.lensMaxScale - UserInputMinimapLayout.lensMinScale) * proximity
                 let markerOpacity = lensY == nil
                     ? 1.0
                     : UserInputMinimapLayout.lensMinOpacity
@@ -1173,7 +1201,11 @@ private struct UserInputMinimapRail: View {
 
     private var accessibilityPositionValue: String {
         guard !inputs.isEmpty else { return "" }
-        let current = min(max((activeIndex ?? 0) + 1, 1), inputs.count)
+        let anchor = activeIndex ?? layout.index(
+            atLocalY: layout.railHeight / 2,
+            offset: scrollOffset
+        )
+        let current = min(max(anchor + 1, 1), inputs.count)
         return "\(current)/\(inputs.count)"
     }
 }

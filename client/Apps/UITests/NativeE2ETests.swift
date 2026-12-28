@@ -906,7 +906,7 @@ final class NativeE2ETests: XCTestCase {
 
         // Press-and-hold, then drag from first to second tick; preview updates and release jumps.
         let second = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 5.0 / 8.0))
-        first.press(forDuration: 0.4, thenDragTo: second)
+        first.press(forDuration: 0.5, thenDragTo: second)
         let secondPreview = descendant(app, "transcript.inputPreview")
         XCTAssertTrue(secondPreview.waitForExistence(timeout: 2))
         XCTAssertTrue(secondPreview.label.contains("Second rail question"),
@@ -957,19 +957,26 @@ final class NativeE2ETests: XCTestCase {
                        "oldest input should be outside the initially loaded tail window")
 
         // Plain drag scrolls only the rail tick window; no preview and no jump.
-        let bottom = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.9))
+        let beforeBrowse = (rail.value as? String) ?? ""
         let top = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.02))
-        bottom.press(forDuration: 0.01, thenDragTo: top, withVelocity: .fast,
-                     thenHoldForDuration: 0)
+        let browseStart = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.25))
+        let browseEnd = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.75))
+        browseStart.press(forDuration: 0.01, thenDragTo: browseEnd, withVelocity: .fast,
+                          thenHoldForDuration: 0)
         let previewWhileBrowsing = descendant(app, "transcript.inputPreview")
         XCTAssertFalse(previewWhileBrowsing.waitForExistence(timeout: 0.6),
                        "browsing the rail without holding must not preview or jump")
         XCTAssertFalse(oldestHeader.exists,
                        "browsing the rail must not load or jump to old inputs")
+        XCTAssertTrue(waitUntil(timeout: 2) {
+            let current = (descendant(app, "transcript.inputRail").value as? String) ?? ""
+            return current != beforeBrowse
+        }, "plain drag should shift the rail window; before=\(beforeBrowse)")
 
         // Press-and-hold, drag to the top edge and keep holding: the rail auto-slides
         // to the earliest ticks and release jumps to the earliest input.
-        bottom.press(forDuration: 0.4, thenDragTo: top, withVelocity: .slow,
+        let bottom = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.9))
+        bottom.press(forDuration: 0.5, thenDragTo: top, withVelocity: .slow,
                      thenHoldForDuration: 2.8)
         let preview = descendant(app, "transcript.inputPreview")
         XCTAssertTrue(preview.waitForExistence(timeout: 3),

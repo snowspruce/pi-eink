@@ -377,11 +377,11 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
-### 用户输入定位轨两模式 + 近大远小镜头（2026-12-28，0.1.4 之后）
+### 用户输入定位轨两模式 + 近大远小镜头 + 审查修复（2026-12-28，0.1.4 之后）
 
-- 未按住直接滑动 = 仅滚动滑轨横线窗口（不预览/不跳转）；220ms 按住后拖动/轻点 = 定位并跳转；沿用手势边缘自动滚动与 VoiceOver adjustable。
+- 未按住直接滑动 = 仅滚动滑轨横线窗口（不预览/不跳转）；300ms 按住后拖动/轻点 = 定位并跳转；沿用手势边缘自动滚动与 VoiceOver adjustable。审查后修复静止态 lensScale 误缩 0.70×、慢速拖动误判 scrub（slop 6pt + hold 300ms + 位移校验 + browse 锁定）、边缘触感连发/90ms 节流、VoiceOver 窗口锚点与 jumpToBottom 状态清理。
 - 手指触摸滑轨期间按 84pt 半径平滑计算近大远小（1.45×→0.70×、透明度 1→0.55），跟随手指与边缘滚动。
-- 验证：G3 `UserInputMinimap` 10.2s、`InputMinimapOverflowAndLazyLoad` 16.6s（含 browse 不跳转断言）；iOS/macOS build；G8 113。
+- 验证：G3 `UserInputMinimap` 10.3s、`InputMinimapOverflowAndLazyLoad` 16.5s（browse 断言含窗口移动与不预览/不跳转）；iOS/macOS build；G8 113。
 
 ### 重命名旧扩展自动重载 + 错误去重（2026-12-28，0.1.4 之后）
 

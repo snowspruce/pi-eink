@@ -1,5 +1,9 @@
+- **定位轨审查修复（2026-12-28）**
+  - 修复无触摸静止态 `lensScale` 误落 0.70× 的回归（基线恢复 12×3 / 18×4，仅手指在轨上时按 84pt 近大远小）；慢速拖动不再被 hold 定时器误判为 scrub：slop 8→6pt、hold 220→300ms，定时器校验当前位移，`.undecided` 结束时位移仍超 slop 则按 browse 处理；browse 一旦锁定不会在本次触摸中切 scrub。
+  - 触感：边缘自动滚动不再每 60ms 连发，直接 scrub 切换条目的 selection 触感按 90ms 节流；VoiceOver 无 active 时按当前窗口中点报告位置，adjustable 步进从窗口位置出发而非固定第 1 条；`jumpToBottom` 补齐新触摸状态清理。
+  - 验证：G3 `testNativeE2EUserInputMinimap` 10.3s、`testNativeE2EInputMinimapOverflowAndLazyLoad` 16.5s（browse 断言升级为“窗口确实移动 + 不预览/不跳转”）通过；iOS/macOS build；G8 113。
 - **用户输入定位轨两模式 + 近大远小镜头（2026-12-28）**
-  - 交互拆成两态：**轻点/按住约 220ms 后拖动** = 对话定位（预览气泡、松手跳转、边缘自动滚动、VoiceOver 可调步进保留）；**未按住直接上下滑动** = 只滚动滑轨横线窗口（浏览大量隐藏条目），不预览、不跳转、不改变对话位置。
+  - 交互拆成两态：**轻点/按住约 300ms 后拖动** = 对话定位（预览气泡、松手跳转、边缘自动滚动、VoiceOver 可调步进保留）；**未按住直接上下滑动** = 只滚动滑轨横线窗口（浏览大量隐藏条目），不预览、不跳转、不改变对话位置。
   - 滑轨上任意手指触摸期间应用手指中心镜头：距手指 84pt 内平滑衰减，近处横线最大 1.45×/全透明度，远处 0.70×/0.55 透明度；随手指移动和边缘自动滚动实时更新，active 仍用 `piRailMarkerActive` 高亮；按住激活与切换条目有 selection 触感。
   - 验证：G3 `testNativeE2EUserInputMinimap` 10.2s、`testNativeE2EInputMinimapOverflowAndLazyLoad` 16.6s（新增“未长按拖动只滚定位轨、不预览/不跳转”断言）通过；iOS/macOS build 通过；G8 113。
 - **重命名旧扩展自动重载 + 错误展示去重（2026-12-28）**
