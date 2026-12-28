@@ -23,6 +23,7 @@ struct PairView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DSSpacing.xl) {
                 header
+                setupGuide
                 field(
                     title: settings.t("pair.server"),
                     icon: .globe
@@ -97,6 +98,31 @@ struct PairView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, DSSpacing.sm)
+    }
+
+    private var setupGuide: some View {
+        DSCard(padding: DSSpacing.md) {
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                Text(settings.t("pair.setup.title"))
+                    .font(piFont(12, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                ForEach(["pair.setup.step1", "pair.setup.step2", "pair.setup.step3"], id: \.self) { key in
+                    Text(settings.t(key))
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let url = URL(string: "https://eink.blueberry.cafe/support.html") {
+                    Link(destination: url) {
+                        Text(settings.t("pair.setup.help"))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piAccent)
+                    }
+                    .accessibilityIdentifier("pair.setup.help")
+                }
+            }
+        }
+        .accessibilityIdentifier("pair.setup")
     }
 
     private func field<Content: View>(

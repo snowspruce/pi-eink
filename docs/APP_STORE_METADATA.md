@@ -1,7 +1,7 @@
 # App Store 元数据（pi work，iOS）
 
 > 机器事实源：`docs/appstore/metadata.json`（zh-Hans / en-US 文案，长度见下）；App Store Connect App ID `6852346010`，Bundle ID `com.wangke.pi.app`，SKU `pi-work-ios`，主语言 `zh-Hans`。
-> 当前 ASC 状态：App Store 版本 **`0.1.3`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，已绑定 build 4），TestFlight 已上传 `0.1.3 (4)`（`VALID`，内部组 `pi work test` 自动含 build 4）；**尚未提交 App Review**。
+> 当前 ASC 状态：App Store 版本 **`0.1.3`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，已绑定 build 4），TestFlight 已上传 `0.1.3 (4)`（`VALID`，内部组 `pi work test` 自动含 build 4）；**尚未提交 App Review**。注意 build 4 早于自托管推送门控/首次引导修复（`19883bc`），提审前需重新出更高 build 并替换绑定。
 
 ## 基本信息
 | 字段 | zh-Hans | en-US |

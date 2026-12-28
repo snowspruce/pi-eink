@@ -74,7 +74,10 @@ struct SettingsView: View {
             .task { await loadDevicesIfNeeded() }
             .task { await loadVersionIfNeeded() }
             #if os(iOS)
-            .task { await app.refreshPushStatus() }
+            .task {
+                await app.refreshMe()
+                await app.refreshPushStatus()
+            }
             #endif
             .alert(
                 settings.t("settings.devices.revokeConfirm"),

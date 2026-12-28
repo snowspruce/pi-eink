@@ -4,7 +4,7 @@ Contact / 联系方式：branch.wang@gmail.com
 
 ## 中文
 - **本应用是什么**：iOS/macOS 上的 pi 会话第二屏客户端——只读查看、发送消息/图片、队列、审批与提问应答。需要你在自己的电脑上安装 `pi`、`eink-bridge` 扩展与 viewer（项目 `https://github.com/snowspruce/pi-eink`）。
-- **安装到自己的电脑**：`git clone https://github.com/snowspruce/pi-eink && cd pi-eink && ./install.sh`（macOS/Linux；需要 `pi` 与 `python3`）。脚本会生成 `~/.pi/eink/token`、安装 viewer 服务并注册 pi 扩展；随后在 pi 中执行 `/reload` 并保持至少一个 pi 会话运行。
+- **安装到自己的电脑**：`git clone https://github.com/snowspruce/pi-eink && cd pi-eink && ./install.sh`（macOS/Linux；需要 `pi` 与 `python3`）。脚本会生成 `~/.pi/eink/token`、安装 viewer 服务并注册 pi 扩展，最后打印 App 配对用的 `server`/`token`；随后在 pi 中执行 `/reload` 并保持至少一个 pi 会话运行。
 - **首次配对**：确认 viewer 正常（`curl http://127.0.0.1:8000/healthz` 返回 `ok`）；打开 App 输入你电脑的服务器地址和主令牌（`cat ~/.pi/eink/token`）。同一 Wi-Fi 用 `http://<电脑局域网IP>:8000`；远程请用 Tailscale、SSH 反向隧道或 HTTPS 反向代理（App 拒绝公网明文 HTTP）。
 - **远程访问安全**：不要把 viewer 的 `8000` 端口直接暴露公网；默认的 6 位 PIN 与 `0.0.0.0` 绑定是局域网便利，不是公网安全边界。公网入口请使用 HTTPS + `EINK_NO_PIN=1`（只用 32 字符主 token）或更安全的隧道。
 - **通知**：推送是可选能力；只有服务器配置了 APNs 凭据且 `/api/v1/me` 返回 `pushEnabled=true` 时 App 才显示通知设置并请求权限。标准自建安装没有 APNs 凭据，默认不启用推送、不会请求通知权限。
@@ -13,7 +13,7 @@ Contact / 联系方式：branch.wang@gmail.com
 
 ## English
 - **What it is**: a second-screen client for pi sessions on iOS/macOS — read-only transcript, send messages/images, queue, answer approvals/questions. It requires `pi`, the `eink-bridge` extension and viewer installed on your own computer (project: `https://github.com/snowspruce/pi-eink`).
-- **Install on your computer**: `git clone https://github.com/snowspruce/pi-eink && cd pi-eink && ./install.sh` (macOS/Linux; needs `pi` and `python3`). It creates `~/.pi/eink/token`, installs the viewer service and registers the pi extension; then run `/reload` in pi and keep at least one pi session running.
+- **Install on your computer**: `git clone https://github.com/snowspruce/pi-eink && cd pi-eink && ./install.sh` (macOS/Linux; needs `pi` and `python3`). It creates `~/.pi/eink/token`, installs the viewer service, registers the pi extension and prints the App pairing `server`/`token`; then run `/reload` in pi and keep at least one pi session running.
 - **Pairing**: make sure the viewer is healthy (`curl http://127.0.0.1:8000/healthz` returns `ok`); open the App and enter your computer's server URL and master token (`cat ~/.pi/eink/token`). On the same Wi-Fi use `http://<computer-lan-ip>:8000`; for remote access use Tailscale, an SSH reverse tunnel or an HTTPS reverse proxy (the App rejects public cleartext HTTP).
 - **Remote access security**: do not expose viewer port `8000` directly to the Internet. The default 6-digit PIN and `0.0.0.0` bind are LAN conveniences, not an Internet security boundary. Put HTTPS + `EINK_NO_PIN=1` (token-only) or a secure tunnel in front for public entry.
 - **Notifications**: push is optional; the App shows notification settings and requests authorization only when the server has APNs credentials configured and `/api/v1/me` returns `pushEnabled=true`. A standard self-hosted install has no APNs credentials, so push is off by default and notification permission is not requested.

@@ -1,3 +1,7 @@
+- **审查修复：首次打开引导与推送能力刷新（2026-12-28）**
+  - PairView 原只有一行「先安装」提示且无入口：新增可操作的三步「在电脑上准备 pi-eink」卡片（clone+install.sh / `/reload` 保持会话 / 同 Wi-Fi 填地址与 token；远程用 Tailscale 或 HTTPS 隧道）及「查看完整设置指南」链接；`install.sh` 末尾直接打印 App 配对用 `server`/`token`。
+  - `SettingsView` 打开时先 `await app.refreshMe()` 再刷新推送状态，避免推送能力只在启动/配对时拉取；`APP_STORE_METADATA.md` 标明 0.1.3 build 4 早于本次修复，提审前需重新出更高 build。
+  - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261228-100119`）；G8 113；`scripts/ui_screen_gallery.sh` Pair 亮/暗截图核对（`/tmp/pi-ui-gallery/20261228-100013`）。
 - **公开自托管：推送能力开关与 App 自托管引导（2026-12-28）**
   - 背景：App Store 公开下载由用户在自己的电脑安装 pi-eink；标准自建没有开发者的 APNs key。原设计 App 会无条件请求通知权限且配对页预填 `https://eink.blueberry.cafe`，不适合公开分发。
   - 服务端/契约：`GET /api/v1/me` 新增 `pushEnabled`（本机配置有效 APNs 凭据时为 true；自建默认 false；旧 server 缺省客户端按 false）；`MeResponse` schema/PiKit/文档同步；viewer 单测覆盖 provider 真假，G1 断言 fixture `pushEnabled=true`。
