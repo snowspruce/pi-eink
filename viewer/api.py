@@ -1961,6 +1961,10 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True,
         # Short timeout: the list is polled every 2s by the apps, and one dead bridge
         # must not stall the other sessions' rows for a full second each.
         state = srv.agent_state(port, timeout=0.25) if port else None
+        if port and isinstance(state, dict):
+            # Home/list polls also backfill the uiAnswer capability on idle old bridges
+            # so a session upgraded while the app is open cannot get stuck later.
+            _maybe_upgrade_ui_answer(srv, sid, info, state)
         waiting = _waiting_kind(srv, port, state, caps, pending)
         # `updatedAt` is the session's last completed turn, falling back to file
         # mtime (never the 60s bridge heartbeat, which would make focus/recent
@@ -2270,7 +2274,7 @@ def _maybe_upgrade_ui_answer(srv, sid: str, info, state) -> bool:
         _UI_ANSWER_UPGRADE[sid] = {"at": now, "tries": record["tries"] + 1}
     data = urlencode([("text", "/reload")]).encode("utf-8")
     status, _raw, _headers = _bridge_request(
-        srv, port, "POST", "/act/say", data=data, timeout=2.0)
+        srv, port, "POST", "/act/say", data=data, timeout=1.0)
     return status < 400
 
 

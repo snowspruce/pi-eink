@@ -1056,6 +1056,33 @@ class LiveActions(unittest.TestCase):
             ApiBridge.routes.pop("/act/say", None)
             server.api._UI_ANSWER_UPGRADE.pop(self.SID, None)
 
+    def test_sessions_list_auto_reloads_old_bridge_missing_ui_answer(self):
+        server.api._UI_ANSWER_UPGRADE.clear()
+        original = dict(ApiBridge.routes["/state"])
+        old = dict(original)
+        old["idle"] = True
+        old["protocol"] = 2
+        old["features"] = [f for f in original["features"] if f != "uiAnswer"]
+        ApiBridge.routes["/state"] = old
+        ApiBridge.routes["/act/say"] = {"ok": True, "msg": "reloading"}
+        try:
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]), \
+                 mock.patch.object(server, "is_temp_dir", lambda path, roots=None: False), \
+                 mock.patch.object(server, "is_worktree_dir", lambda path: False), \
+                 mock.patch.object(server, "is_main_workdir", lambda cwd, roots=None: True):
+                status, data, _h = api_request(
+                    self.viewer.port,
+                    "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
+                    token=TOKEN)
+            self.assertEqual(status, 200, data[:200])
+            says = [r for r in ApiBridge.seen if r["path"] == "/act/say"]
+            self.assertEqual(len(says), 1)
+            self.assertEqual(urllib.parse.parse_qs(says[0]["body"]).get("text"), ["/reload"])
+        finally:
+            ApiBridge.routes["/state"] = original
+            ApiBridge.routes.pop("/act/say", None)
+            server.api._UI_ANSWER_UPGRADE.pop(self.SID, None)
+
     def test_rename_old_bridge_busy_returns_423_without_reload(self):
         original = dict(ApiBridge.routes["/state"])
         busy = dict(original)
