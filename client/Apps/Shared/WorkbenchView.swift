@@ -641,7 +641,7 @@ struct WorkbenchStatusBadge: View {
     }
 }
 
-private struct FocusPickerSheet: View {
+struct FocusPickerSheet: View {
     @ObservedObject var vm: WorkbenchViewModel
     let onSelect: (String?) -> Void
 

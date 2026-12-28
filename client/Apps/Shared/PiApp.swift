@@ -36,7 +36,7 @@ struct PiApp: App {
                 }
         }
         #if os(macOS)
-        .defaultSize(width: 980, height: 780)
+        .defaultSize(width: 1120, height: 760)
         .commands {
             MacCommands(app: app, settings: settings)
         }

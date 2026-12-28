@@ -489,6 +489,7 @@ enum MacStrings {
         "mac.project.newSession": "新建会话",
         "mac.project.loading": "正在加载会话…",
         "mac.project.empty": "这个项目还没有会话",
+        "mac.project.sessionsCount": "%d 个会话",
         "mac.project.refresh": "刷新会话",
         "mac.drop.hint": "拖入会话链接即可跳转",
     ]
@@ -526,6 +527,7 @@ enum MacStrings {
         "mac.project.newSession": "New Session",
         "mac.project.loading": "Loading sessions…",
         "mac.project.empty": "No sessions in this project yet",
+        "mac.project.sessionsCount": "%d sessions",
         "mac.project.refresh": "Refresh Sessions",
         "mac.drop.hint": "Drop a session link to jump to it",
     ]

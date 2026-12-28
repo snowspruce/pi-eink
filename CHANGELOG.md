@@ -1,3 +1,7 @@
+- **macOS 桌面端界面全面优化（2026-12-28）**
+  - 视觉与交互：侧栏搜索框改为 32pt `piSurface` + `⌘K` 提示；`工作台` 行纳入原生 `List(selection:)`（方向键/VoiceOver/系统选中态可用），项目行改为中性 folder glyph + 13pt 标题 + 11pt 等宽路径 + 单个 `LiveBadge`；工具栏刷新/新建改为 primaryAction 并加 tooltip。
+  - 工作台详情改为 macOS 专用 760pt 居中 `ScrollView`（不再复用 iOS List）：24pt 节奏、section 等宽计数、focus/attention/recent 卡片、recent 悬停 `piSurface` 高亮、context menu（重命名/置顶/取消置顶）、共享 `FocusPickerSheet` / `SessionRenameSheet`；项目会话页增加路径+会话数元信息头、工具栏新建会话、紧凑 14pt 会话行（内联状态/置顶标记 + hover 高亮 + 右键菜单）；默认窗口 1120×760。
+  - 验证：G8 **113**；G7 **OK**（`/tmp/g7-mac-style2.log`）；全量 `scripts/native_gate.sh` → **ALL GATES GREEN**（`/tmp/pi-native-gate-logs/20261228-114830`：G3 31 tests 0 failures 645.6s、G4 10/10、G6 29/29、G7 OK 等）；iOS/macOS build 通过；截图 `/tmp/pi-mac-style-shots/{main3.png,session.png}`（浅色已检查，交互 hover/右键为源码与 G7 逻辑验证；深色未单独截图）。
 - **会话列表/首页滑动重命名与置顶（2026-12-28）**
   - iOS 首页（`需要你` / `当前焦点` / `最近`）与项目会话列表 `List` 行支持 trailing swipe actions（`allowsFullSwipe: false`，纯文字按钮）：`Rename` 打开共享 `SessionRenameSheet`（走 pi 原生 `session.setSessionName` / `session_info` 标题接口，内联错误），保存后刷新列表/workbench；`Pin` / `Unpin` 切换当前焦点（同一 `pi.workbench.focusSessionId`），固定等待会话会提升为 focus hero 并从 `需要你` 去重，取消固定恢复自动焦点。pinned 的 `SessionRow` 显示 accent pin glyph；Mac 首页工作台与 `MacProjectPane` 通过 context menu 提供同名操作。
   - 置顶语义：本版保持**单置顶 = 当前焦点**（与已有 FocusPicker/session.focus 一致）；多置顶建议后续采用「置顶分区/列表 + FocusPicker 切换」，不做横向滑动分页（隐藏内容/手势冲突/VoiceOver 不友好）。`SessionRow`/列表不新增图标库或 raw 样式。

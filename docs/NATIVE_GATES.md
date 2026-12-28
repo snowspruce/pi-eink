@@ -377,6 +377,12 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### macOS 桌面端界面全面优化（2026-12-28，0.1.3 之后）
+
+- 侧栏：搜索框 32pt + `⌘K` hint；`工作台` 行进入原生 `List(selection:)`；项目行中性图标/13pt 标题/等宽路径/LiveBadge；工具栏 primaryAction + help。
+- 详情：`MacWorkbenchDetail` 改为 macOS 专用 760pt 居中 ScrollView（hover recent/context menu/FocusPicker/Rename），`MacProjectPane` 增加路径+会话数头、工具栏新建会话、紧凑 14pt hover 行与右键菜单；默认窗口 1120×760。
+- 验证：G8 113；G7 OK（`/tmp/g7-mac-style2.log`）；`scripts/native_gate.sh` → `/tmp/pi-native-gate-logs/20261228-114830` **ALL GATES GREEN**（G3 31 tests 0 failures 645.6s、G4 10/10、G6 29/29、G7 OK）；iOS/macOS build；截图 `/tmp/pi-mac-style-shots/{main3.png,session.png}`。深色未单独截图；macOS 无 UI test target（交互靠 G7 probe + 源码/截图检查）。
+
 ### 首页/会话列表滑动重命名与置顶（2026-12-28，0.1.3 之后）
 
 - iOS Home（attention/focus/recent）与 ProjectSessions 行 trailing swipe actions（text-only，full swipe off）：Rename（共享 SessionRenameSheet/native pi title）+ Pin/Unpin（单置顶=当前焦点）；Mac context menu 同名操作；SessionRow pinned pin glyph。
