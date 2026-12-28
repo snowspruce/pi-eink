@@ -62,6 +62,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
     "model":"provider/id","thinking":"medium",
     "context":{"tokens":1,"window":100,"percent":1},"queued":0,"pending":false,
     "waitingForUser": null,
+    "uiDialog": null,
     "trusted": true, "resources": {"tools":3,"toolsAvailable":4,"commands":6,"skills":1,"prompts":2},
     "branching": {"count":1,"points":[],"summaries":0},
     "caps":"full","usage":{"input":0,"output":0}},
@@ -73,6 +74,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```
 `cards.todos` 只返回当前活跃批次（pending/in_progress + 当前用户 turn 内完成的任务），不返回之前 turn 已完成的历史累计任务；全部完成且 assistant 已结束时返回 `[]`。
 - `waitingForUser`：可选对象 `{active:true, kind:"select|confirm|input|editor|custom", title:"...", at?:ms}`，来自 bridge `/state.uiPrompt`（Pi 原生 `ui_prompt_start/ui_prompt_end` 生命周期的 observe-only 状态）；没有阻塞式 `ctx.ui` 对话框或旧 bridge 时为 `null`。**不可操作**：API 不提供该对象的 respond 路由，App 只显示「等待电脑端完成交互」横幅，不会伪造按钮。
+- `uiDialog`：可选对象 `{id, kind:"select|confirm|input", title, message, options:[string], placeholder, at:int, timeoutMs:int}`，来自 bridge `/state.uiDialog`（bridge 拦截共享 `ExtensionUIContext` 的 `confirm/select/input`，先给 App 回复窗口，超时或无 App 活跃轮询时回退桌面 TUI；`editor`/`custom` 不拦截仍走 `waitingForUser` 横幅）；无对话框、只读 caps 或旧 bridge（`/state.features` 缺 `uiAnswer`）时为 `null`。App 渲染可回复卡片并通过 `actions/uianswer` 回复；超时后同一对话框回退桌面，桥端旧 id 返回 409。
 - `runPhase`：`idle|running|settling|compacting|retrying`，来自 bridge `/state.phase`（pi 生命周期事件：`agent_end` 只是 settling，只有 `agent_settled` 回到 idle；自动/手动压缩期间 `compacting`，overflow 压缩重试 `retrying`）。旧 bridge 缺该字段时 viewer 按 `busy ? "running" : "idle"` 兜底；App 用它区分「压缩中/重试中/收尾中」，不再把 settling 误判为空闲。
 - `busySinceMs`：`int|null`，当前 agent run 的实际开始时间（epoch 毫秒），来自 bridge `/state.runStartedAt`（`agent_start` 时写入、`agent_settled`/stop/新 session 清空）；仅 `busy=true` 时非空。App 用它渲染 `activity.card`、底部状态与执行详情右上角 elapsed，重开/切回运行中会话不会从 00:00 重新计时，也不会因客户端轮询延迟漂移；旧 bridge 缺该字段时为 `null`，App 回退到当前 turn 最后一条 user 消息时间戳（仅合理时间窗内）或本地观察时间。
 - `trusted`：`bool|null`，来自 bridge `/state.trusted`（`ctx.isProjectTrusted()`）；旧 bridge 或无法判定时为 `null`。App 在会话页对 `false` 显示未信任警告横幅，会话设置页展示该行。
@@ -151,9 +153,10 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
   slash 命令由 bridge 自己拦截：`/model <provider/id>` 切换模型；`/compact [instructions]` 映射 `/eink:compact` 手动压缩上下文（busy 时 400 `busy_slash`）；`/reload` 重载扩展/配置；`/thinking <off|minimal|low|medium|high|xhigh|max>` 设置思考强度（pi 的 `/thinking` 是 TUI-only，但 bridge 调 `pi.setThinkingLevel` 实现，不支持的值被模型 clamp 后会在 `msg` 里报出实际生效值；无参数返回当前强度与可选列表；非法值 400）。思考强度也可从 snapshot `session.thinking` 读到当前值。
 - `POST /sessions/{sid}/title` JSON `{"title":"..."}` → 设置/清除会话自定义标题：转发 live bridge `/act/title`（`pi.setSessionName`，pi 在 transcript 追加 `session_info` entry，latest wins、空名清除）。`title` 空白折叠为单空格、最长 120 字符；空串清除自定义名，恢复默认标题（最后一条用户提问）。需要目标 bridge 的 `/state.features` 含 `title`（`/version` 的 `sessions[].features` 透出）。**旧 bridge 自动升级**：若 `/state.features` 缺 `title` 但该 bridge protocol≥2 支持 `reload`（或 legacy 探测支持 reload）且当前 idle，viewer 先转发 `/act/say` 文本 `/reload`，轮询最长 8s 等待该会话出现含 `title` 的新 bridge 注册项，再向其 `/act/title` 提交重命名（成功返回 200；重载请求失败 503 `reload_failed`、超时 504 `reload_timeout`，均带可展示 msg）；若旧 bridge 正在运行则返回 **423** `{"ok":false,"error":"bridge_busy","msg":"会话正在运行..."}`（客户端提示结束当前回复后再试）；真正不支持 reload/无能力（如 protocol 1 且探测失败）仍返回 501 `{"ok":false,"error":"unsupported","msg":"该会话扩展版本过旧，请在会话设置里重载扩展后重试"}`。成功 200 `{"ok":true,"title":"<改后选择器显示的标题>","name":"<存下的自定义名，空=清除>"}`；非 live 会话 409 `{"ok":false,"error":"not_live","msg":"..."}`；非法/超长 400；只读 caps 403。标题读取统一走 `server.session_title`（自定义名 > `session_last_user` > 首条用户消息），`/sessions`、`/version`、snapshot `session.title` 同源。
 - `POST /sessions/{sid}/actions/{action}` JSON：
-  `action ∈ stop|continue|review|execute|status|approve|deny|bgkill|answer|qadd|qedit|qdel|qmove|qclear|qrun|reload`
+  `action ∈ stop|continue|review|execute|status|approve|deny|bgkill|answer|uianswer|qadd|qedit|qdel|qmove|qclear|qrun|reload`
   - `answer`: `{"toolCallId":"...","cancel":false,"answers":[{"questionIndex":0,"optionIndexes":[0],"text":""}]}`
     → 转发 bridge form `id=<toolCallId>&cancel=0|1&answers=<json array>`（bridge 契约见 `eink-bridge.ts`）
+  - `uianswer`: `{"id":"uid-...","value":"...|true","cancel":false}`（只读 403）→ 转发 bridge form `id=&cancel=0|1&value=`；`confirm` 的 value 为布尔或 `"1"`/`"0"`（viewer 将其归一为 `1/0`），`select`/`input` 为字符串。bridge 仅在 active `uiDialog.id` 匹配时接收（否则 409，如已超时回退桌面或已回复）；只读设备看不到 `uiDialog` 也发不了该动作。
   - `bgkill`: `{"id":"..."}` → form `id=`
   - 队列：`qadd` `{text}`（只转发 `text`）；`qedit` `{i,text}`（同时转发 `i` 与 `text`）；`qdel/qmove/qclear/qrun` `{i,d}`
   - `reload`：无 body → 转发 bridge `/act/say` `text=/reload`（bridge 映射为 `/eink:reload` 并在同一 pi 进程内 `cctx.reload()`；会话 busy 时 bridge 返回 400 `busy_slash`，App 按钮按 busy 禁用）

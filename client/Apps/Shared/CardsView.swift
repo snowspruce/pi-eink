@@ -94,6 +94,145 @@ struct ApprovalCardView: View {
     }
 }
 
+// MARK: - Blocking extension UI dialog (confirm / select / input)
+
+struct UiDialogCardView: View {
+    let dialog: UiDialog
+    let isBusy: Bool
+    let isSubmitting: Bool
+    let onRespond: (String?, Bool) -> Void
+
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.appScale) private var scale
+    @State private var inputText = ""
+
+    private var disabled: Bool { isBusy || app.isReadOnly }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.cardInset) {
+            HStack(spacing: DSSpacing.sm) {
+                DSIconView(icon: .questionBubbleFill, size: .regular)
+                    .foregroundStyle(Color.piWarning)
+                Text(settings.t("uiDialog.title"))
+                    .font(piFont(14, weight: .semibold, scale: scale))
+                Spacer(minLength: 0)
+                if dialog.timeoutMs > 0 {
+                    Text(String(format: settings.t("uiDialog.timeout"), dialog.timeoutMs / 1000))
+                        .font(piFont(11, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+            }
+            if !dialog.title.isEmpty {
+                Text(dialog.title)
+                    .font(piFont(15, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !dialog.message.isEmpty {
+                Text(dialog.message)
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if dialog.kind == "select", !dialog.options.isEmpty {
+                VStack(spacing: .zero) {
+                    ForEach(Array(dialog.options.enumerated()), id: \.offset) { item in
+                        Button {
+                            PlatformHaptics.play(.light, tag: "uidialog.option")
+                            onRespond(item.element, false)
+                        } label: {
+                            HStack(spacing: DSSpacing.sm) {
+                                Text(item.element)
+                                    .font(piFont(15, weight: .medium, scale: scale))
+                                    .foregroundStyle(Color.piTextPrimary)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                DSIconView(icon: .chevronRight, size: .tiny)
+                                    .foregroundStyle(Color.piTextSecondary)
+                            }
+                            .frame(minHeight: DSHitTarget.minimum)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(disabled)
+                        .accessibilityIdentifier("uidialog.option.\(item.offset)")
+                    }
+                }
+            }
+            if dialog.kind == "input" {
+                DSInputField(
+                    text: $inputText,
+                    placeholder: dialog.placeholder.isEmpty
+                        ? settings.t("uiDialog.input.placeholder") : dialog.placeholder,
+                    background: .piElevated,
+                    identifier: "uidialog.input",
+                    submitLabel: .send,
+                    onSubmit: { submitInput() }
+                )
+            }
+            HStack(spacing: DSSpacing.md) {
+                Spacer(minLength: 0)
+                Button {
+                    PlatformHaptics.play(.light, tag: "uidialog.cancel")
+                    onRespond(nil, true)
+                } label: {
+                    Text(settings.t("common.cancel"))
+                }
+                .buttonStyle(DSQuietButtonStyle(tint: .piTextSecondary, scale: scale, size: .compact))
+                .disabled(disabled)
+                .accessibilityLabel(settings.t("common.cancel"))
+                .accessibilityIdentifier("uidialog.cancel")
+
+                if dialog.kind == "confirm" || dialog.kind == "input" {
+                    Button {
+                        if dialog.kind == "confirm" {
+                            PlatformHaptics.play(.medium, tag: "uidialog.confirm")
+                            onRespond("1", false)
+                        } else {
+                            submitInput()
+                        }
+                    } label: {
+                        HStack(spacing: DSSpacing.xs) {
+                            if isSubmitting {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            }
+                            Text(isSubmitting
+                                 ? settings.t("uiDialog.sending")
+                                 : settings.t(dialog.kind == "confirm" ? "uiDialog.confirm" : "uiDialog.send"))
+                        }
+                    }
+                    .buttonStyle(DSFilledButtonStyle(
+                        tint: .piAccent,
+                        onTint: .piOnAccent,
+                        scale: scale,
+                        size: .compact
+                    ))
+                    .disabled(disabled || (dialog.kind == "input" && trimmedInput.isEmpty))
+                    .accessibilityIdentifier(dialog.kind == "confirm" ? "uidialog.confirm" : "uidialog.submit")
+                }
+            }
+        }
+        .padding(DSSpacing.lg)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(settings.t("uiDialog.title"))
+        .accessibilityIdentifier("card.uiDialog")
+    }
+
+    private var trimmedInput: String {
+        inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func submitInput() {
+        guard !disabled, !trimmedInput.isEmpty else { return }
+        PlatformHaptics.play(.light, tag: "uidialog.submit")
+        onRespond(trimmedInput, false)
+    }
+}
+
 // MARK: - Ask questionnaires
 
 struct AskCardView: View {

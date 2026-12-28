@@ -1098,6 +1098,15 @@ final class SessionViewModel: ObservableObject {
         )
     }
 
+    /// Reply to a bridge-brokered blocking ctx.ui dialog (confirm/select/input).
+    func answerUiDialog(_ dialog: UiDialog, value: String? = nil, cancel: Bool = false) async {
+        _ = await runAction(
+            "uianswer",
+            payload: .uiAnswer(id: dialog.id, value: value, cancel: cancel),
+            busyKey: "uianswer:\(dialog.id)"
+        )
+    }
+
     func killBackground(id: String) async {
         _ = await runAction("bgkill", payload: .bgkill(id: id), busyKey: "bgkill:\(id)")
     }

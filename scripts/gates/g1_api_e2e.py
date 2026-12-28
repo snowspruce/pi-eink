@@ -518,6 +518,51 @@ def main():
           wb_ui)
     validate_contract("contract workbench uiPrompt schema", wb_ui, "WorkbenchResponse")
     control(control_url, "/__control/set", "POST", {"uiPrompt": None})
+    # --- app-answerable blocking ctx.ui dialog (uiAnswer)
+    status, _h, _raw, snap_base = request(
+        base, "/api/v1/sessions/%s/snapshot?limit=10" % sid, token=device)
+    check("snapshot uiDialog is null by default",
+          status == 200 and snap_base.get("session", {}).get("uiDialog") is None,
+          (snap_base or {}).get("session", {}).get("uiDialog"))
+    dialog = {"id": "uid-1", "kind": "select", "title": "Send message",
+              "message": "", "options": ["demo", "alpha"], "placeholder": "",
+              "at": 1700000000000, "timeoutMs": 12000}
+    control(control_url, "/__control/set", "POST", {"uiDialog": dialog})
+    status, _h, _raw, snap_dialog = request(
+        base, "/api/v1/sessions/%s/snapshot?limit=10" % sid, token=device)
+    check("snapshot uiDialog is exposed", status == 200
+          and snap_dialog.get("session", {}).get("uiDialog") == dialog,
+          (snap_dialog or {}).get("session", {}).get("uiDialog"))
+    validate_contract("contract snapshot uiDialog schema", snap_dialog, "Snapshot")
+    if readonly_device_token:
+        status, _h, _raw, snap_ro_dialog = request(
+            base, "/api/v1/sessions/%s/snapshot?limit=10" % sid,
+            token=readonly_device_token)
+        check("readonly snapshot hides uiDialog", status == 200
+              and snap_ro_dialog.get("session", {}).get("uiDialog") is None,
+              (snap_ro_dialog or {}).get("session", {}).get("uiDialog"))
+    control(control_url, "/__control/actions", "DELETE")
+    status, _h, _raw, answered = request(
+        base, "/api/v1/sessions/%s/actions/uianswer" % sid, "POST", token=device,
+        body={"id": "uid-1", "value": "alpha"})
+    check("uianswer action 200", status == 200
+          and (answered or {}).get("ok") is True, (status, answered))
+    acts = control(control_url, "/__control/actions")["actions"]
+    check("bridge saw uianswer", len(acts) == 1 and acts[0].get("action") == "uianswer"
+          and acts[0].get("fields", {}).get("id") == "uid-1"
+          and acts[0].get("fields", {}).get("value") == "alpha"
+          and acts[0].get("fields", {}).get("cancel") == "0", acts)
+    status, _h, _raw, snap_cleared = request(
+        base, "/api/v1/sessions/%s/snapshot?limit=10" % sid, token=device)
+    check("answered uiDialog clears from snapshot", status == 200
+          and snap_cleared.get("session", {}).get("uiDialog") is None,
+          (snap_cleared or {}).get("session", {}).get("uiDialog"))
+    status, _h, _raw, stale = request(
+        base, "/api/v1/sessions/%s/actions/uianswer" % sid, "POST", token=device,
+        body={"id": "uid-1", "cancel": True})
+    check("stale uianswer is refused", status == 409
+          and (stale or {}).get("ok") is False, (status, stale))
+    control(control_url, "/__control/set", "POST", {"uiDialog": None})
     status, _h, _raw, snap_cleared = request(
         base, "/api/v1/sessions/%s/snapshot?limit=50" % sid, token=device)
     check("snapshot waitingForUser clears after prompt end",

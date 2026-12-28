@@ -1198,6 +1198,55 @@ class LiveActions(unittest.TestCase):
             "POST", token=TOKEN, body={})
         self.assertEqual(status, 404)
 
+    def test_snapshot_exposes_answerable_ui_dialog_for_full_caps(self):
+        original = ApiBridge.routes["/state"]
+        dialog = {
+            "id": "uid-1", "kind": "select", "title": "Send message",
+            "message": "", "options": ["peer-a", "peer-b"], "placeholder": "",
+            "at": 1700000000000, "timeoutMs": 12000,
+        }
+        patched = dict(original)
+        patched["uiDialog"] = dialog
+        ApiBridge.routes["/state"] = patched
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+            self.assertEqual(status, 200, data[:300])
+            snap = json.loads(data)
+            self.assertEqual(snap["session"]["uiDialog"], dialog)
+            for bad in ({"id": "", "kind": "confirm"}, {"id": "x", "kind": "editor"},
+                        "nope"):
+                bad_state = dict(original)
+                bad_state["uiDialog"] = bad
+                ApiBridge.routes["/state"] = bad_state
+                status, data, _h = api_request(
+                    self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID,
+                    token=TOKEN)
+                self.assertEqual(status, 200, data[:300])
+                self.assertIsNone(json.loads(data)["session"]["uiDialog"])
+        finally:
+            ApiBridge.routes["/state"] = original
+
+    def test_uianswer_action_maps_json_to_bridge_form(self):
+        ApiBridge.seen = []
+        cases = [
+            ({"id": "uid-1", "value": True}, {"id": ["uid-1"], "cancel": ["0"], "value": ["1"]}),
+            ({"id": "uid-2", "value": "peer-a"}, {"id": ["uid-2"], "cancel": ["0"], "value": ["peer-a"]}),
+            ({"id": "uid-3", "cancel": True}, {"id": ["uid-3"], "cancel": ["1"]}),
+        ]
+        for body, expected in cases:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/actions/uianswer" % self.SID,
+                "POST", token=TOKEN, body=body)
+            self.assertEqual(status, 200, data[:200])
+            seen = ApiBridge.seen[-1]
+            self.assertEqual(seen["path"], "/act/uianswer")
+            self.assertEqual(urllib.parse.parse_qs(seen["body"]), expected)
+        status, _data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/actions/uianswer" % self.SID,
+            "POST", token=TOKEN, body={"value": True})
+        self.assertEqual(status, 400)
+
     def test_sessions_list_reports_busy_for_live_session(self):
         def fetch():
             with mock.patch.object(server, "project_roots", lambda: [self.tmp]), \

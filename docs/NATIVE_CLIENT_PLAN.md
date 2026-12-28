@@ -8,6 +8,7 @@
 
 ## 已完成项标记（2026-12-24）
 
+- [x] **App 回复 ctx.ui 阻塞对话框（2026-12-28）**：bridge 拦截共享 `ExtensionUIContext` 的 `confirm/select/input`（新 feature `uiAnswer`、`/state.uiDialog`、`/act/uianswer`，12s 无回复/无活跃轮询回退桌面 TUI；`editor`/`custom` 仍 observe-only）；viewer snapshot `session.uiDialog`（full caps）+ `actions/uianswer`；PiKit `UiDialog`/`ActionPayload.uiAnswer`；App `UiDialogCardView`（确认/选项/输入）并在有 `uiDialog` 时隐藏桌面等待横幅；契约/文档/fixture/G1/XCUITest 同步。
 - [x] **首页业务线组合视图（2026-12-28）**：`GET /api/v1/portfolio`（声明源 `~/.pi/eink/portfolio.json`：`lines[]` 的 id/name/summary/stage/next/blocker/metrics/dirs；缺失或非法文件返回空 lines；dirs 相对 project root 或绝对路径，按 `/projects` 可见性规则挂接主项目、一个目录只归第一条声明它的业务线）；PiKit `PortfolioLine/Metric/Response` + `APIClient.portfolio()`；iOS 首页新增「业务线」section（卡片 + 推入 `PortfolioLineDetailView`：声明信息、项目行→ProjectSessions、该业务线会话行→Session）；macOS `MacWorkbenchDetail` 同样卡片 + `PortfolioLineSheet`（选项目→侧栏选中）；契约/文档（schemas/openapi/NATIVE_API_V1.md/DESIGN.md）、fixture（demo-line/alpha-line）、G1 断言、viewer 单测、PiKit 单测、G3 XCUITest（打开业务线→项目→返回）同步。
 - [x] 后端 `/api/v1`：配对/设备管理/revoke/caps/只读强制/pair 限流/projects 分页搜索/临时会话/roots/sessions/messages/images/SSE/suggest/history/queue/bglog/enter/resume/动作/qedit i+text（G1 201/201、viewer 417 tests、ruff）。
 - [x] PiKit：模型/宽松解码、REST+SSE、Keychain/缓存、图片迭代压缩、设备 API、深链解析、路径转义（100 tests，18 条真实集成）。

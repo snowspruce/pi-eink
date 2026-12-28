@@ -496,6 +496,56 @@ public struct CompactionInfo: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// An app-answerable blocking `ctx.ui` dialog (confirm/select/input) offered by a
+/// bridge that intercepts the shared extension UI context. Nil when the desktop TUI
+/// owns the prompt, for editor/custom dialogs, or on older bridges.
+public struct UiDialog: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var kind: String
+    public var title: String
+    public var message: String
+    public var options: [String]
+    public var placeholder: String
+    public var at: Int
+    public var timeoutMs: Int
+
+    public init(
+        id: String = "",
+        kind: String = "confirm",
+        title: String = "",
+        message: String = "",
+        options: [String] = [],
+        placeholder: String = "",
+        at: Int = 0,
+        timeoutMs: Int = 0
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.message = message
+        self.options = options
+        self.placeholder = placeholder
+        self.at = at
+        self.timeoutMs = timeoutMs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, message, options, placeholder, at, timeoutMs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = container.string(.id)
+        self.kind = container.string(.kind)
+        self.title = container.string(.title)
+        self.message = container.string(.message)
+        self.options = container.stringArray(.options)
+        self.placeholder = container.string(.placeholder)
+        self.at = container.int(.at, default: 0)
+        self.timeoutMs = container.int(.timeoutMs, default: 0)
+    }
+}
+
 public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var id: String
     public var cwd: String
@@ -512,6 +562,9 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var queued: Int
     public var pending: Bool
     public var waitingForUser: WaitingForUser?
+    /// Blocking ctx.ui dialog the App can answer (confirm/select/input). Nil when the
+    /// desktop TUI owns the prompt or the bridge predates `uiAnswer`.
+    public var uiDialog: UiDialog?
     public var caps: String
     public var usage: Usage
     /// Bridge run phase: idle / running / settling / compacting / retrying. Nil for
@@ -543,6 +596,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         queued: Int = 0,
         pending: Bool = false,
         waitingForUser: WaitingForUser? = nil,
+        uiDialog: UiDialog? = nil,
         caps: String = "",
         usage: Usage = Usage(),
         runPhase: String? = nil,
@@ -566,6 +620,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.queued = queued
         self.pending = pending
         self.waitingForUser = waitingForUser
+        self.uiDialog = uiDialog
         self.caps = caps
         self.usage = usage
         self.runPhase = runPhase
@@ -583,7 +638,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, caps, usage, runPhase, trusted, resources, branching, busySinceMs
+        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, uiDialog, caps, usage, runPhase, trusted, resources, branching, busySinceMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -603,6 +658,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.queued = container.int(.queued, default: 0)
         self.pending = container.bool(.pending, default: false)
         self.waitingForUser = try? container.decode(WaitingForUser.self, forKey: .waitingForUser)
+        self.uiDialog = try? container.decode(UiDialog.self, forKey: .uiDialog)
         self.caps = container.string(.caps)
         self.runPhase = container.optionalString(.runPhase)
         self.trusted = container.optionalBool(.trusted)
@@ -1215,6 +1271,7 @@ public struct ActionPayload: Codable, Sendable, Equatable, Hashable {
     public var answers: [AskAnswer]?
     public var id: String?
     public var text: String?
+    public var value: String?
     public var i: Int?
     public var d: Int?
 
@@ -1224,6 +1281,7 @@ public struct ActionPayload: Codable, Sendable, Equatable, Hashable {
         answers: [AskAnswer]? = nil,
         id: String? = nil,
         text: String? = nil,
+        value: String? = nil,
         i: Int? = nil,
         d: Int? = nil
     ) {
@@ -1232,12 +1290,19 @@ public struct ActionPayload: Codable, Sendable, Equatable, Hashable {
         self.answers = answers
         self.id = id
         self.text = text
+        self.value = value
         self.i = i
         self.d = d
     }
 
     public static func answer(toolCallId: String, cancel: Bool = false, answers: [AskAnswer] = []) -> ActionPayload {
         ActionPayload(toolCallId: toolCallId, cancel: cancel, answers: answers)
+    }
+
+    /// Reply to a bridge-brokered blocking ctx.ui dialog (`actions/uianswer`).
+    /// `value` is "1"/"0" for confirm, the picked option for select, or the typed text.
+    public static func uiAnswer(id: String, value: String? = nil, cancel: Bool = false) -> ActionPayload {
+        ActionPayload(cancel: cancel, id: id, value: value)
     }
 
     public static func bgkill(id: String) -> ActionPayload {

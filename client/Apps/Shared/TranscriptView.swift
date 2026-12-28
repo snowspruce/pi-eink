@@ -175,6 +175,7 @@ struct TranscriptScrollView: View {
                             RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
                             askCardsSection
                             approvalCardSection
+                            uiDialogSection
                         }
                         bottomAnchor
                     }
@@ -820,6 +821,21 @@ struct TranscriptScrollView: View {
                 isBusy: vm.busyAction != nil,
                 onApprove: { Task { await vm.performAction("approve") } },
                 onDeny: { Task { await vm.performAction("deny") } }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var uiDialogSection: some View {
+        if let dialog = vm.sessionInfo.uiDialog {
+            UiDialogCardView(
+                dialog: dialog,
+                isBusy: vm.busyAction != nil,
+                isSubmitting: vm.busyAction == "uianswer:\(dialog.id)",
+                onRespond: { value, cancel in
+                    let current = dialog
+                    Task { await vm.answerUiDialog(current, value: value, cancel: cancel) }
+                }
             )
         }
     }

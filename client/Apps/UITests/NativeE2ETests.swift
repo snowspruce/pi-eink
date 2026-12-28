@@ -1970,6 +1970,40 @@ final class NativeE2ETests: XCTestCase {
                       "busy hidden-only turn should show the working agent row")
     }
 
+    func testNativeE2EUiDialogAnswer() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("uiDialog answer drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        setFixtureState(["uiDialog": [
+            "id": "uid-e2e-1", "kind": "confirm", "title": "Send message",
+            "message": "Send to peer", "options": [], "placeholder": "",
+            "at": 1700000000000, "timeoutMs": 12000,
+        ]])
+        let card = reveal(app, "card.uiDialog", timeout: 20)
+        XCTAssertTrue(card.exists, "uiDialog card missing")
+        let confirm = reveal(app, "uidialog.confirm", timeout: 10)
+        XCTAssertTrue(confirm.exists, "uiDialog confirm button missing")
+        XCTAssertFalse(descendant(app, "session.waiting").exists,
+                       "answerable dialog should not also show the desktop-only banner")
+        tap(confirm, in: app)
+        let action = waitForAction(timeout: 10) { ($0["action"] as? String) == "uianswer" }
+        XCTAssertNotNil(action, "confirm should post actions/uianswer")
+        let fields = action?["fields"] as? [String: Any]
+        XCTAssertEqual(fields?["id"] as? String, "uid-e2e-1")
+        XCTAssertEqual(fields?["cancel"] as? String, "0")
+        XCTAssertEqual(fields?["value"] as? String, "1")
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "card.uiDialog").exists },
+                      "answered dialog card should disappear")
+    }
+
     func testNativeE2EWorkbench() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("workbench attention probe drives the simulator fixture control plane")

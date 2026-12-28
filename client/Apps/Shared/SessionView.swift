@@ -579,7 +579,7 @@ struct SessionView: View {
     /// which triggers ui_prompt_start too).
     private var shouldShowWaitingForUser: Bool {
         guard let waiting = vm.sessionInfo.waitingForUser, waiting.active else { return false }
-        return vm.cards.ask.isEmpty && vm.cards.approval == nil
+        return vm.cards.ask.isEmpty && vm.cards.approval == nil && vm.sessionInfo.uiDialog == nil
     }
 
     private func waitingForUserText(_ waiting: WaitingForUser) -> String {

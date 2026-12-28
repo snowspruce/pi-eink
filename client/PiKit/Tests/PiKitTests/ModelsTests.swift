@@ -43,6 +43,30 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(sessions.sessions[0].projectName, "")
     }
 
+    func testUiDialogDecodesOnSessionSnapshotAndActionPayload() throws {
+        let snapshot = try decode(SessionSnapshot.self, #"{"session":{"id":"s1","uiDialog":{"id":"uid-1","kind":"select","title":"Send message","message":"body","options":["demo","alpha"],"placeholder":"","at":1700000000000,"timeoutMs":12000}},"messages":[],"cards":{}}"#)
+        let dialog = try XCTUnwrap(snapshot.session.uiDialog)
+        XCTAssertEqual(dialog.id, "uid-1")
+        XCTAssertEqual(dialog.kind, "select")
+        XCTAssertEqual(dialog.options, ["demo", "alpha"])
+        XCTAssertEqual(dialog.timeoutMs, 12000)
+        XCTAssertEqual(dialog.at, 1700000000000)
+        let confirm = try decode(SessionSnapshot.self, #"{"session":{"id":"s2","uiDialog":{"id":"uid-2","kind":"confirm","title":"Go?","message":"Send to peer","options":[],"placeholder":"","at":1,"timeoutMs":5000}},"messages":[],"cards":{}}"#)
+        XCTAssertEqual(confirm.session.uiDialog?.message, "Send to peer")
+        XCTAssertEqual(confirm.session.uiDialog?.options, [])
+        let legacy = try decode(SessionSnapshot.self, #"{"session":{"id":"s3"},"messages":[],"cards":{}}"#)
+        XCTAssertNil(legacy.session.uiDialog)
+        let payload = ActionPayload.uiAnswer(id: "uid-1", value: "alpha")
+        let decoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any]
+        XCTAssertEqual(decoded?["id"] as? String, "uid-1")
+        XCTAssertEqual(decoded?["value"] as? String, "alpha")
+        XCTAssertEqual(decoded?["cancel"] as? Bool, false)
+        let cancel = ActionPayload.uiAnswer(id: "uid-1", cancel: true)
+        let cancelObj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(cancel)) as? [String: Any]
+        XCTAssertEqual(cancelObj?["cancel"] as? Bool, true)
+        XCTAssertNil(cancelObj?["value"])
+    }
+
     func testPortfolioDecodesLinesDefaultsAndHelpers() throws {
         let json = #"{"lines":[{"id":"core","name":"核心业务","summary":"多租户","stage":"上线中","next":"完成上线","blocker":"","metrics":[{"label":"租户","value":"2"}],"projects":[{"path":"/p/demo","name":"demo","shortPath":"/p/demo","live":true,"sessionId":"s1","sessionIds":["s1","s2"]}]},{"name":"缺字段"}]}"#
         let portfolio = try decode(PortfolioResponse.self, json)

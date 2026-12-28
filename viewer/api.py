@@ -1209,6 +1209,29 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
         prompt_at = _int(raw_ui_prompt.get("at"))
         if prompt_at > 0:
             waiting_for_user["at"] = prompt_at
+    ui_dialog = None
+    raw_dialog = (state or {}).get("uiDialog") if isinstance(state, dict) else None
+    if caps == "full" and isinstance(raw_dialog, dict):
+        dialog_kind = srv.as_text(raw_dialog.get("kind") or "").strip().lower()
+        dialog_id = srv.as_text(raw_dialog.get("id") or "").strip()
+        if dialog_kind in ("select", "confirm", "input") and dialog_id:
+            dialog_options = []
+            raw_options = raw_dialog.get("options")
+            if isinstance(raw_options, list):
+                for option in raw_options[:50]:
+                    text = srv.as_text(option)[:200]
+                    if text:
+                        dialog_options.append(text)
+            ui_dialog = {
+                "id": dialog_id[:80],
+                "kind": dialog_kind,
+                "title": srv.as_text(raw_dialog.get("title") or "").strip()[:200],
+                "message": srv.as_text(raw_dialog.get("message") or "")[:2000],
+                "options": dialog_options,
+                "placeholder": srv.as_text(raw_dialog.get("placeholder") or "")[:200],
+                "at": _int(raw_dialog.get("at")),
+                "timeoutMs": _int(raw_dialog.get("timeoutMs")),
+            }
     usage = {
         "input": srv.as_int(totals.get("input")),
         "output": srv.as_int(totals.get("output")),
@@ -1279,6 +1302,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
         "model": model, "thinking": thinking,
         "context": context, "queued": queued, "pending": pending,
         "waitingForUser": waiting_for_user,
+        "uiDialog": ui_dialog,
         "busySinceMs": busy_since_ms,
         "trusted": trusted, "resources": resources,
         "branching": branching,
@@ -2730,6 +2754,21 @@ def _action_form(srv, action: str, body: dict):
             return None, "answers must be JSON serializable"
         return [("id", tool_call_id), ("cancel", "1" if cancel else "0"),
                 ("answers", answers_json)], None
+    if action == "uianswer":
+        dialog_id = srv.as_text(body.get("id") or "").strip()
+        if not dialog_id:
+            return None, "id required"
+        cancel_raw = body.get("cancel")
+        if isinstance(cancel_raw, bool):
+            cancel = cancel_raw
+        else:
+            cancel = srv.as_text(cancel_raw).strip().lower() in ("1", "true", "yes")
+        raw_value = body.get("value")
+        if isinstance(raw_value, bool):
+            value = "1" if raw_value else "0"
+        else:
+            value = srv.as_text(raw_value if raw_value is not None else "")
+        return [("id", dialog_id), ("cancel", "1" if cancel else "0"), ("value", value)], None
     if action == "bgkill":
         task_id = srv.as_text(body.get("id") or "").strip()
         if not task_id:
@@ -2844,7 +2883,7 @@ def _post_title(handler, srv, sid: str, lang: str) -> None:
 def _post_action(handler, srv, sid: str, action: str, lang: str) -> None:
     allowed = {
         "stop", "continue", "review", "execute", "status", "approve", "deny",
-        "bgkill", "answer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun",
+        "bgkill", "answer", "uianswer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun",
         "reload",
     }
     if action not in allowed:

@@ -213,9 +213,9 @@ class Fixture:
     def baseline_state(self):
         return {
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
-            "spawn": True, "image": True, "armed": 0, "uiPrompt": None,
+            "spawn": True, "image": True, "armed": 0, "uiPrompt": None, "uiDialog": None,
             "protocol": 2,
-            "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title", "runStartedAt"],
+            "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn", "image", "queue", "phase", "steer", "trust", "title", "runStartedAt"],
             "phase": "idle", "runStartedAt": None, "compactError": None, "trusted": True,
             "resources": {"tools": 3, "toolsAvailable": 4, "commands": 5, "skills": 1, "prompts": 2},
             "legacyBridge": False, "legacySuggest": False,
@@ -456,6 +456,9 @@ class Fixture:
             if "uiPrompt" in patch:
                 prompt = patch["uiPrompt"]
                 self.state["uiPrompt"] = prompt if isinstance(prompt, dict) else None
+            if "uiDialog" in patch:
+                dialog = patch["uiDialog"]
+                self.state["uiDialog"] = dialog if isinstance(dialog, dict) else None
             if "replaceRows" in patch:
                 rows = patch["replaceRows"]
                 self.replace_rows = rows if isinstance(rows, list) else None
@@ -650,6 +653,17 @@ class Fixture:
                         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
                 return handler_reply(handler, 200, {
                     "ok": True, "msg": "已重命名" if title else "已清除自定义标题"})
+            if action == "uianswer":
+                with self.lock:
+                    dialog = self.state.get("uiDialog")
+                    if not isinstance(dialog, dict) or form.get("id") != dialog.get("id"):
+                        return handler_reply(handler, 409, {"ok": False, "msg": "该对话框已不在等待回复"})
+                    self.state["uiDialog"] = None
+                    if form.get("cancel") == "1":
+                        result = {"cancel": True}
+                    else:
+                        result = {"value": form.get("value", "")}
+                return handler_reply(handler, 200, {"ok": True, "msg": "已回复", "result": result})
             if action == "answer":
                 with self.lock:
                     self.state["ask"] = []

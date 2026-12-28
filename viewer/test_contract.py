@@ -82,6 +82,7 @@ EXPECTED_SCHEMAS = {
     "QueueItem", "TodoItem", "BgTask", "Workflow", "SubagentRun", "Usage", "Context",
     "SuggestItem", "SuggestResponse", "HistoryResponse", "QueueResponse",
     "BgLogResponse", "ActionResponse", "ActionRequest", "ActionName", "AnswerActionRequest",
+    "UiAnswerActionRequest", "UiDialog", "WaitingForUser",
     "BgkillActionRequest", "QAddActionRequest", "QEditActionRequest", "QMoveActionRequest",
     "EmptyActionRequest", "SseEvent",
 }
@@ -95,6 +96,7 @@ ACTION_SCHEMAS = {
     "approve": "EmptyActionRequest",
     "deny": "EmptyActionRequest",
     "answer": "AnswerActionRequest",
+    "uianswer": "UiAnswerActionRequest",
     "bgkill": "BgkillActionRequest",
     "qadd": "QAddActionRequest",
     "qedit": "QEditActionRequest",
@@ -114,6 +116,7 @@ ACTION_SAMPLES = {
     "deny": {},
     "answer": {"toolCallId": "ask-1", "cancel": False,
                "answers": [{"questionIndex": 0, "optionIndexes": [0], "text": ""}]},
+    "uianswer": {"id": "uid-1", "value": True, "cancel": False},
     "bgkill": {"id": "bg-1"},
     "qadd": {"text": "later"},
     "qedit": {"i": 1, "text": "edited"},
@@ -398,6 +401,42 @@ class ValidatorSelfTest(unittest.TestCase):
         bad_metric["metrics"] = [{"label": "租户", "value": 2}]
         self.assertTrue(self.validator.validate({"lines": [bad_metric]}, "PortfolioResponse"))
         self.assertTrue(self.validator.validate({}, "PortfolioResponse"))
+
+    def test_ui_dialog_schema_and_action_request(self):
+        dialog = {"id": "uid-1", "kind": "confirm", "title": "Send message",
+                  "message": "Send to peer", "options": [], "placeholder": "",
+                  "at": 1700000000000, "timeoutMs": 12000}
+        snapshot = {
+            "session": {
+                "id": "s1", "cwd": "/tmp/x", "project": "/tmp/x", "title": "t",
+                "live": True, "port": 1, "busy": True, "activity": "",
+                "model": "", "thinking": "",
+                "context": {"tokens": 0, "window": 0, "percent": 0},
+                "queued": 0, "pending": False, "caps": "full",
+                "usage": {"input": 0, "output": 0}, "uiDialog": dialog,
+            },
+            "messages": [], "runtime": {"busy": True, "activity": "",
+            "usage": {"input": 0, "output": 0}, "seq": 1},
+            "cards": {"ask": [], "approval": None, "queue": [], "todos": [],
+                      "bg": [], "workflows": [], "subagents": []},
+            "cursor": "1",
+        }
+        self.assertEqual(self.validator.validate(snapshot, "Snapshot"), [])
+        bad_kind = json.loads(json.dumps(snapshot))
+        bad_kind["session"]["uiDialog"]["kind"] = "editor"
+        self.assertTrue(self.validator.validate(bad_kind, "Snapshot"))
+        leaky = json.loads(json.dumps(snapshot))
+        leaky["session"]["uiDialog"]["extra"] = 1
+        self.assertTrue(self.validator.validate(leaky, "Snapshot"))
+        snapshot["session"]["uiDialog"] = None
+        self.assertEqual(self.validator.validate(snapshot, "Snapshot"), [])
+        self.assertEqual(self.validator.validate(
+            {"id": "uid-1", "value": "yes"}, "UiAnswerActionRequest"), [])
+        self.assertEqual(self.validator.validate(
+            {"id": "uid-1", "cancel": True}, "UiAnswerActionRequest"), [])
+        self.assertTrue(self.validator.validate({}, "UiAnswerActionRequest"))
+        self.assertTrue(self.validator.validate(
+            {"id": "uid-1", "value": 2}, "UiAnswerActionRequest"))
 
     def test_error_response_accepts_all_documented_error_shapes(self):
         for payload in ({"error": "unauthorized"},

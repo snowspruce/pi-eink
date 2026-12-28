@@ -589,6 +589,22 @@
       },
       "additionalProperties": false
     },
+    "UiDialog": {
+      "type": "object",
+      "description": "App-answerable blocking ctx.ui dialog (confirm/select/input) offered by a bridge that intercepts the shared ExtensionUIContext; null when the desktop TUI owns the prompt or the bridge predates uiAnswer.",
+      "required": ["id", "kind", "title", "message", "options", "placeholder", "at", "timeoutMs"],
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"type": "string", "enum": ["select", "confirm", "input"]},
+        "title": {"type": "string"},
+        "message": {"type": "string"},
+        "options": {"type": "array", "items": {"type": "string"}},
+        "placeholder": {"type": "string"},
+        "at": {"type": "integer", "minimum": 0},
+        "timeoutMs": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
     "SessionState": {
       "type": "object",
       "required": ["id", "cwd", "project", "title", "live", "port", "busy",
@@ -610,6 +626,7 @@
         "queued": {"type": "integer", "minimum": 0},
         "pending": {"type": "boolean"},
         "waitingForUser": {"anyOf": [{"$ref": "#/$defs/WaitingForUser"}, {"type": "null"}]},
+        "uiDialog": {"anyOf": [{"$ref": "#/$defs/UiDialog"}, {"type": "null"}]},
         "runPhase": {
           "type": "string",
           "enum": ["idle", "running", "settling", "compacting", "retrying"]
@@ -886,7 +903,7 @@
     "ActionName": {
       "type": "string",
       "enum": ["stop", "continue", "review", "execute", "status", "approve", "deny",
-               "bgkill", "answer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun"]
+               "bgkill", "answer", "uianswer", "qadd", "qedit", "qdel", "qmove", "qclear", "qrun"]
     },
     "ActionResponse": {
       "description": "Bridge action JSON passthrough; ok/msg are the shared fields.",
@@ -922,6 +939,16 @@
         "answers": {"type": "array", "items": {"$ref": "#/$defs/AnswerItem"}}
       },
       "additionalProperties": true
+    },
+    "UiAnswerActionRequest": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string"},
+        "cancel": {"type": "boolean"},
+        "value": {"type": ["string", "boolean"]}
+      },
+      "additionalProperties": false
     },
     "BgkillActionRequest": {
       "type": "object",
@@ -962,6 +989,7 @@
       "description": "Union of action bodies; the concrete schema for each action is listed in docs/NATIVE_API_V1.md.",
       "anyOf": [
         {"$ref": "#/$defs/AnswerActionRequest"},
+        {"$ref": "#/$defs/UiAnswerActionRequest"},
         {"$ref": "#/$defs/BgkillActionRequest"},
         {"$ref": "#/$defs/QAddActionRequest"},
         {"$ref": "#/$defs/QEditActionRequest"},

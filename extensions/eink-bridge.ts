@@ -46,7 +46,7 @@ const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
 // Bump when the /state contract changes in a way clients must detect (protocol 2:
 // uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
 export const BRIDGE_PROTOCOL = 2;
-const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn", "image", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi
@@ -499,6 +499,9 @@ const TEXT: Record<string, [string, string]> = {
 	sent_steer: ["已插入当前运行（立即执行）", "Sent into the current run"],
 	sent: ["已发送", "Sent"],
 	already_answered: ["该确认已处理，无需再点", "Already answered"],
+	ui_answer_ok: ["已回复", "Answered"],
+	ui_answer_gone: ["该对话框已不在等待回复", "This dialog is no longer waiting"],
+	ui_answer_bad: ["回复内容不匹配：%s", "Invalid answer: %s"],
 	other_session: ["该确认属于另一个会话（pid %s）", "That approval belongs to another session (pid %s)"],
 	allowed: ["已允许", "Allowed"],
 	denied: ["已拒绝", "Denied"],
@@ -734,6 +737,106 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// response channel in TUI mode, so this is an observe-only "waiting for desktop UI"
 	// signal for the viewer/App.
 	let uiPrompt: { kind: string; title: string; at: number } | null = null;
+	// App-answerable blocking ctx.ui dialogs. Pi only emits lifecycle events
+	// (uiPrompt above) in TUI mode; every extension shares the same runner.uiContext
+	// object, so patch select/confirm/input on it: offer the dialog to the App first and
+	// hand it to the normal desktop TUI after a short window — or immediately when no
+	// viewer polled /state recently. editor/custom stay desktop-only (uiPrompt banner).
+	type UiDialogView = {
+		id: string;
+		kind: "select" | "confirm" | "input";
+		title: string;
+		message: string;
+		options?: string[];
+		placeholder?: string;
+		at: number;
+		timeoutMs: number;
+	};
+	let uiDialog: UiDialogView | null = null;
+	let uiDialogAnswer: ((answer: { value?: string | boolean; cancel?: boolean }) => void) | null = null;
+	let lastStateAt = 0;
+	const UI_DIALOG_WAIT_MS = Math.max(2000, Number(process.env.EINK_UI_DIALOG_WAIT_MS) || 12000);
+	const UI_DIALOG_POLL_FRESH_MS = 15000;
+	const uiDialogPatched = new WeakSet<object>();
+	const installUiDialogBridge = (uiContext: unknown): void => {
+		if (!uiContext || typeof uiContext !== "object") return;
+		const ui = uiContext as Record<string, unknown>;
+		if (uiDialogPatched.has(ui)) return;
+		const origConfirm = ui.confirm;
+		const origSelect = ui.select;
+		const origInput = ui.input;
+		if (typeof origConfirm !== "function" || typeof origSelect !== "function" || typeof origInput !== "function") return;
+		uiDialogPatched.add(ui);
+		const bridged = (
+			kind: "select" | "confirm" | "input",
+			title: string,
+			message: string,
+			options: string[] | undefined,
+			placeholder: string | undefined,
+			opts: { signal?: AbortSignal } | undefined,
+			fallback: () => Promise<unknown>,
+		): Promise<unknown> => {
+			// Nobody watching (no recent /state poll) or another dialog is already open:
+			// keep the desktop dialog path untouched.
+			if (uiDialog || Date.now() - lastStateAt > UI_DIALOG_POLL_FRESH_MS) return fallback();
+			const id = `uid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+			return new Promise((resolve, reject) => {
+				let settled = false;
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const detach = () => {
+					if (timer) clearTimeout(timer);
+					if (uiDialog && uiDialog.id === id) uiDialog = null;
+					if (uiDialogAnswer === answer) uiDialogAnswer = null;
+				};
+				const answer = (payload: { value?: string | boolean; cancel?: boolean }) => {
+					if (settled) return;
+					settled = true;
+					detach();
+					if (payload.cancel) {
+						resolve(kind === "confirm" ? false : undefined);
+						return;
+					}
+					if (kind === "confirm") resolve(payload.value === true);
+					else resolve(typeof payload.value === "string" ? payload.value : undefined);
+				};
+				const fallbackNow = () => {
+					if (settled) return;
+					settled = true;
+					detach();
+					void Promise.resolve().then(fallback).then(resolve, reject);
+				};
+				uiDialog = {
+					id, kind,
+					title: String(title ?? "").trim().slice(0, 200),
+					message: kind === "confirm" ? String(message ?? "").slice(0, 2000) : "",
+					...(options ? { options: options.slice(0, 50).map((o) => String(o).slice(0, 200)) } : {}),
+					...(placeholder ? { placeholder: String(placeholder).slice(0, 200) } : {}),
+					at: Date.now(),
+					timeoutMs: UI_DIALOG_WAIT_MS,
+				};
+				uiDialogAnswer = answer;
+				timer = setTimeout(fallbackNow, UI_DIALOG_WAIT_MS);
+				if (opts?.signal) {
+					if (opts.signal.aborted) {
+						answer({ cancel: true });
+						return;
+					}
+					opts.signal.addEventListener("abort", () => answer({ cancel: true }), { once: true });
+				}
+			});
+		};
+		const callOrig = (fn: unknown, args: unknown[]): Promise<unknown> =>
+			Promise.resolve((fn as (...a: unknown[]) => unknown).apply(ui, args));
+		ui.confirm = (title: string, message: string, opts?: { signal?: AbortSignal }) =>
+			bridged("confirm", title, message, undefined, undefined, opts,
+				() => callOrig(origConfirm, [title, message, opts]));
+		ui.select = (title: string, options: string[], opts?: { signal?: AbortSignal }) =>
+			bridged("select", title, "", Array.isArray(options) ? options : [], undefined, opts,
+				() => callOrig(origSelect, [title, options, opts]));
+		ui.input = (title: string, placeholder?: string, opts?: { signal?: AbortSignal }) =>
+			bridged("input", title, "", undefined, placeholder, opts,
+				() => callOrig(origInput, [title, placeholder, opts]));
+	};
 	const bus = (pi as unknown as {
 		events?: {
 			on?: (name: string, fn: (data: unknown) => void) => unknown;
@@ -1186,6 +1289,36 @@ export default function einkBridge(pi: ExtensionAPI) {
 				const task = result.task && typeof result.task === "object"
 					? (result.task as Record<string, unknown>) : {};
 				reply(res, "bgkill", tt(lang, "bg_killed", String(task.name || task.id || id)), req);
+				return;
+			}
+			if (action === "uianswer") {
+				const params = new URLSearchParams(body);
+				const id = (params.get("id") ?? "").trim();
+				const answer = uiDialogAnswer;
+				if (!id || !uiDialog || uiDialog.id !== id || !answer) {
+					reply(res, "uianswer", tt(lang, "ui_answer_gone"), req, 409);
+					return;
+				}
+				const cancel = params.get("cancel") === "1";
+				let payload: { value?: string | boolean; cancel?: boolean };
+				if (cancel) {
+					payload = { cancel: true };
+				} else {
+					const raw = params.get("value") ?? "";
+					if (uiDialog.kind === "confirm") {
+						payload = { value: raw === "1" || raw.toLowerCase() === "true" || raw.toLowerCase() === "yes" };
+					} else if (uiDialog.kind === "select") {
+						if (!(uiDialog.options ?? []).includes(raw)) {
+							reply(res, "uianswer", tt(lang, "ui_answer_bad", "value must be one of the options"), req, 400);
+							return;
+						}
+						payload = { value: raw };
+					} else {
+						payload = { value: raw };
+					}
+				}
+				answer(payload);
+				reply(res, "uianswer", tt(lang, "ui_answer_ok"), req);
 				return;
 			}
 			if (action === "answer") {
@@ -1765,6 +1898,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		}
 
 		if (path === "/state") {
+			lastStateAt = Date.now();
 			const respond = (bg: BgTask[]) => {
 				const usage = ctx?.getContextUsage();
 				const ask = [...askOpen.values()]
@@ -1790,6 +1924,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					thinking: ctx?.thinkingLevel ?? null,
 					context: usage ? { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent } : null,
 					uiPrompt: uiPrompt ? { active: true, ...uiPrompt } : null,
+					uiDialog: uiDialog ? { ...uiDialog } : null,
 					// Defensive: if a compaction/retry end event was ever lost (or a manual
 					// /compact has no agent_settled follow-up), an idle session must not
 					// report compacting/retrying for ever.
@@ -1916,7 +2051,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 			// Form-text actions carry up to 2000 chars per field, which URL-encodes to
 			// ~18 KB for Chinese; 8 KB silently truncated queue/answer submissions.
 			const limit = action === "say" ? SAY_BODY_MAX
-				: (action === "answer" || action === "qadd" || action === "qedit") ? 131_072 : 8192;
+				: (action === "answer" || action === "uianswer" || action === "qadd" || action === "qedit") ? 131_072 : 8192;
 			const chunks: Buffer[] = [];
 			let size = 0;
 			let tooBig = false;
@@ -1926,7 +2061,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				else tooBig = true;
 			});
 			req.on("end", () => {
-				if (tooBig && (action === "say" || action === "answer" || action === "qadd" || action === "qedit")) {
+				if (tooBig && (action === "say" || action === "answer" || action === "uianswer" || action === "qadd" || action === "qedit")) {
 					reply(res, action, tt(lang, action === "say" ? "photo_big" : "too_big"), req, 413);
 					return;
 				}
@@ -2097,6 +2232,9 @@ export default function einkBridge(pi: ExtensionAPI) {
 	pi.on("session_start", async (event, sessionCtx) => {
 		ctx = sessionCtx;
 		uiPrompt = null;
+		uiDialog = null;
+		uiDialogAnswer = null;
+		installUiDialogBridge((sessionCtx as unknown as { ui?: unknown } | null)?.ui);
 		// The queue is on disk, so it outlives the extension instance: load it, and arm
 		// delivery only when this is a reload (the reader was mid-flight and expects the
 		// messages to keep flowing). A resumed session shows the leftovers on the queue
@@ -2205,6 +2343,8 @@ export default function einkBridge(pi: ExtensionAPI) {
 		saveQueue();
 		ctx = null;
 		uiPrompt = null;
+		uiDialog = null;
+		uiDialogAnswer = null;
 		try {
 			const state = JSON.parse(readFileSync(STATE_FILE, "utf8"));
 			if (state.pid === process.pid) unlinkSync(STATE_FILE);
