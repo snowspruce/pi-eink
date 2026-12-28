@@ -751,29 +751,28 @@ def _last_session_info_name_mmap(path: Path, size: int):
     if size <= 0:
         return None
     try:
-        with path.open("rb") as fh:
-            with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                pos = size
-                while pos > 0:
-                    idx = -1
-                    for pat in _SESSION_INFO_PATTERNS:
-                        at = mm.rfind(pat, 0, pos)
-                        if at > idx:
-                            idx = at
-                    if idx < 0:
-                        return None
-                    start = mm.rfind(b"\n", 0, idx) + 1
-                    end = mm.find(b"\n", idx)
-                    if end < 0:
-                        end = size
-                    raw = mm[start:end]
-                    pos = start
-                    try:
-                        row = json.loads(raw.decode("utf-8", "replace"))
-                    except Exception:
-                        continue
-                    if isinstance(row, dict) and row.get("type") == "session_info":
-                        return " ".join(str(row.get("name") or "").split())
+        with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            pos = size
+            while pos > 0:
+                idx = -1
+                for pat in _SESSION_INFO_PATTERNS:
+                    at = mm.rfind(pat, 0, pos)
+                    if at > idx:
+                        idx = at
+                if idx < 0:
+                    return None
+                start = mm.rfind(b"\n", 0, idx) + 1
+                end = mm.find(b"\n", idx)
+                if end < 0:
+                    end = size
+                raw = mm[start:end]
+                pos = start
+                try:
+                    row = json.loads(raw.decode("utf-8", "replace"))
+                except Exception:
+                    continue
+                if isinstance(row, dict) and row.get("type") == "session_info":
+                    return " ".join(str(row.get("name") or "").split())
     except Exception:
         return None
     return None
