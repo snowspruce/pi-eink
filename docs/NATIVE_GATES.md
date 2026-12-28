@@ -382,6 +382,13 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 发布 0.1.7（2026-12-29）
+
+- **门禁**：release HEAD `2cf5a3c` 干净 worktree `/Users/wangke/Documents/Program/pi-eink-017-clean`，`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261229-001955`）：viewer **549 tests**、ruff、G8 **113**、bridge **107**、PiKit **140（20 skip）**、xcodegen、iOS/macOS build；`native_gate`（`/tmp/pi-native-gate-logs/20261229-002102`）→ **ALL GATES GREEN**：G1 **398/398**、G2 **140 tests 0 failures**、G3 **39 tests 0 failures（827.716s）**、G4 **10/10**、G6 **43/43**、G7 OK、G8 113。G3 新增 `testNativeE2ESupervisorStatesAndReadOnly`；`testNativeE2EAdaptiveA11y` 暴露的键盘/发送后 LazyVStack 跟随回归已修复（viewportHeight + `scheduleRepin`），全量 G3 单份绿。
+- **iOS 0.1.7 (build 9)**：`build/pi-ios-20261229-017/export/Pi.ipa`（4,039,843 bytes，SHA-256 `e2317033…a83c`）；校验 `0.1.7 (9)`、`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`、profile `PiWork Prod Store`；`altool` `UPLOAD SUCCEEDED`（Delivery UUID `673f761e-6ba2-4881-af6f-a4f564d044b3`）；ASC API 回读 build 9 `VALID`、`usesNonExemptEncryption=false`、`minOsVersion 17.0`；内部组 `pi work test`（`hasAccessToAllBuilds=true`）已含 build 9；ASC App Store 版本 `0.1.7`（`fba72560-326c-41ce-900f-1a2337eb9848`，`PREPARE_FOR_SUBMISSION`）绑定 build 9。
+- **macOS 0.1.7 (build 108)**：`PI_BUILD_NUMBER=108 scripts/mac_release.sh --release --upload --version 0.1.7` → `RELEASE OK: 0.1.7 (108)`（首次 export 报 timestamp service not available，重试成功）；notary submission `dec129ef-7029-4dd1-9199-64893a1daf63` **Accepted** → staple/validate → `spctl accepted / Notarized Developer ID`；`PiApp-0.1.7.dmg` 5,424,133 bytes（SHA-256 `c2cd19e1…ed63`）+ appcast 上传；线上 `sparkle:version 108`、DMG HTTP 200、stapler/spctl 通过。
+- 未完成：App Store 审核提交（人工演示服务器/分类/分级/隐私标签/截图）、Sparkle 旧版→0.1.7 实际升级、真机 G5a（上一记录 0.1.5 `e4b4fae` 34/22/0）。
+
 ### Work Ledger + 只读主管会话（2026-12-28）
 
 - 后端：`work_ledger.py` 加锁原子编辑（保留未知键/0600 PID tmp/reviewedAt 清洗）、derived 状态/attentionReasons（idle=有项目无 live；no_sessions=无关联项目）、meta；`supervisor.py` 确定性 snapshot、严格 schema/逐项目 evidence allowlist（quote 必填/唯一 id/generatedAt 窗口/拒旧报告/大小上限）、锁与 10min pending timeout、`request_manual_run` 预检+异步执行、main session + projectCwd 校验、error 状态映射；API `POST /portfolio/lines/{id}`（双字段必填/富化 line）、`GET /supervisor/brief`、`POST /supervisor/read|run`；`/portfolio` live 会话 10s caps-scoped 缓存；server 启动 supervisor watcher 并打日志。
