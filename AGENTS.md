@@ -8,9 +8,9 @@ native-client UI contract.
 把 Kindle（或任何渲染能力很弱的浏览器）当作运行中 pi 会话的第二屏：只读看板 + 5 个动作按钮
 （停下/继续/审查/执行/状态）+ 输入框 + 队列；另有一套原生客户端（iOS/macOS）。
 
-- `viewer/server.py`（6150+ 行）：独立进程（launchd/systemd），只读会话 `.jsonl`、渲染 e-ink HTML、
-  HTTP 强制点与动作代理。`viewer/api.py`（1500+ 行）是 `/api/v1/*` 给原生客户端的 JSON API。
-- `extensions/eink-bridge.ts`（1900+ 行）：pi 扩展，**在每个 pi 进程内**执行动作
+- `viewer/server.py`（7000+ 行）：独立进程（launchd/systemd），只读会话 `.jsonl`、渲染 e-ink HTML、
+  HTTP 强制点与动作代理。`viewer/api.py`（3000+ 行）是 `/api/v1/*` 给原生客户端的 JSON API。
+- `extensions/eink-bridge.ts`（2200+ 行）：pi 扩展，**在每个 pi 进程内**执行动作
   （`pi.sendUserMessage` / `abort` / `/new` / 队列 / 审批应答 / ask 应答），每会话一个端口（8010+hash），
   注册到 `~/.pi/eink/bridges.json`。`extensions/queue-on-enter.ts` 是排队快捷键扩展。
 - `client/PiKit`：Swift Package（Models/APIClient/Auth/SSE/SessionCache/ImageCompression/DeepLink）。
@@ -32,7 +32,7 @@ npm test                      # 扩展测试（node --test，桩化 pi API + 临
 npm run test:viewer           # viewer 单元 + HTTP 级强制点（约 25s）
 npm run test:regression       # = 上面两个，回归门禁
 ruff check viewer/            # Python 静态检查（规则见 ruff.toml，勿在源码里 ad hoc 关规则）
-cd client/PiKit && swift test # PiKit（无 PIKIT_E2E_* env 时 18 条集成 skip）
+cd client/PiKit && swift test # PiKit（无 PIKIT_E2E_* env 时 19 条集成 skip）
 scripts/native_gate.sh        # G0–G8 机门，含 G4 公网隧道（需能访问 eink.blueberry.cafe）
 scripts/native_device_gate.sh # G5a 真机自动化（物理 iPhone + 局域网 fixture）
 scripts/ui_snapshot.sh        # 截图到 /tmp/pi-ui-shots/<stamp>/
@@ -85,14 +85,14 @@ python3 scripts/gates/mutate_check.py  # 突变验证：改坏必须变红
 - 两个样式必须互斥：手机 UA 与墨水屏 UA 各拿各的，互相污染会被契约测试抓住。
 - 新增可配置项要确认读取路径存在（写了不生效、无日志无报错 = 假控件）。
 
-## 原生客户端开发（iOS/macOS，实施中）
+## 原生客户端开发（iOS/macOS，0.1.3 已发 TestFlight/DMG）
 
 - **状态与待办只看 `docs/NATIVE_CLIENT_PLAN.md`**：实施状态表（✅/⚠️/❌ 逐项）、尚未完成项、B/I1/I2/M/Q 五条工作流的剩余任务与波次、文件/合并边界都在那里；机器证据清单在 `docs/NATIVE_GATES.md`。别凭记忆判断某个功能是否已完成。
 - **`client/PiApp.xcodeproj` 是 `client/project.yml` 的生成物**：新增文件/改 targets/Info.plist 后必须 `cd client && xcodegen generate`（门禁与 `ui_snapshot.sh` 也会跑）。
 - **并行开发遵守单写者边界**：`client/PiKit/.../Models.swift`、`APIClient.swift`、`CardsView.swift`、`MessageRowView.swift`、`MarkdownText.swift`、`Localization.swift`、`client/project.yml`、`viewer/api.py`、`extensions/**`、`scripts/native_gate.sh` —— 见 PLAN 的「文件/合并边界（防冲突）」，多流并行时不要同时改同一批文件。
 - **流程编排**：原生客户端批量任务走 `nativePipelineFlow`（`~/Documents/Program/pi-expert-workflows`，需 `/reload` 才在当前 pi 会话注册；`dryRun:true` 先看计划，`finalVerifyCommand: "scripts/native_gate.sh"`）。
 - **验收口径**：任何「已完成/已通过」的结论必须来自门禁命令输出（G0–G8 由 `scripts/native_gate.sh`，G5a 由 `scripts/native_device_gate.sh`）；G5 人工门禁（真机 IME/HEIC/触觉/VoiceOver/上架）不得声称机器证明。
-- **已定决策别推翻**：App 只读用 device caps（`GET /api/v1/me` 的 `caps`，缺字段 fail-closed 为 readonly）；旧 Web/e-ink 的「只读网络 + PIN unlock」不迁移到 App。
+- **已定决策别推翻**：App 只读用 device caps（`GET /api/v1/me` 的 `caps`，缺字段 fail-closed 为 readonly）；推送是同一接口的能力开关（`pushEnabled`，旧 server 缺省 false，自建无 APNs 凭据即无推送——未启用的服务器不得显示通知设置/请求通知权限/注册 APNs）；旧 Web/e-ink 的「只读网络 + PIN unlock」不迁移到 App。
 - **部署目标**：iOS 17+ / macOS 14+ / Swift 5 mode（`SWIFT_VERSION: "5.0"`），新 API 必须 `#available`。
 
 ## Native client (iOS / macOS) UI work — read before editing `client/Apps/Shared`

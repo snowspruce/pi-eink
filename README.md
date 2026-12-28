@@ -511,20 +511,22 @@ location with SSE-friendly buffering/timeouts).
 
 - `client/PiKit` — Swift Package: Codable models, REST/SSE client (cursor + reconnect),
   deep-link parsing, Keychain/file token store, `ServerConfigStore`, JSON session cache,
-  5 s-bucketed duration helpers. Tests: `cd client/PiKit && swift test` (100 tests; the 18
+  5 s-bucketed duration helpers. Tests: `cd client/PiKit && swift test` (135 tests; the 19
   cross-process integration tests skip unless `PIKIT_E2E_*` env is provided).
-- `client/Apps/Shared` — shared SwiftUI views: pair/login, projects, sessions,
+- `client/Apps/Shared` — shared SwiftUI views: pair/login, home workbench (focus /
+  attention / recent, session rename and pin), projects, sessions,
   virtualized transcript with streaming SSE + Markdown/images (thinking/tool details hidden,
   one-line activity + 4×3 dot matrix), approval/ask/queue/todos/bg/subagent/workflow cards,
   unified pill composer (attach menu + editor + send/stop), compact bottom action/status bar,
-  settings (theme / zh-en / Dynamic Type scale / roots / devices).
+  settings (theme / zh-en / Dynamic Type scale / roots / devices / push, hidden on servers
+  without APNs credentials).
 - `DESIGN.md` + `AGENTS.md` + `client/Apps/Shared/DesignSystem/` — frozen design contract
   (tokens/styles/components, web-parity light/dark palette, no ad-hoc borders); G8 guards it.
   `scripts/ui_snapshot.sh` captures light/dark/dark-busy simulator screenshots for agent review.
 - `client/project.yml` — XcodeGen spec for `PiApp-iOS` (iOS 17+) and `PiApp-macOS`
   (macOS 14+); signing team `MT6W7TB9G7`.
 - Backend: `viewer/api.py` (`/api/v1/*`) + `viewer/server.py` dispatch; `viewer/test_api.py`
-  (27 tests, part of the 417-test viewer suite). Everything reuses the existing
+  (89 tests, part of the 510-test viewer suite). Everything reuses the existing
   viewer/bridge logic and old endpoints.
 
 Run locally:
@@ -534,7 +536,7 @@ Run locally:
 # app: build & run on the iPhone 17 Pro simulator
 cd client && xcodegen generate
 xcodebuild -project PiApp.xcodeproj -scheme PiApp-iOS \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   -derivedDataPath /tmp/pi-app-dd CODE_SIGNING_ALLOWED=NO build
 ```
 
@@ -551,11 +553,14 @@ MenuBarExtra / Settings scene, multi-window). The macOS app also integrates Spar
 auto-update (EdDSA-signed appcast `https://eink.blueberry.cafe/appcast.xml`);
 `scripts/mac_release.sh` validates the build by default and with `--release`
 archives, exports Developer ID, builds the DMG, notarizes/staples, and regenerates the
-appcast (`--upload` publishes it to the VPS). Completed and machine-gated (2026-12-24): pairing/Keychain on device, projects/
-sessions, SSE transcript, composer/images/slash/history, queue edit, ask/approval,
-read-only UI gating, deep links `piapp://session/<sid>`, message/code/image/session
-ShareLink, `BGAppRefreshTask` + offline cache. Gates: viewer 417, PiKit 100 (18
-integration), G1 201/201, G3 2 XCUITests, G5a device 2 tests, G6 29/29.
+appcast (`--upload` publishes it to the VPS). Completed and machine-gated (2026-12-28): pairing/Keychain on device, projects/
+sessions, home workbench (focus/attention/recent, rename and pin), SSE transcript,
+composer/images/slash/history, queue edit, ask/approval, APNs push gated on the server's
+`pushEnabled` capability, read-only UI gating, deep links `piapp://session/<sid>`,
+message/code/image/session ShareLink, `BGAppRefreshTask` + offline cache. Released:
+iOS 0.1.3 (4) on TestFlight (internal group), macOS 0.1.3 (103) as notarized DMG +
+Sparkle appcast. Gates: viewer 510, PiKit 135 (19 integration), G1 365/365, G3 30
+XCUITests, G5a device 24 tests (13 skipped), G6 29/29, G8 113.
 
 Other things the app does:
 
@@ -588,10 +593,12 @@ Remaining work split into parallel workstreams (backend, iOS UI/parity, iOS plat
 integration, macOS desktop, QA/release) with waves and effort estimates is documented in
 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划.
 
-MVP gaps (tracked in `docs/NATIVE_CLIENT_PLAN.md`): APNs push / Live Activities /
+MVP gaps (tracked in `docs/NATIVE_CLIENT_PLAN.md`): Live Activities /
 Widgets / Share Extension (sharing *into* the app),
-macOS sidebar/multi-window/complete menu shortcuts, full accessibility audit,
-real-device Chinese IME / HEIC picker / background-refresh / stress checks, and
-TestFlight upload (the signed IPA exports, it is just not uploaded). Running pi
+macOS notifications and sidebar/multi-window/complete menu shortcuts, notification
+action buttons tapped on a real device, silent-push system wake, full accessibility
+audit, real-device Chinese IME / HEIC picker / background-refresh / stress checks, the
+Sparkle upgrade-from-an-older-version pass, and the App Store review submission (0.1.3
+is on TestFlight; the ASC record is still PREPARE_FOR_SUBMISSION). Running pi
 sessions need `/reload` (or restart) to pick up newer bridge features (ask/bg/image/qedit)
 that the API proxies.
