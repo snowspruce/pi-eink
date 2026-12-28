@@ -344,17 +344,6 @@ class PushProvider(unittest.TestCase):
         self.assertIn("Pick one", ask["aps"]["alert"]["body"])
         self.assertEqual(ask["aps"]["category"], push.CATEGORY_ASK)
 
-        bg = push.bg_payload("sid-3", "bg-1", name="fixture build", status="completed")
-        self.assertEqual(bg["kind"], "bg")
-        self.assertEqual(bg["sessionId"], "sid-3")
-        self.assertEqual(bg["taskId"], "bg-1")
-        self.assertEqual(bg["action"], {"type": "bg", "id": "bg-1"})
-        self.assertIn("fixture build", bg["aps"]["alert"]["body"])
-        failed = push.bg_payload("sid-3", "bg-2", name="build", status="failed",
-                                 error="boom")
-        self.assertIn("失败", failed["aps"]["alert"]["title"])
-        self.assertIn("boom", failed["aps"]["alert"]["body"])
-
         silent = push.silent_payload("sid-4")
         self.assertEqual(silent["aps"], {"content-available": 1})
         self.assertEqual(silent["kind"], "sync")
@@ -472,7 +461,7 @@ class PushProvider(unittest.TestCase):
             srv.load_rows = lambda path: (list(rows), {})
         return srv
 
-    def test_bg_success_is_delayed_and_aggregated_while_failure_is_immediate(self):
+    def test_background_task_status_never_sends_push(self):
         state = {
             "bg": [
                 {"id": "bg-1", "name": "build", "status": "completed", "endTime": 1000},
@@ -486,20 +475,14 @@ class PushProvider(unittest.TestCase):
         fake = self._fake_send()
         with mock.patch.object(push, "_send_http", fake):
             first = push.poll_once(srv, environ=env)
-            self.assertEqual(first["sent"], 1)
-            self.assertEqual(self.sent_calls[0]["body"]["kind"], "bg")
-            self.assertEqual(self.sent_calls[0]["body"]["status"], "failed")
-            again = push.poll_once(srv, environ=env)
-            self.assertEqual(again["sent"], 0)
+            self.assertEqual(first["events"], 0)
+            self.assertEqual(first["sent"], 0)
+            push._enqueue_delayed(srv, "bg:sid-1:old", "bg", "sid-1", "old",
+                                  {"kind": "bg", "aps": {"alert": {"body": "old"}}},
+                                  time.time() - 1)
             sent = push._flush_delayed(srv, time.time() + 120, env)
-        self.assertEqual(sent, 1)
-        digest = self.sent_calls[-1]["body"]
-        self.assertEqual(digest["kind"], "bg")
-        self.assertTrue(digest["digest"])
-        self.assertEqual(digest["count"], 2)
-        self.assertIn("2 个后台任务完成", digest["aps"]["alert"]["title"])
-        self.assertIn("build", digest["aps"]["alert"]["body"])
-        self.assertIn("test", digest["aps"]["alert"]["body"])
+        self.assertEqual(sent, 0)
+        self.assertEqual(self.sent_calls, [])
 
     def test_unhandled_approval_gets_one_reminder_push(self):
         srv = self._push_srv({"bg": [], "ask": []},
@@ -546,10 +529,10 @@ class PushProvider(unittest.TestCase):
         self.assertIn("planner", body["aps"]["alert"]["body"])
         self.assertEqual(body["sessionId"], "sid-1")
 
-    def test_poll_once_pushes_pending_approval_ask_and_bg_once(self):
+    def test_poll_once_pushes_pending_approval_and_ask_once(self):
         state = {
             "ask": [{"toolCallId": "ask-1", "questions": [{"question": "Pick one"}]}],
-            "bg": [{"id": "bg-1", "name": "build", "status": "completed",
+            "bg": [{"id": "bg-1", "name": "build", "status": "failed",
                     "endTime": 1700000007000}],
         }
         srv = SimpleNamespace(
@@ -568,17 +551,16 @@ class PushProvider(unittest.TestCase):
         with mock.patch.object(push, "_send_http", fake):
             first = push.poll_once(srv, environ=env_d0)
             second = push.poll_once(srv, environ=env_d0)
-        self.assertEqual(first, {"events": 3, "sent": 3})
-        self.assertEqual(second, {"events": 3, "sent": 0})
-        self.assertEqual(len(self.sent_calls), 3)
+        self.assertEqual(first, {"events": 2, "sent": 2})
+        self.assertEqual(second, {"events": 2, "sent": 0})
+        self.assertEqual(len(self.sent_calls), 2)
         by_kind = {c["body"]["kind"]: c["body"] for c in self.sent_calls}
-        self.assertEqual(set(by_kind), {"approval", "ask", "bg"})
+        self.assertEqual(set(by_kind), {"approval", "ask"})
         for body in by_kind.values():
             self.assertEqual(body["sessionId"], "sid-1")
         self.assertEqual(by_kind["approval"]["pendingId"], "appr-1")
         self.assertEqual(by_kind["approval"]["action"]["approve"], "approve")
         self.assertEqual(by_kind["ask"]["action"]["id"], "ask-1")
-        self.assertEqual(by_kind["bg"]["taskId"], "bg-1")
         self.assertEqual(self.sent_calls[0]["token"], APNS_TOKEN)
 
         # nothing pending anymore → no events, no sends
@@ -595,7 +577,7 @@ class PushProvider(unittest.TestCase):
         with mock.patch.object(push, "_send_http", fake):
             third = push.poll_once(quiet, environ=env_d0)
         self.assertEqual(third, {"events": 0, "sent": 0})
-        self.assertEqual(len(self.sent_calls), 3)
+        self.assertEqual(len(self.sent_calls), 2)
 
 
 def _raw_to_der(raw: bytes) -> bytes:

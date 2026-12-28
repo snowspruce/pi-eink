@@ -124,15 +124,15 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - 实现：`viewer/push.py`（纯标准库；ES256 provider JWT 用 `openssl dgst -sha256 -sign` 自签，DER→R||S 转换在 Python 侧；HTTP/2 发送用 `curl --http2` 子进程，token 经 stdin 配置传入，不出现在 argv 或日志）。
 - 环境变量（缺 `EINK_APNS_KEY_ID` / `EINK_APNS_TEAM_ID` / key 文件时整个推送禁用，启动时写一行日志，其它功能不受影响）：
   - `EINK_APNS_KEY_PATH`（默认 `~/.appstoreconnect/private_keys/AuthKey_GQ34W52455.p8`）、`EINK_APNS_KEY_ID`、`EINK_APNS_TEAM_ID`、`EINK_APNS_ENV`（`sandbox`|`production`，默认 `sandbox`）、可选 `EINK_APNS_HOST`（测试用，覆盖 `api.push.apple.com`/`api.sandbox.push.apple.com`）、`EINK_APNS_TOPIC`（默认 `com.wangke.pi.app`）、`EINK_APNS_POLL_INTERVAL`（watcher 轮询秒，默认 2.0）。
-- 触发：`server.py` 启动时启 daemon watcher（`push.start_watcher`），每 `EINK_APNS_POLL_INTERVAL` 秒扫一遍 `bridges.json` 里的 live 会话，用现成的 `pending_approval()` + `pending_owned_by(port, data)` 判定审批归属、用 `ask_boxes()` 判定 ask 归属、用 bridge `/state.bg` 判定后台任务完成：
+- 触发：`server.py` 启动时启 daemon watcher（`push.start_watcher`），每 `EINK_APNS_POLL_INTERVAL` 秒扫一遍 `bridges.json` 里的 live 会话，用现成的 `pending_approval()` + `pending_owned_by(port, data)` 判定审批归属、用 `ask_boxes()` 判定 ask 归属：
   - pending approval → `kind=approval`（payload 含 `sessionId`/`pendingId`/`action:{type:"approval",id,approve:"approve",deny:"deny"}`、`aps.category="PI_APPROVAL"`）；
   - pending ask（每个 `toolCallId`）→ `kind=ask`（`pendingId=toolCallId`、`action:{type:"ask",id}`、`aps.category="PI_ASK"`）；
-  - background task 终态（`completed|failed|error` 且有 `endTime`）→ `kind=bg`（`taskId`/`status`/`action:{type:"bg",id}`）；
+  - **后台任务不发 APNs**：bridge `/state.bg` 的 completed/failed 只作为 App 内状态卡片/记录展示，不产生推送；旧延迟队列里的 `bg` 项也会被静默丢弃；
   - intercom 消息（session jsonl 尾部 `custom_message[intercom_message]`）→ `kind=intercom`（`pendingId=<note id>`、`action:{type:"intercom",id}`，body `发送者: 摘要`）；首次启用对每个会话现存消息只记基线不补推；
   - 静默推送（`aps:{"content-available":1}`、`apns-push-type=background`、`apns-priority=5`）已实现 `silent_payload()` 预留，**服务端尚未触发**；iOS 客户端已接 `didReceiveRemoteNotification:fetchCompletionHandler` → `performBackgroundRefresh`（2026-12-26）。
 - 智能推送策略（2026-12-27）：按重要性三类，**永不自动审批/自动回答**（approval 仍由 safety-gate 90s 超时拒绝）：
-  - 立即：`approval` / `ask` / `bg` 且 `status=failed|error`；
-  - 延迟聚合（默认 45s，`PI_PUSH_DELAY_SECONDS`）：`bg` 成功 → 窗口内同 kind 合并成一条「N 个后台任务完成」（`digest:true`、`count:N`，`taskId`/`action` 取第一条）；`intercom` → 「N 条新消息」；
+  - 立即：`approval` / `ask`；
+  - 延迟聚合（默认 45s，`PI_PUSH_DELAY_SECONDS`）：`intercom` → 「N 条新消息」；后台任务不推送（仅显示状态）；
   - 提醒（默认 60s，`PI_PUSH_REMIND_SECONDS`）：`approval`/`ask` 仍未处理 → 每事件再推一次（`reminder:true`、`aps.alert.title` 前缀「仍未处理 ·」，去重键 `<pendingId>:remind`）；事件解决后 `seen`/`reminded` 按 24h TTL 过期；
   - 延迟队列与提醒状态持久化在 `~/.pi/eink/push-sent.json`（`delayed`/`seen`/`reminded`/`intercom_seen`/`intercom_ready`，0600）；同一 `(kind,sid,pendingId)` 24h 去重规则不变。
 - 什么时候不发：① 推送禁用（缺凭据）；② 没有任何设备 `pushEnabled` 且有 token；③ 会话没有 live bridge 或 `/state` 无应答；④ pending 过期/pid 不存活/不属于该 port；⑤ `toolCallId` 不在该 bridge 开放问卷里；⑥ 同一 `(device, kind:sessionId:pendingId)` 24 小时内已发（`~/.pi/eink/push-sent.json`，0600）；⑦ 该设备 60 秒内已达 20 条上限（限流）。

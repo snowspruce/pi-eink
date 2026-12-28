@@ -1,3 +1,7 @@
+- **后台任务不再发送推送通知（2026-12-28，服务端）**
+  - `viewer/push.py` 移除 `/state.bg` 终态（completed/failed/error）触发：后台任务只在 App 内通过运行态背景任务卡片与结构化 note 展示状态，不产生 APNs 通知；`_flush_delayed` 静默丢弃旧版本遗留的延迟 `bg` 队列项，避免升级后补发。
+  - approval / ask / intercom 推送策略不变；NATIVE_API_V1 APNs 触发/策略文档同步。
+  - 验证：viewer **525 tests OK** + ruff（`test_push` 15 tests，含后台任务 completed/failed 零推送与遗留 delayed bg 丢弃断言）；仅服务端改动，无需 App 新包。
 - **uiDialog 双通道常驻（2026-12-28）**
   - 根因：v1 只在最近 15s 有 App 轮询 `/state` 时拦截，否则立即回退桌面 TUI；App 在后台/未打开时 `ctx.ui.confirm`（如持续优化的 intercom send）仍直接卡在桌面，App 只能显示 observe-only 横幅。
   - 修复：bridge 拦截 `confirm/select/input` 后**桌面 TUI 对话框照常立即弹出**，同时始终把同一对话框发布为 `/state.uiDialog`（无过期判断、无 app-first 超时回退）；任一通道先回答即生效：App 回答用 `AbortSignal` 关闭桌面弹窗，桌面回答清除 `uiDialog`。`BRIDGE_FEATURES` 新增 `uiAnswerLive`；viewer `_BACKFILL_BRIDGE_FEATURES` 并入 `uiAnswerLive`，idle 旧 bridge 在 snapshot/`/sessions` 轮询时后台自动 `/reload` 升级。

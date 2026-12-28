@@ -46,8 +46,9 @@ DEDUPE_TTL = 24 * 3600
 RATE_WINDOW = 60.0
 RATE_MAX = 20
 # Smart notifications:
-#   immediate  = approval / ask / failed background task (blocking or bad news)
-#   delayed    = completed background task / intercom message, digested after
+#   immediate  = approval / ask (blocking; background tasks never push - their status
+#                is already shown inline in the app's background-task cards/notes)
+#   delayed    = intercom message, digested after
 #                PUSH_DELAY_SECONDS (env PI_PUSH_DELAY_SECONDS)
 #   remind     = approval/ask still unhandled after PUSH_REMIND_SECONDS
 #                (env PI_PUSH_REMIND_SECONDS) -> one extra push, never auto-answers
@@ -260,23 +261,6 @@ def ask_payload(session_id: str, tool_call_id: str, questions, title: str = "") 
     })
 
 
-def bg_payload(session_id: str, task_id: str, name: str = "",
-               status: str = "completed", error: str = "") -> dict:
-    failed = str(status or "").lower() in ("failed", "error")
-    label = _clip(name, 60) or "background task"
-    body = _clip(error, 160) if failed and error else ("%s completed" % label)
-    return _fits({
-        "aps": {
-            "alert": {"title": "后台任务失败" if failed else "后台任务完成", "body": body},
-            "sound": "default",
-            "thread-id": "pi-session-%s" % (session_id or "unknown"),
-        },
-        "kind": "bg",
-        "sessionId": session_id or "",
-        "taskId": task_id or "",
-        "status": str(status or "completed"),
-        "action": {"type": "bg", "id": task_id or ""},
-    })
 
 
 def silent_payload(session_id: str = "") -> dict:
@@ -712,10 +696,6 @@ def _intercom_fresh(srv, sid: str, rows, now: float, title: str = "") -> list:
     return _update_state(srv, mutate)
 
 
-def _bg_failed(payload) -> bool:
-    return str((payload or {}).get("status") or "").lower() in ("failed", "error")
-
-
 def _env_seconds(environ, name: str, default: float) -> float:
     env = environ if environ is not None else os.environ
     try:
@@ -740,6 +720,9 @@ def _flush_delayed(srv, now: float, environ) -> int:
         groups.setdefault(str(entry.get("kind") or ""), []).append(entry)
     sent = 0
     for kind, items in groups.items():
+        # Background tasks never push; drop any legacy delayed bg entries silently.
+        if kind == "bg":
+            continue
         items.sort(key=lambda e: str(e.get("pending_id") or ""))
         payload = _digest_payload(kind, items)
         sid = str(items[0].get("sid") or "")
@@ -841,24 +824,6 @@ def _session_pushes(srv, sid: str, port: int, state: dict, title: str = "") -> l
                 continue
             out.append(("ask", ident, ask_payload(
                 sid, ident, item.get("questions"), title=title)))
-    raw_bg = state.get("bg") if isinstance(state, dict) else None
-    if isinstance(raw_bg, list):
-        for task in raw_bg:
-            if not isinstance(task, dict):
-                continue
-            status = srv.as_text(task.get("status") or "").strip().lower()
-            if status not in ("completed", "failed", "error"):
-                continue
-            end = task.get("endTime")
-            if not end:
-                continue
-            task_id = srv.as_text(task.get("id") or "")
-            if not task_id:
-                continue
-            pending_id = "%s:%s" % (task_id, end)
-            out.append(("bg", pending_id, bg_payload(
-                sid, task_id, name=srv.as_text(task.get("name") or ""),
-                status=status, error=srv.as_text(task.get("error") or ""))))
     return out
 
 
@@ -866,8 +831,9 @@ def poll_once(srv, environ=None) -> dict:
     """One watcher pass over live sessions; returns a small summary (tests use it).
 
     Smart notification policy (never auto-approves / auto-answers):
-      * approval / ask / failed background task -> immediate push;
-      * completed background task / intercom message -> delayed digest after
+      * approval / ask -> immediate push;
+      * background tasks never push (their status is shown inline in the App);
+      * intercom message -> delayed digest after
         `PI_PUSH_DELAY_SECONDS` (PUSH_DELAY_SECONDS);
       * approval / ask still unhandled after `PI_PUSH_REMIND_SECONDS`
         (PUSH_REMIND_SECONDS) -> one reminder push ("仍未处理 · ...").
@@ -903,9 +869,6 @@ def poll_once(srv, environ=None) -> dict:
         for kind, pending_id, payload in _session_pushes(srv, sid, port, state, title):
             events += 1
             key = "%s:%s:%s" % (kind, sid, pending_id)
-            if kind == "bg" and not _bg_failed(payload):
-                _enqueue_delayed(srv, key, kind, sid, pending_id, payload, now + delay)
-                continue
             first = _mark_seen(srv, key, now)
             result = notify(srv, kind, sid, pending_id, payload, environ=environ)
             sent += int(result.get("sent") or 0)
