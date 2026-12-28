@@ -1292,6 +1292,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
     busy_since_ms = raw_run_started if busy and raw_run_started > 0 else None
     raw_trusted = (state or {}).get("trusted") if isinstance(state, dict) else None
     trusted = raw_trusted if isinstance(raw_trusted, bool) else None
+    live_text = srv.as_text((state or {}).get("liveText") or "").strip() if isinstance(state, dict) else ""
     raw_resources = (state or {}).get("resources") if isinstance(state, dict) else None
     resources = None
     if isinstance(raw_resources, dict):
@@ -1316,6 +1317,8 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
         "branching": branching,
         "caps": caps, "usage": usage,
     }
+    if busy and live_text:
+        session["liveText"] = live_text
     runtime = {
         "busy": busy, "activity": activity, "activityKind": activity_kind,
         "usage": dict(usage),

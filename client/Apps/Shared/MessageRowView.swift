@@ -54,6 +54,7 @@ struct MessageRow: View, Equatable {
     let runningActivity: String?
     let runningActivityKind: String
     let runningActivityStartedAt: Int?
+    let liveText: String
     let artifacts: [TurnArtifact]
     let onOpenActivity: (() -> Void)?
     let onOpenDocument: ((String) -> Void)?
@@ -68,6 +69,7 @@ struct MessageRow: View, Equatable {
         runningActivity: String? = nil,
         runningActivityKind: String = "",
         runningActivityStartedAt: Int? = nil,
+        liveText: String = "",
         artifacts: [TurnArtifact] = [],
         onOpenActivity: (() -> Void)? = nil,
         onOpenDocument: ((String) -> Void)? = nil,
@@ -81,6 +83,7 @@ struct MessageRow: View, Equatable {
         self.runningActivity = runningActivity
         self.runningActivityKind = runningActivityKind
         self.runningActivityStartedAt = runningActivityStartedAt
+        self.liveText = liveText
         self.artifacts = artifacts
         self.onOpenActivity = onOpenActivity
         self.onOpenDocument = onOpenDocument
@@ -96,6 +99,7 @@ struct MessageRow: View, Equatable {
             && lhs.runningActivity == rhs.runningActivity
             && lhs.runningActivityKind == rhs.runningActivityKind
             && lhs.runningActivityStartedAt == rhs.runningActivityStartedAt
+            && lhs.liveText == rhs.liveText
             && lhs.artifacts == rhs.artifacts
             && lhs.forkDisabled == rhs.forkDisabled
             && lhs.showsFork == rhs.showsFork
@@ -114,6 +118,7 @@ struct MessageRow: View, Equatable {
                     runningActivity: runningActivity,
                     runningActivityKind: runningActivityKind,
                     runningActivityStartedAt: runningActivityStartedAt,
+                    liveText: liveText,
                     artifacts: artifacts,
                     onOpenActivity: onOpenActivity,
                     onOpenDocument: onOpenDocument,
@@ -213,6 +218,7 @@ struct AssistantMessageView: View {
     let runningActivity: String?
     var runningActivityKind: String = ""
     var runningActivityStartedAt: Int? = nil
+    var liveText: String = ""
     var artifacts: [TurnArtifact] = []
     var onOpenActivity: (() -> Void)? = nil
     var onOpenDocument: ((String) -> Void)? = nil
@@ -268,6 +274,11 @@ struct AssistantMessageView: View {
                 }
             }
             if let runningActivity {
+                if !liveText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    MarkdownTextView(text: liveText, scale: scale)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("assistant.liveText")
+                }
                 RunningActivityLine(
                     activity: runningActivity,
                     kind: runningActivityKind,

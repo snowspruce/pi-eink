@@ -1515,6 +1515,10 @@
             "text"
           ]
         },
+        "liveText": {
+          "type": "string",
+          "description": "In-flight assistant text captured from bridge message_update events while busy; omitted when empty. Render above the running activity card, not inside it."
+        },
         "model": {
           "type": "string"
         },

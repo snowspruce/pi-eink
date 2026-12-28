@@ -727,6 +727,22 @@ function contentFor(text: string, images: QueuedImage[] = []): any {
 	return parts;
 }
 
+/** Current in-flight assistant text blocks (message_update partial content). */
+function assistantTextFromMessage(message: unknown): string {
+	const rec = (message && typeof message === "object" ? message : null) as { content?: unknown } | null;
+	if (!rec) return "";
+	const content = rec.content;
+	if (typeof content === "string") return content.slice(-12000);
+	if (!Array.isArray(content)) return "";
+	const parts: string[] = [];
+	for (const block of content) {
+		if (!block || typeof block !== "object") continue;
+		const b = block as Record<string, unknown>;
+		if (b.type === "text" && typeof b.text === "string" && b.text) parts.push(b.text);
+	}
+	return parts.join("\n").slice(-12000);
+}
+
 function langOf(req: IncomingMessage): Lang {
 	return String(req.headers["x-eink-lang"] ?? "").toLowerCase() === "en" ? "en" : "zh";
 }
@@ -1068,6 +1084,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 	let runStartedAt: number | null = null;
 	let inAgentRun = false;
 	let lastCompactError: string | null = null;
+	// Streaming assistant text captured from message_update partial messages; shown by
+	// the viewer/App above the running activity card until message_end persists the
+	// complete message (the JSONL has no partial assistant rows).
+	let liveText = "";
 	// Resource counts for the visible "what does this session have loaded" summary;
 	// refreshed lazily (tools/commands can change after /reload) with a short TTL so
 	// the 1–3 s /state polling never rebuilds the command table needlessly.
@@ -2028,6 +2048,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					// report compacting/retrying for ever.
 					phase: ((runPhase === "compacting" || runPhase === "retrying")
 						&& !inAgentRun && !runStarted && ctx && ctx.isIdle()) ? "idle" : runPhase,
+					liveText,
 					runStartedAt,
 					compactError: lastCompactError,
 					trusted: (() => {
@@ -2376,6 +2397,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		armed = event?.reason === "reload";
 		failedQueueIds.clear();
 		runPhase = "idle";
+		liveText = "";
 		runStartedAt = null;
 		inAgentRun = false;
 		lastCompactError = null;
@@ -2412,6 +2434,23 @@ export default function einkBridge(pi: ExtensionAPI) {
 		}
 	});
 
+	// Streaming assistant text is not in the session JSONL until message_end (pi only
+	// persists finalized messages). Capture text deltas from message_update so the App
+	// can render the decision text above the activity card while the run is live.
+	pi.on("message_start", async (event) => {
+		const role = (event as { message?: { role?: unknown } } | null)?.message?.role;
+		if (role === "user" || role === "assistant") liveText = "";
+	});
+	pi.on("message_update", async (event) => {
+		const message = (event as { message?: { role?: unknown } } | null)?.message;
+		if (!message || message.role !== "assistant") return;
+		liveText = assistantTextFromMessage(message);
+	});
+	pi.on("message_end", async (event) => {
+		const role = (event as { message?: { role?: unknown } } | null)?.message?.role;
+		if (role === "assistant") liveText = "";
+	});
+
 	// The queue's delivery point: one message per settled run. `aborted` is ignored on
 	// purpose - an abort clears the queue in the stop handler, and pi's own abort rule
 	// ("continue queued messages") is not what a panic button should do here.
@@ -2419,6 +2458,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		runStarted = true;
 		inAgentRun = true;
 		runPhase = "running";
+		liveText = "";
 		runStartedAt = Date.now();
 	});
 
@@ -2458,6 +2498,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		runStarted = false;
 		inAgentRun = false;
 		runPhase = "idle";
+		liveText = "";
 		runStartedAt = null;
 		uiPrompt = null;
 		await deliverNext();
@@ -2475,6 +2516,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		// the queue file is written on every mutation; this only flushes the last state
 		saveQueue();
 		ctx = null;
+		liveText = "";
 		uiPrompt = null;
 		uiDialog = null;
 		uiDialogAnswer = null;

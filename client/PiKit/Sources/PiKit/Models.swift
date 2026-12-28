@@ -828,6 +828,8 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var busy: Bool
     public var activity: String
     public var activityKind: String
+    /// Streaming assistant text reported by bridge /state.liveText while busy.
+    public var liveText: String?
     public var model: String
     public var thinking: String
     public var context: ContextUsage?
@@ -862,6 +864,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         busy: Bool = false,
         activity: String = "",
         activityKind: String = "",
+        liveText: String? = nil,
         model: String = "",
         thinking: String = "",
         context: ContextUsage? = nil,
@@ -886,6 +889,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.busy = busy
         self.activity = activity
         self.activityKind = activityKind
+        self.liveText = liveText
         self.model = model
         self.thinking = thinking
         self.context = context
@@ -910,7 +914,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, uiDialog, caps, usage, runPhase, trusted, resources, branching, busySinceMs
+        case id, cwd, project, title, live, port, busy, activity, activityKind, liveText, model, thinking, context, queued, pending, waitingForUser, uiDialog, caps, usage, runPhase, trusted, resources, branching, busySinceMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -924,6 +928,8 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.busy = container.bool(.busy, default: false)
         self.activity = container.string(.activity)
         self.activityKind = container.string(.activityKind)
+        let decodedLiveText = container.optionalString(.liveText)
+        self.liveText = decodedLiveText?.isEmpty == true ? nil : decodedLiveText
         self.model = container.string(.model)
         self.thinking = container.string(.thinking)
         self.context = try? container.decode(ContextUsage.self, forKey: .context)

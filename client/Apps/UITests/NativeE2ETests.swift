@@ -343,6 +343,43 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// Streaming assistant text from bridge `/state.liveText` is rendered above the
+    /// running activity card (outside the card), before message_end persists it.
+    func testNativeE2EStreamingTextAboveActivityCard() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("streaming text probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "stream-u", "timestamp": 1700000001000,
+             "message": ["role": "user", "content": [["type": "text", "text": "Run check"] as [String: Any]]]],
+            ["type": "message", "id": "stream-a", "timestamp": 1700000002000,
+             "message": ["role": "assistant", "stopReason": "toolUse", "content": [
+                ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
+             ]]],
+        ]
+        setFixtureState([
+            "replaceRows": rows,
+            "idle": false,
+            "liveText": "STREAM_DECISION_TEXT",
+        ])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let liveText = waitForElement(app, "assistant.liveText", timeout: 20)
+        XCTAssertTrue(liveText.exists, "streaming assistant text missing")
+        XCTAssertTrue(liveText.label.contains("STREAM_DECISION_TEXT"), "streaming text label: \(liveText.label)")
+        let card = waitForElement(app, "activity.card", timeout: 15)
+        XCTAssertTrue(card.exists, "activity card missing")
+        XCTAssertLessThanOrEqual(liveText.frame.maxY, card.frame.minY + 1,
+                                 "streaming text must sit above the activity card")
+        resetFixture()
+    }
+
     /// Deep link launch: `piapp://session/<sid>` routes straight to the session without
     /// any project/session taps, rendering the transcript and composer.
     func testNativeE2EDeepLink() throws {

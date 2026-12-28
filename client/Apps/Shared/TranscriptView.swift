@@ -401,6 +401,7 @@ struct TranscriptScrollView: View {
                     runningActivity: message.id == runningAssistantId ? activityText : nil,
                     runningActivityKind: activityKind,
                     runningActivityStartedAt: vm.busySinceMs,
+                    liveText: message.id == runningAssistantId ? (vm.sessionInfo.liveText ?? "") : "",
                     artifacts: message.role == .assistant
                         ? (artifactsByAssistant[message.id] ?? [])
                         : [],
@@ -432,6 +433,7 @@ struct TranscriptScrollView: View {
                 activity: activityText,
                 activityKind: activityKind,
                 startedAtMs: vm.busySinceMs,
+                liveText: vm.sessionInfo.liveText ?? "",
                 onOpenActivity: onOpenActivity
             )
         }
@@ -1725,6 +1727,7 @@ struct WorkingAgentRow: View {
     let activity: String
     var activityKind: String = ""
     var startedAtMs: Int? = nil
+    var liveText: String = ""
     var onOpenActivity: (() -> Void)? = nil
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -1738,6 +1741,11 @@ struct WorkingAgentRow: View {
                 running: true,
                 dotsIdentifier: "activity.dots"
             )
+            if !liveText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                MarkdownTextView(text: liveText, scale: scale)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("assistant.liveText")
+            }
             RunningActivityLine(
                 activity: activity,
                 kind: activityKind,

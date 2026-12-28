@@ -913,6 +913,25 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(snap["cards"]["bg"][0]["id"], "b1")
         self.assertEqual(snap["cards"]["queue"][0]["text"], "queued")
 
+    def test_snapshot_exposes_live_streaming_text_only_while_busy(self):
+        ApiBridge.routes["/state"]["liveText"] = "决定先检查文件"
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        snap = json.loads(data)
+        self.assertEqual(snap["session"]["liveText"], "决定先检查文件")
+        ApiBridge.routes["/state"]["liveText"] = "   "
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        snap = json.loads(data)
+        self.assertNotIn("liveText", snap["session"])
+        ApiBridge.routes["/state"]["idle"] = True
+        ApiBridge.routes["/state"]["liveText"] = "idle stale text"
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        snap = json.loads(data)
+        self.assertNotIn("liveText", snap["session"])
+
     def test_queue_bglog_and_suggest_proxy(self):
         status, data, _h = api_request(
             self.viewer.port, "/api/v1/sessions/%s/queue" % self.SID, token=TOKEN)

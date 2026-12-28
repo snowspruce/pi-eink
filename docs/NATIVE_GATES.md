@@ -605,3 +605,9 @@ scripts/native_device_gate.sh
 - 根因：`MarkdownTextView` 按 block 拆成多个 `Text`（段落/标题/列表项/引用/表格单元格各自 `.textSelection(.enabled)`）；iOS 文本选择无法跨多个 Text，多行/多段回复只能复制单个 block。
 - 修复：`MarkdownTextView.plainText(_:)` 扁平化全部 markdown block；用户/助手消息 header 右侧 `MessageCopyButton`（`message.copy.<id>`，44pt，复制整条消息）；`session.share` 改为菜单，新增「复制页面文字」（复制当前已加载可见消息全文 + toast）并保留 ShareLink；G3 Flow 增加 `message.copy.m2` 断言。
 - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-004032`）；G3 `testNativeE2EFlow` passed（64.2s，`/tmp/pi-copy-g3.log`）；`scripts/ui_snapshot.sh` PIXEL OK（`/tmp/pi-ui-shots/20261229-004243`）。
+
+### 运行中 streaming assistant 文字显示在活动卡片上方（2026-12-29）
+
+- 根因：pi JSONL 只在 `message_end` 持久化 assistant 消息；模型流式输出 `text`（文字决策/说明）在落盘前 viewer/App 读不到；`RunningActivityLine` 只显示 tool/thinking activity，导致 agent 执行时文字决策不显示。
+- 修复：bridge 监听 `message_start/message_update/message_end` 提取 partial `text` blocks → `/state.liveText`（message_end/agent_settled/session_shutdown 清空）；viewer snapshot 仅在 `busy=true` 且非空时下发 `session.liveText`；PiKit `SessionInfo.liveText`；App 在 `WorkingAgentRow` 和运行中 assistant 的 `RunningActivityLine` 之前渲染 `MarkdownTextView`（`assistant.liveText`），位于活动卡片上方而非卡片内；持久消息落盘后由原 BlocksView 接替，不重复。
+- 验证：bridge **107 tests**、viewer **550 tests**、PiKit **140 tests**、`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-005715`）；G3 新增 `testNativeE2EStreamingTextAboveActivityCard` passed（7.0s，`/tmp/pi-livetext-g3.log`）。

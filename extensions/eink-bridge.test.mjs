@@ -268,6 +268,20 @@ describe("eink bridge", () => {
 		await handlers.agent_start({}, ctx);
 		state = await readState();
 		assert.equal(state.phase, "running");
+		assert.equal(state.liveText, "");
+		await handlers.message_start({ message: { role: "assistant" } }, ctx);
+		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "thinking", thinking: "hidden" },
+			{ type: "text", text: "决定先检查文件" },
+		] } }, ctx);
+		assert.equal((await readState()).liveText, "决定先检查文件");
+		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "text", text: "决定先检查文件" },
+			{ type: "toolCall", name: "bash", arguments: "{}" },
+		] } }, ctx);
+		assert.equal((await readState()).liveText, "决定先检查文件");
+		await handlers.message_end({ message: { role: "assistant" } }, ctx);
+		assert.equal((await readState()).liveText, "");
 		assert.equal(typeof state.runStartedAt, "number");
 		assert.ok(state.runStartedAt >= beforeStart && state.runStartedAt <= Date.now());
 		const runStart = state.runStartedAt;
