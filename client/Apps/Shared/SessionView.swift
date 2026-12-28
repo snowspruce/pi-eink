@@ -76,8 +76,8 @@ struct SessionView: View {
             .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
             .edgeSwipeBack()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
+            .safeAreaInset(edge: .top, spacing: .zero) {
+                VStack(spacing: .zero) {
                     compactHeader
                     topBanner
                 }
@@ -93,11 +93,24 @@ struct SessionView: View {
                 }
             }
             #else
-            .navigationTitle(titleText)
-            .toolbar { toolbarContent }
-            .safeAreaInset(edge: .top, spacing: 0) { topBanner }
-            #endif
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
+            .safeAreaInset(edge: .top, spacing: .zero) {
+                VStack(spacing: .zero) {
+                    macSessionHeader
+                    topBanner
+                }
+                .background(Color.piBackground)
+                .overlay(alignment: .bottom) {
+                    DSVerticalFade(
+                        orientation: .topOpaque,
+                        height: DSFade.chromeHeight - DSFade.chromeOverlap
+                    )
+                    .offset(y: DSFade.chromeHeight - DSFade.chromeOverlap)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+                #endif
+            .safeAreaInset(edge: .bottom, spacing: .zero) { bottomPanel }
             .task {
                 await vm.start()
                 #if DEBUG
@@ -341,7 +354,7 @@ struct SessionView: View {
                 .foregroundStyle(Color.piTextPrimary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            HStack(spacing: 0) {
+            HStack(spacing: .zero) {
                 queueToolbarButton
                 shareToolbarButton
                 focusToolbarButton
@@ -352,6 +365,55 @@ struct SessionView: View {
         }
         .padding(.horizontal, DSSpacing.sm)
         .frame(minHeight: DSHitTarget.minimum)
+    }
+    #endif
+
+    #if os(macOS)
+    private var macSessionHeader: some View {
+        HStack(spacing: DSSpacing.sm) {
+            Text(titleText)
+                .font(piFont(15, weight: .semibold, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(1)
+                .accessibilityIdentifier("session.title")
+            macSessionStatusBadge
+            Spacer(minLength: DSSpacing.md)
+            HStack(spacing: .zero) {
+                queueToolbarButton
+                DSIconButton(
+                    icon: .macWindowNew,
+                    label: settings.mt("mac.menu.openInNewWindow"),
+                    identifier: "session.openWindow"
+                ) {
+                    openWindow(id: MacWindowID.session, value: sessionId)
+                }
+                shareToolbarButton
+                focusToolbarButton
+                if showsDebugSettingsHook { settingsToolbarButton }
+                if vm.sessionInfo.canWrite { renameToolbarButton }
+                filesToolbarButton
+            }
+        }
+        .padding(.horizontal, DSSpacing.gutter)
+        .frame(minHeight: DSHitTarget.minimum)
+    }
+
+    @ViewBuilder
+    private var macSessionStatusBadge: some View {
+        if vm.sessionInfo.live {
+            if vm.cards.approval != nil {
+                LiveBadge(text: settings.t("session.waiting.approval"), color: .piWarning)
+            } else if !vm.cards.ask.isEmpty {
+                LiveBadge(text: settings.t("session.waiting.ask"), color: .piWarning)
+            } else if let waiting = vm.sessionInfo.waitingForUser, waiting.active {
+                LiveBadge(text: settings.t("session.waiting.ui"), color: .piWarning)
+            } else if vm.sessionInfo.busy {
+                LiveBadge(text: settings.t("project.session.running"),
+                          color: .piAccent, animated: true)
+            } else {
+                LiveBadge(text: settings.t("project.session.live"), color: .piSuccess)
+            }
+        }
     }
     #endif
 
@@ -373,6 +435,7 @@ struct SessionView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(queueAccessibilityLabel)
         .accessibilityHint(settings.t("a11y.session.queue.hint"))
+        .help(settings.t("session.queue"))
         .accessibilityIdentifier("session.queue")
     }
 
@@ -386,6 +449,7 @@ struct SessionView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(settings.t("session.share"))
+            .help(settings.t("session.share"))
             .accessibilityIdentifier("session.share")
         }
     }
@@ -402,16 +466,13 @@ struct SessionView: View {
     }
 
     private var settingsToolbarButton: some View {
-        Button {
+        DSIconButton(
+            icon: .settings,
+            label: settings.t("session.settings"),
+            identifier: "session.settings"
+        ) {
             showSettings = true
-        } label: {
-            DSIconView(icon: .settings, size: .control)
-                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(settings.t("session.settings"))
-        .accessibilityIdentifier("session.settings")
     }
 
     private var sessionProjectPath: String {
@@ -449,18 +510,15 @@ struct SessionView: View {
     }
 
     private var focusToolbarButton: some View {
-        Button {
+        DSIconButton(
+            icon: isPinnedFocus ? .pinFill : .pin,
+            label: settings.t(isPinnedFocus ? "session.focus.unpin" : "session.focus.pin"),
+            identifier: "session.focus",
+            tint: isPinnedFocus ? .piAccent : .piTextPrimary,
+            isSelected: isPinnedFocus
+        ) {
             toggleFocusPin()
-        } label: {
-            DSIconView(icon: isPinnedFocus ? .pinFill : .pin, size: .control)
-                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(isPinnedFocus ? Color.piAccent : Color.piTextPrimary)
-        .accessibilityLabel(settings.t(isPinnedFocus ? "session.focus.unpin" : "session.focus.pin"))
-        .accessibilityAddTraits(isPinnedFocus ? [.isSelected] : [])
-        .accessibilityIdentifier("session.focus")
     }
 
     private var isPinnedFocus: Bool {
@@ -479,59 +537,28 @@ struct SessionView: View {
     }
 
     private var renameToolbarButton: some View {
-        Button {
+        DSIconButton(
+            icon: .pencil,
+            label: settings.t("session.rename"),
+            identifier: "session.rename"
+        ) {
             showRename = true
-        } label: {
-            DSIconView(icon: .pencil, size: .control)
-                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(settings.t("session.rename"))
-        .accessibilityIdentifier("session.rename")
     }
 
     private var filesToolbarButton: some View {
-        Button {
+        DSIconButton(
+            icon: .docText,
+            label: settings.t("session.files"),
+            identifier: "session.files"
+        ) {
             showFiles = true
-        } label: {
-            DSIconView(icon: .docText, size: .control)
-                .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(settings.t("session.files"))
-        .accessibilityIdentifier("session.files")
-    }
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            HStack(spacing: DSSpacing.md) {
-                queueToolbarButton
-
-                #if os(macOS)
-                Button {
-                    openWindow(id: MacWindowID.session, value: sessionId)
-                } label: {
-                    DSIconView(icon: .macWindowNew, size: .control)
-                }
-                .accessibilityLabel(settings.mt("mac.menu.openInNewWindow"))
-                .accessibilityIdentifier("session.openWindow")
-                #endif
-
-                shareToolbarButton
-                focusToolbarButton
-                if showsDebugSettingsHook { settingsToolbarButton }
-                if vm.sessionInfo.canWrite { renameToolbarButton }
-                filesToolbarButton
-            }
         }
     }
 
     @ViewBuilder
     private var topBanner: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: .zero) {
             if shouldShowWaitingForUser, let waiting = vm.sessionInfo.waitingForUser {
                 DSBanner(
                     icon: .questionBubbleFill,
@@ -667,8 +694,8 @@ struct SessionView: View {
 
 
     private var bottomPanel: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
+        VStack(spacing: .zero) {
+            VStack(spacing: .zero) {
                 SessionBottomBar(vm: vm)
                 ComposerView(vm: vm)
             }

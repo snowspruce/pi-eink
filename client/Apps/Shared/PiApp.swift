@@ -37,6 +37,7 @@ struct PiApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1120, height: 760)
+        .windowToolbarStyle(.unifiedCompact)
         .commands {
             MacCommands(app: app, settings: settings)
         }
@@ -126,6 +127,9 @@ struct RootView: View {
             .overlay(alignment: .topLeading) { debugProbeOverlay }
         }
         .frame(minWidth: minWindowWidth, minHeight: minWindowHeight)
+        #if os(macOS)
+        .background(MacWindowChrome())
+        #endif
         .preferredColorScheme(settings.theme.colorScheme)
         .dynamicTypeSize(boundedDynamicType)
         .environment(\.appScale, effectiveScale)

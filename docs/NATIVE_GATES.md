@@ -377,6 +377,11 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### macOS 前端全面优化：安静控制台（2026-12-28）
+
+- 自定义窗口 chrome（`MacWindowChrome` 隐藏标题/工具栏、保留交通灯）、无玻璃 toolbar 的页内页头；侧栏品牌/搜索/项目计数/待处理计数/服务器 host+设置页脚；`DSIconButton`（hover/help/selected/busy）；工作台摘要+新建会话页头；项目页统一页头/加载/错误/空态 + 新会话行布局；会话页内 44pt 页头 + 状态徽标 + 动作 tooltip；保留 `session.*`/`home.*`/`mac.*` 标识与 G7 菜单/快捷键。
+- 验证：iOS/macOS build；G8 113；G7 OK（`/tmp/g7-mac-redesign2.log`）；亮/暗截图 `/tmp/pi-mac-redesign-shots/`；设置页未改（沿用共享 SettingsView）。
+
 ### 执行中任务卡片耗时改用真实 run 起点（2026-12-28）
 
 - 根因：`busySinceMs` 在客户端首次看到 busy 时置为本地 now，重开/切回运行中会话从 00:00 计时。

@@ -95,6 +95,40 @@ extension FocusedValues {
     }
 }
 
+/// Configures the hosting NSWindow for the quiet-console chrome: transparent titlebar
+/// with traffic lights kept, hidden title text, and no system toolbar (the sidebar
+/// toggle / refresh / new-session actions live in the in-page headers instead of glass
+/// toolbar capsules). Applied from RootView so both the main window and standalone
+/// session windows get the same chrome.
+struct MacWindowChrome: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        ChromeView()
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let view = nsView as? ChromeView else { return }
+        view.configureIfNeeded()
+    }
+
+    final class ChromeView: NSView {
+        private var configuredWindow: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            configureIfNeeded()
+            DispatchQueue.main.async { [weak self] in self?.configureIfNeeded() }
+        }
+
+        func configureIfNeeded() {
+            guard let window, window != configuredWindow || window.toolbar != nil else { return }
+            configuredWindow = window
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.toolbar = nil
+        }
+    }
+}
+
 enum MacSidebarToggler {
     /// Toggles the sidebar of the key window only (never a background window): SwiftUI's
     /// `NavigationSplitView` is hosted by an `NSSplitViewController` that is not part of

@@ -12,6 +12,7 @@ struct MacHomeView: View {
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @StateObject private var vm: HomeViewModel
     @StateObject private var workbenchVM: WorkbenchViewModel
     @ObservedObject private var recent = MacRecentSessionsStore.shared
@@ -40,6 +41,7 @@ struct MacHomeView: View {
             detailPane
         }
         .frame(minWidth: 720, minHeight: 480)
+        .navigationTitle("")
         .overlay { dropHighlight }
         .dropDestination(for: URL.self) { urls, _ in
             handleDrop(urls: urls, strings: [])
@@ -80,6 +82,7 @@ struct MacHomeView: View {
             handleSceneCommand()
         }
         .task { await vm.loadIfNeeded() }
+        .task { await workbenchVM.loadIfNeeded() }
         .task(id: searchText) {
             let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed != vm.query else { return }
@@ -96,37 +99,79 @@ struct MacHomeView: View {
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: .zero) {
+            sidebarHeader
             searchBar
             if let actionError {
                 errorRow(actionError)
             }
             sidebarList
+            sidebarFooter
         }
         .background(Color.piBackground)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    refreshAll()
-                } label: {
-                    DSIconView(icon: .refresh)
-                }
-                .accessibilityLabel(settings.mt("mac.menu.refresh"))
-                .help(settings.mt("mac.menu.refresh"))
-                .accessibilityIdentifier("mac.sidebar.refresh")
+    }
+
+    private var sidebarHeader: some View {
+        HStack(spacing: DSSpacing.xs) {
+            HStack(spacing: DSSpacing.sm) {
+                DSIconView(icon: .terminalFill, size: .small)
+                    .foregroundStyle(Color.piAccent)
+                Text(settings.mt("mac.sidebar.brand"))
+                    .font(piFont(13, weight: .semibold, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await createSession() }
-                } label: {
-                    DSIconView(icon: .newSession)
-                }
-                .accessibilityLabel(settings.mt("mac.menu.newSession"))
-                .disabled(actionInFlight || !app.canWrite)
-                .help(settings.mt("mac.menu.newSession"))
-                .accessibilityIdentifier("mac.sidebar.newSession")
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(settings.mt("mac.sidebar.brand"))
+            Spacer(minLength: 0)
+            DSIconButton(
+                icon: .refresh,
+                label: settings.mt("mac.menu.refresh"),
+                identifier: "mac.sidebar.refresh",
+                isDisabled: vm.isLoading,
+                isBusy: vm.isLoading
+            ) {
+                refreshAll()
+            }
+            DSIconButton(
+                icon: .newSession,
+                label: settings.mt("mac.menu.newSession"),
+                identifier: "mac.sidebar.newSession",
+                isDisabled: actionInFlight || !app.canWrite
+            ) {
+                Task { await createSession() }
             }
         }
+        .padding(.leading, DSSpacing.lg)
+        .padding(.trailing, DSSpacing.xs)
+        .padding(.top, DSSpacing.xs)
+        .frame(minHeight: DSHitTarget.minimum)
+    }
+
+    private var sidebarFooter: some View {
+        HStack(spacing: DSSpacing.sm) {
+            Circle()
+                .fill(app.isPaired ? Color.piSuccess : Color.piTextSecondary)
+                .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
+            Text(app.serverURL.host ?? app.serverURL.absoluteString)
+                .font(piFont(10, design: .monospaced, scale: scale))
+                .foregroundStyle(Color.piTextSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(settings.mt("mac.sidebar.serverHelp"))
+            Spacer(minLength: 0)
+            DSIconButton(
+                icon: .settings,
+                label: settings.t("mac.settings"),
+                identifier: "mac.sidebar.settings"
+            ) {
+                openSettings()
+            }
+        }
+        .padding(.leading, DSSpacing.lg)
+        .padding(.trailing, DSSpacing.xs)
+        .padding(.vertical, DSSpacing.xxs)
     }
 
     private var searchBar: some View {
@@ -157,11 +202,11 @@ struct MacHomeView: View {
             }
         }
         .padding(.horizontal, DSSpacing.cardInset)
-        .frame(minHeight: 32)
-        .dsSurface(Color.piSurface, cornerRadius: DSRadius.sm)
+        .frame(minHeight: 34)
+        .dsSurface(searchFocused ? Color.piElevated : Color.piSurface, cornerRadius: DSRadius.sm)
         .padding(.horizontal, DSSpacing.md)
-        .padding(.top, DSSpacing.md)
-        .padding(.bottom, DSSpacing.xs)
+        .padding(.top, DSSpacing.xs)
+        .padding(.bottom, DSSpacing.sm)
     }
 
     private func errorRow(_ message: String) -> some View {
@@ -177,6 +222,32 @@ struct MacHomeView: View {
         .padding(.horizontal, DSSpacing.cardInset)
         .padding(.vertical, DSSpacing.xs)
         .accessibilityIdentifier("mac.sidebar.error")
+    }
+
+    /// Session detail has no sidebar row of its own; returning nil avoids leaving the
+    /// workbench row highlighted while a transcript is open. Clicking any sidebar row
+    /// still writes the real selection.
+    private var sidebarSelectionBinding: Binding<MacSelection?> {
+        Binding(
+            get: {
+                if case .session = selection { return nil }
+                return selection
+            },
+            set: { newValue in
+                if let newValue { selection = newValue }
+            }
+        )
+    }
+
+    private var sidebarAttentionCount: Int {
+        let focusId = workbenchVM.focus?.id
+        return workbenchVM.attention.filter { $0.id != focusId }.count
+    }
+
+    private var sidebarWorkbenchLabel: String {
+        let base = settings.t("home.workbench")
+        guard sidebarAttentionCount > 0 else { return base }
+        return base + ", " + String(format: settings.mt("mac.workbench.attentionCount"), sidebarAttentionCount)
     }
 
     @ViewBuilder
@@ -207,19 +278,23 @@ struct MacHomeView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(selection: $selection) {
+            List(selection: sidebarSelectionBinding) {
                 Section {
                     HStack(spacing: DSSpacing.sm) {
                         DSIconView(icon: .terminalFill, size: .small)
                             .foregroundStyle(selection == .workbench ? Color.piAccent : Color.piTextSecondary)
                         Text(settings.t("home.workbench"))
-                            .font(piFont(13, weight: .medium, scale: scale))
+                            .font(piFont(13, weight: .semibold, scale: scale))
                             .foregroundStyle(Color.piTextPrimary)
                         Spacer(minLength: 0)
+                        if sidebarAttentionCount > 0 {
+                            CountBadge(count: sidebarAttentionCount)
+                        }
                     }
-                    .frame(minHeight: 32)
+                    .frame(minHeight: 34)
                     .tag(MacSelection.workbench)
                     .accessibilityIdentifier("mac.sidebar.workbench")
+                    .accessibilityLabel(sidebarWorkbenchLabel)
                     .accessibilityAddTraits(selection == .workbench ? [.isSelected] : [])
                 }
                 Section {
@@ -252,11 +327,19 @@ struct MacHomeView: View {
                         }
                     }
                 } header: {
-                    DSSectionHeader(title: settings.t("home.section.projects"))
+                    HStack(spacing: DSSpacing.sm) {
+                        DSSectionHeader(title: settings.t("home.section.projects"))
+                        Spacer(minLength: 0)
+                        Text(String(format: settings.mt("mac.sidebar.projectsCount"), vm.projects.count))
+                            .font(piFont(10, weight: .medium, design: .monospaced, scale: scale))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
                 }
-
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(Color.piBackground)
             .accessibilityIdentifier("mac.sidebar.list")
         }
     }
@@ -281,11 +364,17 @@ struct MacHomeView: View {
     private var detailPane: some View {
         switch selection {
         case .workbench:
-            MacWorkbenchDetail(workbenchVM: workbenchVM, onOpenSession: { session in
-                selection = .session(id: session.id, title: session.title)
-            }, onOpenProject: { project in
-                selection = .project(path: project.path)
-            })
+            MacWorkbenchDetail(
+                workbenchVM: workbenchVM,
+                canWrite: app.canWrite,
+                onOpenSession: { session in
+                    selection = .session(id: session.id, title: session.title)
+                },
+                onOpenProject: { project in
+                    selection = .project(path: project.path)
+                },
+                onNewSession: { Task { await createSession() } }
+            )
             .id(MacDetailIdentity.workbench)
         case .session(let id, let title):
             SessionView(
@@ -371,7 +460,7 @@ struct MacHomeView: View {
             focusSearch: { searchFocused = true },
             newSession: { Task { await createSession() } },
             toggleSidebar: {
-                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+                toggleSidebar()
             },
             jump: { index in
                 if let target = MacSidebarOrder.selection(forIndex: index, items: sidebarEntries) {
@@ -389,6 +478,10 @@ struct MacHomeView: View {
             },
             hasSession: activeSessionId != nil
         )
+    }
+
+    private func toggleSidebar() {
+        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
     }
 
     private func selectFirstEntry() {
@@ -519,32 +612,30 @@ private struct MacSidebarProjectRow: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(alignment: .center, spacing: DSSpacing.sm) {
+        HStack(alignment: .center, spacing: DSSpacing.md) {
             DSIconView(icon: .folder, size: .small)
                 .foregroundStyle(Color.piTextSecondary)
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                HStack(spacing: DSSpacing.sm) {
-                    Text(project.name.isEmpty ? project.path : project.name)
-                        .font(piFont(13, weight: .medium, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .lineLimit(1)
-                    if project.live {
-                        LiveBadge(text: liveText)
-                    }
-                }
+                Text(project.name.isEmpty ? project.path : project.name)
+                    .font(piFont(13, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
                 let pathText = project.shortPath.isEmpty ? project.path : project.shortPath
                 if !pathText.isEmpty, pathText != project.name {
                     Text(pathText)
-                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .font(piFont(10.5, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
             }
             Spacer(minLength: 0)
+            if project.live {
+                LiveBadge(text: liveText)
+            }
         }
-        .frame(minHeight: 40)
+        .frame(minHeight: 42)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(project.name.isEmpty ? project.path : project.name)
         .accessibilityValue(project.live ? liveText : (project.shortPath.isEmpty ? project.path : project.shortPath))
@@ -555,8 +646,10 @@ private struct MacSidebarProjectRow: View {
 /// already lives in the sidebar, so the "all projects" row is omitted.
 private struct MacWorkbenchDetail: View {
     @ObservedObject var workbenchVM: WorkbenchViewModel
+    let canWrite: Bool
     let onOpenSession: (SessionSummary) -> Void
     let onOpenProject: (Project) -> Void
+    let onNewSession: () -> Void
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
     @Environment(\.piReduceMotion) private var reduceMotion
@@ -573,27 +666,42 @@ private struct MacWorkbenchDetail: View {
         return workbenchVM.attention.filter { $0.id != focusId }
     }
 
+    private var summaryText: String {
+        var ids = Set<String>()
+        if let focus = workbenchVM.focus { ids.insert(focus.id) }
+        for session in workbenchVM.attention { ids.insert(session.id) }
+        for session in workbenchVM.recent { ids.insert(session.id) }
+        guard !ids.isEmpty else { return "" }
+        var text = String(format: settings.mt("mac.workbench.summary"), ids.count)
+        if !visibleAttention.isEmpty {
+            text += " · " + String(format: settings.mt("mac.workbench.attentionCount"), visibleAttention.count)
+        }
+        return text
+    }
+
     var body: some View {
-        Group {
-            if !workbenchVM.hasLoaded && workbenchVM.error == nil {
-                LoadingStateView(text: settings.t("home.workbench.loading"))
+        VStack(spacing: .zero) {
+            workbenchHeader
+            Group {
+                if !workbenchVM.hasLoaded && workbenchVM.error == nil {
+                    LoadingStateView(text: settings.t("home.workbench.loading"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.piBackground)
+                } else if let error = workbenchVM.error, !workbenchVM.hasLoaded {
+                    ErrorStateView(
+                        message: APIErrorMessage.describe(error, settings: settings),
+                        retryTitle: settings.t("common.retry")
+                    ) {
+                        Task { await workbenchVM.load() }
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.piBackground)
-            } else if let error = workbenchVM.error, !workbenchVM.hasLoaded {
-                ErrorStateView(
-                    message: APIErrorMessage.describe(error, settings: settings),
-                    retryTitle: settings.t("common.retry")
-                ) {
-                    Task { await workbenchVM.load() }
+                } else {
+                    content
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.piBackground)
-            } else {
-                content
             }
         }
         .background(Color.piBackground)
-        .navigationTitle(settings.t("home.workbench"))
         .sheet(isPresented: $showFocusPicker) {
             FocusPickerSheet(vm: workbenchVM) { id in
                 showFocusPicker = false
@@ -625,6 +733,50 @@ private struct MacWorkbenchDetail: View {
                 await workbenchVM.load(silent: true)
             }
         }
+    }
+
+    private var workbenchHeader: some View {
+        HStack(alignment: .center, spacing: DSSpacing.sm) {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text(settings.t("home.workbench"))
+                    .font(piFont(22, weight: .bold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                if !summaryText.isEmpty {
+                    Text(summaryText)
+                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("mac.workbench.summary")
+                }
+            }
+            Spacer(minLength: DSSpacing.sm)
+            DSIconButton(
+                icon: .refresh,
+                label: settings.mt("mac.menu.refresh"),
+                identifier: "mac.workbench.refresh",
+                isDisabled: workbenchVM.isLoading,
+                isBusy: workbenchVM.isLoading
+            ) {
+                Task { await workbenchVM.load() }
+            }
+            Button {
+                onNewSession()
+            } label: {
+                HStack(spacing: DSSpacing.xs) {
+                    DSIconView(icon: .newSession, size: .small)
+                    Text(settings.mt("mac.project.newSession"))
+                }
+            }
+            .buttonStyle(DSFilledButtonStyle(tint: .piAccent, onTint: .piOnAccent, scale: scale, size: .compact))
+            .disabled(!canWrite)
+            .accessibilityIdentifier("mac.workbench.newSession")
+        }
+        .padding(.horizontal, DSSpacing.xxl)
+        .padding(.top, DSSpacing.md)
+        .frame(maxWidth: contentMaxWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private var content: some View {
@@ -674,6 +826,7 @@ private struct MacWorkbenchDetail: View {
                             }
                             .buttonStyle(.plain)
                             .contentShape(Rectangle())
+                            .help(settings.t("home.workbench.open"))
                             .accessibilityIdentifier("home.attention.\(session.id)")
                             .contextMenu { rowActions(session) }
                         }
@@ -715,6 +868,7 @@ private struct MacWorkbenchDetail: View {
                         }
                         .buttonStyle(.plain)
                         .contentShape(Rectangle())
+                        .help(settings.t("home.workbench.open"))
                         .accessibilityIdentifier("home.focus")
                         .contextMenu { rowActions(focus) }
                     }
@@ -777,7 +931,7 @@ private struct MacWorkbenchDetail: View {
             .frame(maxWidth: contentMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, DSSpacing.xxl)
-            .padding(.top, DSSpacing.xxl)
+            .padding(.top, DSSpacing.md)
             .padding(.bottom, DSSpacing.xxl)
         }
         .background(Color.piBackground)
@@ -863,6 +1017,7 @@ struct MacProjectPane: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
+    @Environment(\.piReduceMotion) private var reduceMotion
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = false
     @State private var loadGeneration = 0
@@ -875,115 +1030,71 @@ struct MacProjectPane: View {
     @AppStorage(WorkbenchViewModel.focusDefaultsKey) private var pinnedFocusId = ""
 
     var body: some View {
-        Group {
-            if isLoading && sessions.isEmpty {
-                LoadingStateView(text: settings.mt("mac.project.loading"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.piBackground)
-            } else if let error, sessions.isEmpty {
-                ErrorStateView(
-                    message: APIErrorMessage.describe(error, settings: settings),
-                    retryTitle: settings.t("common.retry")
-                ) {
-                    Task { await load() }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.piBackground)
-            } else {
-                VStack(alignment: .leading, spacing: .zero) {
-                    projectMetaHeader
-                    if let error {
-                        DSBanner(
-                            icon: .warning,
-                            text: APIErrorMessage.describe(error, settings: settings),
-                            color: .piWarning,
-                            identifier: "mac.project.error"
-                        )
-                        .padding(.horizontal, DSSpacing.xxl)
-                        .padding(.bottom, DSSpacing.md)
-                    }
-                    if let createError {
-                        DSBanner(
-                            icon: .warning,
-                            text: createError,
-                            color: .piWarning,
-                            identifier: "mac.project.newSession.error"
-                        )
-                        .padding(.horizontal, DSSpacing.xxl)
-                        .padding(.bottom, DSSpacing.md)
-                    }
-                    if sessions.isEmpty {
-                        ScrollView {
-                            VStack(spacing: DSSpacing.xl) {
-                                EmptyStateView(
-                                    icon: .bubbleLeftRight,
-                                    title: settings.mt("mac.project.empty"),
-                                    message: ""
-                                )
-                                newSessionButton
-                                    .frame(maxWidth: 220)
-                                    .accessibilityIdentifier("project.newSession")
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, DSSpacing.xxl)
-                        }
+        VStack(spacing: .zero) {
+            projectHeader
+            if let error, !sessions.isEmpty {
+                DSBanner(
+                    icon: .warning,
+                    text: APIErrorMessage.describe(error, settings: settings),
+                    color: .piWarning,
+                    identifier: "mac.project.error"
+                )
+                .padding(.horizontal, DSSpacing.xxl)
+                .padding(.bottom, DSSpacing.sm)
+            }
+            if let createError {
+                DSBanner(
+                    icon: .warning,
+                    text: createError,
+                    color: .piWarning,
+                    identifier: "mac.project.newSession.error"
+                )
+                .padding(.horizontal, DSSpacing.xxl)
+                .padding(.bottom, DSSpacing.sm)
+            }
+            Group {
+                if isLoading && sessions.isEmpty {
+                    LoadingStateView(text: settings.mt("mac.project.loading"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        List {
-                            ForEach(sessions) { session in
-                                row(id: session.id, title: session.title, summary: session)
-                                    .listRowBackground(Color.piBackground)
-                                    .listRowSeparator(.hidden)
-                                    .listRowInsets(EdgeInsets(top: DSSpacing.xxs, leading: DSSpacing.xxl,
-                                                              bottom: DSSpacing.xxs, trailing: DSSpacing.xxl))
-                            }
-                        }
-                        .listStyle(.plain)
-                        .scrollContentBackground(.hidden)
-                        .background(Color.piBackground)
-                        .frame(maxWidth: 820)
-                        .frame(maxWidth: .infinity)
+                } else if let error, sessions.isEmpty {
+                    ErrorStateView(
+                        message: APIErrorMessage.describe(error, settings: settings),
+                        retryTitle: settings.t("common.retry")
+                    ) {
+                        Task { await load() }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if sessions.isEmpty {
+                    ScrollView {
+                        EmptyStateView(
+                            icon: .bubbleLeftRight,
+                            title: settings.mt("mac.project.empty"),
+                            message: ""
+                        )
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, DSSpacing.xxl)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        ForEach(sessions) { session in
+                            row(id: session.id, title: session.title, summary: session)
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: DSSpacing.xxs, leading: DSSpacing.gutter,
+                                                          bottom: DSSpacing.xxs, trailing: DSSpacing.gutter))
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Color.piBackground)
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
                 }
-                .background(Color.piBackground)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.piBackground)
-        .navigationTitle(project.name.isEmpty ? settings.t("project.title") : project.name)
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await createSession() }
-                } label: {
-                    DSIconView(icon: .newSession)
-                }
-                .disabled(creating || !app.canWrite)
-                .help(settings.mt("mac.project.newSession"))
-                .accessibilityLabel(settings.mt("mac.project.newSession"))
-                .accessibilityIdentifier("mac.project.newSession")
-            }
-            ToolbarItem {
-                Button {
-                    Task { await load() }
-                } label: {
-                    DSIconView(icon: .refresh)
-                }
-                .help(settings.mt("mac.project.refresh"))
-                .accessibilityLabel(settings.mt("mac.project.refresh"))
-                .accessibilityIdentifier("mac.project.refresh")
-            }
-            ToolbarItem {
-                Button {
-                    showFiles = true
-                } label: {
-                    DSIconView(icon: .docText)
-                }
-                .help(settings.t("session.files"))
-                .accessibilityLabel(settings.t("session.files"))
-                .accessibilityIdentifier("mac.project.files")
-            }
-        }
         .sheet(isPresented: $showFiles) {
             FileBrowserView(
                 api: api,
@@ -1013,52 +1124,82 @@ struct MacProjectPane: View {
         }
     }
 
-    private var projectMetaHeader: some View {
-        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
-            let pathText = project.shortPath.isEmpty ? project.path : project.shortPath
-            if !pathText.isEmpty {
-                Text(pathText)
-                    .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+    private var projectHeader: some View {
+        HStack(alignment: .center, spacing: DSSpacing.sm) {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                HStack(spacing: DSSpacing.sm) {
+                    Text(project.name.isEmpty ? settings.t("project.title") : project.name)
+                        .font(piFont(22, weight: .bold, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .lineLimit(1)
+                    if project.live {
+                        LiveBadge(text: settings.t("home.live"))
+                    }
+                }
+                HStack(spacing: DSSpacing.sm) {
+                    let pathText = project.shortPath.isEmpty ? project.path : project.shortPath
+                    if !pathText.isEmpty {
+                        Text(pathText)
+                            .font(piFont(11, design: .monospaced, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(verbatim: "·")
+                            .font(piFont(11, design: .monospaced, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .accessibilityHidden(true)
+                    }
+                    Text(String(format: settings.mt("mac.project.sessionsCount"), sessions.count))
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityIdentifier("mac.project.sessionsCount")
+                }
             }
-            Spacer(minLength: 0)
-            Text(String(format: settings.mt("mac.project.sessionsCount"), sessions.count))
-                .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
-                .monospacedDigit()
-                .foregroundStyle(Color.piTextSecondary)
+            Spacer(minLength: DSSpacing.sm)
+            DSIconButton(
+                icon: .refresh,
+                label: settings.mt("mac.project.refresh"),
+                identifier: "mac.project.refresh",
+                isDisabled: isLoading,
+                isBusy: isLoading
+            ) {
+                Task { await load() }
+            }
+            DSIconButton(
+                icon: .docText,
+                label: settings.t("session.files"),
+                identifier: "mac.project.files"
+            ) {
+                showFiles = true
+            }
+            Button {
+                Task { await createSession() }
+            } label: {
+                HStack(spacing: DSSpacing.xs) {
+                    if creating {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(Color.piOnAccent)
+                    } else {
+                        DSIconView(icon: .newSession, size: .small)
+                    }
+                    Text(settings.mt("mac.project.newSession"))
+                }
+            }
+            .buttonStyle(DSFilledButtonStyle(tint: .piAccent, onTint: .piOnAccent, scale: scale, size: .compact))
+            .disabled(creating || !app.canWrite)
+            .help(settings.mt("mac.project.newSession"))
+            .accessibilityLabel(settings.mt("mac.project.newSession"))
+            .accessibilityIdentifier("mac.project.newSession")
         }
         .padding(.horizontal, DSSpacing.xxl)
-        .padding(.top, DSSpacing.lg)
+        .padding(.top, DSSpacing.md)
         .padding(.bottom, DSSpacing.md)
-        .frame(maxWidth: 820)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: 760, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    private var newSessionButton: some View {
-        Button {
-            Task { await createSession() }
-        } label: {
-            HStack(spacing: DSSpacing.md) {
-                if creating {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    DSIconView(icon: .plusCircleFill)
-                        .foregroundStyle(Color.piAccent)
-                }
-                Text(creating ? settings.t("project.newSession.creating") : settings.mt("mac.project.newSession"))
-                    .font(piFont(15, weight: .medium, scale: scale))
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(creating || !app.canWrite)
-        .accessibilityLabel(settings.mt("mac.project.newSession"))
-        .accessibilityIdentifier("project.newSession")
-    }
 
     private func row(id: String, title: String, summary: SessionSummary) -> some View {
         Button {
@@ -1080,6 +1221,8 @@ struct MacProjectPane: View {
                 hoveredSessionId = nil
             }
         }
+        .animation(reduceMotion ? nil : DSMotion.standard, value: hoveredSessionId)
+        .help(title)
         .accessibilityIdentifier("session.\(id)")
         .contextMenu {
             Button(settings.t("session.rename")) {
@@ -1194,14 +1337,14 @@ private struct MacSessionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            HStack(spacing: DSSpacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
                 if isPinned {
                     DSIconView(icon: .pinFill, size: .micro)
                         .foregroundStyle(Color.piAccent)
                         .accessibilityHidden(true)
                 }
                 Text(session.title.isEmpty ? settings.t("project.untitled") : session.title)
-                    .font(piFont(14, weight: .semibold, scale: scale))
+                    .font(piFont(15, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .lineLimit(1)
                 if session.live {
@@ -1214,23 +1357,23 @@ private struct MacSessionRow: View {
                         LiveBadge(text: settings.t("project.session.live"), color: .piSuccess)
                     }
                 }
-                Spacer(minLength: 0)
-                DSIconView(icon: .chevronRight, size: .tiny)
-                    .foregroundStyle(Color.piTextSecondary)
-            }
-            HStack(spacing: DSSpacing.md) {
+                Spacer(minLength: DSSpacing.sm)
                 if !timeText.isEmpty {
                     Text(timeText)
                         .font(piFont(11, design: .monospaced, scale: scale))
                         .monospacedDigit()
                         .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
-                if session.messageCount > 0 {
-                    Text(String(format: settings.t("project.messages"), session.messageCount))
-                        .font(piFont(11, scale: scale))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.piTextSecondary)
-                }
+                DSIconView(icon: .chevronRight, size: .tiny)
+                    .foregroundStyle(Color.piTextSecondary)
+            }
+            if session.messageCount > 0 {
+                Text(String(format: settings.t("project.messages"), session.messageCount))
+                    .font(piFont(11, design: .monospaced, scale: scale))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.piTextSecondary)
             }
         }
         .frame(minHeight: 36)

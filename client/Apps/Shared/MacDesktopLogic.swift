@@ -473,6 +473,11 @@ enum MacStrings {
         "mac.menu.sessionN": "会话 %d",
         "mac.menu.session": "会话",
         "mac.menu.helpOpenWeb": "打开 pi 网页版",
+        "mac.sidebar.brand": "pi work",
+        "mac.sidebar.projectsCount": "%d 个项目",
+        "mac.sidebar.serverHelp": "当前服务器",
+        "mac.workbench.summary": "%d 个会话",
+        "mac.workbench.attentionCount": "%d 项需要你",
         "mac.sidebar.searchPlaceholder": "搜索项目",
         "mac.sidebar.empty.title": "选择项目或会话",
         "mac.sidebar.empty.message": "从左侧选择项目查看会话，或直接选择会话开始对话。",
@@ -511,6 +516,11 @@ enum MacStrings {
         "mac.menu.sessionN": "Session %d",
         "mac.menu.session": "Session",
         "mac.menu.helpOpenWeb": "Open pi Web Version",
+        "mac.sidebar.brand": "pi work",
+        "mac.sidebar.projectsCount": "%d projects",
+        "mac.sidebar.serverHelp": "Server",
+        "mac.workbench.summary": "%d sessions",
+        "mac.workbench.attentionCount": "%d need you",
         "mac.sidebar.searchPlaceholder": "Search projects",
         "mac.sidebar.empty.title": "Select a project or session",
         "mac.sidebar.empty.message": "Pick a project on the left to browse its sessions, or select a session to chat.",
@@ -687,7 +697,9 @@ enum MacLogicSelfCheck {
 
         // Menu bar copy has both languages for every key used by the shell.
         for key in ["mac.menu.newSession", "mac.menu.send", "mac.menu.stop", "mac.menu.sessionN",
-                    "mac.recent.title", "mac.running.title", "mac.running.empty"] {
+                    "mac.recent.title", "mac.running.title", "mac.running.empty",
+                    "mac.sidebar.brand", "mac.sidebar.projectsCount", "mac.workbench.summary",
+                    "mac.workbench.attentionCount"] {
             expect(MacStrings.values(key).count == 2, "mac strings zh+en for \(key)")
         }
         expect(MacStrings.string("mac.menu.stop", language: "en") == "Stop", "en lookup")
