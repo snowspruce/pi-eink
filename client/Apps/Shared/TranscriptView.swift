@@ -41,7 +41,13 @@ private struct ScrollFollowModifier: ViewModifier {
                     }
                 }
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
+                    // `containerSize` already excludes the scroll view's safe-area
+                    // insets; the visible content bottom therefore includes the top
+                    // inset (not minus the bottom inset, which made the bottom
+                    // baseline read 2×inset and broke follow-mode thresholds).
+                    let visibleBottom = geometry.contentOffset.y
+                        + geometry.containerSize.height
+                        + geometry.contentInsets.top
                     let value = geometry.contentSize.height - visibleBottom
                     return value.isFinite ? value : 0
                 } action: { _, newValue in

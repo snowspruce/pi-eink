@@ -1,3 +1,7 @@
+- **会话页下拉/上拉跟随修复（2026-12-28）**
+  - 根因：iOS 18+/macOS 15+ `ScrollGeometry.containerSize` 已排除安全区 inset，旧公式 `visibleBottom = contentOffset + containerSize.height - contentInsets.bottom` 在物理底部仍算出 `topInset + bottomInset`（实测 246pt）的“距底部距离”。结果：在底部下拉回弹就可能被判定离开跟随并出现回底按钮；手动上拉回到底部永远达不到 ≤60/80 阈值，`jumpBottom` 不消失、自动跟随不恢复。
+  - 修复：`visibleBottom = contentOffset + containerSize.height + contentInsets.top`，物理底部归零；下拉回弹保持跟随、上拉回底自动恢复 follow 并隐藏回底按钮，新消息继续自动显示。
+  - 验证：新增 G3 `testNativeE2EScrollBackToBottomResumesFollow`（红→绿：修复前回底后 jumpBottom 仍在且新消息不跟随；修复后恢复跟随且新消息可见）；定向 G3 全量与 G8/iOS/macOS build 见门禁记录。
 - **会话页发送后空白修复（2026-12-28）**
   - 根因：长/高内容下 `LazyVStack` 虚拟高度估算会让底部锚点落入空白虚拟间隙，发送新消息或忙碌状态触发的 `scrollTo(bottomID)` 会把视口留在空白处，需手动下拉才回到内容；纯 `VStack` 虽稳定但会显著抬高长会话内存。
   - 修复：正常会话继续用 `LazyVStack`（保留懒加载与内存收益），仅在病态超高正文（任一可见消息纯文本 > 6,000 字或总可见文本 > 32,000 字）时切换全量测量的 `VStack`；`LazyVStack` 自动跟随改由 `.defaultScrollAnchor(.bottom)` 驱动，新增消息/直播卡片不再显式 `scrollTo(bottomID)`，静态栈才显式重钉；阅读历史时保持锚点并继续显示未读跳底按钮。

@@ -382,6 +382,12 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 会话页下拉/上拉跟随修复（2026-12-28）
+
+- 根因：`ScrollGeometry` 的 `containerSize` 已扣安全区；旧公式再减 `contentInsets.bottom` 导致物理底部 distance 恒为 `topInset+bottomInset`（实测 246pt），底部回弹被误判离跟、上拉回底 never 达 ≤60/80 阈值（jumpBottom 不消失、不恢复自动跟随）。
+- 修复：`visibleBottom = contentOffset + containerSize.height + contentInsets.top`，底部 baseline=0；新增 G3 `testNativeE2EScrollBackToBottomResumesFollow`（修复前红：回底后 jumpBottom 仍存在；修复后绿：恢复跟随、jumpBottom 消失、新消息自动可见）。
+- 证据：定向 G3（含 Flow/AutoLoads/Overflow/Minimap/Tall/ScrollBack/Away/Artifacts/Cards/UiDialog/Draft/MultiImage/A11yAudit）与 G8 113、iOS/macOS build（见最新日志）。
+
 ### 会话页发送后空白修复（2026-12-28）
 
 - 根因与修复：`LazyVStack` 高度估算导致底部虚拟空白间隙；正常会话保留 `LazyVStack` + `.defaultScrollAnchor(.bottom)` 自动跟随（不再在消息/卡片增长时 `scrollTo(bottomID)`）；仅病态超高正文（单条 >6,000 字或总量 >32,000 字）切 `VStack` 并显式重钉。非 live 历史会话隐藏 Fork 按钮，恢复长历史滚动性能。

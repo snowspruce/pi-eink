@@ -1115,9 +1115,52 @@ final class NativeE2ETests: XCTestCase {
                       "plain drag should have shifted the rail window to the earliest input; preview=\(earliestPreview.label)")
     }
 
-    /// A very tall message used to leave LazyVStack's bottom anchor in a blank
-    /// virtual gap after sending a new message; the transcript must keep the tail
-    /// and working row visible without requiring manual pull-down.
+    /// Manual scrolling back to the live tail must resume auto-follow on the
+    /// virtualized stack (new content should stay visible without tapping jump-bottom).
+    func testNativeE2EScrollBackToBottomResumesFollow() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("scroll follow probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        var rows: [[String: Any]] = []
+        for i in 1...30 {
+            rows.append(["type": "message", "id": "back-u\(i)", "timestamp": 1700000400000 + i * 3000,
+                         "message": ["role": "user", "content": [["type": "text", "text": "Back question \(i)"] as [String: Any]] as [Any]] as [String: Any]])
+            rows.append(["type": "message", "id": "back-a\(i)", "timestamp": 1700000401000 + i * 3000,
+                         "message": ["role": "assistant", "content": [["type": "text", "text": "Back reply \(i): \(String(repeating: "scroll detail ", count: 6))"] as [String: Any]] as [Any]] as [String: Any]])
+        }
+        setFixtureState(["sessionRows": [], "replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let tail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Back reply 30:")).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 8) { tail.exists && tail.isHittable })
+        let dragDownStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+        let dragDownEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+        dragDownStart.press(forDuration: 0.04, thenDragTo: dragDownEnd,
+                            withVelocity: .slow, thenHoldForDuration: 0)
+        let jump = descendant(app, "transcript.jumpBottom")
+        XCTAssertTrue(waitUntil(timeout: 5) { jump.exists },
+                      "scrolling up should leave follow mode and show jump-to-bottom")
+        let dragUpStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        let dragUpEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20))
+        for _ in 0..<6 where jump.exists {
+            dragUpStart.press(forDuration: 0.04, thenDragTo: dragUpEnd,
+                              withVelocity: .slow, thenHoldForDuration: 0)
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        XCTAssertFalse(jump.exists, "scrolling back to the tail should resume follow mode")
+        appendMessage(role: "assistant", text: "AFTER_RETURN_MARKER \(String(repeating: "follow again ", count: 5))")
+        let marker = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "AFTER_RETURN_MARKER")).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 6) { marker.exists && marker.isHittable },
+                      "new content after returning to the tail should stay visible")
+        XCTAssertFalse(jump.exists, "follow mode should remain active after new content")
+    }
+
     /// Reading older history must not be yanked when new live content arrives while
     /// automatic follow relies on the bottom scroll anchor.
     func testNativeE2ENewMessageWhileReadingHistoryKeepsPosition() throws {
@@ -1162,6 +1205,9 @@ final class NativeE2ETests: XCTestCase {
                       "away update should raise the unread jump-to-bottom indicator: \(jump.label)")
     }
 
+    /// A very tall message used to leave LazyVStack's bottom anchor in a blank
+    /// virtual gap after sending a new message; the transcript must keep the tail
+    /// and working row visible without requiring manual pull-down.
     func testNativeE2ETallTranscriptRendersTailAndSend() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("tall transcript rendering drives the simulator fixture control plane")
