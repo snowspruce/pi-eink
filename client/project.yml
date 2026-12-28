@@ -19,8 +19,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: "8"
-    MARKETING_VERSION: "0.1.6"
+    CURRENT_PROJECT_VERSION: "9"
+    MARKETING_VERSION: "0.1.7"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
 targets:
@@ -41,8 +41,8 @@ targets:
       properties:
         CFBundleDisplayName: pi work
         CFBundleName: Pi
-        CFBundleShortVersionString: "0.1.6"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "0.1.7"
+        CFBundleVersion: "9"
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
