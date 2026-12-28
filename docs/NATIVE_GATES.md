@@ -377,6 +377,11 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 首页/会话列表滑动重命名与置顶（2026-12-28，0.1.3 之后）
+
+- iOS Home（attention/focus/recent）与 ProjectSessions 行 trailing swipe actions（text-only，full swipe off）：Rename（共享 SessionRenameSheet/native pi title）+ Pin/Unpin（单置顶=当前焦点）；Mac context menu 同名操作；SessionRow pinned pin glyph。
+- 验证：G3 新增 `testNativeE2ESwipeRenameAndPin`（Home pin/unpin + attention rename + ProjectSessions swipe sheet），G3 **31 tests 0 failures 662.3s**；viewer 510、ruff、G8 113、npm 105、PiKit 135、双端 build；`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-100730`）；native gate `/tmp/pi-native-gate-logs/20261228-100813` **ALL GATES GREEN**。真机 G5a 未重跑。
+
 ### 待办当前批次过滤 + 会话完成时间（2026-12-28，0.1.3 之后）
 
 - 待办：`todo_display_tasks` 以当前用户 turn 为边界，隐藏上一 turn 之前快照中已完成的累计任务；保留 pending/in_progress 与当前 turn 内完成/新建任务；全完成且 assistant 停止后隐藏；`/snapshot cards.todos` 与 `todo_html` 共用；新增渲染/API 单测（`test_todo_card_shows_only_current_active_batch_from_cumulative_snapshot`、`test_api_todo_tasks_only_current_active_batch`）。

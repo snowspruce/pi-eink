@@ -112,6 +112,7 @@ struct WorkbenchHomeView: View {
     @Environment(\.piReduceMotion) private var reduceMotion
     @State private var expandedAttention = false
     @State private var showFocusPicker = false
+    @State private var renameTarget: SessionSummary?
 
     private let cardInsets = EdgeInsets(
         top: DSSpacing.sm,
@@ -142,6 +143,49 @@ struct WorkbenchHomeView: View {
                 .environmentObject(settings)
                 .sheetSizing(minWidth: 320, minHeight: 360)
             }
+            .sheet(item: $renameTarget) { session in
+                SessionRenameSheet(initialTitle: session.title) { title in
+                    await rename(session, title: title)
+                }
+                .environmentObject(settings)
+                .sheetSizing(minWidth: 420, minHeight: 220)
+            }
+    }
+
+    @ViewBuilder
+    private func rowActionButtons(_ session: SessionSummary) -> some View {
+        Button {
+            renameTarget = session
+        } label: {
+            Text(settings.t("session.rename"))
+        }
+        .tint(.piInfo)
+        Button {
+            let unpin = vm.pinnedFocusId == session.id
+            Task { await vm.setPinnedFocus(unpin ? nil : session.id) }
+        } label: {
+            Text(settings.t(vm.pinnedFocusId == session.id ? "session.unpin" : "session.pin"))
+        }
+        .tint(.piAccent)
+    }
+
+    private func rename(_ session: SessionSummary, title raw: String) async -> String? {
+        do {
+            _ = try await vm.api.setSessionTitle(sessionId: session.id, title: raw)
+            await vm.load()
+            return nil
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return nil }
+            if let apiError = error as? APIError {
+                switch apiError.statusCode {
+                case 501: return settings.t("session.rename.unsupported")
+                case 404: return settings.t("session.rename.notFound")
+                case 409: return settings.t("session.rename.notLive")
+                default: break
+                }
+            }
+            return APIErrorMessage.describe(error, settings: settings)
+        }
     }
 
     private var content: some View {
@@ -243,6 +287,13 @@ struct WorkbenchHomeView: View {
                         .listRowInsets(cardInsets)
                         .accessibilityHint(settings.t("home.workbench.open"))
                         .accessibilityIdentifier("home.attention.\(item.element.id)")
+                        #if os(iOS)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            rowActionButtons(item.element)
+                        }
+                        #else
+                        .contextMenu { rowActionButtons(item.element) }
+                        #endif
                     }
                     if visibleAttention.count > 3 {
                         Button {
@@ -289,6 +340,13 @@ struct WorkbenchHomeView: View {
                     .listRowInsets(cardInsets)
                     .accessibilityHint(settings.t("home.workbench.open"))
                     .accessibilityIdentifier("home.focus")
+                    #if os(iOS)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        rowActionButtons(focus)
+                    }
+                    #else
+                    .contextMenu { rowActionButtons(focus) }
+                    #endif
                 } header: {
                     focusSectionHeader
                 }
@@ -323,6 +381,13 @@ struct WorkbenchHomeView: View {
                         .listRowInsets(recentInsets)
                         .accessibilityHint(settings.t("home.workbench.open"))
                         .accessibilityIdentifier("home.recent.\(item.element.id)")
+                        #if os(iOS)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            rowActionButtons(item.element)
+                        }
+                        #else
+                        .contextMenu { rowActionButtons(item.element) }
+                        #endif
                     }
                 } header: {
                     sectionHeader("home.workbench.recent", count: vm.recent.count)

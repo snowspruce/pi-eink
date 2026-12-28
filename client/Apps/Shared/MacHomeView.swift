@@ -561,6 +561,8 @@ struct MacProjectPane: View {
     @State private var creating = false
     @State private var createError: String?
     @State private var showFiles = false
+    @State private var renameTarget: SessionSummary?
+    @AppStorage(WorkbenchViewModel.focusDefaultsKey) private var pinnedFocusId = ""
 
     var body: some View {
         Group {
@@ -638,6 +640,13 @@ struct MacProjectPane: View {
             .environmentObject(settings)
             .sheetSizing(minWidth: 520, minHeight: 620)
         }
+        .sheet(item: $renameTarget) { session in
+            SessionRenameSheet(initialTitle: session.title) { title in
+                await rename(session, title: title)
+            }
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 220)
+        }
         // Re-runs on ⌘R (`refreshToken`); switching projects recreates the view through
         // `.id(MacDetailIdentity.project(path:))` so sessions/error never leak across
         // projects.
@@ -679,17 +688,55 @@ struct MacProjectPane: View {
         Button {
             onOpen(id, title)
         } label: {
-            SessionRow(session: summary, settings: settings)
+            SessionRow(session: summary, settings: settings, isPinned: pinnedFocusId == id)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("session.\(id)")
         .contextMenu {
+            Button(settings.t("session.rename")) {
+                renameTarget = summary
+            }
+            Button(settings.t(pinnedFocusId == id ? "session.unpin" : "session.pin")) {
+                togglePin(id)
+            }
+            Divider()
             Button(settings.mt("mac.window.openInNewWindow")) {
                 onOpenWindow(id)
             }
             Button(settings.mt("mac.window.copyLink")) {
                 copyLink(id)
             }
+        }
+    }
+
+    private func togglePin(_ id: String) {
+        if pinnedFocusId == id {
+            pinnedFocusId = ""
+            UserDefaults.standard.removeObject(forKey: WorkbenchViewModel.focusDefaultsKey)
+        } else {
+            pinnedFocusId = id
+        }
+    }
+
+    private func rename(_ session: SessionSummary, title raw: String) async -> String? {
+        do {
+            let result = try await api.setSessionTitle(sessionId: session.id, title: raw)
+            if let index = sessions.firstIndex(where: { $0.id == session.id }) {
+                sessions[index].title = result.title
+            }
+            await load()
+            return nil
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return nil }
+            if let apiError = error as? APIError {
+                switch apiError.statusCode {
+                case 501: return settings.t("session.rename.unsupported")
+                case 404: return settings.t("session.rename.notFound")
+                case 409: return settings.t("session.rename.notLive")
+                default: break
+                }
+            }
+            return APIErrorMessage.describe(error, settings: settings)
         }
     }
 

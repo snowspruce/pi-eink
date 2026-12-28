@@ -215,6 +215,8 @@ struct ProjectSessionsView: View {
     @State private var creating = false
     @State private var createError: String?
     @State private var showFiles = false
+    @State private var renameTarget: SessionSummary?
+    @AppStorage(WorkbenchViewModel.focusDefaultsKey) private var pinnedFocusId = ""
 
     init(
         project: Project,
@@ -278,11 +280,19 @@ struct ProjectSessionsView: View {
                         Section {
                             ForEach(sessions) { session in
                                 NavigationLink(value: HomeRoute.session(id: session.id, title: session.title)) {
-                                    SessionRow(session: session, settings: settings)
+                                    SessionRow(session: session, settings: settings,
+                                               isPinned: pinnedFocusId == session.id)
                                 }
                                 .listRowBackground(Color.piBackground)
                                 .listRowSeparatorTint(Color.piSeparator)
                                 .accessibilityIdentifier("session.\(session.id)")
+                                #if os(iOS)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    rowActionButtons(session)
+                                }
+                                #else
+                                .contextMenu { rowActionButtons(session) }
+                                #endif
                             }
                         } header: {
                             DSSectionHeader(title: "\(settings.t("project.title")) · \(sessions.count)")
@@ -325,6 +335,13 @@ struct ProjectSessionsView: View {
             .sheetSizing(minWidth: 460, minHeight: 560)
         }
         #endif
+        .sheet(item: $renameTarget) { session in
+            SessionRenameSheet(initialTitle: session.title) { title in
+                await rename(session, title: title)
+            }
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 220)
+        }
         .task {
             if !hasLoaded { await load() }
             // Session status (running / finished) is server-derived; poll while the list
@@ -429,6 +446,49 @@ struct ProjectSessionsView: View {
         }
     }
 
+    @ViewBuilder
+    private func rowActionButtons(_ session: SessionSummary) -> some View {
+        Button {
+            renameTarget = session
+        } label: {
+            Text(settings.t("session.rename"))
+        }
+        .tint(.piInfo)
+        Button {
+            if pinnedFocusId == session.id {
+                pinnedFocusId = ""
+                UserDefaults.standard.removeObject(forKey: WorkbenchViewModel.focusDefaultsKey)
+            } else {
+                pinnedFocusId = session.id
+            }
+        } label: {
+            Text(settings.t(pinnedFocusId == session.id ? "session.unpin" : "session.pin"))
+        }
+        .tint(.piAccent)
+    }
+
+    private func rename(_ session: SessionSummary, title raw: String) async -> String? {
+        do {
+            let result = try await api.setSessionTitle(sessionId: session.id, title: raw)
+            if let index = sessions.firstIndex(where: { $0.id == session.id }) {
+                sessions[index].title = result.title
+            }
+            await load()
+            return nil
+        } catch {
+            if APIErrorMessage.isCancellation(error) { return nil }
+            if let apiError = error as? APIError {
+                switch apiError.statusCode {
+                case 501: return settings.t("session.rename.unsupported")
+                case 404: return settings.t("session.rename.notFound")
+                case 409: return settings.t("session.rename.notLive")
+                default: break
+                }
+            }
+            return APIErrorMessage.describe(error, settings: settings)
+        }
+    }
+
     private func createSession() async {
         guard !creating else { return }
         creating = true
@@ -471,6 +531,7 @@ struct ProjectSessionsView: View {
 struct SessionRow: View {
     let session: SessionSummary
     let settings: AppSettings
+    var isPinned: Bool = false
     @Environment(\.appScale) private var scale
 
     /// "approval" / "ask" / "ui" -> localized label; unknown kinds fall back to raw.
@@ -487,6 +548,11 @@ struct SessionRow: View {
                     .font(piFont(17, weight: .semibold, scale: scale))
                     .lineLimit(2)
                     .layoutPriority(1)
+                if isPinned {
+                    DSIconView(icon: .pinFill, size: .micro)
+                        .foregroundStyle(Color.piAccent)
+                        .accessibilityHidden(true)
+                }
                 if session.live {
                     if !session.waiting.isEmpty {
                         LiveBadge(

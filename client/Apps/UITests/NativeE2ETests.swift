@@ -1460,6 +1460,85 @@ final class NativeE2ETests: XCTestCase {
         }, "session row should show the renamed title: \(rowLabel)")
     }
 
+    func testNativeE2ESwipeRenameAndPin() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("swipe rename/pin drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_RESET_WORKBENCH_FOCUS"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        // Swipe a Recent row to pin it as current focus, then swipe the focus card to unpin.
+        let recentID = "home.recent.\(Fixture.sessionId2)"
+        let recentRow = waitForElement(app, recentID, timeout: 30)
+        recentRow.swipeLeft()
+        let pin = app.buttons["Pin"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 10), "swipe Pin action missing")
+        tap(pin, in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            let focus = descendant(app, "home.focus")
+            return focus.exists && focus.label.contains("Second Demo Session")
+        }, "pinned recent session should become the focus hero")
+        XCTAssertFalse(descendant(app, recentID).exists,
+                       "pinned focus should move out of Recent")
+
+        let focus = descendant(app, "home.focus")
+        focus.swipeLeft()
+        let unpin = app.buttons["Unpin"]
+        XCTAssertTrue(unpin.waitForExistence(timeout: 10), "swipe Unpin action missing")
+        tap(unpin, in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            let card = descendant(app, "home.focus")
+            return card.exists && card.label.contains("Native E2E Session")
+        }, "unpin should restore auto focus")
+
+        // Swipe a waiting session in Needs you to rename it via the native pi title API.
+        setFixtureState([
+            "uiPrompt": ["active": true, "kind": "custom", "title": "Pick one",
+                         "at": 1700000000000],
+        ])
+        let attentionID = "home.attention.\(Fixture.sessionId)"
+        let attentionRow = waitForElement(app, attentionID, timeout: 15)
+        attentionRow.swipeLeft()
+        let rename = app.buttons["Rename"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 10), "swipe Rename action missing")
+        tap(rename, in: app)
+        let input = waitForElement(app, "session.rename.input", timeout: 15)
+        let existing = (input.value as? String) ?? ""
+        tap(input, in: app)
+        if !existing.isEmpty {
+            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        }
+        input.typeText("Swipe Renamed")
+        tap(waitForElement(app, "session.rename.save", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { !descendant(app, "session.rename.input").exists },
+                      "swipe rename sheet should dismiss")
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            let row = descendant(app, attentionID)
+            return row.exists && row.label.contains("Swipe Renamed")
+        }, "attention row should show the title saved from swipe rename")
+
+        // Project session list exposes the same swipe actions.
+        openProjects(app)
+        tap(waitForElement(app, "project.demo", timeout: 15), in: app)
+        let projectRowID = "session.\(Fixture.sessionId)"
+        let projectRow = waitForElement(app, projectRowID, timeout: 15)
+        projectRow.swipeLeft()
+        let projectRename = app.buttons["Rename"]
+        XCTAssertTrue(projectRename.waitForExistence(timeout: 10),
+                      "project session swipe Rename action missing")
+        tap(projectRename, in: app)
+        XCTAssertTrue(waitForElement(app, "session.rename.input", timeout: 15).exists,
+                      "project swipe rename sheet missing")
+        tap(waitForElement(app, "session.rename.cancel", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "session.rename.input").exists },
+                      "cancel should dismiss project rename sheet")
+    }
+
     func testNativeE2EModelPickerLoadsMore() throws {
         if !isDeviceFixtureMode { resetFixture() }
         let app = XCUIApplication()
