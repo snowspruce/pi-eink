@@ -1799,6 +1799,19 @@ public struct BgLog: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// One image uploaded with a user message (`POST /sessions/{sid}/messages`).
+/// `data` is canonical base64; `mime` is one of jpeg/png/webp/gif.
+public struct OutgoingImage: Encodable, Sendable, Equatable {
+    public static let maxCount = 4
+    public let data: String
+    public let mime: String
+
+    public init(data: String, mime: String) {
+        self.data = data
+        self.mime = mime
+    }
+}
+
 public struct ImageData: Sendable, Equatable {
     public let data: Data
     public let mimeType: String

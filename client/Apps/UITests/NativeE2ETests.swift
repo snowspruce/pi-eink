@@ -1953,6 +1953,38 @@ final class NativeE2ETests: XCTestCase {
         }, "sending the restored draft should clear the composer")
     }
 
+    func testNativeE2EMultiImageSend() throws {
+        if isDeviceFixtureMode { throw XCTSkip("multi-image seeding drives the simulator fixture") }
+        resetFixture()
+        let tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_ATTACH_IMAGES"] = "\(tinyPNG),\(tinyPNG)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertTrue(reveal(app, "composer.image.tile.0", timeout: 15).exists,
+                      "first seeded attachment missing")
+        XCTAssertTrue(reveal(app, "composer.image.tile.1", timeout: 10).exists,
+                      "second seeded attachment missing")
+        let send = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { send.isEnabled }, "send should enable with images")
+        tap(send, in: app)
+        let action = waitForAction(timeout: 15) { item in
+            guard item["action"] as? String == "say" else { return false }
+            let fields = item["fields"] as? [String: Any]
+            let images = fields?["image"] as? [String]
+            return images?.count == 2
+        }
+        XCTAssertNotNil(action, "multi-image send should forward two image fields to the bridge")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            !descendant(app, "composer.image.tile.0").exists
+                && !descendant(app, "composer.image.tile.1").exists
+        }, "attachments should clear after a successful send")
+    }
+
     func testNativeE2EComposerDraftSurvivesPageExit() throws {
         if isDeviceFixtureMode { throw XCTSkip("composer draft page-exit probe drives the simulator fixture") }
         resetFixture()

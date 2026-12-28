@@ -377,6 +377,11 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 输入框多图上传（2026-12-28，0.1.6）
+
+- App Composer `attachments`（最多 4 张，PhotosPicker 多选/Files 多选/拖拽多 provider/相机追加，横向缩略图条 + 单张移除 + 禁用/上限提示）；PiKit `OutgoingImage` + `POST /messages` `images[]`（legacy `image`/`mime`、首图兜底）；viewer 多组 form 字段 + `SAY_BODY_MAX` 7MB + `multiImage` feature/旧 idle bridge auto-reload；bridge `/state.features` + 多图队列/落盘/投递；schema/NATIVE_API_V1/DESIGN/CHANGELOG 同步。
+- 验证：npm bridge 107、viewer 525 + ruff、PiKit 138、G8 113、iOS/macOS build；G3 `testNativeE2EMultiImageSend` 6.7s passed。
+
 ### 产出物误报修复：只提取真实写入文档（2026-12-28，0.1.5 之后）
 
 - 根因：extractor 扫描 bash 命令参数/工具输出中的所有文档路径，只读 grep/ls 与测试 fixture 路径（report.md、notes.md、files.entry.README.md 等）都被当成产出物，堆积在最后回复下。

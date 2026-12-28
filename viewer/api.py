@@ -32,6 +32,7 @@ MIN_APP_VERSION = "0.1.0"
 _BRIDGE_REQUIRED_FEATURES = ("reload", "suggestPaging", "uiPrompt")
 _IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _MAX_IMAGE_B64 = 1_300_000
+_MAX_IMAGES = 4
 _ACTION_BODY_MAX = 131_072
 _PAIR_BODY_MAX = 32_768
 _SSE_POLL = 0.5
@@ -2236,24 +2237,26 @@ _UI_ANSWER_UPGRADE_LOCK = threading.Lock()
 _UI_ANSWER_UPGRADE: dict = {}
 _UI_ANSWER_UPGRADE_COOLDOWN = 30.0
 _UI_ANSWER_UPGRADE_MAX_TRIES = 3
+_BACKFILL_BRIDGE_FEATURES = ("uiAnswer", "multiImage")
 
 
 def _maybe_upgrade_ui_answer(srv, sid: str, info, state) -> bool:
-    """Background-upgrade an idle bridge that predates the `uiAnswer` feature.
+    """Background-upgrade an idle bridge that predates newer optional features.
 
     Opening a session should not require the operator to hit “reload idle sessions”:
     the first snapshot of an idle live session whose protocol-2 bridge lacks
-    `uiAnswer` posts `/reload` once (30s cooldown, at most 3 tries per session) so
-    the next poll picks up the new registry entry. Busy sessions are skipped — a
-    blocked ctx.ui dialog cannot process `/reload` — as are bridges without the
-    reload feature. Once the new bridge reports `uiAnswer` the record is cleared.
+    `uiAnswer`/`multiImage` posts `/reload` once (30s cooldown, at most 3 tries per
+    session) so the next poll picks up the new registry entry. Busy sessions are
+    skipped — a blocked ctx.ui dialog cannot process `/reload` — as are bridges without
+    the reload feature. Once the new bridge reports all backfilled features the record
+    is cleared.
     """
     if not isinstance(info, dict) or not isinstance(state, dict):
         return False
     raw_features = state.get("features")
     features = ([str(f) for f in raw_features if isinstance(f, str)]
                 if isinstance(raw_features, list) else [])
-    if "uiAnswer" in features:
+    if all(feature in features for feature in _BACKFILL_BRIDGE_FEATURES):
         with _UI_ANSWER_UPGRADE_LOCK:
             _UI_ANSWER_UPGRADE.pop(sid, None)
         return False
@@ -2730,6 +2733,46 @@ def _post_pair(handler, srv) -> None:
     })
 
 
+def _ensure_bridge_feature(srv, sid: str, port: int, feature: str, lang: str):
+    """Ensure the target bridge advertises `feature`; auto-reload an idle old bridge.
+
+    Returns `(port, None)` on success or `(None, (status, payload))` on failure.
+    """
+    info = srv.live_bridges().get(sid)
+    status = _bridge_protocol_status(srv, sid, info) if isinstance(info, dict) else {}
+    features = status.get("features") or []
+    if feature in features:
+        return port, None
+    protocol = _int(status.get("protocol"))
+    supports_reload = ("reload" in features) if protocol >= EXPECTED_BRIDGE_PROTOCOL else bool(status.get("canReload"))
+    if not supports_reload:
+        return None, (501, {"ok": False, "error": "unsupported",
+                            "msg": srv.tr("multi_image_old", lang)})
+    if status.get("busy"):
+        return None, (423, {"ok": False, "error": "bridge_busy",
+                            "msg": srv.tr("multi_image_busy", lang)})
+    reload_data = urlencode([("text", "/reload")]).encode("utf-8")
+    reload_status, _raw, _headers = _bridge_request(
+        srv, port, "POST", "/act/say", data=reload_data, lang=lang, timeout=4.0)
+    if reload_status >= 400:
+        return None, (503, {"ok": False, "error": "reload_failed",
+                            "msg": srv.tr("multi_image_reload_failed", lang)})
+    deadline = time.time() + 8.0
+    while time.time() < deadline:
+        time.sleep(0.3)
+        fresh = srv.live_bridges().get(sid)
+        if not isinstance(fresh, dict):
+            continue
+        candidate_port = _int(fresh.get("port"))
+        if not candidate_port:
+            continue
+        fresh_status = _bridge_protocol_status(srv, sid, fresh)
+        if feature in (fresh_status.get("features") or []):
+            return candidate_port, None
+    return None, (504, {"ok": False, "error": "reload_timeout",
+                        "msg": srv.tr("multi_image_reload_timeout", lang)})
+
+
 def _post_message(handler, srv, sid: str, lang: str) -> None:
     if not _session_valid(srv, sid):
         _error(handler, 404, "session_not_found", ok=False)
@@ -2746,29 +2789,67 @@ def _post_message(handler, srv, sid: str, lang: str) -> None:
         _error(handler, 502, srv.tr("session_no_bridge", lang), ok=False)
         return
     text = srv.as_text(body.get("text") if body.get("text") is not None else "")
-    image = body.get("image")
-    mime = body.get("mime")
+    images = []
+    raw_images = body.get("images")
+    if isinstance(raw_images, list) and raw_images:
+        if len(raw_images) > _MAX_IMAGES:
+            _error(handler, 400, srv.tr("photo_limit", lang), ok=False)
+            return
+        for item in raw_images:
+            if not isinstance(item, dict) or not isinstance(item.get("data"), str) or not item.get("data"):
+                _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+                return
+            data = item["data"]
+            mime_raw = item.get("mime")
+            mime_text = srv.as_text(mime_raw if mime_raw is not None else "image/jpeg").strip().lower()
+            if not mime_text:
+                mime_text = "image/jpeg"
+            if mime_text not in _IMAGE_MIMES:
+                _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+                return
+            if len(data) > _MAX_IMAGE_B64:
+                _error(handler, 413, srv.tr("photo_big", lang), ok=False)
+                return
+            if not _valid_base64(data):
+                _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+                return
+            images.append((data, mime_text))
+    elif raw_images is not None and not isinstance(raw_images, list):
+        _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+        return
+    else:
+        image = body.get("image")
+        mime = body.get("mime")
+        if image is not None and image != "":
+            if not isinstance(image, str):
+                _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+                return
+            mime_text = srv.as_text(mime if mime is not None else "image/jpeg").strip().lower()
+            if not mime_text:
+                mime_text = "image/jpeg"
+            if mime_text not in _IMAGE_MIMES:
+                _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+                return
+            if len(image) > _MAX_IMAGE_B64:
+                _error(handler, 413, srv.tr("photo_big", lang), ok=False)
+                return
+            if not _valid_base64(image):
+                _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
+                return
+            images.append((image, mime_text))
     fields = [("text", text)]
-    if image is not None and image != "":
-        if not isinstance(image, str):
-            _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
-            return
-        mime_text = srv.as_text(mime if mime is not None else "image/jpeg").strip().lower()
-        if not mime_text:
-            mime_text = "image/jpeg"
-        if mime_text not in _IMAGE_MIMES:
-            _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
-            return
-        if len(image) > _MAX_IMAGE_B64:
-            _error(handler, 413, srv.tr("photo_big", lang), ok=False)
-            return
-        if not _valid_base64(image):
-            _error(handler, 400, srv.tr("photo_bad", lang), ok=False)
-            return
-        fields = [("text", text), ("image", image), ("mime", mime_text)]
+    if images:
+        for data, mime_text in images:
+            fields.extend([("image", data), ("mime", mime_text)])
     elif not text.strip():
         _error(handler, 400, "empty message", ok=False)
         return
+    if len(images) > 1:
+        port, failure = _ensure_bridge_feature(srv, sid, port, "multiImage", lang)
+        if failure is not None:
+            status_code, payload = failure
+            _send_json(handler, status_code, payload)
+            return
     deliver_raw = body.get("deliverAs")
     if deliver_raw is not None and deliver_raw != "":
         if not isinstance(deliver_raw, str):

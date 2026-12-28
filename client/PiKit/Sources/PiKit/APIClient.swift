@@ -334,9 +334,18 @@ public final class APIClient: @unchecked Sendable {
         text: String,
         imageBase64: String? = nil,
         mime: String? = nil,
+        images: [OutgoingImage] = [],
         deliverAs: String? = nil
     ) async throws -> ActionResult {
-        let body = try encodeBody(SendMessageRequest(text: text, image: imageBase64, mime: mime, deliverAs: deliverAs))
+        let outgoing: [OutgoingImage]
+        if !images.isEmpty {
+            outgoing = images
+        } else if let imageBase64, !imageBase64.isEmpty {
+            outgoing = [OutgoingImage(data: imageBase64, mime: (mime ?? "image/jpeg"))]
+        } else {
+            outgoing = []
+        }
+        let body = try encodeBody(SendMessageRequest(text: text, images: outgoing, deliverAs: deliverAs))
         let request = try makeSessionRequest(
             method: "POST",
             sessionId: sessionId,
@@ -944,19 +953,30 @@ private struct PushRegisterRequest: Encodable {
 
 private struct SendMessageRequest: Encodable {
     let text: String
-    let image: String?
-    let mime: String?
+    let images: [OutgoingImage]
     let deliverAs: String?
 
     private enum CodingKeys: String, CodingKey {
-        case text, image, mime, deliverAs
+        case text, image, mime, images, deliverAs
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(text, forKey: .text)
-        try container.encodeIfPresent(image, forKey: .image)
-        try container.encodeIfPresent(mime, forKey: .mime)
+        if images.count == 1, let first = images.first {
+            // Single-image payloads keep the legacy image/mime fields so older
+            // viewers and bridges continue to work unchanged.
+            try container.encode(first.data, forKey: .image)
+            try container.encode(first.mime, forKey: .mime)
+        } else if images.count > 1 {
+            try container.encode(images, forKey: .images)
+            // Keep the first image in the legacy fields for old viewers (graceful
+            // partial degradation); new viewers prefer the full images array.
+            if let first = images.first {
+                try container.encode(first.data, forKey: .image)
+                try container.encode(first.mime, forKey: .mime)
+            }
+        }
         // Only send the field when the caller picked an explicit delivery mode so
         // existing servers see the exact legacy payload.
         let deliver = (deliverAs ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

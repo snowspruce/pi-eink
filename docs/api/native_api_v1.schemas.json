@@ -505,6 +505,22 @@
           "type": "string",
           "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"]
         },
+        "images": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["data", "mime"],
+            "properties": {
+              "data": {"type": "string", "maxLength": 1300000},
+              "mime": {
+                "type": "string",
+                "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "deliverAs": {
           "type": "string",
           "enum": ["steer", "followup", "follow-up", "queue"]

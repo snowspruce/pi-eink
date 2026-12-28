@@ -1,3 +1,7 @@
+- **输入框支持多图上传（最多 4 张，2026-12-28）**
+  - App：`ComposerView` 从单图状态改为 `attachments: [PendingImage]`；PhotosPicker 支持多选（`maxSelectionCount` 剩余额度）、Files 多选、拖拽多 provider、相机追加；横向缩略图条 + 单张移除 + `n/4` 计数，满 4 张禁用附件入口并提示 `composer.image.limit`；发送时按附件发送。
+  - 契约：`OutgoingImage`（PiKit）+ `POST /sessions/{sid}/messages` 新增 `images: [{data,mime}]`（最多 4，单张 1.3MB base64，保留 legacy `image`/`mime` 兼容旧端；多图仍带首图 legacy 字段兜底）；viewer 转发 bridge `/act/say` 多组 `image`/`mime`，`SAY_BODY_MAX` 7MB；bridge `/state.features` 新增 `multiImage`，`/act/say`/队列/落盘/投递支持多图（兼容旧 `image` 队列项）；旧 idle bridge 缺 `multiImage` 自动 `/reload` 等待（busy 423），snapshot/sessions 轮询也后台补齐 `uiAnswer`/`multiImage`。
+  - 验证：npm bridge **107**（多图发送/上限/队列多图）、viewer **525 tests OK** + ruff（多图转发/上限/坏 base64/旧 busy bridge 423/现有契约）、PiKit **138 tests**（多图请求体）、G8 113、iOS/macOS build；G3 `testNativeE2EMultiImageSend` 6.7s passed（附件条 2 图 → 发送 → fixture bridge 收到 2 个 image 字段）。
 - **产出物误报修复：只提取真实写入的文档（2026-12-28）**
   - 根因：`TurnArtifactExtractor` 对 `bash`/工具输出文本做全量文档路径扫描，命令参数或日志里提到的任意 `.md`（包括只读 grep/ls 路径、测试 fixture 的 report.md/notes.md、`files.entry.README.md` 等）都被当成产出物，导致最后一个回复下堆积十几条假产出物。
   - 修复：`bash/shell/exec/bg_run` 只提取显式输出目标（`> file`/`>> file`/`tee file`/`-o file`），不再扫描整段命令；工具结果文本不再提取文档路径（仅保留 tool-result 图片）；`write/edit/create_file/apply_patch` 仍按显式 path 参数提取。G3 `testNativeE2EArtifactsFollowTheirTurns` 增加只读 bash 参数/输出中的 `unrelated.md`/`ghost.md` 不得成为 artifact 的断言。

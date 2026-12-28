@@ -898,7 +898,7 @@ final class SessionViewModel: ObservableObject {
 
     // MARK: - Sending
 
-    func send(text: String, imageBase64: String?, mime: String?, deliverAs: String? = nil) async -> Bool {
+    func send(text: String, images: [OutgoingImage] = [], deliverAs: String? = nil) async -> Bool {
         guard !sending else { return false }
         sending = true
         defer { sending = false }
@@ -906,8 +906,7 @@ final class SessionViewModel: ObservableObject {
             let result = try await api.sendMessage(
                 sessionId: sessionId,
                 text: text,
-                imageBase64: imageBase64,
-                mime: mime,
+                images: images,
                 deliverAs: deliverAs
             )
             if result.ok {
@@ -941,8 +940,7 @@ final class SessionViewModel: ObservableObject {
             let result = try await api.sendMessage(
                 sessionId: sessionId,
                 text: "/model \(label)",
-                imageBase64: nil,
-                mime: nil
+                images: []
             )
             if result.ok {
                 let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1044,8 +1042,7 @@ final class SessionViewModel: ObservableObject {
             let result = try await api.sendMessage(
                 sessionId: sessionId,
                 text: "/thinking \(value)",
-                imageBase64: nil,
-                mime: nil
+                images: []
             )
             let msg = result.msg.trimmingCharacters(in: .whitespacesAndNewlines)
             if result.ok {

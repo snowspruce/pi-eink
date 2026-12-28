@@ -261,6 +261,7 @@ describe("eink bridge", () => {
 		assert.ok(state.features.includes("trust"));
 		assert.ok(state.features.includes("title"));
 		assert.ok(state.features.includes("runStartedAt"));
+		assert.ok(state.features.includes("multiImage"));
 
 		const wasIdle = ctx.isIdle;
 		const beforeStart = Date.now();
@@ -1003,6 +1004,37 @@ describe("eink bridge", () => {
 		]);
 	});
 
+	it("sends multiple images in one message and rejects more than four", async () => {
+		sent = [];
+		const a = Buffer.from("first-image").toString("base64");
+		const b = Buffer.from("second-image").toString("base64");
+		const body = new URLSearchParams();
+		body.append("text", "two pictures");
+		body.append("image", a);
+		body.append("mime", "image/png");
+		body.append("image", b);
+		body.append("mime", "image/jpeg");
+		const res = await post("/act/say", body.toString());
+		assert.equal(res.status, 200, JSON.stringify(res.json));
+		assert.equal(sent.length, 1);
+		assert.deepEqual(sent[0].text, [
+			{ type: "text", text: "two pictures" },
+			{ type: "image", data: a, mimeType: "image/png" },
+			{ type: "image", data: b, mimeType: "image/jpeg" },
+		]);
+
+		sent = [];
+		const tooMany = new URLSearchParams();
+		tooMany.append("text", "five");
+		for (let i = 0; i < 5; i += 1) {
+			tooMany.append("image", a);
+			tooMany.append("mime", "image/png");
+		}
+		const rejected = await post("/act/say", tooMany.toString());
+		assert.equal(rejected.status, 400);
+		assert.equal(sent.length, 0);
+	});
+
 	it("accepts an image with no text and adds a default text block", async () => {
 		sent = [];
 		const img = Buffer.from("image-bytes").toString("base64");
@@ -1049,6 +1081,38 @@ describe("eink bridge", () => {
 		assert.deepEqual(sent[0].text, [
 			{ type: "text", text: "later" },
 			{ type: "image", data: img, mimeType: "image/jpeg" },
+		]);
+		assert.deepEqual(await queued(), []);
+	});
+
+	it("queues multiple images and delivers all content blocks", async () => {
+		await post("/act/qclear");
+		sent = [];
+		const a = Buffer.from("queue-a").toString("base64");
+		const b = Buffer.from("queue-b").toString("base64");
+		const wasIdle = ctx.isIdle;
+		ctx.isIdle = () => false;
+		try {
+			const body = new URLSearchParams();
+			body.append("text", "later two");
+			body.append("image", a);
+			body.append("mime", "image/png");
+			body.append("image", b);
+			body.append("mime", "image/jpeg");
+			const res = await post("/act/say", body.toString());
+			assert.equal(res.status, 200, JSON.stringify(res.json));
+			const items = await queued();
+			assert.equal(items.length, 1);
+			assert.equal(items[0].image, true);
+		} finally {
+			ctx.isIdle = wasIdle;
+		}
+		await handlers.agent_settled({ aborted: false }, ctx);
+		assert.equal(sent.length, 1);
+		assert.deepEqual(sent[0].text, [
+			{ type: "text", text: "later two" },
+			{ type: "image", data: a, mimeType: "image/png" },
+			{ type: "image", data: b, mimeType: "image/jpeg" },
 		]);
 		assert.deepEqual(await queued(), []);
 	});

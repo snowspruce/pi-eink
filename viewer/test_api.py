@@ -876,7 +876,7 @@ class LiveActions(unittest.TestCase):
                 "context": {"tokens": 10, "window": 100, "percent": 10},
                 "runStartedAt": 1700000000123,
                 "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn",
-                              "image", "queue", "phase", "steer", "trust", "title",
+                              "image", "multiImage", "queue", "phase", "steer", "trust", "title",
                               "runStartedAt"],
             },
             "/queue": {"items": [{"i": 1, "text": "queued", "at": 123}],
@@ -1573,6 +1573,53 @@ class LiveActions(unittest.TestCase):
             token=TOKEN, body={"text": "x", "image": "not-base64!!", "mime": "image/png"})
         self.assertEqual(status, 400)
         self.assertEqual(ApiBridge.seen, [])
+
+        # Multi-image payload: images[] wins over legacy fields, forwards repeated
+        # image/mime form fields, and rejects >4 / malformed entries before bridge.
+        ApiBridge.seen = []
+        multi = [
+            {"data": "aGVsbG8=", "mime": "image/png"},
+            {"data": "d29ybGQ=", "mime": "image/jpeg"},
+        ]
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+            token=TOKEN, body={"text": "two", "images": multi})
+        self.assertEqual(status, 200, data[:300])
+        says = [r for r in ApiBridge.seen if r["path"] == "/act/say"]
+        self.assertEqual(len(says), 1)
+        form = urllib.parse.parse_qs(says[0]["body"])
+        self.assertEqual(form["image"], ["aGVsbG8=", "d29ybGQ="])
+        self.assertEqual(form["mime"], ["image/png", "image/jpeg"])
+        for bad in (
+            {"text": "x", "images": multi * 3},
+            {"text": "x", "images": [{"data": "aGVsbG8=", "mime": "image/svg+xml"}]},
+            {"text": "x", "images": [{"data": "bad!base64"}]},
+            {"text": "x", "images": "nope"},
+        ):
+            ApiBridge.seen = []
+            status, _d, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+                token=TOKEN, body=bad)
+            self.assertEqual(status, 400, bad)
+            self.assertFalse(any(r["path"].startswith("/act/") for r in ApiBridge.seen))
+
+        # A busy bridge without multiImage returns 423 instead of silently dropping images.
+        original = dict(ApiBridge.routes["/state"])
+        old_state = dict(original)
+        old_state["idle"] = False
+        old_state["protocol"] = 2
+        old_state["features"] = [f for f in original["features"] if f != "multiImage"]
+        ApiBridge.routes["/state"] = old_state
+        ApiBridge.seen = []
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/messages" % self.SID, "POST",
+                token=TOKEN, body={"text": "two", "images": multi})
+            self.assertEqual(status, 423, data[:300])
+            self.assertEqual(json.loads(data)["error"], "bridge_busy")
+            self.assertFalse(any(r["path"].startswith("/act/") for r in ApiBridge.seen))
+        finally:
+            ApiBridge.routes["/state"] = original
 
     def test_post_message_oversized_image_is_413(self):
         ApiBridge.seen = []

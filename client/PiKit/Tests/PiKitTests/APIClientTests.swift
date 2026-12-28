@@ -410,6 +410,26 @@ final class APIClientTests: XCTestCase {
         let body2 = try bodyObject(2)
         XCTAssertEqual(body2["text"] as? String, "steer now")
         XCTAssertEqual(body2["deliverAs"] as? String, "steer")
+
+        let multi = try await client.sendMessage(
+            sessionId: "sess-1",
+            text: "two",
+            images: [
+                OutgoingImage(data: "aGVsbG8=", mime: "image/png"),
+                OutgoingImage(data: "d29ybGQ=", mime: "image/jpeg"),
+            ]
+        )
+        XCTAssertTrue(multi.ok)
+        let body3 = try bodyObject(3)
+        let encoded = try XCTUnwrap(body3["images"] as? [[String: Any]])
+        XCTAssertEqual(encoded.count, 2)
+        XCTAssertEqual(encoded[0]["data"] as? String, "aGVsbG8=")
+        XCTAssertEqual(encoded[0]["mime"] as? String, "image/png")
+        XCTAssertEqual(encoded[1]["data"] as? String, "d29ybGQ=")
+        XCTAssertEqual(encoded[1]["mime"] as? String, "image/jpeg")
+        XCTAssertEqual(body3["image"] as? String, "aGVsbG8=", "legacy fallback keeps first image")
+        XCTAssertEqual(body3["mime"] as? String, "image/png")
+        XCTAssertEqual(OutgoingImage.maxCount, 4)
     }
 
     func testActionAnswerBody() async throws {

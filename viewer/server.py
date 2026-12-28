@@ -84,7 +84,7 @@ PROJECT_ROOTS_FILE = Path.home() / ".pi/eink/project-roots.json"
 PORTFOLIO_FILE = Path.home() / ".pi/eink/portfolio.json"
 # A phone uploads a (canvas-resized) JPEG as base64 in the /act/say form; everything
 # else keeps the old 8 KB cap. The VPS edge allows 2 MB per request.
-SAY_BODY_MAX = 1_600_000
+SAY_BODY_MAX = 7_000_000
 # Form-text actions (ask answers, queued text) carry up to 2000 chars per field; a
 # Chinese string URL-encodes to ~9 bytes per char, so 8 KB silently dropped valid input
 # before it reached the bridge.
@@ -112,6 +112,7 @@ STRINGS = {
     "photo_big": ("\u56fe\u7247\u592a\u5927\uff08\u538b\u7f29\u540e\u4ecd\u8d85\u8fc7\u4e0a\u9650\uff09",
                   "Image too large (still over the limit)"),
     "photo_bad": ("\u56fe\u7247\u683c\u5f0f\u4e0d\u652f\u6301", "Unsupported image"),
+    "photo_limit": ("\u6700\u591a\u4e0a\u4f20 4 \u5f20\u56fe\u7247", "Up to 4 images"),
     "bridge_no_image": ("\u8be5\u4f1a\u8bdd\u7684 bridge \u662f\u65e7\u7248\uff08\u4e0d\u652f\u6301\u56fe\u7247\uff09\uff0c\u5728\u7535\u8111\u4e0a\u8f93\u5165 /reload \u6216\u91cd\u542f pi \u540e\u518d\u53d1",
                         "This session's bridge is an older build (no image support) - run /reload in pi or restart it first"),
     "ask_title": ("\u4ee3\u7406\u5728\u7b49\u4f60\u9009\u62e9", "The agent is asking"),
@@ -235,6 +236,10 @@ STRINGS = {
     "resume_failed": ("\u7a97\u53e3\u5f00\u4e86\u4f46\u4f1a\u8bdd\u6ca1\u63a5\u4e0a", "the window opened but the session did not come up"),
     "session_no_bridge": ("\u8be5\u4f1a\u8bdd\u672a\u5728\u8fd0\u884c\uff08\u6ca1\u6709\u53ef\u7528\u7684 bridge\uff09", "This session has no bridge"),
     "rename_bridge_old": ("该会话扩展版本过旧，请在会话设置里重载扩展后重试", "This session's bridge is too old to rename; reload extensions in session settings and retry"),
+    "multi_image_old": ("该会话扩展版本过旧（不支持多图），请在会话设置里重载扩展后重试", "This session's bridge is too old for multiple images; reload extensions in session settings and retry"),
+    "multi_image_busy": ("会话正在运行，结束后再发送多张图片", "The session is running; send multiple images after it settles"),
+    "multi_image_reload_failed": ("重载会话扩展失败，请重试", "Failed to reload the session extensions; try again"),
+    "multi_image_reload_timeout": ("会话扩展重载超时，请稍后重试", "Timed out waiting for the session extensions to reload"),
     "rename_bridge_busy": ("会话正在运行，结束本轮后会自动重载扩展并支持重命名", "Session is running; finish the current reply, then rename again (the old bridge will reload automatically)"),
     "rename_reload_failed": ("重载会话扩展失败，请在会话设置里重载扩展后重试", "Failed to reload the session extensions; reload extensions in session settings and retry"),
     "rename_reload_timeout": ("会话扩展重载超时，请稍后重试或在会话设置里重载扩展", "Timed out waiting for the session extensions to reload; try again or reload extensions in session settings"),

@@ -17,11 +17,9 @@ struct ComposerView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var text: String = ""
-    @State private var pickerItem: PhotosPickerItem?
-    @State private var imageData: Data?
-    @State private var imagePreview: PlatformImage?
-    @State private var imageInfo: String = ""
-    @State private var isProcessingImage = false
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var attachments: [PendingImage] = []
+    @State private var processingImageCount = 0
     @State private var imageError: String?
     @State private var suggestions: [Suggestion] = []
     @State private var suggestTask: Task<Void, Never>?
@@ -42,19 +40,8 @@ struct ComposerView: View {
             if !suggestions.isEmpty {
                 suggestionList
             }
-            if let preview = imagePreview {
-                attachmentChip(preview: preview)
-            }
-            if isProcessingImage {
-                HStack(spacing: DSSpacing.sm) {
-                    ProgressView()
-                        .controlSize(.mini)
-                    Text(settings.t("composer.image.processing"))
-                        .font(piFont(12, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, DSSpacing.lg)
+            if !attachments.isEmpty || isProcessingImage {
+                attachmentStrip
             }
             if let imageError {
                 HStack(spacing: DSSpacing.sm) {
@@ -96,15 +83,22 @@ struct ComposerView: View {
         .onChange(of: vm.sessionInfo.busy) { _, busy in
             if !busy { steerNext = false }
         }
-        .onAppear { restoreDraft() }
+        .onAppear {
+            restoreDraft()
+            #if DEBUG
+            seedDebugAttachmentsIfNeeded()
+            #endif
+        }
         .onChange(of: scenePhase) { _, phase in
             // Leaving the foreground may precede a suspension/kill: flush current text.
             guard phase != .active else { return }
             ComposerDraftStore.save(text, sessionId: vm.sessionId)
         }
-        .onChange(of: pickerItem) { _, newItem in
-            guard let newItem else { return }
-            Task { await loadPickedItem(newItem) }
+        .onChange(of: pickerItems) { _, newItems in
+            guard !newItems.isEmpty else { return }
+            let items = newItems
+            pickerItems = []
+            Task { await loadPickedItems(items) }
         }
         .onDisappear {
             suggestTask?.cancel()
@@ -117,13 +111,14 @@ struct ComposerView: View {
         .fileImporter(
             isPresented: $isFileImporterPresented,
             allowedContentTypes: [.image],
-            allowsMultipleSelection: false
+            allowsMultipleSelection: true
         ) { result in
             handleFileImport(result)
         }
         .photosPicker(
             isPresented: $isPhotoPickerPresented,
-            selection: $pickerItem,
+            selection: $pickerItems,
+            maxSelectionCount: max(1, OutgoingImage.maxCount - attachments.count),
             matching: .images
         )
         .sheet(isPresented: $isCameraPresented) {
@@ -146,7 +141,7 @@ struct ComposerView: View {
     }
 
     private var showDeliveryModeToggle: Bool {
-        canSteer && (!trimmedText.isEmpty || imageData != nil) && !stopMode
+        canSteer && (!trimmedText.isEmpty || !attachments.isEmpty) && !stopMode
     }
 
     /// Compact mode switch shown only while busy with something typed: follow-up
@@ -244,6 +239,7 @@ struct ComposerView: View {
 
     private var canWriteAttachments: Bool {
         !isProcessingImage && !vm.sending && !app.isReadOnly
+            && attachments.count < OutgoingImage.maxCount
     }
 
     private var cameraAvailable: Bool {
@@ -309,7 +305,7 @@ struct ComposerView: View {
     private var stopMode: Bool {
         vm.sessionInfo.busy && vm.sessionInfo.live && app.canWrite && !vm.sending
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && imageData == nil && !isProcessingImage
+            && attachments.isEmpty && !isProcessingImage
     }
 
     private var sendButton: some View {
@@ -415,37 +411,67 @@ struct ComposerView: View {
         .accessibilityLabel(suggestion.text)
     }
 
-    private func attachmentChip(preview: PlatformImage) -> some View {
-        HStack(spacing: DSSpacing.cardInset) {
-            Image(platformImage: preview)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
-                .accessibilityLabel(settings.t("composer.image.preview"))
-            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                Text(settings.t("composer.image.preview"))
-                    .font(piFont(12, weight: .medium, scale: scale))
-                Text(imageInfo)
-                    .font(piFont(11, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
+    private var isProcessingImage: Bool { processingImageCount > 0 }
+
+    @ViewBuilder
+    private var attachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DSSpacing.sm) {
+                ForEach(Array(attachments.enumerated()), id: \.element.id) { index, item in
+                    attachmentTile(item, index: index)
+                }
+                if isProcessingImage {
+                    HStack(spacing: DSSpacing.xs) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(settings.t("composer.image.processing"))
+                            .font(piFont(11, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                    .padding(.horizontal, DSSpacing.sm)
+                    .frame(height: 72)
+                }
+                if !attachments.isEmpty {
+                    Text("\(attachments.count)/\(OutgoingImage.maxCount)")
+                        .font(piFont(10, weight: .medium, design: .monospaced, scale: scale))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityHidden(true)
+                }
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, DSSpacing.gutter)
+            .padding(.vertical, DSSpacing.xs)
+        }
+        .accessibilityIdentifier("composer.attachments")
+    }
+
+    private func attachmentTile(_ item: PendingImage, index: Int) -> some View {
+        ZStack(alignment: .topTrailing) {
+            ImageDataPreview(data: item.data)
+                .frame(width: 72, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: DSRadius.cardCompact, style: .continuous))
+                .accessibilityLabel(settings.t("composer.image.preview"))
+                .accessibilityValue(item.info)
+                .accessibilityIdentifier("composer.image.tile.\(index)")
             Button {
-                clearImage()
+                removeAttachment(item.id)
             } label: {
-                DSIconView(icon: .closeCircleFill, size: .title)
-                    .foregroundStyle(Color.piTextSecondary)
+                DSIconView(icon: .closeCircleFill, size: .regular)
+                    .foregroundStyle(Color.piTextPrimary)
+                    .frame(width: 30, height: 30)
+                    .background(Color.piSurface)
+                    .clipShape(Circle())
                     .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .offset(x: DSSpacing.sm, y: -DSSpacing.sm)
             .accessibilityLabel(settings.t("composer.image.remove"))
+            .accessibilityIdentifier("composer.image.remove.\(index)")
         }
-        .padding(.leading, DSSpacing.cardInset)
-        .padding(.trailing, DSSpacing.xs)
-        .padding(.vertical, DSSpacing.xs)
-        .dsSurface(Color.piSurface, cornerRadius: DSRadius.cardCompact)
+        .frame(width: 72, height: 72)
+        .help(item.info)
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: - State helpers
@@ -457,7 +483,7 @@ struct ComposerView: View {
 
     private var canSend: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return app.canWrite && (!trimmed.isEmpty || imageData != nil) && !isProcessingImage
+        return app.canWrite && (!trimmed.isEmpty || !attachments.isEmpty) && !isProcessingImage
     }
 
     /// macOS: publishes the composer's send command to the Session menu (⌘↩). Routed
@@ -528,21 +554,13 @@ struct ComposerView: View {
         }
     }
 
-    private func beginImageIngest() -> Int {
-        ingestGeneration += 1
-        isProcessingImage = true
-        imageError = nil
-        return ingestGeneration
-    }
-
-    private func finishImageIngest(generation: Int) {
-        if generation == ingestGeneration {
-            isProcessingImage = false
-        }
-    }
-
     private func ingestRawImage(_ raw: Data, generation: Int) {
         guard generation == ingestGeneration else { return }
+        guard attachments.count < OutgoingImage.maxCount else {
+            imageError = settings.t("composer.image.limit")
+            PlatformHaptics.play(.warning, tag: "attach.error")
+            return
+        }
         guard raw.count <= ImageProcessing.maxBytes else {
             imageError = settings.t("composer.image.tooBig")
             PlatformHaptics.play(.warning, tag: "attach.error")
@@ -560,38 +578,46 @@ struct ComposerView: View {
             PlatformHaptics.play(.warning, tag: "attach.error")
             return
         }
-        imageData = output.data
-        imagePreview = PlatformImage(data: output.data)
         let sizeText = "\(Int(output.pixelSize.width))×\(Int(output.pixelSize.height))"
         let bytesText = ByteCountFormatter.string(fromByteCount: Int64(output.data.count), countStyle: .file)
-        imageInfo = "\(sizeText) · \(bytesText)"
+        attachments.append(PendingImage(data: output.data, info: "\(sizeText) · \(bytesText)"))
         imageError = nil
         PlatformHaptics.play(.light, tag: "attach")
     }
 
     private func ingestExternalImage(_ raw: Data) {
-        let generation = beginImageIngest()
+        let generation = ingestGeneration
+        processingImageCount += 1
         ingestRawImage(raw, generation: generation)
-        finishImageIngest(generation: generation)
+        if generation == ingestGeneration {
+            processingImageCount = max(0, processingImageCount - 1)
+        }
     }
 
-    private func loadPickedItem(_ item: PhotosPickerItem) async {
-        let generation = beginImageIngest()
+    private func loadPickedItems(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        let generation = ingestGeneration
+        processingImageCount += 1
+        imageError = nil
         defer {
-            pickerItem = nil
-            finishImageIngest(generation: generation)
+            if generation == ingestGeneration {
+                processingImageCount = max(0, processingImageCount - 1)
+            }
         }
-        do {
-            guard let raw = try await item.loadTransferable(type: Data.self) else {
+        for item in items {
+            if generation != ingestGeneration || attachments.count >= OutgoingImage.maxCount { break }
+            do {
+                guard let raw = try await item.loadTransferable(type: Data.self) else {
+                    if generation == ingestGeneration {
+                        imageError = settings.t("composer.image.loadFailed")
+                    }
+                    continue
+                }
+                ingestRawImage(raw, generation: generation)
+            } catch {
                 if generation == ingestGeneration {
                     imageError = settings.t("composer.image.loadFailed")
                 }
-                return
-            }
-            ingestRawImage(raw, generation: generation)
-        } catch {
-            if generation == ingestGeneration {
-                imageError = settings.t("composer.image.loadFailed")
             }
         }
     }
@@ -599,55 +625,73 @@ struct ComposerView: View {
     private func handleFileImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            guard let url = urls.first else { return }
-            Task { await ingestFileURL(url) }
+            guard !urls.isEmpty else { return }
+            Task { await ingestFileURLs(urls) }
         case .failure(let error):
             if (error as? CocoaError)?.code == .userCancelled { return }
             imageError = settings.t("composer.image.loadFailed")
         }
     }
 
-    private func ingestFileURL(_ url: URL) async {
-        let generation = beginImageIngest()
-        defer { finishImageIngest(generation: generation) }
-        let accessed = url.startAccessingSecurityScopedResource()
+    private func ingestFileURLs(_ urls: [URL]) async {
+        let generation = ingestGeneration
+        processingImageCount += 1
+        imageError = nil
         defer {
-            if accessed { url.stopAccessingSecurityScopedResource() }
-        }
-        do {
-            let raw = try Data(contentsOf: url)
-            ingestRawImage(raw, generation: generation)
-        } catch {
             if generation == ingestGeneration {
-                imageError = settings.t("composer.image.loadFailed")
+                processingImageCount = max(0, processingImageCount - 1)
+            }
+        }
+        for url in urls {
+            if generation != ingestGeneration || attachments.count >= OutgoingImage.maxCount { break }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let raw = try Data(contentsOf: url)
+                ingestRawImage(raw, generation: generation)
+            } catch {
+                if generation == ingestGeneration {
+                    imageError = settings.t("composer.image.loadFailed")
+                }
             }
         }
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard app.canWrite, !isProcessingImage, !vm.sending, let provider = providers.first else {
+        guard app.canWrite, !isProcessingImage, !vm.sending, !providers.isEmpty else {
             return false
         }
-        let generation = beginImageIngest()
+        let generation = ingestGeneration
+        processingImageCount += 1
+        imageError = nil
         Task {
-            defer { finishImageIngest(generation: generation) }
-            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
-               let data = await loadProviderData(provider, typeIdentifier: UTType.image.identifier) {
-                ingestRawImage(data, generation: generation)
-                return
-            }
-            if let url = await loadProviderFileURL(provider) {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer {
-                    if accessed { url.stopAccessingSecurityScopedResource() }
-                }
-                if let raw = try? Data(contentsOf: url) {
-                    ingestRawImage(raw, generation: generation)
-                    return
+            defer {
+                if generation == ingestGeneration {
+                    processingImageCount = max(0, processingImageCount - 1)
                 }
             }
-            if generation == ingestGeneration {
-                imageError = settings.t("composer.image.loadFailed")
+            for provider in providers {
+                if generation != ingestGeneration || attachments.count >= OutgoingImage.maxCount { break }
+                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
+                   let data = await loadProviderData(provider, typeIdentifier: UTType.image.identifier) {
+                    ingestRawImage(data, generation: generation)
+                    continue
+                }
+                if let url = await loadProviderFileURL(provider) {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if accessed { url.stopAccessingSecurityScopedResource() }
+                    }
+                    if let raw = try? Data(contentsOf: url) {
+                        ingestRawImage(raw, generation: generation)
+                        continue
+                    }
+                }
+                if generation == ingestGeneration {
+                    imageError = settings.t("composer.image.loadFailed")
+                }
             }
         }
         return true
@@ -680,14 +724,33 @@ struct ComposerView: View {
         }
     }
 
-    private func clearImage() {
+    private func removeAttachment(_ id: UUID) {
+        attachments.removeAll { $0.id == id }
+        imageError = nil
+        PlatformHaptics.play(.light, tag: "attach.remove")
+    }
+
+    private func clearAttachments() {
         ingestGeneration += 1
-        isProcessingImage = false
-        imageData = nil
-        imagePreview = nil
-        imageInfo = ""
+        processingImageCount = 0
+        attachments = []
         imageError = nil
     }
+
+    #if DEBUG
+    /// DEBUG-only fixture hook: comma-separated base64 images seeded on appear so the
+    /// multi-image composer layout/send can be exercised by XCUITest without Photos UI.
+    private func seedDebugAttachmentsIfNeeded() {
+        guard attachments.isEmpty,
+              let raw = ProcessInfo.processInfo.environment["PI_E2E_ATTACH_IMAGES"],
+              !raw.isEmpty else { return }
+        let generation = ingestGeneration
+        for part in raw.split(separator: ",") {
+            guard let data = Data(base64Encoded: String(part)) else { continue }
+            ingestRawImage(data, generation: generation)
+        }
+    }
+    #endif
 
     private func recallHistory() async {
         guard !isLoadingHistory else { return }
@@ -724,37 +787,45 @@ struct ComposerView: View {
     private func send() async {
         guard !vm.sending, !isProcessingImage else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasImage = imageData != nil
-        guard !trimmed.isEmpty || hasImage else { return }
+        let hasImages = !attachments.isEmpty
+        guard !trimmed.isEmpty || hasImages else { return }
         guard text.count <= Self.maxTextLength else {
             PlatformHaptics.play(.warning, tag: "composer.validation")
             vm.showToast(settings.t("composer.maxLengthHint"), style: .error)
             return
         }
-        var base64: String?
-        var mime: String?
-        if let data = imageData {
-            guard data.count <= ImageProcessing.maxBytes else {
+        guard attachments.count <= OutgoingImage.maxCount else {
+            vm.showToast(settings.t("composer.image.limit"), style: .error)
+            return
+        }
+        var outgoing: [OutgoingImage] = []
+        for item in attachments {
+            guard item.data.count <= ImageProcessing.maxBytes else {
                 vm.showToast(settings.t("composer.image.tooBig"), style: .error)
                 return
             }
-            base64 = data.base64EncodedString()
-            mime = "image/jpeg"
+            outgoing.append(OutgoingImage(data: item.data.base64EncodedString(), mime: "image/jpeg"))
         }
         let deliverAs: String? = (steerNext && vm.sessionInfo.busy && vm.sessionInfo.live) ? "steer" : nil
-        let ok = await vm.send(text: trimmed, imageBase64: base64, mime: mime, deliverAs: deliverAs)
+        let ok = await vm.send(text: trimmed, images: outgoing, deliverAs: deliverAs)
         if ok {
             PlatformHaptics.play(.success, tag: "send")
             text = ""
             steerNext = false
             ComposerDraftStore.clear(sessionId: vm.sessionId)
-            clearImage()
+            clearAttachments()
             suggestions = []
             suggestTask?.cancel()
         } else {
             PlatformHaptics.play(.error, tag: "send.error")
         }
     }
+}
+
+private struct PendingImage: Identifiable {
+    let id = UUID()
+    let data: Data
+    let info: String
 }
 
 #if os(iOS)

@@ -46,7 +46,7 @@ const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
 // Bump when the /state contract changes in a way clients must detect (protocol 2:
 // uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
 export const BRIDGE_PROTOCOL = 2;
-const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn", "image", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi
@@ -567,6 +567,7 @@ const TEXT: Record<string, [string, string]> = {
 	suggest_more: ["…还有 %s 个（直接发 /model 看全部）", "...%s more (send /model for all)"],
 	photo_bad: ["图片格式不支持（只收 jpeg/png/webp/gif）", "Unsupported image (jpeg/png/webp/gif only)"],
 	photo_big: ["图片太大（压缩后仍超过上限）", "Image too large (still over the limit)"],
+	photo_limit: ["最多上传 4 张图片", "Up to 4 images"],
 	photo_default: ["请看这张图片", "Please look at this image"],
 	ask_answered: ["已提交选择", "Answer submitted"],
 	ask_cancelled: ["已取消提问", "Question declined"],
@@ -604,11 +605,13 @@ function tt(lang: Lang, key: string, ...args: (string | number)[]): string {
 }
 
 type QueuedImage = { data: string; mimeType: string };
+type QueuedItem = { i: number; text: string; at: number; images?: QueuedImage[] };
 const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 // base64 characters only: the phone canvas re-encodes to JPEG and sends base64; anything
 // else (data URL, html, path) is refused instead of being passed into a user message.
 const MAX_IMAGE_B64 = 1_300_000;
-const SAY_BODY_MAX = 1_600_000;
+const MAX_IMAGES = 4;
+const SAY_BODY_MAX = 7_000_000;
 
 /** Canonical base64 only: 4-char blocks, padding only at the end, and the decoded
  *  bytes must re-encode to exactly the same string. A regex alone lets "A===" or a
@@ -631,6 +634,37 @@ function parseImageField(data: unknown, mime: unknown): { image?: QueuedImage; e
 	if (!IMAGE_MIMES.has(mimeType)) return { error: "photo_bad" };
 	if (raw.length > MAX_IMAGE_B64 || !validBase64(raw)) return { error: "photo_bad" };
 	return { image: { data: raw, mimeType } };
+}
+
+/** Parse repeated `image`/`mime` form fields into one ordered image list. */
+function parseImageFields(fields: URLSearchParams): { images: QueuedImage[]; error?: string } {
+	const raws = fields.getAll("image");
+	const mimes = fields.getAll("mime");
+	if (raws.length > MAX_IMAGES) return { images: [], error: "photo_limit" };
+	const images: QueuedImage[] = [];
+	for (let i = 0; i < raws.length; i += 1) {
+		const raw = raws[i] ?? "";
+		if (!raw) continue;
+		const parsed = parseImageField(raw, mimes[i] ?? mimes[0] ?? "");
+		if (parsed.error) return { images: [], error: parsed.error };
+		if (parsed.image) images.push(parsed.image);
+	}
+	return { images };
+}
+
+function imagesFromStored(rawImages: unknown, legacyRaw?: unknown): QueuedImage[] {
+	const out: QueuedImage[] = [];
+	const push = (raw: unknown) => {
+		if (!raw || typeof raw !== "object") return;
+		const rec = raw as { data?: unknown; mimeType?: unknown };
+		const parsed = parseImageField(rec.data, rec.mimeType);
+		if (parsed.image) out.push(parsed.image);
+	};
+	if (Array.isArray(rawImages)) {
+		for (const item of rawImages.slice(0, MAX_IMAGES)) push(item);
+	}
+	if (out.length === 0 && legacyRaw) push(legacyRaw);
+	return out.slice(0, MAX_IMAGES);
 }
 
 type AskOption = { label: string; description: string; hasPreview: boolean };
@@ -676,13 +710,15 @@ function normalizeAskQuestions(raw: unknown): AskQuestion[] {
 	return out;
 }
 
-/** User-message content for an optional image: pi accepts the content-array form
- *  ([{type:"text"},{type:"image",data,mimeType}]) and a plain string otherwise. */
-function contentFor(text: string, image?: QueuedImage): any {
-	if (!image) return text;
+/** User-message content for optional images: pi accepts the content-array form
+ *  ([{type:"text"},{type:"image",data,mimeType}, ...]) and a plain string otherwise. */
+function contentFor(text: string, images: QueuedImage[] = []): any {
+	if (images.length === 0) return text;
 	const parts: any[] = [];
 	if (text) parts.push({ type: "text", text });
-	parts.push({ type: "image", data: image.data, mimeType: image.mimeType });
+	for (const image of images) {
+		parts.push({ type: "image", data: image.data, mimeType: image.mimeType });
+	}
 	return parts;
 }
 
@@ -997,7 +1033,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// `queue` (here) is what the e-ink box typed while the agent was busy, fully
 	// editable; `ctx.hasPendingMessages()` is pi's own queue (typed in the TUI, or a
 	// steer), which no extension can read. The page says so instead of pretending.
-	let queue: { i: number; text: string; at: number; image?: QueuedImage }[] = [];
+	let queue: QueuedItem[] = [];
 	let delivering = false;
 	// Did a run actually start? The retry below must not pipeline the next message
 	// into the same run just because `isIdle()` had not flipped yet (a slow provider
@@ -1111,20 +1147,17 @@ export default function einkBridge(pi: ExtensionAPI) {
 			queue = raw
 				.filter((r) => r && typeof r === "object")
 				.map((r, n) => {
-					const item = r as { i?: unknown; text?: unknown; at?: unknown; image?: unknown };
-					const out: { i: number; text: string; at: number; image?: QueuedImage } = {
+					const item = r as { i?: unknown; text?: unknown; at?: unknown; image?: unknown; images?: unknown };
+					const out: QueuedItem = {
 						i: Number(item.i) || n + 1,
 						text: String(item.text ?? "").slice(0, 2000),
 						at: Number(item.at) || Date.now(),
 					};
-					if (item.image && typeof item.image === "object") {
-						const rawImg = item.image as { data?: unknown; mimeType?: unknown };
-						const parsed = parseImageField(rawImg.data, rawImg.mimeType);
-						if (parsed.image) out.image = parsed.image;
-					}
+					const images = imagesFromStored(item.images, item.image);
+					if (images.length > 0) out.images = images;
 					return out;
 				})
-				.filter((item) => item.text.trim() || item.image)
+				.filter((item) => item.text.trim() || (item.images?.length ?? 0) > 0)
 				.slice(0, QUEUE_MAX);
 		}
 		return queue.length;
@@ -1139,14 +1172,12 @@ export default function einkBridge(pi: ExtensionAPI) {
 		return queue.findIndex((item) => item.i === id);
 	};
 
-	const enqueue = (text: string, lang: Lang, image?: QueuedImage) => {
+	const enqueue = (text: string, lang: Lang, images: QueuedImage[] = []) => {
 		const clipped = text.trim().slice(0, 2000);
-		if (!clipped && !image) throw new Error(tt(lang, "empty_input"));
+		if (!clipped && images.length === 0) throw new Error(tt(lang, "empty_input"));
 		if (queue.length >= QUEUE_MAX) throw new Error(tt(lang, "queue_full", QUEUE_MAX));
-		const item: { i: number; text: string; at: number; image?: QueuedImage } = {
-			i: nextQueueId(), text: clipped, at: Date.now(),
-		};
-		if (image) item.image = image;
+		const item: QueuedItem = { i: nextQueueId(), text: clipped, at: Date.now() };
+		if (images.length > 0) item.images = images.slice(0, MAX_IMAGES);
 		queue.push(item);
 		armed = true;
 		saveQueue();
@@ -1169,18 +1200,20 @@ export default function einkBridge(pi: ExtensionAPI) {
 		delivering = true;
 		runStarted = false;
 		const item = head;
-		const text = item.image ? item.text : slashMapped(item.text);
-		const payload = contentFor(text, item.image);
+		const images = item.images ?? [];
+		const hasImages = images.length > 0;
+		const text = hasImages ? item.text : slashMapped(item.text);
+		const payload = contentFor(text, images);
 		let permanent = false;
 		try {
 			try {
-				await pi.sendUserMessage(payload, item.image ? undefined : { expandPromptTemplates: true });
+				await pi.sendUserMessage(payload, hasImages ? undefined : { expandPromptTemplates: true });
 			} catch (err) {
 				// a run started between the idle check and the send; a steered message is
 				// delivered as-is (pi expands templates only for an idle send). Steering a
 				// slash command would hand "/eink:reload" or "/skill:foo" to the model as
 				// chat text, so leave it at the head of the queue for the next settle.
-				if (!item.image && text.startsWith("/")) throw new Error("keep the slash command queued");
+				if (!hasImages && text.startsWith("/")) throw new Error("keep the slash command queued");
 				try {
 					await pi.sendUserMessage(payload, { deliverAs: "steer" });
 				} catch (err2) {
@@ -1200,7 +1233,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 			// pumps skip it so a permanent rejection does not loop forever.
 			if (permanent) {
 				failedQueueIds.add(item.i);
-				logBridge(`queue deliver failed id=${item.i}: ${item.image ? "image" : "text"}`);
+				logBridge(`queue deliver failed id=${item.i}: ${hasImages ? "image" : "text"}`);
 			}
 		} finally {
 			delivering = false;
@@ -1510,7 +1543,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					reply(res, "qedit", tt(lang, "queue_missing"), req, 404);
 					return;
 				}
-				if (!clipped && !queue[idx].image) {
+				if (!clipped && (queue[idx].images?.length ?? 0) === 0) {
 					reply(res, "qedit", tt(lang, "empty_input"), req, 400);
 					return;
 				}
@@ -1587,20 +1620,22 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// refactor of the dispatcher cannot quietly reopen the free-text path
 				const fields = new URLSearchParams(body);
 				let text = fields.get("text")?.trim() ?? "";
-				const parsedImg = parseImageField(fields.get("image"), fields.get("mime"));
-				if (parsedImg.error) {
-					reply(res, "say", tt(lang, parsedImg.error), req, 400);
+				const parsedImgs = parseImageFields(fields);
+				if (parsedImgs.error) {
+					const status = parsedImgs.error === "photo_limit" ? 400 : 400;
+					reply(res, "say", tt(lang, parsedImgs.error), req, status);
 					return;
 				}
-				const image = parsedImg.image;
-				if (!text && !image) {
+				const images = parsedImgs.images;
+				const hasImages = images.length > 0;
+				if (!text && !hasImages) {
 					reply(res, "say", tt(lang, "empty_input"), req, 400);
 					return;
 				}
 				if (!ctx) throw new Error("no session context");
 				// 只有图片时补一句固定文本：有的 provider 不接受没有 text block 的
 				// user 消息，宁可这里补一句，也不要等模型调用才失败。
-				if (image && !text) text = tt(lang, "photo_default");
+				if (hasImages && !text) text = tt(lang, "photo_default");
 				const clipped = text.slice(0, 2000);
 				// Built-in slash commands live in the TUI, not in sendUserMessage:
 				// expandPromptTemplates only covers extension commands, /skill: and
@@ -1608,7 +1643,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// is refused loudly instead of being sent to the model as chat.
 				// A message with an image is never a slash command: "/x" would otherwise
 				// be dispatched as a command and the image silently dropped.
-				const cmd = image ? null : clipped.match(/^\/([a-z][a-z-]*)(?:\s+([\s\S]*))?$/i);
+				const cmd = hasImages ? null : clipped.match(/^\/([a-z][a-z-]*)(?:\s+([\s\S]*))?$/i);
 				if (cmd) {
 					const name = cmd[1].toLowerCase();
 					const rest = (cmd[2] ?? "").trim();
@@ -1713,14 +1748,14 @@ export default function einkBridge(pi: ExtensionAPI) {
 					return;
 				}
 				if (ctx.isIdle()) {
-					const payload = contentFor(image ? clipped : slashMapped(clipped), image);
+					const payload = contentFor(hasImages ? clipped : slashMapped(clipped), images);
 					try {
-						await pi.sendUserMessage(payload, image ? undefined : { expandPromptTemplates: true });
+						await pi.sendUserMessage(payload, hasImages ? undefined : { expandPromptTemplates: true });
 					} catch (err) {
 						// a run can start between the idle check and the send; sendUserMessage
 						// rejects without deliverAs in that case. Retry as steer for text and
 						// images alike; surface the original error only if that also fails.
-						if (!image && clipped.startsWith("/")) throw err;
+						if (!hasImages && clipped.startsWith("/")) throw err;
 						try {
 							await pi.sendUserMessage(payload, { deliverAs: "steer" });
 						} catch {
@@ -1734,7 +1769,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// assistant turn (before the next model call) instead of waiting for the
 				// run to settle like the editable box queue does.
 				if (deliverAs === "steer") {
-					const payload = contentFor(image ? clipped : slashMapped(clipped), image);
+					const payload = contentFor(hasImages ? clipped : slashMapped(clipped), images);
 					try {
 						await pi.sendUserMessage(payload, { deliverAs: "steer" });
 					} catch (err) {
@@ -1747,7 +1782,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// Busy default / followUp / queue: join the box's queue instead of pi's
 				// unreadable one, so the message can be seen, edited, reordered and
 				// dropped from the page.
-				enqueue(clipped, lang, image);
+				enqueue(clipped, lang, images);
 				reply(res, "say", tt(lang, "queued_n", queue.length), req);
 				return;
 			}
@@ -1967,7 +2002,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 			const body = JSON.stringify({
 				items: queue.map((item) => ({
 					i: item.i, text: item.text, at: item.at,
-					...(item.image ? { image: true } : {}),
+					...((item.images?.length ?? 0) > 0 ? { image: true } : {}),
 				})),
 				pending: ctx ? ctx.hasPendingMessages() : false,
 				armed,
