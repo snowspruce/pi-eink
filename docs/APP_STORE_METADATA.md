@@ -1,7 +1,7 @@
 # App Store 元数据（pi work，iOS）
 
 > 机器事实源：`docs/appstore/metadata.json`（zh-Hans / en-US 文案，长度见下）；App Store Connect App ID `6852346010`，Bundle ID `com.wangke.pi.app`，SKU `pi-work-ios`，主语言 `zh-Hans`。
-> 当前 ASC 状态：App Store 版本 **`0.1.3`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，已绑定 build 4），TestFlight 已上传 `0.1.3 (4)`（`VALID`，内部组 `pi work test` 自动含 build 4）；**尚未提交 App Review**。注意 build 4 早于自托管推送门控/首次引导修复（`19883bc`），提审前需重新出更高 build 并替换绑定。
+> 当前 ASC 状态：App Store 版本 **`0.1.4`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，已绑定 build 5），TestFlight 已上传 `0.1.4 (5)`（`VALID`，内部组 `pi work test` 自动含 build 5）；**尚未提交 App Review**。注意 build 4 早于自托管推送门控/首次引导修复（`19883bc`），提审前需重新出更高 build 并替换绑定。
 
 ## 基本信息
 | 字段 | zh-Hans | en-US |
@@ -69,7 +69,7 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - `appInfoLocalizations`：
   - zh-Hans（id `26b2ef98-4fc5-4bd1-9139-f8ee7bf3f01d`）：`subtitle="远程看板与控制 pi 会话"`、`privacyPolicyUrl=https://eink.blueberry.cafe/privacy.html`
   - en-US（新建 id `60a1e511-590c-48e1-a015-80dd050ffdda`）：`name="pi work"`、`subtitle="Second screen for pi sessions"`、`privacyPolicyUrl` 同上
-- `appStoreVersionLocalizations`（版本 `0.1.3` id `fba72560-326c-41ce-900f-1a2337eb9848`）：
+- `appStoreVersionLocalizations`（版本 `0.1.4` id `fba72560-326c-41ce-900f-1a2337eb9848`）：
   - zh-Hans（`cac2ec92-…`）与 en-US（`02a0ad04-…`，预存在）已写入 `description` / `keywords` / `marketingUrl` / `promotionalText` / `supportUrl`。
   - `whatsNew` 被 ASC API 以 `409 STATE_ERROR: Attribute 'whatsNew' cannot be edited at this time` 拒绝（首个版本/当前状态限制）；首版可不填或后续在网页填写，文案已在 `docs/appstore/metadata.json` 备好。
 - 其余（主要/次要分类、年龄分级问卷、App 隐私标签、截图上传、App Review 演示凭据、提交审核）需在 ASC 网页或后续提交步骤完成。版本号/绑定 build 已完成：`0.1.2` + build 3（2026-12-28）。
@@ -84,5 +84,5 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - **推送能力口径（2026-12-28）**：App Store 对外元数据不宣传 APNs 推送；viewer `/api/v1/me` 返回 `pushEnabled`（仅服务器配置 APNs key 时为 true），App 未收到 true 时不显示通知设置、不请求通知权限、不注册 APNs token；标准自建安装默认无 APNs 凭据 → 推送可选且默认关闭，保持 Data Not Collected。
 - [ ] ASC 网页：主要分类 Developer Tools / 次要 Productivity；年龄分级问卷（建议 4+，Messaging and Chat=Yes，Unrestricted Web Access=No）；App 隐私标签「Data Not Collected」；价格 Free、无 IAP；可用地区；发布方式（手动/自动）
 - [ ] ASC 截图上传：`build/appstore/screenshots/iphone69/{zh,en}`（≥3 张，1320×2868）+ `ipad13/{zh,en}`（≥3 张，2064×2752）
-- [x] 版本对齐（2026-12-28）：ASC App Store 版本已改为 `0.1.3`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.3 (4)` `VALID` build（Delivery UUID `67710368-5095-4476-b193-044e759232a4`）
+- [x] 版本对齐（2026-12-28）：ASC App Store 版本已改为 `0.1.4`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.4 (5)` `VALID` build（Delivery UUID `a52ce11e-56dd-44d2-88db-3dd5b2d2117d`）
 - [ ] 提交审核（App Review 备注粘贴上方文案）

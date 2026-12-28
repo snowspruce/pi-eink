@@ -377,6 +377,13 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 发布 0.1.4（2026-12-28）
+
+- **门禁**：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-120433`，viewer 510/ruff/G8 113/npm 105/PiKit 135/双端 build）；native gate `/tmp/pi-native-gate-logs/20261228-120519` **ALL GATES GREEN**（G1 365/365、G2 135、G3 31 tests 0 failures 635.0s、G4 10/10、G6 29/29、G7 OK）。版本 bump commit `f30a28c`（`0.1.4 build 5`）。
+- **iOS**：`0.1.4 (5)`；archive/export → `build/pi-ios-20261228-014/export/Pi.ipa`（3,470,035 bytes；`0.1.4 (5)`、`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`、`PiWork Prod Store`）→ `altool --upload-app` `UPLOAD SUCCEEDED`（Delivery UUID `a52ce11e-56dd-44d2-88db-3dd5b2d2117d`）→ ASC API 回读 version `"5"` `VALID`、`usesNonExemptEncryption=false`、`minOsVersion 17.0`；内部组 `pi work test` 含 build 5/4/3/2/1；ASC App Store 版本已改为 `0.1.4`（`PREPARE_FOR_SUBMISSION`）并绑定 build 5。
+- **macOS**：preflight `0.1.4 (104)`；`scripts/mac_release.sh --release --upload --version 0.1.4` → `RELEASE OK: 0.1.4 (104)`；notarytool **Accepted**（submission `8cb3b794-f79b-424f-a4c7-533c4d2bb9f2`）→ staple/validate → `spctl accepted / Notarized Developer ID` → DMG `build/mac-release/PiApp-0.1.4.dmg`（4,871,074 bytes）+ appcast 上传；线上核对 `https://eink.blueberry.cafe/appcast.xml` 含 `<title>0.1.4</title>`、`sparkle:version 104`、`PiApp-0.1.4.dmg`、EdDSA 签名；DMG HTTP 200；公网下载文件 `stapler validate` 通过、`spctl` accepted。
+- **未完成/未验证**：App Store 审核提交（人工项同上）；真机 G5a 最近为 `f51e58f` 的 31/19/0（`/tmp/pi-native-device-logs/20261228-111949`），本次 macOS UI 改动未重跑 G5a；Sparkle 旧版→0.1.4 端到端升级安装未人工验证。
+
 ### macOS 桌面端界面全面优化（2026-12-28，0.1.3 之后）
 
 - 侧栏：搜索框 32pt + `⌘K` hint；`工作台` 行进入原生 `List(selection:)`；项目行中性图标/13pt 标题/等宽路径/LiveBadge；工具栏 primaryAction + help。
