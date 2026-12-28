@@ -1,3 +1,7 @@
+- **用户输入定位轨当前对话位置变色对应（2026-12-28）**
+  - 定位轨新增“当前位置”高亮：live tail 时高亮最新 human input；阅读历史时通过可见行几何把视口顶部消息映射到其所属 user input，并用暗 accent（`piRailMarkerActive` 0.6）变色显示；scrub/轻点目标仍为全亮 accent；VoiceOver value 同步优先报 active/current 位置。
+  - 当 transcript 滚动导致当前位置切换时，定位轨窗口自动 reveal/居中对应横线（不覆盖手动 browse 的窗口）；回到底部时重新钉到尾部并显示最新 tick。G3 overflow 用例新增验证：tail 高亮 61/61、跳转最早为 1/61、transcript 上滑后高亮变化、手动 browse 不改 transcript 位置且窗口确实移位。
+  - 验证：G3 `testNativeE2EUserInputMinimap` 10.3s、`testNativeE2EInputMinimapOverflowAndLazyLoad` 26.5s 通过；iOS/macOS build；G8 113。
 - **定位轨审查修复（2026-12-28）**
   - 修复无触摸静止态 `lensScale` 误落 0.70× 的回归（基线恢复 12×3 / 18×4，仅手指在轨上时按 84pt 近大远小）；慢速拖动不再被 hold 定时器误判为 scrub：slop 8→6pt、hold 220→300ms，定时器校验当前位移，`.undecided` 结束时位移仍超 slop 则按 browse 处理；browse 一旦锁定不会在本次触摸中切 scrub。
   - 触感：边缘自动滚动不再每 60ms 连发，直接 scrub 切换条目的 selection 触感按 90ms 节流；VoiceOver 无 active 时按当前窗口中点报告位置，adjustable 步进从窗口位置出发而非固定第 1 条；`jumpToBottom` 补齐新触摸状态清理。

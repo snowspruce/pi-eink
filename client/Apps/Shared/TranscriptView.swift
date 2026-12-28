@@ -17,6 +17,14 @@ private struct ScrollTopPreferenceKey: PreferenceKey {
     }
 }
 
+private struct MessageViewportPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 /// Applies scroll tracking on iOS 18 / macOS 15+, where scroll phase and geometry are
 /// available. On older systems the transcript falls back to preference-based tracking.
 private struct ScrollFollowModifier: ViewModifier {
@@ -77,6 +85,7 @@ struct TranscriptScrollView: View {
     @State private var railPinnedToEnd = true
     @State private var railDragY: CGFloat?
     @State private var railLensY: CGFloat?
+    @State private var railCurrentInputId: String?
     @State private var railTouchMode: RailTouchMode?
     @State private var railTouchStartOffset: CGFloat = 0
     @State private var railTouchTranslation: CGFloat = 0
@@ -142,6 +151,16 @@ struct TranscriptScrollView: View {
                                 )
                                 .equatable()
                                 .id(message.id)
+                                .background(alignment: .top) {
+                                    GeometryReader { geo in
+                                        Color.clear.preference(
+                                            key: MessageViewportPreferenceKey.self,
+                                            value: [
+                                                message.id: geo.frame(in: .named("pi.transcript")).minY
+                                            ]
+                                        )
+                                    }
+                                }
                             }
                         }
                         if vm.showsLiveTailState && vm.sessionInfo.busy && runningAssistantId == nil {
@@ -209,6 +228,9 @@ struct TranscriptScrollView: View {
                         anchorEligible = eligible
                     }
                 }
+                .onPreferenceChange(MessageViewportPreferenceKey.self) { positions in
+                    updateRailCurrentInput(positions: positions, viewportHeight: outer.size.height)
+                }
                 .onChange(of: nearTop) { _, isNear in
                     if isNear {
                         maybeLoadOlder(proxy: proxy)
@@ -237,6 +259,7 @@ struct TranscriptScrollView: View {
                     railHoldTask = nil
                     railTouchMode = nil
                     railLensY = nil
+                    railCurrentInputId = nil
                     railTouchStartOffset = 0
                     railTouchTranslation = 0
                     railDragY = nil
@@ -408,6 +431,11 @@ struct TranscriptScrollView: View {
         let activeIndex = railActiveInputId.flatMap { id in
             inputs.firstIndex(where: { $0.id == id })
         }
+        let currentIndex: Int? = (isFollowing && !vm.isDetachedWindow)
+            ? inputs.indices.last
+            : railCurrentInputId.flatMap { id in
+                inputs.firstIndex(where: { $0.id == id })
+            }
         let previewWidth = min(280, max(160, viewport.width - 72))
         let bubbleOffset = activeIndex.map { index in
             layout.visibleCenterY(index: index, offset: offset) - layout.railHeight / 2
@@ -424,6 +452,7 @@ struct TranscriptScrollView: View {
                 layout: layout,
                 scrollOffset: offset,
                 activeIndex: activeIndex,
+                currentIndex: currentIndex,
                 lensY: railLensY,
                 scale: scale,
                 onChanged: { y, translation in
@@ -447,6 +476,9 @@ struct TranscriptScrollView: View {
                     railStepped(delta: delta, layout: layout, inputs: inputs, proxy: proxy)
                 }
             )
+            .onChange(of: currentIndex, initial: true) { _, index in
+                revealRailCurrent(index: index, layout: layout)
+            }
         }
         .frame(
             width: activeIndex == nil
@@ -456,6 +488,62 @@ struct TranscriptScrollView: View {
             alignment: .trailing
         )
         .padding(.trailing, DSSpacing.xs)
+    }
+
+    private func updateRailCurrentInput(positions: [String: CGFloat], viewportHeight: CGFloat) {
+        guard !positions.isEmpty, viewportHeight > 0 else { return }
+        let anchorY: CGFloat = 0
+        var above: (id: String, y: CGFloat)?
+        var below: (id: String, y: CGFloat)?
+        for (id, y) in positions {
+            if y <= anchorY {
+                if above == nil || y > above!.y {
+                    above = (id, y)
+                }
+            } else if y < viewportHeight {
+                if below == nil || y < below!.y {
+                    below = (id, y)
+                }
+            }
+        }
+        guard let topId = above?.id ?? below?.id else { return }
+        guard let topIndex = vm.messages.firstIndex(where: { $0.id == topId }) else { return }
+        var candidate: String?
+        if let previous = vm.messages[...topIndex].last(where: {
+            $0.role == .user && $0.hasVisibleContent
+        }) {
+            candidate = previous.id
+        } else if let next = vm.messages[topIndex...].first(where: {
+            $0.role == .user && $0.hasVisibleContent
+        }) {
+            candidate = next.id
+        }
+        if railCurrentInputId != candidate {
+            railCurrentInputId = candidate
+        }
+    }
+
+    private func revealRailCurrent(index: Int?, layout: UserInputMinimapLayout) {
+        guard let index else { return }
+        if isFollowing && !vm.isDetachedWindow {
+            railPinnedToEnd = true
+            railScrollOffset = layout.maxOffset
+            return
+        }
+        let current = layout.clampedOffset(railPinnedToEnd ? layout.maxOffset : railScrollOffset)
+        railPinnedToEnd = false
+        guard layout.scrollable else {
+            railScrollOffset = 0
+            return
+        }
+        railScrollOffset = current
+        let visibleY = layout.visibleCenterY(index: index, offset: current)
+        let margin = UserInputMinimapLayout.markerHeight * 2
+        if visibleY < margin || visibleY > layout.railHeight - margin {
+            railScrollOffset = layout.clampedOffset(
+                layout.centerY(index: index) - layout.railHeight / 2
+            )
+        }
     }
 
     private func railTouchChanged(localY: CGFloat, translation: CGFloat,
@@ -887,6 +975,7 @@ struct TranscriptScrollView: View {
             railHoldTask = nil
             railTouchMode = nil
             railLensY = nil
+            railCurrentInputId = nil
             railTouchStartOffset = 0
             railTouchTranslation = 0
             stopRailEdgeScroll()
@@ -1117,6 +1206,7 @@ private struct UserInputMinimapRail: View {
     let layout: UserInputMinimapLayout
     let scrollOffset: CGFloat
     let activeIndex: Int?
+    let currentIndex: Int?
     let lensY: CGFloat?
     let scale: CGFloat
     let onChanged: (CGFloat, CGFloat) -> Void
@@ -1135,24 +1225,31 @@ private struct UserInputMinimapRail: View {
         ZStack(alignment: .topTrailing) {
             ForEach(indices, id: \.self) { index in
                 let active = index == activeIndex
+                let isCurrent = !active && index == currentIndex
                 let centerY = layout.visibleCenterY(index: index, offset: scrollOffset)
                 let proximity = railLensProximity(centerY: centerY, lensY: lensY)
                 let lensScale = lensY == nil
                     ? 1.0
                     : UserInputMinimapLayout.lensMinScale
                         + (UserInputMinimapLayout.lensMaxScale - UserInputMinimapLayout.lensMinScale) * proximity
-                let markerOpacity = lensY == nil
+                let lensOpacity = lensY == nil
                     ? 1.0
                     : UserInputMinimapLayout.lensMinOpacity
                         + (1.0 - UserInputMinimapLayout.lensMinOpacity) * proximity
+                let markerOpacity = (active || isCurrent)
+                    ? max(lensOpacity, 0.8)
+                    : lensOpacity
                 let width = (active
                     ? UserInputMinimapLayout.activeMarkerWidth
                     : UserInputMinimapLayout.markerWidth) * lensScale
                 let height = (active
                     ? UserInputMinimapLayout.activeMarkerHeight
                     : UserInputMinimapLayout.markerHeight) * lensScale
+                let markerColor: Color = active
+                    ? Color.piRailMarkerActive
+                    : (isCurrent ? Color.piRailMarkerActive.opacity(0.6) : Color.piRailMarker)
                 Capsule(style: .continuous)
-                    .fill((active ? Color.piRailMarkerActive : Color.piRailMarker).opacity(markerOpacity))
+                    .fill(markerColor.opacity(markerOpacity))
                     .frame(width: width, height: height)
                     .padding(.trailing, UserInputMinimapLayout.trailingInset)
                     .offset(y: centerY - height / 2)
@@ -1201,7 +1298,7 @@ private struct UserInputMinimapRail: View {
 
     private var accessibilityPositionValue: String {
         guard !inputs.isEmpty else { return "" }
-        let anchor = activeIndex ?? layout.index(
+        let anchor = activeIndex ?? currentIndex ?? layout.index(
             atLocalY: layout.railHeight / 2,
             offset: scrollOffset
         )

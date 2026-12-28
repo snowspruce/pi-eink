@@ -889,6 +889,9 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
 
         let rail = reveal(app, "transcript.inputRail", timeout: 20)
+        XCTAssertTrue(waitUntil(timeout: 8) {
+            ((descendant(app, "transcript.inputRail").value as? String) ?? "") == "4/4"
+        }, "live tail should highlight the latest input; value=\(String(describing: rail.value))")
         XCTAssertFalse(descendant(app, "user.header.rail-u1").exists,
                        "first input should start offscreen on a long transcript")
 
@@ -950,14 +953,15 @@ final class NativeE2ETests: XCTestCase {
         let rail = reveal(app, "transcript.inputRail", timeout: 20)
         // Whole-session outline includes base m1 + 60 custom inputs = 61 markers,
         // even though the tail snapshot only loaded the latest 100 messages.
-        XCTAssertTrue(waitUntil(timeout: 8) { ((rail.value as? String) ?? "").hasSuffix("/61") },
-                      "rail should outline all 61 human inputs, value=\(String(describing: rail.value))")
+        XCTAssertTrue(waitUntil(timeout: 8) {
+            ((descendant(app, "transcript.inputRail").value as? String) ?? "") == "61/61"
+        }, "rail should outline all 61 human inputs and highlight the latest at live tail, value=\(String(describing: rail.value))")
         let oldestHeader = descendant(app, "user.header.m1")
         XCTAssertFalse(oldestHeader.exists,
                        "oldest input should be outside the initially loaded tail window")
 
-        // Plain drag scrolls only the rail tick window; no preview and no jump.
-        let beforeBrowse = (rail.value as? String) ?? ""
+        // Plain drag scrolls only the rail tick window; no preview, no jump,
+        // and the transcript's current position stays at the live tail.
         let top = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.02))
         let browseStart = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.25))
         let browseEnd = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.75))
@@ -968,10 +972,8 @@ final class NativeE2ETests: XCTestCase {
                        "browsing the rail without holding must not preview or jump")
         XCTAssertFalse(oldestHeader.exists,
                        "browsing the rail must not load or jump to old inputs")
-        XCTAssertTrue(waitUntil(timeout: 2) {
-            let current = (descendant(app, "transcript.inputRail").value as? String) ?? ""
-            return current != beforeBrowse
-        }, "plain drag should shift the rail window; before=\(beforeBrowse)")
+        XCTAssertEqual((descendant(app, "transcript.inputRail").value as? String) ?? "", "61/61",
+                       "browsing the rail must not change the transcript's current position")
 
         // Press-and-hold, drag to the top edge and keep holding: the rail auto-slides
         // to the earliest ticks and release jumps to the earliest input.
@@ -985,6 +987,9 @@ final class NativeE2ETests: XCTestCase {
                       "earliest preview label was: \(preview.label)")
         XCTAssertTrue(oldestHeader.waitForExistence(timeout: 8),
                       "jumping to an unloaded input should lazily load its window")
+        XCTAssertTrue(waitUntil(timeout: 2) {
+            ((descendant(app, "transcript.inputRail").value as? String) ?? "") == "1/61"
+        }, "jumping to the earliest input should highlight the first rail tick")
         XCTAssertFalse(descendant(app, "transcript.loadNewer").exists,
                        "detached history window must not show a manual load-newer button")
 
@@ -992,6 +997,40 @@ final class NativeE2ETests: XCTestCase {
         tap(waitForElement(app, "transcript.jumpBottom", timeout: 10), in: app)
         XCTAssertTrue(descendant(app, "user.header.ov-u60").waitForExistence(timeout: 10),
                       "jump-to-bottom should restore the live tail after lazy history load")
+        XCTAssertTrue(waitUntil(timeout: 4) {
+            ((descendant(app, "transcript.inputRail").value as? String) ?? "") == "61/61"
+        }, "live tail should highlight the latest input again")
+
+        // Scroll the transcript (without touching the rail): the highlighted rail
+        // tick follows the current visible conversation position.
+        app.swipeDown()
+        XCTAssertTrue(waitUntil(timeout: 8) {
+            let value = (descendant(app, "transcript.inputRail").value as? String) ?? ""
+            return value.hasSuffix("/61") && value != "61/61"
+        }, "scrolling the transcript should move the highlighted rail tick")
+
+        // Plain-drag the whole rail to the earliest window, then quick-tap its top:
+        // the preview must be the earliest input (not the tail-window top tick).
+        tap(waitForElement(app, "transcript.jumpBottom", timeout: 10), in: app)
+        XCTAssertTrue(descendant(app, "user.header.ov-u60").waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil(timeout: 4) {
+            ((descendant(app, "transcript.inputRail").value as? String) ?? "") == "61/61"
+        })
+        let fullBrowseStart = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.02))
+        let fullBrowseEnd = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.98))
+        for _ in 0..<2 {
+            fullBrowseStart.press(forDuration: 0.01, thenDragTo: fullBrowseEnd,
+                                  withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        XCTAssertFalse(descendant(app, "transcript.inputPreview").waitForExistence(timeout: 0.5),
+                       "browsing to the earliest tick window must still not preview")
+        top.press(forDuration: 0.15)
+        let earliestPreview = descendant(app, "transcript.inputPreview")
+        XCTAssertTrue(earliestPreview.waitForExistence(timeout: 3),
+                      "quick-tapping the browser-shifted earliest tick should preview an input")
+        XCTAssertTrue(earliestPreview.label.contains("Native E2E Session")
+                      || earliestPreview.label.contains("Overflow question 1"),
+                      "plain drag should have shifted the rail window to the earliest input; preview=\(earliestPreview.label)")
     }
 
     func testNativeE2EModelPickerReloadLegacyBridge() throws {
