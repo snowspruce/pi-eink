@@ -381,7 +381,7 @@ scripts/native_device_gate.sh
 
 - 待办：`todo_display_tasks` 以当前用户 turn 为边界，隐藏上一 turn 之前快照中已完成的累计任务；保留 pending/in_progress 与当前 turn 内完成/新建任务；全完成且 assistant 停止后隐藏；`/snapshot cards.todos` 与 `todo_html` 共用；新增渲染/API 单测（`test_todo_card_shows_only_current_active_batch_from_cumulative_snapshot`、`test_api_todo_tasks_only_current_active_batch`）。
 - 时间：`_session_completion_ms` 取最后一条 assistant `stopReason` 非 `toolUse`/`pending` 的 message timestamp，回退文件 mtime/bridge 注册时间，统一用于 `/sessions`、`/workbench`、recent/focus 排序与“xx 时间前”显示；新增完成时间优先/mtime 回退单测；同步文档/JSON Schema。
-- 验证：viewer 509 tests、ruff、G8 113、npm 105、PiKit 135、双端 build、G1 365/365；`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-093028`）；native gate `/tmp/pi-native-gate-logs/20261228-093105` **ALL GATES GREEN**（G3 30 tests 0 failures 597.7s）。真机 G5a 未重跑；本批为 0.1.3 发布后改动，生产 viewer 需重启到新 rev 生效。
+- 验证：viewer 509 tests、ruff、G8 113、npm 105、PiKit 135、双端 build、G1 365/365；`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-093028`）；native gate `/tmp/pi-native-gate-logs/20261228-093105` **ALL GATES GREEN**（G3 30 tests 0 failures 597.7s）。真机 G5a 未重跑；本批为 0.1.3 发布后改动，生产 viewer 已重启到 rev `c65ae60`（PID 98320，`healthz` 200）；纯服务端修复，0.1.3 App 无需更新。
 
 ### 发布 0.1.3（2026-12-28）
 
