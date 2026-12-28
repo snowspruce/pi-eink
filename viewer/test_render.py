@@ -1664,6 +1664,33 @@ class InfraHelpers(unittest.TestCase):
     def test_session_meta_of_a_missing_file(self):
         self.assertEqual(server.session_meta(pathlib.Path("/nope.jsonl")), {})
 
+    def test_session_is_main_allows_renamed_main_and_hides_child_markers(self):
+        base = server.SESSIONS / "--child-detection--"
+        base.mkdir(parents=True, exist_ok=True)
+        main = base / "main.jsonl"
+        main.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+            {"type": "session", "id": "main-1", "cwd": "/tmp/project"},
+            {"type": "session_info", "id": "si-1", "name": "开发新功能"},
+            {"type": "message", "id": "m1", "message": {"role": "user", "content": "hi"}},
+        ]) + "\n")
+        child_parent = base / "child-parent.jsonl"
+        child_parent.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+            {"type": "session", "id": "child-1", "cwd": "/tmp/project",
+             "parentSession": str(main)},
+            {"type": "session_info", "id": "si-2", "name": "reviewer"},
+        ]) + "\n")
+        child_workflow = base / "child-workflow.jsonl"
+        child_workflow.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+            {"type": "session", "id": "child-2", "cwd": "/tmp/project"},
+            {"type": "session_info", "id": "si-3", "name": "native:worker:attempt-1"},
+        ]) + "\n")
+        try:
+            self.assertTrue(server.session_is_main(main))
+            self.assertFalse(server.session_is_main(child_parent))
+            self.assertFalse(server.session_is_main(child_workflow))
+        finally:
+            clean("--child-detection--")
+
     def test_newest_session_uses_pi_session_file_as_a_last_resort(self):
         p = server.SESSIONS / "--env--" / "s.jsonl"
         p.parent.mkdir(parents=True, exist_ok=True)

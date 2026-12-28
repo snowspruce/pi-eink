@@ -512,7 +512,7 @@ def session_meta(path: Path) -> dict:
     cached = SESSION_META_CACHE.get(key)
     if cached and cached[0] == stamp:
         return cached[1]
-    meta = {"cwd": "", "first": "", "id": "", "name": ""}
+    meta = {"cwd": "", "first": "", "id": "", "name": "", "parentSession": ""}
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for i, line in enumerate(fh):
@@ -528,6 +528,7 @@ def session_meta(path: Path) -> dict:
                 if row.get("type") == "session":
                     meta["cwd"] = row.get("cwd") or ""
                     meta["id"] = row.get("id") or ""
+                    meta["parentSession"] = row.get("parentSession") or ""
                 elif row.get("type") == "session_info":
                     name = row.get("name")
                     if isinstance(name, str) and name.strip():
@@ -610,13 +611,19 @@ def is_main_workdir(path: str, roots=None) -> bool:
     return not is_temp_dir(path, roots) and not is_worktree_dir(path)
 
 
+_CHILD_SESSION_NAME = re.compile(r"(?:^subagent-|:attempt-\d+(?:\.jsonl)?$)")
+
+
 def session_is_main(path) -> bool:
     """Main conversation session (not a workflow/subagent child transcript).
 
     Main sessions live directly under a project directory (`--<cwd>--/<file>.jsonl`)
-    and have no `session_info` name. Workflow/subagent children are stored flat in the
-    sessions root, nested under a parent session folder (`<id>/<uuid>/run-N/session.jsonl`),
-    or carry a `session_info` name (`worker`, `reviewer`, `<workflow>:...:attempt-1`).
+    and may carry a user-chosen `session_info` name (pi `/name` or App rename), including
+    when the name is written near the top of a newly created session. Workflow/subagent
+    children are excluded by path (flat sessions root / nested run folder), by the
+    session header's `parentSession` link, or by workflow attempt labels
+    (`<workflow>:...:attempt-N` / `subagent-...`). A plain custom title must never hide
+    a main session.
     """
     if path is None:
         return False
@@ -630,7 +637,10 @@ def session_is_main(path) -> bool:
     except Exception:
         return False
     meta = session_meta(p)
-    if str(meta.get("name") or "").strip():
+    if str(meta.get("parentSession") or "").strip():
+        return False
+    name = str(meta.get("name") or "").strip()
+    if name and _CHILD_SESSION_NAME.search(name):
         return False
     return bool(meta.get("id")) and bool(meta.get("cwd"))
 

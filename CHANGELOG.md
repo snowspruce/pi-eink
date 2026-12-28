@@ -1,3 +1,7 @@
+- **修复：早期命名的会话从列表中消失（2026-12-28）**
+  - 根因：`viewer/server.py:session_is_main` 把任何带 `session_info` name 的会话都当 workflow/subagent 子会话；新会话刚创建就通过 pi `/name` 或 App 重命名（如「开发新功能」）时，`session_meta` 头部扫描读到名称，导致主会话被 `/sessions`、`/workbench`、`/projects` 过滤。
+  - 修复：子会话改为按路径（flat sessions root / 嵌套 run 目录）+ session 头 `parentSession` 链接 + 子会话命名模式（`subagent-*` / `*:attempt-N`）识别，不再把普通用户标题当子会话；`session_meta` 记录 `parentSession`；fixture 直接子会话补齐真实 `parentSession`；新增 `test_session_is_main_allows_renamed_main_and_hides_child_markers`。
+  - 验证：viewer **513 tests OK**、ruff、G1 **365/365**（含 child session 排除断言）；生产 viewer 重启后 `/api/v1/sessions` 重新包含 `01a2ba57…`「开发新功能」。
 - **执行中任务卡片耗时改为真实 run 起点（2026-12-28）**
   - 根因：`activity.card`（及底部状态/执行详情）右上角 elapsed 用客户端 `busySinceMs`，在首次观察到 `busy` 时设为本地 now；重开/切回已经在运行的会话、或排队下一轮时，计时会从 00:00 重来，不能反映真实执行时长。
   - 修复：bridge 在 `agent_start` 记录 `runStartedAt=Date.now()`（`agent_settled`/stop/新 session 清空），`/state` 与 `BRIDGE_FEATURES` 暴露，viewer snapshot 透出 `session.busySinceMs`（仅 busy 且 >0）；App `SessionViewModel` 优先采用服务端起点并支持起点变化（无空档切下一轮会校正），旧 bridge 回退到当前 turn 最后一条 user 时间戳（24h 合理窗）否则本地观察时间；activity 卡/底部状态/执行详情共用同一值。API schema/NATIVE_API_V1/DESIGN 同步。

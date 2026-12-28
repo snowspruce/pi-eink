@@ -291,7 +291,8 @@ class Fixture:
         nested.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in nrows) + "\n")
         direct = self.session_path.parent / (CHILD_DIRECT_SID + ".jsonl")
         drows = [
-            {"type": "session", "version": "3", "id": CHILD_DIRECT_SID, "cwd": cwd},
+            {"type": "session", "version": "3", "id": CHILD_DIRECT_SID, "cwd": cwd,
+             "parentSession": str(self.session_path)},
             {"type": "session_info", "id": "c3", "name": "reviewer"},
             {"type": "message", "id": "c3-m", "timestamp": 1700000003000,
              "message": {"role": "user", "content": [{"type": "text", "text": "child direct"}]}},

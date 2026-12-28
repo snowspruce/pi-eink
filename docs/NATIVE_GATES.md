@@ -508,3 +508,10 @@ scripts/native_device_gate.sh
 - 文档/上架：`docs/SUPPORT.md` + `docs/appstore/{support,privacy}.html` 已更新并部署 VPS（HTTPS 200，含 `pushEnabled` 条件说明、安装步骤与远程安全建议：不要暴露 8000 端口、公网 HTTPS + `EINK_NO_PIN=1`）；`docs/appstore/metadata.json` 与 ASC 线上 zh/en description/keywords/promotionalText 移除 APNs 推送宣传并回读一致（`whatsNew` 未动，仍为空）。
 - 验证：viewer **510 tests OK**、PiKit **135 tests（19 skipped）**、ruff、`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261228-094444`）；G1 `--state-file` → **365/365**；G3 定向 `testNativeE2EFlow` + `testNativeE2ESettingsPageAudit` → **2 passed（71.4s）**（日志 `/tmp/pi-pushcap-g3.log`）；线上支持/隐私页 HTTPS 200。
 - 审查修复（2026-12-28）：PairView 新增三步自托管引导卡片 + support 链接；`install.sh` 打印 App 配对 `server`/`token`；Settings 打开时先 `refreshMe()` 再 `refreshPushStatus()`（避免推送能力仅启动时拉取）；`APP_STORE_METADATA.md` 标注 build 4 早于修复；`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261228-100119`），G8 113，UI gallery Pair 截图核对（`/tmp/pi-ui-gallery/20261228-100013`）；G3 `testNativeE2ESettingsPageAudit` passed（10.7s，`/tmp/pi-pushcap-g3b.log`）。
+
+### 修复：早期重命名会话被误过滤（2026-12-28）
+
+- 现象：早上创建的会话 `01a2ba57-6b62-715c-8cff-a19d4b4d7bd5`（实际标题「开发新功能」，09:50 创建后即设置）为 live bridge（port 8020），但 `/api/v1/sessions` 与 `/workbench` 都不返回。
+- 根因：`session_is_main` 将所有带 `session_info.name` 的会话视为 workflow/subagent 子会话；`session_meta` 只扫头部 60 行，新会话在首个 user 消息前被 `/name` 或 App `/act/title` 命名时命中该误过滤（旧 main 会话标题在尾部则不受影响）。
+- 修复：`session_meta` 解析 session 头 `parentSession`；`session_is_main` 用路径 + `parentSession` + 子会话模式（`^subagent-` / `:attempt-N$`）判定，不再因普通自定义标题排除主会话；fixture `CHILD_DIRECT_SID` 补真实 `parentSession`；新增 `test_session_is_main_allows_renamed_main_and_hides_child_markers`。
+- 验证：viewer **513 tests OK**、ruff、G1 **365/365**（child session 排除/main only 断言保持通过）；重启生产 viewer 后 `/api/v1/sessions?project=…pi-eink` 返回该会话 `title="开发新功能"`、`live=true`。
