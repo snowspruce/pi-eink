@@ -1,3 +1,7 @@
+- **输入框草稿退出页面/快速离开不丢失（2026-12-28）**
+  - 根因：草稿保存有 300ms 去抖窗口，短文本输入后立即退出页面/切后台或进程被杀时 last keystrokes 未落盘；`onDisappear` 依赖视图状态时机不可靠。
+  - 修复：`ComposerView` 每次 `text` 变化同步 `ComposerDraftStore.save`（UserDefaults 内存写入，无去抖竞态），移除 `draftSaveTask`；保留 scenePhase/onDisappear flush、发送成功清除与 onAppear 恢复。DESIGN 同步。
+  - 验证：新增 G3 `testNativeE2EComposerDraftSurvivesPageExit`（输入后回退到工作台再进入会话，草稿恢复；发送后清除）通过。
 - **App 可回复 ctx.ui 阻塞对话框（2026-12-28）**
   - 背景：pi TUI 模式下 `ctx.ui.confirm/select/input` 只发 `ui_prompt_start/end` 生命周期事件，无外部应答通道，App 只能显示「等待电脑端完成交互」横幅（如 pi-intercom `confirmSend` 弹出的 Send message 确认会卡住会话）。
   - Bridge：`eink-bridge.ts` 在 session_start 拦截共享 `ExtensionUIContext` 的 `confirm/select/input`（`BRIDGE_FEATURES` 新增 `uiAnswer`）：先提供 App 回复窗口（`/state.uiDialog` = `{id,kind,title,message,options,placeholder,at,timeoutMs}`），`POST /act/uianswer` 校验 id/选项后解析阻塞 Promise；超时（默认 12s，`EINK_UI_DIALOG_WAIT_MS` 可调）或 15s 内无人轮询 `/state` 时原样回退桌面 TUI；`editor`/`custom` 不拦截仍走 observe-only 横幅。

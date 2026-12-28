@@ -1897,6 +1897,38 @@ final class NativeE2ETests: XCTestCase {
         }, "sending the restored draft should clear the composer")
     }
 
+    func testNativeE2EComposerDraftSurvivesPageExit() throws {
+        if isDeviceFixtureMode { throw XCTSkip("composer draft page-exit probe drives the simulator fixture") }
+        resetFixture()
+        let draft = "DraftPageExitE2E"
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_RESET_WORKBENCH_FOCUS"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let editor = waitForElement(app, "composer.editor", timeout: 30)
+        XCTAssertTrue(editor.exists, "composer editor missing")
+        tap(editor, in: app)
+        editor.typeText(draft)
+        // Leave the page immediately (before the 300ms debounce) and re-enter it.
+        tap(waitForElement(app, "session.back", timeout: 10), in: app)
+        let focus = waitForElement(app, "home.focus", timeout: 20)
+        XCTAssertTrue(focus.exists, "workbench focus card missing after leaving session")
+        tap(focus, in: app)
+        let restored = waitForElement(app, "composer.editor", timeout: 20)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            (((restored.value as? String) ?? "").contains(draft))
+        }, "draft should survive leaving and re-entering the session; got: \(String(describing: restored.value))")
+        let send = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { send.isEnabled })
+        tap(send, in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            !(((descendant(app, "composer.editor").value as? String) ?? "").contains(draft))
+        }, "sending restored draft should clear composer")
+    }
+
     /// Project file browser: the session header file button lists the working directory,
     /// directories push a level and files open their content.
     func testNativeE2EFileBrowser() throws {

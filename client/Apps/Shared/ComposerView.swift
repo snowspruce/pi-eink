@@ -32,7 +32,6 @@ struct ComposerView: View {
     @State private var isFileImporterPresented = false
     @State private var isDropTargeted = false
     @State private var ingestGeneration = 0
-    @State private var draftSaveTask: Task<Void, Never>?
     /// While the agent is busy the reader can choose between the editable follow-up
     /// queue (default) and an immediate steer injected after the current turn.
     @State private var steerNext = false
@@ -90,17 +89,17 @@ struct ComposerView: View {
         .padding(.bottom, DSSpacing.md)
         .onChange(of: text) { _, newValue in
             scheduleSuggestions(for: newValue)
-            scheduleDraftSave(newValue)
+            // Save synchronously on every edit: a debounce window can lose a short draft
+            // when the reader leaves immediately or the app is killed while suspended.
+            ComposerDraftStore.save(newValue, sessionId: vm.sessionId)
         }
         .onChange(of: vm.sessionInfo.busy) { _, busy in
             if !busy { steerNext = false }
         }
         .onAppear { restoreDraft() }
         .onChange(of: scenePhase) { _, phase in
-            // Leaving the foreground may precede a suspension/kill: flush the debounced
-            // draft right away so the last keystrokes survive.
+            // Leaving the foreground may precede a suspension/kill: flush current text.
             guard phase != .active else { return }
-            draftSaveTask?.cancel()
             ComposerDraftStore.save(text, sessionId: vm.sessionId)
         }
         .onChange(of: pickerItem) { _, newItem in
@@ -109,7 +108,6 @@ struct ComposerView: View {
         }
         .onDisappear {
             suggestTask?.cancel()
-            draftSaveTask?.cancel()
             ComposerDraftStore.save(text, sessionId: vm.sessionId)
         }
         .overlay { dropOverlay }
@@ -723,15 +721,6 @@ struct ComposerView: View {
         if !saved.isEmpty { text = saved }
     }
 
-    private func scheduleDraftSave(_ value: String) {
-        draftSaveTask?.cancel()
-        draftSaveTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard !Task.isCancelled else { return }
-            ComposerDraftStore.save(value, sessionId: vm.sessionId)
-        }
-    }
-
     private func send() async {
         guard !vm.sending, !isProcessingImage else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -758,7 +747,6 @@ struct ComposerView: View {
             PlatformHaptics.play(.success, tag: "send")
             text = ""
             steerNext = false
-            draftSaveTask?.cancel()
             ComposerDraftStore.clear(sessionId: vm.sessionId)
             clearImage()
             suggestions = []
