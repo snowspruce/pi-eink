@@ -2501,6 +2501,18 @@ class PortfolioApi(unittest.TestCase):
         self.assertEqual([p["name"] for p in out["lines"][0]["projects"]], ["abs"])
         self.assertEqual([p["name"] for p in out["lines"][1]["projects"]], ["gamma"])
 
+    def test_ui_dialog_counts_as_waiting_ui(self):
+        self.assertEqual(
+            server.api._waiting_kind(server, 1, {"uiDialog": {"id": "uid-1"}}, "full", None),
+            "ui")
+        self.assertEqual(
+            server.api._waiting_kind(server, 1, {"uiDialog": {"id": "uid-1"}}, "readonly", None),
+            "ui")
+        self.assertEqual(
+            server.api._waiting_kind(server, 1, {"uiDialog": None, "uiPrompt": None},
+                                     "full", None),
+            "")
+
     def test_portfolio_endpoint_requires_auth_and_returns_lines(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "portfolio.json"

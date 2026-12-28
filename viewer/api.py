@@ -1905,6 +1905,10 @@ def _waiting_kind(srv, port, state, caps, pending) -> str:
                 questions = item.get("questions")
                 if isinstance(questions, list) and any(isinstance(q, dict) for q in questions):
                     return "ask"
+    if isinstance(state.get("uiDialog"), dict):
+        # Answerable dialog intercepted by the bridge: the session is blocked on the
+        # user just like a desktop TUI prompt, so home attention surfaces it too.
+        return "ui"
     prompt = state.get("uiPrompt")
     if isinstance(prompt, dict) and prompt.get("active") is not False:
         return "ui"
