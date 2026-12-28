@@ -1,3 +1,7 @@
+- **uiDialog 双通道常驻（2026-12-28）**
+  - 根因：v1 只在最近 15s 有 App 轮询 `/state` 时拦截，否则立即回退桌面 TUI；App 在后台/未打开时 `ctx.ui.confirm`（如持续优化的 intercom send）仍直接卡在桌面，App 只能显示 observe-only 横幅。
+  - 修复：bridge 拦截 `confirm/select/input` 后**桌面 TUI 对话框照常立即弹出**，同时始终把同一对话框发布为 `/state.uiDialog`（无过期判断、无 app-first 超时回退）；任一通道先回答即生效：App 回答用 `AbortSignal` 关闭桌面弹窗，桌面回答清除 `uiDialog`。`BRIDGE_FEATURES` 新增 `uiAnswerLive`；viewer `_BACKFILL_BRIDGE_FEATURES` 并入 `uiAnswerLive`，idle 旧 bridge 在 snapshot/`/sessions` 轮询时后台自动 `/reload` 升级。
+  - 验证：G6 真 pi probe（桌面/RPC 对话框与 uiDialog 并存，`actions/uianswer` 后 Promise 解析、弹窗关闭、状态清空）；viewer 525 tests + ruff + npm 105。
 - **发布 0.1.6（2026-12-28）**
   - 范围：输入框支持最多 4 张多图上传（Photos/Files 多选、拖拽多图、相机追加、横向缩略图条/单张移除/上限提示）、PiKit `OutgoingImage` + API `images[]` + viewer/bridge 多图转发/队列/auto-upgrade、产出物误报修复（只提取显式输出目标/写入参数，不再扫只读 bash 与工具输出文本）、以及 idle bridge `uiAnswer` 自动补齐补齐（beb13b5）。
   - 门禁：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-180304`）：viewer **525 tests**、ruff、G8 **113**、npm bridge **107**、PiKit **138 tests（20 skip）**、iOS+macOS build；native gate `/tmp/pi-native-gate-logs/20261228-180358` → **ALL GATES GREEN**（G1 **381/381**、G2 138、G3 **35 tests 0 failures 705.4s**、G4 10/10、G6 **34/34**、G7 OK、G8 113）。

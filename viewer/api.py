@@ -2237,7 +2237,7 @@ _UI_ANSWER_UPGRADE_LOCK = threading.Lock()
 _UI_ANSWER_UPGRADE: dict = {}
 _UI_ANSWER_UPGRADE_COOLDOWN = 30.0
 _UI_ANSWER_UPGRADE_MAX_TRIES = 3
-_BACKFILL_BRIDGE_FEATURES = ("uiAnswer", "multiImage")
+_BACKFILL_BRIDGE_FEATURES = ("uiAnswer", "uiAnswerLive", "multiImage")
 
 
 def _maybe_upgrade_ui_answer(srv, sid: str, info, state) -> bool:
@@ -2245,7 +2245,7 @@ def _maybe_upgrade_ui_answer(srv, sid: str, info, state) -> bool:
 
     Opening a session should not require the operator to hit “reload idle sessions”:
     the first snapshot of an idle live session whose protocol-2 bridge lacks
-    `uiAnswer`/`multiImage` posts `/reload` once (30s cooldown, at most 3 tries per
+    `uiAnswer`/`uiAnswerLive`/`multiImage` posts `/reload` once (30s cooldown, at most 3 tries per
     session) so the next poll picks up the new registry entry. Busy sessions are
     skipped — a blocked ctx.ui dialog cannot process `/reload` — as are bridges without
     the reload feature. Once the new bridge reports all backfilled features the record

@@ -875,9 +875,9 @@ class LiveActions(unittest.TestCase):
                 "thinking": "medium",
                 "context": {"tokens": 10, "window": 100, "percent": 10},
                 "runStartedAt": 1700000000123,
-                "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn",
-                              "image", "multiImage", "queue", "phase", "steer", "trust", "title",
-                              "runStartedAt"],
+                "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer",
+                              "uiAnswerLive", "spawn", "image", "multiImage", "queue", "phase",
+                              "steer", "trust", "title", "runStartedAt"],
             },
             "/queue": {"items": [{"i": 1, "text": "queued", "at": 123}],
                        "pending": False, "armed": True},
@@ -1022,7 +1022,7 @@ class LiveActions(unittest.TestCase):
         old = dict(original)
         old["idle"] = True
         old["protocol"] = 2
-        old["features"] = [f for f in original["features"] if f != "uiAnswer"]
+        old["features"] = [f for f in original["features"] if f != "uiAnswerLive"]
         ApiBridge.routes["/state"] = old
         ApiBridge.routes["/act/say"] = {"ok": True, "msg": "reloading"}
         try:
@@ -1062,7 +1062,7 @@ class LiveActions(unittest.TestCase):
         old = dict(original)
         old["idle"] = True
         old["protocol"] = 2
-        old["features"] = [f for f in original["features"] if f != "uiAnswer"]
+        old["features"] = [f for f in original["features"] if f != "uiAnswerLive"]
         ApiBridge.routes["/state"] = old
         ApiBridge.routes["/act/say"] = {"ok": True, "msg": "reloading"}
         try:

@@ -317,7 +317,9 @@ def main():
         live_row = next((s for s in (ver or {}).get("sessions", [])
                          if s.get("id") == SID), {})
         check("real bridge advertises uiAnswer",
-              "uiAnswer" in (live_row.get("features") or []), live_row.get("features"))
+              "uiAnswer" in (live_row.get("features") or [])
+              and "uiAnswerLive" in (live_row.get("features") or []),
+              live_row.get("features"))
         request(base, "/api/v1/sessions/%s/snapshot" % SID)
         probe_trigger.write_text("go", encoding="utf-8")
         dialog = None

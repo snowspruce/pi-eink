@@ -46,7 +46,7 @@ const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
 // Bump when the /state contract changes in a way clients must detect (protocol 2:
 // uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
 export const BRIDGE_PROTOCOL = 2;
-const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "uiAnswerLive", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi
@@ -775,9 +775,11 @@ export default function einkBridge(pi: ExtensionAPI) {
 	let uiPrompt: { kind: string; title: string; at: number } | null = null;
 	// App-answerable blocking ctx.ui dialogs. Pi only emits lifecycle events
 	// (uiPrompt above) in TUI mode; every extension shares the same runner.uiContext
-	// object, so patch select/confirm/input on it: offer the dialog to the App first and
-	// hand it to the normal desktop TUI after a short window — or immediately when no
-	// viewer polled /state recently. editor/custom stay desktop-only (uiPrompt banner).
+	// object, so patch select/confirm/input on it to run BOTH channels at once: the
+	// desktop TUI dialog opens immediately as before, and the same prompt stays
+	// published as /state.uiDialog for the App until either side answers. An App answer
+	// aborts the TUI dialog through its AbortSignal option; a desktop answer clears
+	// uiDialog. editor/custom stay desktop-only (uiPrompt banner).
 	type UiDialogView = {
 		id: string;
 		kind: "select" | "confirm" | "input";
@@ -790,9 +792,6 @@ export default function einkBridge(pi: ExtensionAPI) {
 	};
 	let uiDialog: UiDialogView | null = null;
 	let uiDialogAnswer: ((answer: { value?: string | boolean; cancel?: boolean }) => void) | null = null;
-	let lastStateAt = 0;
-	const UI_DIALOG_WAIT_MS = Math.max(2000, Number(process.env.EINK_UI_DIALOG_WAIT_MS) || 12000);
-	const UI_DIALOG_POLL_FRESH_MS = 15000;
 	const uiDialogPatched = new WeakSet<object>();
 	const installUiDialogBridge = (uiContext: unknown): void => {
 		if (!uiContext || typeof uiContext !== "object") return;
@@ -809,37 +808,37 @@ export default function einkBridge(pi: ExtensionAPI) {
 			message: string,
 			options: string[] | undefined,
 			placeholder: string | undefined,
-			opts: { signal?: AbortSignal } | undefined,
-			fallback: () => Promise<unknown>,
+			opts: { signal?: AbortSignal; timeout?: number } | undefined,
+			fallback: (mergedOpts: unknown) => Promise<unknown>,
 		): Promise<unknown> => {
-			// Nobody watching (no recent /state poll) or another dialog is already open:
-			// keep the desktop dialog path untouched.
-			if (uiDialog || Date.now() - lastStateAt > UI_DIALOG_POLL_FRESH_MS) return fallback();
+			// Another dialog is already open: keep the desktop path untouched (queueing
+			// multiple interactive dialogs has no UI to represent it).
+			if (uiDialog) return fallback(opts);
 			const id = `uid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-			return new Promise((resolve, reject) => {
+			const controller = new AbortController();
+			return new Promise((resolve) => {
 				let settled = false;
-				let timer: ReturnType<typeof setTimeout> | undefined;
 				const detach = () => {
-					if (timer) clearTimeout(timer);
 					if (uiDialog && uiDialog.id === id) uiDialog = null;
 					if (uiDialogAnswer === answer) uiDialogAnswer = null;
+					opts?.signal?.removeEventListener("abort", onExternalAbort);
 				};
+				const settle = (value: unknown) => {
+					if (settled) return;
+					settled = true;
+					detach();
+					resolve(value);
+				};
+				const onExternalAbort = () => answer({ cancel: true });
 				const answer = (payload: { value?: string | boolean; cancel?: boolean }) => {
 					if (settled) return;
-					settled = true;
-					detach();
-					if (payload.cancel) {
-						resolve(kind === "confirm" ? false : undefined);
-						return;
-					}
-					if (kind === "confirm") resolve(payload.value === true);
-					else resolve(typeof payload.value === "string" ? payload.value : undefined);
-				};
-				const fallbackNow = () => {
-					if (settled) return;
-					settled = true;
-					detach();
-					void Promise.resolve().then(fallback).then(resolve, reject);
+					let value: unknown;
+					if (payload.cancel) value = kind === "confirm" ? false : undefined;
+					else if (kind === "confirm") value = payload.value === true;
+					else value = typeof payload.value === "string" ? payload.value : undefined;
+					settle(value);
+					// Dismiss the desktop dialog still open for this prompt.
+					controller.abort();
 				};
 				uiDialog = {
 					id, kind,
@@ -848,30 +847,34 @@ export default function einkBridge(pi: ExtensionAPI) {
 					...(options ? { options: options.slice(0, 50).map((o) => String(o).slice(0, 200)) } : {}),
 					...(placeholder ? { placeholder: String(placeholder).slice(0, 200) } : {}),
 					at: Date.now(),
-					timeoutMs: UI_DIALOG_WAIT_MS,
+					timeoutMs: Number(opts?.timeout) > 0 ? Number(opts?.timeout) : 0,
 				};
 				uiDialogAnswer = answer;
-				timer = setTimeout(fallbackNow, UI_DIALOG_WAIT_MS);
 				if (opts?.signal) {
 					if (opts.signal.aborted) {
 						answer({ cancel: true });
 						return;
 					}
-					opts.signal.addEventListener("abort", () => answer({ cancel: true }), { once: true });
+					opts.signal.addEventListener("abort", onExternalAbort, { once: true });
 				}
+				const mergedOpts = { ...(opts ?? {}), signal: controller.signal };
+				void Promise.resolve().then(() => fallback(mergedOpts)).then((value) => {
+					// Desktop answered (or the dialog was dismissed) before the App did.
+					settle(value);
+				}, () => settle(kind === "confirm" ? false : undefined));
 			});
 		};
 		const callOrig = (fn: unknown, args: unknown[]): Promise<unknown> =>
 			Promise.resolve((fn as (...a: unknown[]) => unknown).apply(ui, args));
-		ui.confirm = (title: string, message: string, opts?: { signal?: AbortSignal }) =>
+		ui.confirm = (title: string, message: string, opts?: { signal?: AbortSignal; timeout?: number }) =>
 			bridged("confirm", title, message, undefined, undefined, opts,
-				() => callOrig(origConfirm, [title, message, opts]));
-		ui.select = (title: string, options: string[], opts?: { signal?: AbortSignal }) =>
+				(merged) => callOrig(origConfirm, [title, message, merged]));
+		ui.select = (title: string, options: string[], opts?: { signal?: AbortSignal; timeout?: number }) =>
 			bridged("select", title, "", Array.isArray(options) ? options : [], undefined, opts,
-				() => callOrig(origSelect, [title, options, opts]));
-		ui.input = (title: string, placeholder?: string, opts?: { signal?: AbortSignal }) =>
+				(merged) => callOrig(origSelect, [title, options, merged]));
+		ui.input = (title: string, placeholder?: string, opts?: { signal?: AbortSignal; timeout?: number }) =>
 			bridged("input", title, "", undefined, placeholder, opts,
-				() => callOrig(origInput, [title, placeholder, opts]));
+				(merged) => callOrig(origInput, [title, placeholder, merged]));
 	};
 	const bus = (pi as unknown as {
 		events?: {
@@ -1933,7 +1936,6 @@ export default function einkBridge(pi: ExtensionAPI) {
 		}
 
 		if (path === "/state") {
-			lastStateAt = Date.now();
 			const respond = (bg: BgTask[]) => {
 				const usage = ctx?.getContextUsage();
 				const ask = [...askOpen.values()]
