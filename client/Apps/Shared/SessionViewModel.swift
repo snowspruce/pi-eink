@@ -105,7 +105,7 @@ final class SessionViewModel: ObservableObject {
     private var visibilityBackfillExhausted = false
     private static let visibilityBackfillMaxPages = 6
     private var artifactCacheKey = ""
-    private var artifactCache: [TurnArtifact] = []
+    private var artifactCache: [String: [TurnArtifact]] = [:]
 
     #if DEBUG
     /// Test-only card fixtures (`PI_E2E_WORKFLOWS_JSON` / `PI_E2E_SUBAGENTS_JSON` /
@@ -706,14 +706,22 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    /// Artifacts for the last visible assistant reply, memoized by the tail shape
-    /// so ScrollView geometry updates do not rescan every tool call/result.
-    func artifacts(forFinalAssistantId id: String?) -> [TurnArtifact] {
-        guard let id else { return [] }
+    /// Artifacts per turn, keyed by that turn's final visible assistant message id.
+    /// Memoized by the loaded window shape/runtime sequence so geometry updates do not
+    /// rescan every tool call/result on each scroll frame.
+    func artifactsByAssistant() -> [String: [TurnArtifact]] {
         let last = messages.last
-        let key = "\(id)|\(messages.count)|\(last?.id ?? "")|\(last?.plainText.utf8.count ?? 0)|\(last?.blocks.count ?? 0)"
+        let key = [
+            runtime.epoch,
+            String(runtime.seq),
+            String(messages.count),
+            messages.first?.id ?? "",
+            last?.id ?? "",
+            String(last?.plainText.utf8.count ?? 0),
+            String(last?.blocks.count ?? 0),
+        ].joined(separator: "|")
         if key == artifactCacheKey { return artifactCache }
-        let value = TurnArtifactExtractor.artifacts(from: messages, finalAssistantId: id)
+        let value = TurnArtifactExtractor.artifactsByAssistant(from: messages)
         artifactCacheKey = key
         artifactCache = value
         return value

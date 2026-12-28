@@ -109,6 +109,37 @@ enum TurnArtifactExtractor {
         return Array(out.prefix(12))
     }
 
+    /// Artifacts grouped by the final visible assistant reply of each user turn.
+    /// Every turn keeps its own produced documents/tool images instead of aggregating
+    /// the whole session at the bottom of the transcript.
+    static func artifactsByAssistant(from messages: [Message]) -> [String: [TurnArtifact]] {
+        guard !messages.isEmpty else { return [:] }
+        var anchors: [String] = []
+        var turnAssistants: [String] = []
+        for message in messages {
+            if message.role == .user {
+                if let last = turnAssistants.last {
+                    anchors.append(last)
+                }
+                turnAssistants.removeAll(keepingCapacity: true)
+            } else if message.role == .assistant, message.hasVisibleContent {
+                turnAssistants.append(message.id)
+            }
+        }
+        if let last = turnAssistants.last {
+            anchors.append(last)
+        }
+        var out: [String: [TurnArtifact]] = [:]
+        var seenIds = Set<String>()
+        for id in anchors where seenIds.insert(id).inserted {
+            let items = artifacts(from: messages, finalAssistantId: id)
+            if !items.isEmpty {
+                out[id] = items
+            }
+        }
+        return out
+    }
+
     private static func extractPaths(fromToolArguments arguments: String, toolName: String, into: inout [TurnArtifact], seen: inout Set<String>) {
         // Only producing tools can create documents. Read/grep/ls arguments often
         // name existing docs and must not show up as turn artifacts.
@@ -191,7 +222,7 @@ enum TurnArtifactExtractor {
     }
 }
 
-/// Artifacts block rendered below the final assistant reply.
+/// Artifacts block rendered below the final assistant reply of one turn.
 struct TurnArtifactsView: View {
     let artifacts: [TurnArtifact]
     let messageId: String

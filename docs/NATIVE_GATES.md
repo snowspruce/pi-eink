@@ -377,6 +377,12 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 产出物按对话归属展示（2026-12-28）
+
+- 根因：`TranscriptView` 只把 artifacts 传给最后一条可见 assistant（且仅 live tail），产出物集中在底部、历史对话丢失。
+- 修复：`TurnArtifactExtractor.artifactsByAssistant` 按 user turn 分组并锚定每轮最后一条可见 assistant；`TranscriptView` 每条 assistant 使用自己的 artifacts（detached 窗口同样）；`SessionViewModel` 按 epoch/seq/窗口形状缓存；DESIGN/CHANGELOG 同步。
+- 验证：G3 `testNativeE2EArtifactsFollowTheirTurns` 5.2s、`testNativeE2EExecutionDetailAndArtifacts` 20.2s passed；iOS/macOS build；G8 113；G7 OK。
+
 ### macOS 前端全面优化：安静控制台（2026-12-28）
 
 - 自定义窗口 chrome（`MacWindowChrome` 隐藏标题/工具栏、保留交通灯）、无玻璃 toolbar 的页内页头；侧栏品牌/搜索/项目计数/待处理计数/服务器 host+设置页脚；`DSIconButton`（hover/help/selected/busy）；工作台摘要+新建会话页头；项目页统一页头/加载/错误/空态 + 新会话行布局；会话页内 44pt 页头 + 状态徽标 + 动作 tooltip；保留 `session.*`/`home.*`/`mac.*` 标识与 G7 菜单/快捷键。

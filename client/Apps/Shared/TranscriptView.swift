@@ -123,10 +123,7 @@ struct TranscriptScrollView: View {
                 verticalSizeClass: vSize
             )
             let visible = visibleMessages
-            let finalAssistantId = visible.last(where: { $0.role == .assistant })?.id
-            let artifacts = vm.showsLiveTailState ? (finalAssistantId.map {
-                vm.artifacts(forFinalAssistantId: $0)
-            } ?? []) : []
+            let artifactsByAssistant = vm.artifactsByAssistant()
             ScrollViewReader { proxy in
                 ZStack(alignment: .trailing) {
                 ScrollView {
@@ -145,7 +142,9 @@ struct TranscriptScrollView: View {
                                     runningActivity: message.id == runningAssistantId ? activityText : nil,
                                     runningActivityKind: activityKind,
                                     runningActivityStartedAt: vm.busySinceMs,
-                                    artifacts: message.id == finalAssistantId ? artifacts : [],
+                                    artifacts: message.role == .assistant
+                                        ? (artifactsByAssistant[message.id] ?? [])
+                                        : [],
                                     onOpenActivity: onOpenActivity,
                                     onOpenDocument: onOpenDocument
                                 )

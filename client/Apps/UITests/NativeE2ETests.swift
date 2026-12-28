@@ -847,6 +847,57 @@ final class NativeE2ETests: XCTestCase {
                       "tool-result image artifact missing")
     }
 
+    func testNativeE2EArtifactsFollowTheirTurns() throws {
+        if isDeviceFixtureMode { throw XCTSkip("artifact turn grouping drives the simulator fixture") }
+        resetFixture()
+        let rows: [[String: Any]] = [
+            ["type": "message", "id": "turn1-u", "timestamp": 1700000100000,
+             "message": ["role": "user", "content": [["type": "text", "text": "First request"] as [String: Any]]]],
+            ["type": "message", "id": "turn1-a", "timestamp": 1700000101000,
+             "message": ["role": "assistant", "content": [
+                ["type": "toolCall", "name": "write", "arguments": ["path": "report.md"]] as [String: Any],
+                ["type": "text", "text": "First reply"] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "turn1-t", "timestamp": 1700000102000,
+             "message": ["role": "toolResult", "toolName": "write", "isError": false, "content": [
+                ["type": "text", "text": "wrote report"] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "turn2-u", "timestamp": 1700000103000,
+             "message": ["role": "user", "content": [["type": "text", "text": "Second request"] as [String: Any]]]],
+            ["type": "message", "id": "turn2-a", "timestamp": 1700000104000,
+             "message": ["role": "assistant", "content": [
+                ["type": "toolCall", "name": "write", "arguments": ["path": "notes.md"]] as [String: Any],
+                ["type": "text", "text": "Second reply"] as [String: Any],
+             ] as [Any]]],
+            ["type": "message", "id": "turn2-t", "timestamp": 1700000105000,
+             "message": ["role": "toolResult", "toolName": "write", "isError": false, "content": [
+                ["type": "text", "text": "wrote notes"] as [String: Any],
+             ] as [Any]]],
+        ]
+        setFixtureState(["replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let first = reveal(app, "artifacts.section.turn1-a", timeout: 20)
+        let second = reveal(app, "artifacts.section.turn2-a", timeout: 15)
+        XCTAssertTrue(first.exists, "first turn should keep its own artifacts section")
+        XCTAssertTrue(second.exists, "second turn should keep its own artifacts section")
+        XCTAssertLessThan(first.frame.minY, second.frame.minY,
+                          "turn artifacts should render under their own assistant reply")
+        let firstDoc = first.descendants(matching: .any)
+            .matching(identifier: "artifact.document.0").firstMatch
+        let secondDoc = second.descendants(matching: .any)
+            .matching(identifier: "artifact.document.0").firstMatch
+        XCTAssertTrue(firstDoc.exists && firstDoc.label.contains("report.md"),
+                      "first turn should show report.md, label=\(firstDoc.label)")
+        XCTAssertTrue(secondDoc.exists && secondDoc.label.contains("notes.md"),
+                      "second turn should show notes.md, label=\(secondDoc.label)")
+    }
+
     /// Right-edge user-input minimap: one rounded tick per human input; touching a
     /// tick previews that input and releasing jumps the transcript to its row.
     func testNativeE2EUserInputMinimap() throws {
