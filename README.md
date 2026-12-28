@@ -229,8 +229,10 @@ event goes to those clients too. So the box keeps **its own** queue
   pi processes queueing in the same instant can lose one write.
 
 The honest limit: a message typed **in the terminal** during a run sits in pi's queue, which
-this page cannot list, edit or reorder. The queue page says so when pi reports pending
-messages of its own.
+this page and the native App cannot list, edit or reorder. The native App queue sheet shows a
+notice when pi reports pending messages of its own (`session.pending == true`); `session.queued`
+is only the pi-eink bridge queue. The two queues are independent: pi's native queue runs first
+after the current run ends, while pi-eink's queue delivers one item per `agent_settled`.
 
 ---
 

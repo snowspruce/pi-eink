@@ -37,6 +37,17 @@ struct QueueSheet: View {
     @ViewBuilder
     private var content: some View {
         VStack(spacing: 0) {
+            if vm.sessionInfo.pending {
+                DSBanner(
+                    icon: .infoCircleFill,
+                    text: settings.t("queue.desktopPending"),
+                    color: .piInfo,
+                    identifier: "queue.desktopPending",
+                    accessibilityLabel: settings.t("queue.desktopPending")
+                )
+                .padding(.horizontal, DSSpacing.gutter)
+                .padding(.top, DSSpacing.sm)
+            }
             if vm.queue.isEmpty {
                 EmptyStateView(
                     icon: .tray,

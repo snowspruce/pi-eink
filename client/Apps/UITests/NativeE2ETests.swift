@@ -308,15 +308,21 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(answers[0]["optionIndexes"] as? [Int], [0])
 
         // Queue edit UI: an image-only (empty text) queue item gets a caption -> qedit carries i + text.
-        setFixtureState(["queue": [[
-            "i": 7,
-            "text": "",
-            "image": true,
-            "at": 1700000000000,
-        ]]])
+        // Also verify the desktop-native pi queue notice appears independently of the bridge queue.
+        setFixtureState([
+            "pending": true,
+            "queue": [[
+                "i": 7,
+                "text": "",
+                "image": true,
+                "at": 1700000000000,
+            ]],
+        ])
         let queueButton = app.buttons.matching(identifier: "session.queue").firstMatch
         XCTAssertTrue(queueButton.waitForExistence(timeout: 15), "queue toolbar button missing")
         tap(queueButton, in: app)
+        let desktopNotice = waitForElement(app, "queue.desktopPending", timeout: 15)
+        XCTAssertTrue(desktopNotice.exists, "desktop pi-native queue notice missing")
         let editQueueButton = waitForElement(app, "queue.edit.7", timeout: 15)
         tap(editQueueButton, in: app)
         let editText = waitForElement(app, "queue.edit.text", timeout: 10)

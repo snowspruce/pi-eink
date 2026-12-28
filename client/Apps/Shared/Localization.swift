@@ -466,6 +466,7 @@ enum L10n {
         "bglog.empty.message": "这个后台任务还没有产生输出。",
 
         "queue.title": "队列",
+        "queue.desktopPending": "电脑端另有 pi 原生排队消息（App 无法查看或编辑）",
         "queue.empty.title": "队列为空",
         "queue.empty.message": "运行中发送的消息或手动添加的内容会出现在这里。",
         "queue.pending": "等待投递",
@@ -1074,6 +1075,7 @@ enum L10n {
         "bglog.empty.message": "This background task has not produced any output yet.",
 
         "queue.title": "Queue",
+        "queue.desktopPending": "Your computer also has pi-native queued messages (not viewable or editable here)",
         "queue.empty.title": "Queue is empty",
         "queue.empty.message": "Messages sent while running or added manually appear here.",
         "queue.pending": "Pending",

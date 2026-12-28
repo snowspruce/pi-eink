@@ -593,3 +593,9 @@ scripts/native_device_gate.sh
 - 根因：`session_is_main` 将所有带 `session_info.name` 的会话视为 workflow/subagent 子会话；`session_meta` 只扫头部 60 行，新会话在首个 user 消息前被 `/name` 或 App `/act/title` 命名时命中该误过滤（旧 main 会话标题在尾部则不受影响）。
 - 修复：`session_meta` 解析 session 头 `parentSession`；`session_is_main` 用路径 + `parentSession` + 子会话模式（`^subagent-` / `:attempt-N$`）判定，不再因普通自定义标题排除主会话；fixture `CHILD_DIRECT_SID` 补真实 `parentSession`；新增 `test_session_is_main_allows_renamed_main_and_hides_child_markers`。
 - 验证：viewer **513 tests OK**、ruff、G1 **365/365**（child session 排除/main only 断言保持通过）；重启生产 viewer 后 `/api/v1/sessions?project=…pi-eink` 返回该会话 `title="开发新功能"`、`live=true`。
+
+### App 队列页明示电脑端 pi 原生队列（2026-12-29）
+
+- 推荐 v1.0 方案：保留两套队列（pi 原生终端队列 + bridge `queue.json`），不拦截终端输入；App `QueueSheet` 当 `sessionInfo.pending == true` 显示 `queue.desktopPending` 提示（DSBanner info），`session.queued` 仍为 bridge 队列；zh/en 本地化与 G3 `testNativeE2EFlow` 断言同步。
+- 文档：README/README.zh、`docs/SUPPORT.md`、线上 support.html 补充两队列独立与投递顺序（pi 原生先跑；bridge 队列 `agent_settled` 后逐条）；`docs/NATIVE_API_V1.md` 明确 `queued`（bridge 队列条数）与 `pending`（pi 原生队列布尔）语义；支持页 HTTPS 200。
+- 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-002541`，viewer/ruff/G8/bridge/PiKit/双端构建）；G3 `testNativeE2EFlow` passed（64.0s，`/tmp/pi-queue-notice-g3.log`，含 `queue.desktopPending` 断言）。

@@ -1,3 +1,8 @@
+- **App 队列页明示电脑端 pi 原生队列（2026-12-29）**
+  - 推荐 v1.0 方案落地：两套队列保留（电脑终端用 pi 原生队列，App/网页用 bridge `queue.json`），不劫持终端输入。
+  - App：`QueueSheet` 在 `sessionInfo.pending == true` 时显示 `DSBanner`「电脑端另有 pi 原生排队消息（App 无法查看或编辑）」（`queue.desktopPending`，zh/en 本地化）；`session.queued` 仍只显示/编辑 bridge 自身队列；G3 `testNativeE2EFlow` 新增 `pending=true` 提示断言。
+  - 文档：README/README.zh/`docs/SUPPORT.md`/线上支持页补充「电脑端排队与 App 排队」独立说明及投递顺序（pi 原生先执行；bridge 队列 `agent_settled` 后每轮一条）；`docs/NATIVE_API_V1.md` 说明 snapshot `queued`/`pending` 语义。
+  - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-002541`）；G3 `testNativeE2EFlow` passed（64.0s，`/tmp/pi-queue-notice-g3.log`，含 `queue.desktopPending` 断言）；支持页已部署 HTTPS 200。
 - **Work Ledger + 只读主管会话（2026-12-28）**
   - **后端**：新增 `viewer/work_ledger.py`（`portfolio.json` 解析/保留未知键/原子写 0600/`reviewedAt`/derived 状态：waiting > busy > live > idle > no_sessions，attentionReasons blocker/waiting/no_next/stale_review）；`GET /api/v1/portfolio` 返回 `reviewedAt/derived/dirs/meta`；新增 `POST /api/v1/portfolio/lines/{id}`（full caps，next/blocker ≤200 字、400/404/500、服务端 reviewedAt）。
   - **主管**：新增 `viewer/supervisor.py`（`supervisor_prompt_v1`、确定性只读 snapshot：git/项目/sessions/ledger/todos、避开 secrets、schemaVersion=1 报告验证 + evidence allowlist、incoming 隔离校验、`brief.json/state.json` 0600、watcher 30s tick + disabled/quiet/busy/interval 跳过、手动 run）；server 启动 watcher；新增 `GET /supervisor/brief`、`POST /supervisor/read`、`POST /supervisor/run`；配置文件 `~/.pi/eink/supervisor.json`，会话 cwd 默认 heiyunshan。

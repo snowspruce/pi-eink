@@ -205,8 +205,9 @@ pi 自己的队列拿不到：扩展 API 只给了 `ExtensionContext.hasPendingM
 - 这个文件扛得住 `/reload` 与 pi 重启；viewer 重启无所谓，因为 viewer 本身不存队列。写法和
   `bridges.json` 一样是读-改-写，两个 pi 进程同一瞬间写可能丢一次。
 
-诚实的边界：**在电脑终端里**运行中打的话在 pi 的队列里，这个页面列不出、改不了、也排不了序；
-pi 报告自己有排队消息时，排队页会明说这一点。
+诚实的边界：**在电脑终端里**运行中打的话在 pi 的队列里，本页面和原生 App 都列不出、改不了、也排不了序；
+pi 报告自己有排队消息时（`session.pending == true`），原生 App 队列页会显示提示（`session.queued` 只代表 pi-eink bridge 队列）。
+两套队列相互独立：pi 原生队列在当前任务结束后先执行，pi-eink 队列在每轮 `agent_settled` 后逐条投递。
 
 ---
 
