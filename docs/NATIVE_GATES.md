@@ -382,6 +382,11 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 近期改动全面复查（2026-12-28）
+
+- 修复：静态栈判定缓存（避免滚动每帧 `plainText` 全量扫描）与阈值 20000/40000；`MessageRow.showsFork` 纳入 Equatable 修复 live↔dead Fork 状态残留；清掉 `_digest_payload` 死 `bg` 分支；Mac `PortfolioListSheet` 每次打开重置内部状态；隐私/计划文档去掉后台任务推送表述。
+- 证据：viewer 526 tests + ruff、`test_push` 15、G8 113、iOS/macOS build；定向 G3 `testNativeE2EWorkbench` 68.8s、`testNativeE2EFlow` 63.8s、`testNativeE2EScrollBackToBottomResumesFollow` 12.2s、`testNativeE2ETallTranscriptRendersTailAndSend` 16.7s（单跑复验）/卷首。未重跑全量 G3/G5a/G7。
+
 ### 首页业务线降级为二级组合视图（2026-12-28）
 
 - Home 恢复 `需要你 → 当前焦点 → 最近` 主体；业务线仅 blocker/waiting 异常线显示卡片（`home.portfolio.<id>`，位于焦点后），其余走安静入口 `home.portfolioEntry`（`业务线 · N 条 · M 项需关注`）→ `PortfolioListView`（`portfolioList.back`/`portfolioList.line.<id>`）→ 既有详情。macOS 同步移除顶部全量卡片，异常卡/入口打开 `PortfolioListSheet`（列表→详情→项目选择）。
@@ -395,7 +400,7 @@ scripts/native_device_gate.sh
 
 ### 会话页发送后空白修复（2026-12-28）
 
-- 根因与修复：`LazyVStack` 高度估算导致底部虚拟空白间隙；正常会话保留 `LazyVStack` + `.defaultScrollAnchor(.bottom)` 自动跟随（不再在消息/卡片增长时 `scrollTo(bottomID)`）；仅病态超高正文（单条 >6,000 字或总量 >32,000 字）切 `VStack` 并显式重钉。非 live 历史会话隐藏 Fork 按钮，恢复长历史滚动性能。
+- 根因与修复：`LazyVStack` 高度估算导致底部虚拟空白间隙；正常会话保留 `LazyVStack` + `.defaultScrollAnchor(.bottom)` 自动跟随（不再在消息/卡片增长时 `scrollTo(bottomID)`）；仅病态超高正文（单条 >20,000 字或总量 >40,000 字）切 `VStack` 并显式重钉。非 live 历史会话隐藏 Fork 按钮，恢复长历史滚动性能。
 - 新增 G3：`testNativeE2ETallTranscriptRendersTailAndSend`（红→绿，首屏/发送后/working 可见）、`testNativeE2ENewMessageWhileReadingHistoryKeepsPosition`（历史阅读不被新消息拉动 + New messages 未读）。
 - 证据：定向 G3 11 用例全通过（最新 `/tmp/final2-g3.log`：AutoLoads 44.0s、Flow 65.7s、Cards 51.0s、Overflow 26.9s、Tall 16.8s、Minimap 16.6s、Away 13.7s、Artifacts 20.8s、Draft 13.4s、UiDialog 8.0s、MultiImage 7.1s）；G8 113；iOS/macOS build。未重跑全量 G3/G5a。
 

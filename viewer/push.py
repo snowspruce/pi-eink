@@ -529,7 +529,7 @@ def _reminder_payload(payload: dict) -> dict:
     return _fits(out)
 
 
-def _digest_payload(kind: str, items: list) -> dict:
+def _digest_payload(_kind: str, items: list) -> dict:
     """One aggregated push for several delayed events of the same kind."""
     first = items[0].get("payload") if isinstance(items[0].get("payload"), dict) else {}
     sid = str(items[0].get("sid") or first.get("sessionId") or "")
@@ -541,39 +541,21 @@ def _digest_payload(kind: str, items: list) -> dict:
         if text and text not in bodies:
             bodies.append(text)
     count = len(items)
-    if kind == "bg":
-        head = ("%d 个后台任务完成" % count) if count > 1 else "后台任务完成"
-        body = "；".join(bodies[:3]) + (" …+%d" % (len(bodies) - 3) if len(bodies) > 3 else "")
-        payload = {
-            "aps": {"alert": {"title": head, "subtitle": _clip(title, 60),
-                              "body": _clip(body, 200)},
-                    "sound": "default",
-                    "thread-id": "pi-session-%s" % (sid or "unknown")},
-            "kind": "bg",
-            "sessionId": sid,
-            "sessionTitle": _clip(title, 80),
-            "taskId": str(first.get("taskId") or ""),
-            "status": "completed",
-            "count": count,
-            "digest": True,
-            "action": first.get("action") or {"type": "bg", "id": str(first.get("taskId") or "")},
-        }
-    else:
-        head = ("%d 条新消息" % count) if count > 1 else "新消息"
-        body = "；".join(bodies[:2]) + (" …+%d" % (len(bodies) - 2) if len(bodies) > 2 else "")
-        payload = {
-            "aps": {"alert": {"title": head, "subtitle": _clip(title, 60),
-                              "body": _clip(body, 200)},
-                    "sound": "default",
-                    "thread-id": "pi-session-%s" % (sid or "unknown")},
-            "kind": "intercom",
-            "sessionId": sid,
-            "sessionTitle": _clip(title, 80),
-            "pendingId": str(items[0].get("pending_id") or ""),
-            "count": count,
-            "digest": True,
-            "action": {"type": "intercom", "id": str(items[0].get("pending_id") or "")},
-        }
+    head = ("%d 条新消息" % count) if count > 1 else "新消息"
+    body = "；".join(bodies[:2]) + (" …+%d" % (len(bodies) - 2) if len(bodies) > 2 else "")
+    payload = {
+        "aps": {"alert": {"title": head, "subtitle": _clip(title, 60),
+                          "body": _clip(body, 200)},
+                "sound": "default",
+                "thread-id": "pi-session-%s" % (sid or "unknown")},
+        "kind": "intercom",
+        "sessionId": sid,
+        "sessionTitle": _clip(title, 80),
+        "pendingId": str(items[0].get("pending_id") or ""),
+        "count": count,
+        "digest": True,
+        "action": {"type": "intercom", "id": str(items[0].get("pending_id") or "")},
+    }
     return _fits(payload)
 
 

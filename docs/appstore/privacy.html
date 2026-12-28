@@ -24,7 +24,7 @@ li { margin: 4px 0; }
 <ul>
 <li><strong>开发者不收集任何数据</strong>：本应用不包含统计、广告、追踪或崩溃上报 SDK，不向开发者或第三方发送任何信息。App Store 隐私标签为「数据不被收集（Data Not Collected）」，隐私清单不声明任何收集的数据类型或追踪域。</li>
 <li><strong>你配置的服务器</strong>：你在应用内填写的服务器地址与主令牌仅保存在设备钥匙串与本机设置中，用于与你的服务器配对；配对后设备名、设备 ID 与（可选）APNs 推送令牌保存在你的服务器上（<code>~/.pi/eink/devices.json</code>，权限 0600）。会话内容来自你服务器上的 pi 会话文件。</li>
-<li><strong>推送通知（可选）</strong>：仅当你的服务器配置了 APNs 凭据（<code>/api/v1/me</code> 的 <code>pushEnabled=true</code>）时，应用才显示通知设置并请求通知权限；开启后设备 APNs 令牌发送到<strong>你自己的服务器</strong>，由它经 Apple 推送服务（APNs）发送审批、提问、后台任务或会话提醒。未配置 APNs 时应用不会请求通知权限、不会发送通知令牌；开发者不接触该令牌或通知内容。</li>
+<li><strong>推送通知（可选）</strong>：仅当你的服务器配置了 APNs 凭据（<code>/api/v1/me</code> 的 <code>pushEnabled=true</code>）时，应用才显示通知设置并请求通知权限；开启后设备 APNs 令牌发送到<strong>你自己的服务器</strong>，由它经 Apple 推送服务（APNs）发送审批、提问或会话提醒。未配置 APNs 时应用不会请求通知权限、不会发送通知令牌；开发者不接触该令牌或通知内容。</li>
 <li><strong>权限</strong>：相机/相册仅在你要给 pi 发送图片时使用，不会在后台访问；本地网络权限用于连接同一局域网内的 viewer 服务器；通知权限用于推送提醒。可随时在系统设置中关闭。</li>
 <li><strong>删除数据</strong>：卸载应用或删除应用设置可清除本机数据（钥匙串中的配对令牌可在设置中撤销设备）；服务器端数据由你自行管理、删除。</li>
 <li><strong>儿童</strong>：本应用不面向 13 岁以下儿童，也不收集儿童数据。</li>

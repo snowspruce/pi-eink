@@ -658,6 +658,7 @@ private struct MacWorkbenchDetail: View {
     @State private var renameTarget: SessionSummary?
     @State private var showPortfolioSheet = false
     @State private var portfolioInitialLineId: String?
+    @State private var portfolioSheetToken = UUID()
     @State private var hoveredSessionId: String?
     @State private var hoveredPortfolioEntry = false
 
@@ -740,7 +741,7 @@ private struct MacWorkbenchDetail: View {
                 initialLineId: portfolioInitialLineId,
                 onOpenProject: onOpenProject
             )
-            .id(portfolioInitialLineId ?? "portfolio-all")
+            .id(portfolioSheetToken)
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 480)
         }
@@ -888,6 +889,7 @@ private struct MacWorkbenchDetail: View {
                         ForEach(portfolioExceptions) { line in
                             Button {
                                 portfolioInitialLineId = line.id
+                                portfolioSheetToken = UUID()
                                 showPortfolioSheet = true
                             } label: {
                                 PortfolioLineCard(
@@ -940,6 +942,7 @@ private struct MacWorkbenchDetail: View {
                 if !workbenchVM.portfolio.isEmpty {
                     Button {
                         portfolioInitialLineId = nil
+                        portfolioSheetToken = UUID()
                         showPortfolioSheet = true
                     } label: {
                         DSListRow(

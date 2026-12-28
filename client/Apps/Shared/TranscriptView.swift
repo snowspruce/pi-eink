@@ -101,6 +101,7 @@ struct TranscriptScrollView: View {
     @State private var railEdgeTask: Task<Void, Never>?
     @State private var railEdgeDirection = 0
     @State private var autoLoadingNewer = false
+    @State private var useStaticTranscriptStack = false
 
     private let bottomID = "pi.transcript.bottom"
     private static let transcriptStackSpacing: CGFloat = 32
@@ -119,6 +120,11 @@ struct TranscriptScrollView: View {
         self.onOpenFilesSwipe = onOpenFilesSwipe
         self.onOpenDocument = onOpenDocument
         self.onFork = onFork
+        _useStaticTranscriptStack = State(
+            initialValue: Self.requiresStaticTranscriptStack(
+                vm.messages.filter { $0.hasVisibleContent }
+            )
+        )
         if #available(iOS 18.0, macOS 15.0, *) {
             _modernScrollAPI = State(initialValue: true)
         }
@@ -138,7 +144,7 @@ struct TranscriptScrollView: View {
                 ZStack(alignment: .trailing) {
                 ScrollView {
                     Group {
-                        if usesStaticTranscriptStack(visible) {
+                        if useStaticTranscriptStack {
                             VStack(alignment: .leading, spacing: Self.transcriptStackSpacing) {
                                 transcriptContent(
                                     visible: visible,
@@ -231,6 +237,7 @@ struct TranscriptScrollView: View {
                     }
                 }
                 .onAppear {
+                    refreshStaticTranscriptStack(vm.messages)
                     lastSeenTailId = vm.messages.last?.id
                     railHideTask?.cancel()
                     railHideTask = nil
@@ -251,6 +258,9 @@ struct TranscriptScrollView: View {
                     railScrollOffset = 0
                     railPinnedToEnd = true
                 }
+                .onChange(of: vm.messages) { _, messages in
+                    refreshStaticTranscriptStack(messages)
+                }
                 .onChange(of: vm.messages.last) { _, newLast in
                     // Initial load is anchored by `.defaultScrollAnchor(.bottom)`;
                     // calling scrollTo(bottomID) while LazyVStack heights are still
@@ -263,7 +273,7 @@ struct TranscriptScrollView: View {
                         lastSeenTailId = newLast?.id
                         return
                     }
-                    if isFollowing && !userScrolling && usesStaticTranscriptStack(visibleMessages) {
+                    if isFollowing && !userScrolling && useStaticTranscriptStack {
                         proxy.scrollTo(bottomID, anchor: .bottom)
                     } else if !isFollowing, let newLast, newLast.id != lastSeenTailId {
                         unreadWhileAway = true
@@ -330,15 +340,26 @@ struct TranscriptScrollView: View {
     /// when a single row is extremely tall (thousands of lines). Use a fully-measured
     /// VStack only for that pathological shape; normal transcripts keep the
     /// virtualized stack (lazy rows/images and lower memory on long sessions).
-    private func usesStaticTranscriptStack(_ visible: [Message]) -> Bool {
+    /// Cached by `refreshStaticTranscriptStack` on message changes so scroll-frame
+    /// body re-evaluations never recompute `plainText` for every loaded row.
+    private static func requiresStaticTranscriptStack(_ visible: [Message]) -> Bool {
         var total = 0
         for message in visible {
             let count = message.plainText.count
-            if count > 6_000 { return true }
+            if count > 20_000 { return true }
             total += count
-            if total > 32_000 { return true }
+            if total > 40_000 { return true }
         }
         return false
+    }
+
+    private func refreshStaticTranscriptStack(_ messages: [Message]) {
+        let next = Self.requiresStaticTranscriptStack(
+            messages.filter { $0.hasVisibleContent }
+        )
+        if useStaticTranscriptStack != next {
+            useStaticTranscriptStack = next
+        }
     }
 
     @ViewBuilder
@@ -368,7 +389,8 @@ struct TranscriptScrollView: View {
                         || vm.busyAction != nil,
                     onFork: vm.sessionInfo.live
                         ? onFork.map { handler in { handler(message) } }
-                        : nil
+                        : nil,
+                    showsFork: vm.sessionInfo.live && onFork != nil
                 )
                 .equatable()
                 .id(message.id)
@@ -1107,7 +1129,7 @@ struct TranscriptScrollView: View {
 
     private func cardsChanged(proxy: ScrollViewProxy) {
         guard !vm.isDetachedWindow else { return }
-        if isFollowing && !userScrolling && usesStaticTranscriptStack(visibleMessages) {
+        if isFollowing && !userScrolling && useStaticTranscriptStack {
             proxy.scrollTo(bottomID, anchor: .bottom)
         } else if !isFollowing {
             unreadWhileAway = true

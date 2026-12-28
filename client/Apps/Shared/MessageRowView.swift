@@ -48,6 +48,7 @@ struct MessageRow: View, Equatable {
     let onOpenDocument: ((String) -> Void)?
     let forkDisabled: Bool
     let onFork: (() -> Void)?
+    let showsFork: Bool
 
     init(
         message: Message,
@@ -60,7 +61,8 @@ struct MessageRow: View, Equatable {
         onOpenActivity: (() -> Void)? = nil,
         onOpenDocument: ((String) -> Void)? = nil,
         forkDisabled: Bool = true,
-        onFork: (() -> Void)? = nil
+        onFork: (() -> Void)? = nil,
+        showsFork: Bool = false
     ) {
         self.message = message
         self.sessionId = sessionId
@@ -73,6 +75,7 @@ struct MessageRow: View, Equatable {
         self.onOpenDocument = onOpenDocument
         self.forkDisabled = forkDisabled
         self.onFork = onFork
+        self.showsFork = showsFork
     }
 
     static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
@@ -84,6 +87,7 @@ struct MessageRow: View, Equatable {
             && lhs.runningActivityStartedAt == rhs.runningActivityStartedAt
             && lhs.artifacts == rhs.artifacts
             && lhs.forkDisabled == rhs.forkDisabled
+            && lhs.showsFork == rhs.showsFork
     }
 
     var body: some View {
@@ -103,7 +107,8 @@ struct MessageRow: View, Equatable {
                     onOpenActivity: onOpenActivity,
                     onOpenDocument: onOpenDocument,
                     forkDisabled: forkDisabled,
-                    onFork: onFork
+                    onFork: onFork,
+                    showsFork: showsFork
                 )
             } else {
                 EmptyView()
@@ -165,6 +170,7 @@ struct AssistantMessageView: View {
     var onOpenDocument: ((String) -> Void)? = nil
     var forkDisabled: Bool = true
     var onFork: (() -> Void)? = nil
+    var showsFork: Bool = false
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -188,7 +194,7 @@ struct AssistantMessageView: View {
                     onOpenDocument: onOpenDocument
                 )
             }
-            if onFork != nil || (message.elapsedMs ?? -1) >= 0 {
+            if showsFork || (message.elapsedMs ?? -1) >= 0 {
                 HStack(alignment: .center, spacing: DSSpacing.md) {
                     if let elapsedMs = message.elapsedMs, elapsedMs >= 0 {
                         Text(String(format: settings.t("assistant.elapsed"),
@@ -199,7 +205,7 @@ struct AssistantMessageView: View {
                             .accessibilityIdentifier("assistant.elapsed.\(message.id)")
                     }
                     Spacer(minLength: 0)
-                    if let onFork {
+                    if showsFork, let onFork {
                         Button(action: onFork) {
                             DSLabel(title: settings.t("session.fork"), icon: .branch)
                         }

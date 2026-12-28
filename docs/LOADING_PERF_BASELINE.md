@@ -71,6 +71,6 @@
 
 ## 后续修订（2026-12-28，发送后空白修复）
 
-- 常规会话仍使用 `LazyVStack`（保留上述内存收益）；仅当任一可见消息纯文本 >6,000 字或可见正文总量 >32,000 字时，切到全量测量的 `VStack`，避免 `LazyVStack` 虚拟高度估算把底部锚点留在空白虚拟间隙。
+- 常规会话仍使用 `LazyVStack`（保留上述内存收益）；仅当任一可见消息纯文本 >20,000 字或可见正文总量 >40,000 字时，切到全量测量的 `VStack`，避免 `LazyVStack` 虚拟高度估算把底部锚点留在空白虚拟间隙。
 - 自动跟随改由 `.defaultScrollAnchor(.bottom)` 承担，消息/卡片增长时不再对 `LazyVStack` 调用 `scrollTo(bottomID)`；静态栈才显式重钉。阅读历史时锚点保持不动，新消息只触发未读提示。
 - 验证：G3 `testNativeE2ETallTranscriptRendersTailAndSend`（修复前首屏空白失败、修复后首屏/发送后/working 行可见）、`testNativeE2ENewMessageWhileReadingHistoryKeepsPosition`、AutoLoads/Flow/Overflow 等 11 个定向用例通过；G8 113；双端 build。

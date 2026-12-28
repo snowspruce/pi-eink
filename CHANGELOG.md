@@ -1,3 +1,7 @@
+- **近期改动全面复查（2026-12-28）**
+  - 定位轨/滚动/业务线/推送/fork 复查修复：静态栈判定（`useStaticTranscriptStack`）改为消息变化时缓存，避免滚动每帧对所有可见消息重算 `plainText`；阈值从 6000/32000 提到 20000/40000，避免普通长回复把整页切到 VStack 造成内存/布局跳变；`MessageRow` 新增 `showsFork` 并纳入 `Equatable`，修复 live↔dead 切换时 fork 按钮（`onFork` 由非空↔nil）因忽略闭包存在性而残留/不刷新的问题；删除 `_digest_payload` 中已不可达的 `bg` 分支；macOS 业务线 sheet 用每次打开的 token 重置内部选中态；同步 `PRIVACY_POLICY.md` / `appstore/privacy.html` / `NATIVE_CLIENT_PLAN.md` 去掉「后台任务推送」表述。
+  - 验证：viewer 526 tests + ruff、`test_push` 15 tests、G8 113、iOS/macOS build；G3 定向 Workbench 68.8s、Flow 63.8s、ScrollBack 12.2s、Tall 16.7s 通过（Tall 在并行套跑中曾一次超时，单跑复验通过）。
+  - 残留（未改）：业务线详情仍只取全局 focus/attention/recent 前 5 条会话；`PortfolioLineDetailView` 仍无独立轮询；Mac 业务线 sheet 无 UI 测试覆盖；fork live↔dead UI 状态无专门 G3 断言。
 - **首页业务线降级为二级组合视图（2026-12-28）**
   - 问题：业务线全量卡片插在首页 `当前焦点` 前，用静态手填字段（stage/next/blocker）制造长期不更新的组合噪音，且详情只截取全局前 5 条会话，偏离「管理当前工作」。
   - 调整：Home 恢复 `需要你 → 当前焦点 → 最近` 主体；业务线仅对 `blocker` 非空或对应 live session waiting 的异常线渲染 `PortfolioLineCard`（`home.portfolio.<id>`），放在焦点之后、最近之前；其余业务线收进底部安静入口 `home.portfolioEntry`（`业务线 · N 条 · M 项需关注`）→ 新推入页 `PortfolioListView`（`portfolioList.back` + `portfolioList.line.<id>`）→ 既有 `PortfolioLineDetailView`。macOS `MacWorkbenchDetail` 同步：移除顶部全量业务线卡片，仅保留异常卡 + 安静入口，`PortfolioListSheet` 在同一 sheet 内完成列表→线详情→项目选择（`portfolio.done`/`portfolioList.back`/`portfolioList.line.<id>`）。
@@ -9,7 +13,7 @@
   - 验证：新增 G3 `testNativeE2EScrollBackToBottomResumesFollow`（红→绿：修复前回底后 jumpBottom 仍在且新消息不跟随；修复后恢复跟随且新消息可见）；定向 G3 全量与 G8/iOS/macOS build 见门禁记录。
 - **会话页发送后空白修复（2026-12-28）**
   - 根因：长/高内容下 `LazyVStack` 虚拟高度估算会让底部锚点落入空白虚拟间隙，发送新消息或忙碌状态触发的 `scrollTo(bottomID)` 会把视口留在空白处，需手动下拉才回到内容；纯 `VStack` 虽稳定但会显著抬高长会话内存。
-  - 修复：正常会话继续用 `LazyVStack`（保留懒加载与内存收益），仅在病态超高正文（任一可见消息纯文本 > 6,000 字或总可见文本 > 32,000 字）时切换全量测量的 `VStack`；`LazyVStack` 自动跟随改由 `.defaultScrollAnchor(.bottom)` 驱动，新增消息/直播卡片不再显式 `scrollTo(bottomID)`，静态栈才显式重钉；阅读历史时保持锚点并继续显示未读跳底按钮。
+  - 修复：正常会话继续用 `LazyVStack`（保留懒加载与内存收益），仅在病态超高正文（任一可见消息纯文本 > 20,000 字或总可见文本 > 40,000 字）时切换全量测量的 `VStack`；`LazyVStack` 自动跟随改由 `.defaultScrollAnchor(.bottom)` 驱动，新增消息/直播卡片不再显式 `scrollTo(bottomID)`，静态栈才显式重钉；阅读历史时保持锚点并继续显示未读跳底按钮。
   - 另：非 live/历史会话隐藏 Fork 按钮（无 bridge 可分叉；避免长历史每行多一个禁用控件拖慢滚动，G3 AutoLoads 回归 193s 超时 → 43.7s 通过）。
   - 验证：新增 G3 `testNativeE2ETallTranscriptRendersTailAndSend`（先红后绿：旧实现空白/新消息不可见；修复后首屏/发送后/忙碌行均可见）与 `testNativeE2ENewMessageWhileReadingHistoryKeepsPosition`（阅读历史时新消息不移动锚点且出现未读提示）；定向 G3 11 用例全部通过（Flow 65.7s、AutoLoads 44.0s、Overflow 26.9s、Minimap 16.6s、Tall 16.8s、Away 13.7s、Cards 51.0s、Artifacts 20.8s、UiDialog 8.0s、Draft 13.4s、MultiImage 7.1s）；G8 113 checks；iOS/macOS build。
 - **回复下方分叉按钮（2026-12-28）**
