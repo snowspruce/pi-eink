@@ -5261,6 +5261,40 @@ def todo_state(rows: list) -> list:
     return out
 
 
+def todo_display_tasks(rows: list) -> list:
+    """Tasks the overlay should show right now (not the whole cumulative history).
+
+    rpiv-todo keeps one cumulative TaskDetails list for a session (completed tasks
+    from old batches stay in the snapshot), while its TUI overlay hides completed
+    tasks that were already done at the start of the current user turn. Mirror that
+    persisted rule: keep pending/in_progress tasks, keep only completed tasks that
+    completed during the current turn (or were created in it), and hide a list whose
+    only displayed rows are completed after the assistant stopped.
+    """
+    snap, snap_idx, _custom = _todo_snapshot(rows)
+    if not snap:
+        return []
+    tasks = todo_state(rows)
+    if not tasks:
+        return []
+    _snap_idx, last_user, ended_after = todo_turn_state(rows)
+    if last_user > -1:
+        if snap_idx < last_user:
+            tasks = [t for t in tasks if t["status"] != "completed"]
+        else:
+            prior = todo_state(rows[:last_user]) if last_user > 0 else []
+            prior_completed = {t["id"] for t in prior if t["status"] == "completed"}
+            tasks = [
+                t for t in tasks
+                if t["status"] != "completed" or t["id"] not in prior_completed
+            ]
+    if not tasks:
+        return []
+    if not any(t["status"] != "completed" for t in tasks) and ended_after:
+        return []
+    return tasks
+
+
 _TODO_GLYPH = {"pending": "○", "in_progress": "◐", "completed": "✓"}
 
 
@@ -5299,18 +5333,8 @@ def todo_html(rows: list, lang: str = "", rich: bool = False) -> str:
     glyphs, activeForm, blockedBy ids, <=12 rows with an overflow line)."""
     if not rich:
         return ""
-    tasks = todo_state(rows)
+    tasks = todo_display_tasks(rows)
     if not tasks:
-        return ""
-    snap_idx, last_user, ended_after = todo_turn_state(rows)
-    # completed work from an earlier turn is hidden (like the TUI overlay); an
-    # all-completed list disappears once its turn ended (assistant stop), so no stale
-    # "4/4" card is left on the page forever.
-    if last_user > snap_idx:
-        tasks = [t for t in tasks if t["status"] != "completed"]
-    if not tasks:
-        return ""
-    if not any(t["status"] != "completed" for t in tasks) and ended_after:
         return ""
     done = sum(1 for t in tasks if t["status"] == "completed")
     total = len(tasks)

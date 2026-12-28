@@ -2049,6 +2049,61 @@ class WorkbenchApi(unittest.TestCase):
         self.assertNotIn("_stateOk", out["recent"][0])
         self.assertEqual([s["id"] for s in out["recent"]], ["unreachable"])
 
+    def test_workbench_live_updated_at_prefers_last_completed_turn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / "s-done.jsonl"
+            path.write_text("{}\n", encoding="utf-8")
+            os.utime(path, (1700000000, 1700000000))
+            done_ms = 1700000100000
+            later_tool_ms = done_ms + 5000
+            rows = [
+                {"type": "message", "timestamp": done_ms,
+                 "message": {"role": "assistant", "stopReason": "stop", "content": []}},
+                {"type": "message", "timestamp": later_tool_ms,
+                 "message": {"role": "assistant", "stopReason": "toolUse", "content": []}},
+            ]
+            expected = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(done_ms / 1000.0))
+            srv = mock.Mock()
+            srv.SESSIONS = root / "sessions"
+            srv.live_bridges.return_value = {
+                "s-done": {"port": 0, "cwd": str(root), "sessionFile": str(path),
+                           "updatedAt": "2099-01-01T00:00:00.000Z"},
+            }
+            srv.project_roots.return_value = [str(root)]
+            srv.pending_approval.return_value = None
+            srv.live_bridge_is_main.return_value = True
+            srv.session_meta.return_value = {"id": "s-done", "cwd": str(root)}
+            srv.session_is_main.return_value = True
+            srv.is_main_workdir.return_value = True
+            srv.is_temp_dir.return_value = False
+            srv.is_worktree_dir.return_value = False
+            srv.as_text.side_effect = lambda v: "" if v is None else str(v)
+            srv.load_rows.return_value = (rows, {})
+            with mock.patch.object(server.api, "_session_summary", return_value=("done", 1)):
+                out = server.api._sessions(srv, "", "full", include_dead=False)
+            self.assertEqual(out["sessions"][0]["updatedAt"], expected)
+
+    def test_api_todo_tasks_only_current_active_batch(self):
+        rows = [
+            {"type": "message", "id": "u1", "timestamp": "t1",
+             "message": {"role": "user", "content": [{"type": "text", "text": "old"}]}},
+            {"type": "custom", "customType": "rpiv-todo-state", "timestamp": "t2",
+             "data": {"nextId": 3, "tasks": [
+                 {"id": 1, "subject": "old done", "status": "completed"},
+             ]}},
+            {"type": "message", "id": "u2", "timestamp": "t3",
+             "message": {"role": "user", "content": [{"type": "text", "text": "new"}]}},
+            {"type": "custom", "customType": "rpiv-todo-state", "timestamp": "t4",
+             "data": {"nextId": 4, "tasks": [
+                 {"id": 1, "subject": "old done", "status": "completed"},
+                 {"id": 2, "subject": "now done", "status": "completed"},
+                 {"id": 3, "subject": "now pending", "status": "pending"},
+             ]}},
+        ]
+        out = server.api._todo_tasks(server, rows)
+        self.assertEqual([t["id"] for t in out], [2, 3])
+
     def test_workbench_live_updated_at_is_session_mtime_not_bridge_heartbeat(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

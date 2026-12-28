@@ -226,7 +226,7 @@
         "port": {"type": ["integer", "null"]},
         "busy": {"type": "boolean"},
         "waiting": {"type": "string", "enum": ["", "approval", "ask", "ui"]},
-        "updatedAt": {"type": "string", "description": "Last session activity time (session file mtime); live rows fall back to bridge registration time when no file exists. Not the 60s bridge heartbeat."},
+        "updatedAt": {"type": "string", "description": "Last completed-turn timestamp (last assistant message with stopReason other than toolUse/pending); falls back to session file mtime, then bridge registration time. Not the 60s bridge heartbeat or refresh time."},
         "messageCount": {"type": "integer", "minimum": 0},
         "projectName": {"type": "string", "description": "Project display name (cwd basename) on /workbench sessions"}
       },
@@ -772,7 +772,7 @@
           ]
         },
         "queue": {"type": "array", "items": {"$ref": "#/$defs/QueueItem"}},
-        "todos": {"type": "array", "items": {"$ref": "#/$defs/TodoItem"}},
+        "todos": {"type": "array", "description": "Current active todo batch only: pending/in_progress plus tasks completed in the current user turn; older completed tasks from previous turns are hidden.", "items": {"$ref": "#/$defs/TodoItem"}},
         "bg": {"type": "array", "items": {"$ref": "#/$defs/BgTask"}},
         "workflows": {"type": "array", "items": {"$ref": "#/$defs/Workflow"}},
         "subagents": {"type": "array", "items": {"$ref": "#/$defs/SubagentRun"}}

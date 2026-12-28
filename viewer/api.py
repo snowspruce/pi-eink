@@ -368,6 +368,65 @@ def _session_summary(srv, path, sid: str, meta: dict) -> tuple:
     return value
 
 
+_SESSION_COMPLETION_CACHE: dict = {}
+
+
+def _session_completion_ms(srv, path) -> int:
+    """Timestamp (ms) of the last completed assistant turn, cached by file stamp.
+
+    A turn completes on an assistant message whose stopReason is not toolUse/pending.
+    Falls back to 0 when the session has no completed assistant turn yet (the caller
+    then uses the file mtime and finally the bridge registration time).
+    """
+    if path is None:
+        return 0
+    try:
+        st = path.stat()
+    except OSError:
+        return 0
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    cached = _SESSION_COMPLETION_CACHE.get(key)
+    if cached is not None:
+        return cached
+    loaded = srv.load_rows(path)
+    rows = loaded[0] if isinstance(loaded, tuple) and loaded else loaded
+    found = 0
+    if isinstance(rows, list):
+        for row in reversed(rows):
+            if not isinstance(row, dict) or row.get("type") != "message":
+                continue
+            msg = row.get("message")
+            if not isinstance(msg, dict) or msg.get("role") != "assistant":
+                continue
+            stop = srv.as_text(msg.get("stopReason") or "")
+            if not stop or stop in ("toolUse", "pending"):
+                continue
+            raw = msg.get("timestamp") or row.get("timestamp")
+            try:
+                num = float(raw)
+            except Exception:
+                continue
+            if num <= 0:
+                continue
+            if num < 1_000_000_000_000:
+                num *= 1000
+            found = int(num)
+            break
+    if len(_SESSION_COMPLETION_CACHE) > 512:
+        _SESSION_COMPLETION_CACHE.clear()
+    _SESSION_COMPLETION_CACHE[key] = found
+    return found
+
+
+def _session_updated_iso(srv, path, fallback: str = "") -> str:
+    """Display/sort timestamp for a session: last completed turn, then file mtime,
+    then bridge registration fallback (never the 60s heartbeat while a file exists)."""
+    ms = _session_completion_ms(srv, path)
+    if ms > 0:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000.0))
+    return _file_mtime_iso(path) or fallback
+
+
 def _remember_session_path(srv, sid: str, path) -> None:
     if not sid or path is None:
         return
@@ -643,6 +702,7 @@ def clear_api_caches() -> None:
         _SNAPSHOT_CACHE.clear()
     with _SEQ_LOCK:
         _SEQ_STATE.clear()
+    _SESSION_COMPLETION_CACHE.clear()
     with _WORKBENCH_RECENT_LOCK:
         _WORKBENCH_RECENT_CACHE["key"] = None
         _WORKBENCH_RECENT_CACHE["at"] = 0.0
@@ -1093,17 +1153,9 @@ def _approval_card(srv, port: int, caps: str):
 
 
 def _todo_tasks(srv, rows: list) -> list:
-    tasks = srv.todo_state(rows)
-    if not tasks:
-        return []
-    snap_index, last_user, ended_after = srv.todo_turn_state(rows)
-    if last_user > snap_index:
-        tasks = [task for task in tasks if task.get("status") != "completed"]
-    if not tasks:
-        return []
-    if not any(task.get("status") != "completed" for task in tasks) and ended_after:
-        return []
-    return tasks
+    # Only surface the current active batch (pending/in_progress + tasks completed in
+    # the current turn); cumulative completed tasks from earlier turns stay hidden.
+    return srv.todo_display_tasks(rows)
 
 
 def _session_meta_fields(srv, sid: str, path):
@@ -1495,7 +1547,7 @@ def _workbench_recent_rows(srv) -> list:
             candidates.append((mtime, path, sid, meta, cwd))
         candidates.sort(key=lambda item: item[0], reverse=True)
         rows = []
-        for mtime, path, sid, meta, cwd in candidates[:_WORKBENCH_RECENT_LIMIT]:
+        for _mtime, path, sid, meta, cwd in candidates[:_WORKBENCH_RECENT_LIMIT]:
             _remember_session_path(srv, sid, path)
             title, message_count = _session_summary(srv, path, sid, meta)
             rows.append({
@@ -1507,7 +1559,7 @@ def _workbench_recent_rows(srv) -> list:
                 "port": None,
                 "busy": False,
                 "waiting": "",
-                "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+                "updatedAt": _session_updated_iso(srv, path),
                 "messageCount": message_count,
                 "projectName": (Path(cwd).name if cwd else "") or cwd,
             })
@@ -1532,10 +1584,6 @@ def _workbench_resolve_focus(srv, focus_id: str, roots: list, live_rows: list):
     cwd = srv.as_text(meta.get("cwd") or "")
     if sid != focus_id or not srv.is_main_workdir(cwd, roots):
         return None
-    try:
-        mtime = path.stat().st_mtime
-    except OSError:
-        return None
     _remember_session_path(srv, sid, path)
     title, message_count = _session_summary(srv, path, sid, meta)
     return {
@@ -1547,7 +1595,7 @@ def _workbench_resolve_focus(srv, focus_id: str, roots: list, live_rows: list):
         "port": None,
         "busy": False,
         "waiting": "",
-        "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+        "updatedAt": _session_updated_iso(srv, path),
         "messageCount": message_count,
         "projectName": (Path(cwd).name if cwd else "") or cwd,
     }
@@ -1747,10 +1795,10 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True,
         # must not stall the other sessions' rows for a full second each.
         state = srv.agent_state(port, timeout=0.25) if port else None
         waiting = _waiting_kind(srv, port, state, caps, pending)
-        # `updatedAt` is the session's last activity (file mtime), not the bridge
-        # registry heartbeat (which is refreshed every 60s for every live bridge and
-        # would make focus/recent ordering jump between idle sessions).
-        activity = _file_mtime_iso(path) or srv.as_text(info.get("updatedAt") or "")
+        # `updatedAt` is the session's last completed turn, falling back to file
+        # mtime (never the 60s bridge heartbeat, which would make focus/recent
+        # ordering and "x ago" jump between idle sessions).
+        activity = _session_updated_iso(srv, path, srv.as_text(info.get("updatedAt") or ""))
         row = {
             "id": sid,
             "project": cwd,
@@ -1798,7 +1846,7 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True,
         _remember_session_path(srv, sid, path)
         dead.append((mtime, path, sid, meta, cwd))
     dead.sort(key=lambda item: item[0], reverse=True)
-    for mtime, path, sid, meta, cwd in dead:
+    for _mtime, path, sid, meta, cwd in dead:
         if len(out) >= 50:
             break
         title, message_count = _session_summary(srv, path, sid, meta)
@@ -1811,7 +1859,7 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True,
             "port": None,
             "busy": False,
             "waiting": "",
-            "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+            "updatedAt": _session_updated_iso(srv, path),
             "messageCount": message_count,
         })
     return {"sessions": out[:50]}

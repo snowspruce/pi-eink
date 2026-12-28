@@ -377,6 +377,12 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 待办当前批次过滤 + 会话完成时间（2026-12-28，0.1.3 之后）
+
+- 待办：`todo_display_tasks` 以当前用户 turn 为边界，隐藏上一 turn 之前快照中已完成的累计任务；保留 pending/in_progress 与当前 turn 内完成/新建任务；全完成且 assistant 停止后隐藏；`/snapshot cards.todos` 与 `todo_html` 共用；新增渲染/API 单测（`test_todo_card_shows_only_current_active_batch_from_cumulative_snapshot`、`test_api_todo_tasks_only_current_active_batch`）。
+- 时间：`_session_completion_ms` 取最后一条 assistant `stopReason` 非 `toolUse`/`pending` 的 message timestamp，回退文件 mtime/bridge 注册时间，统一用于 `/sessions`、`/workbench`、recent/focus 排序与“xx 时间前”显示；新增完成时间优先/mtime 回退单测；同步文档/JSON Schema。
+- 验证：viewer 509 tests、ruff、G8 113、npm 105、PiKit 135、双端 build、G1 365/365；`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-093028`）；native gate `/tmp/pi-native-gate-logs/20261228-093105` **ALL GATES GREEN**（G3 30 tests 0 failures 597.7s）。真机 G5a 未重跑；本批为 0.1.3 发布后改动，生产 viewer 需重启到新 rev 生效。
+
 ### 发布 0.1.3（2026-12-28）
 
 - **门禁**：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates`（日志 `/tmp/pi-ci-local/20261228-083332`）：viewer **506 tests**、ruff、G8 **113**、npm bridge **105**、PiKit 135（19 skip）、xcodegen、iOS+macOS build 通过；native gate（`/tmp/pi-native-gate-logs/20261228-083411`）：G1 **365/365**、G2 135、G3 **30 tests 0 failures（593.8s）**、G4 10/10、G6 29/29 通过；**G7 首跑因 Mac 锁屏失败**（`CGSSessionScreenIsLocked=True` / `IOConsoleLocked=True`，环境原因；本轮无 macOS 专属改动），解锁后单跑 `python3 scripts/gates/g7_macos_desktop.py` → **G7 OK**（`/tmp/g7-013-rerun.log`）。版本 bump commit `8194e58`（`0.1.3 build 4`）。

@@ -577,6 +577,37 @@ class RenderPage(unittest.TestCase):
         finally:
             clean("--render-todo--")
 
+    def test_todo_card_shows_only_current_active_batch_from_cumulative_snapshot(self):
+        rows = [
+            {"type": "session", "id": SID, "cwd": "/tmp/demo"},
+            {"type": "message", "id": "u1", "timestamp": "t1",
+             "message": {"role": "user", "content": [{"type": "text", "text": "old"}]}},
+            {"type": "custom", "customType": "rpiv-todo-state", "id": "s1", "timestamp": "t2",
+             "data": {"action": "create", "params": {}, "nextId": 3, "tasks": [
+                 {"id": 1, "subject": "旧完成 A", "status": "completed"},
+                 {"id": 2, "subject": "旧完成 B", "status": "completed"},
+             ]}},
+            {"type": "message", "id": "u2", "timestamp": "t3",
+             "message": {"role": "user", "content": [{"type": "text", "text": "new turn"}]}},
+            {"type": "custom", "customType": "rpiv-todo-state", "id": "s2", "timestamp": "t4",
+             "data": {"action": "update", "params": {}, "nextId": 6, "tasks": [
+                 {"id": 1, "subject": "旧完成 A", "status": "completed"},
+                 {"id": 2, "subject": "旧完成 B", "status": "completed"},
+                 {"id": 3, "subject": "本批完成", "status": "completed"},
+                 {"id": 4, "subject": "本批进行中", "status": "in_progress",
+                  "activeForm": "执行当前批次"},
+                 {"id": 5, "subject": "本批待办", "status": "pending"},
+             ]}},
+        ]
+        self.assertEqual([t["id"] for t in server.todo_display_tasks(rows)], [3, 4, 5])
+        html = server.todo_html(rows, "zh", rich=True)
+        self.assertIn("任务清单 (1/3)", html)
+        self.assertIn("本批完成", html)
+        self.assertIn("本批进行中", html)
+        self.assertIn("(执行当前批次)", html)
+        self.assertIn("本批待办", html)
+        self.assertNotIn("旧完成", html)
+
     def test_completed_todos_disappear_after_the_turn_or_next_user_message(self):
         def rows_with(todo_tasks, tail):
             return [
