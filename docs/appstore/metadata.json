@@ -7,7 +7,7 @@
     "keywords": "pi,编码代理,AI,远程,会话,看板,审批,终端,开发工具,工作流,agent,coding",
     "supportUrl": "https://eink.blueberry.cafe/support.html",
     "marketingUrl": "https://github.com/snowspruce/pi-eink",
-    "whatsNew": "首个公开版本：会话看板与控制、审批/提问应答、队列、执行详情、Context/分支摘要。",
+    "whatsNew": "本次更新：用户输入定位轨支持按住拖动与滑动浏览、近大远小并高亮当前对话位置；产出物按对话归属展示；修复会话名显示与输入草稿保存；执行中任务显示真实运行时间；macOS 界面全面优化。",
     "privacyPolicyUrl": "https://eink.blueberry.cafe/privacy.html"
   },
   "en-US": {
@@ -18,7 +18,7 @@
     "keywords": "pi,coding agent,AI,remote,session,terminal,approval,workflow,developer tools",
     "supportUrl": "https://eink.blueberry.cafe/support.html",
     "marketingUrl": "https://github.com/snowspruce/pi-eink",
-    "whatsNew": "First public release: live session dashboard and controls, approvals and questions, editable queue, execution detail, compaction/branch summaries.",
+    "whatsNew": "This update adds press-and-hold minimap scrubbing with browse/lens scaling and current-position highlight, per-turn artifact sections, real run-start elapsed time, reliable session titles and instant composer drafts, plus a redesigned quiet-cockpit macOS UI.",
     "privacyPolicyUrl": "https://eink.blueberry.cafe/privacy.html"
   }
 }

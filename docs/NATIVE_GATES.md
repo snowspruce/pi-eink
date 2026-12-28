@@ -410,6 +410,14 @@ scripts/native_device_gate.sh
 - 根因：长生命周期 pi 进程 bridge 仍是旧扩展（features 无 `title`）→ App 501 unsupported；`SessionRenameSheet` 同时经 `DSInputField(error:)` 与额外 Text 渲染错误导致重复两行。
 - 修复：`_post_title` 对 idle 且支持 reload 的旧 bridge 自动 `/act/say` `/reload`，最长 8s 轮询新 bridge 注册后对 新端口 `/act/title`；busy → 423 `bridge_busy`（App 映射 `session.rename.running`）；reload 失败/超时 503/504 msg；不可重载 501；`DSInputField` 增加 `errorIdentifier`，`SessionRenameSheet` 单处错误。测试覆盖 auto-reload/busy（viewer 512 tests OK、ruff、G1 365/365、G8 113、G3 RenameSession 19.9s、双端 build）；生产 viewer 重启后生效。
 
+### 发布 0.1.5（2026-12-28）
+
+- 范围：会话名 mmap 全文件解析 + 增量缓存、重命名旧桥自动 reload/错误去重、定位轨 browse/scrub + 镜头 + 当前位置、任务卡片真实 runStartedAt、草稿每输入同步保存、产出物按 turn 归属、macOS 安静控制台全面优化、portfolio 业务线、可应答 ctx.ui 对话框。
+- 门禁：CI LOCAL OK `/tmp/pi-ci-local/20261228-165038`（viewer 522/ruff/G8 113/npm 105/PiKit 138（20 skip）/双端 build）；native gate `/tmp/pi-native-gate-logs/20261228-165124` **ALL GATES GREEN**（G1 381/381、G2 138、G3 34 tests 0 failures 698.3s、G4 10/10、G6 29/29、G7 OK、G8 113）。G5a `/tmp/pi-native-device-logs/20261228-164253`：34 tests / 22 skipped / 0 failures（434.9s，e4b4fae）。
+- iOS：`0.1.5 (7)`，IPA `build/pi-ios-20261228-0157/export/Pi.ipa`（3,657,109 bytes）→ Delivery UUID `1eb06527-6400-4bea-96ed-56ca2a156aaf`；ASC build 7 `VALID`/`usesNonExemptEncryption=false`/minOs 17.0；内部组含 build 7；ASC 版本 `0.1.5` 绑定 build 7（`PREPARE_FOR_SUBMISSION`）。
+- macOS：`0.1.5 (106)`，`PI_BUILD_NUMBER=106 scripts/mac_release.sh --release --upload --version 0.1.5` → Accepted（submission `d0c28095-ed6c-4e8e-8e2c-bf2c4256527c`）→ DMG 5,078,878 bytes + appcast（`sparkle:version 106`、EdDSA 签名）；线上 DMG HTTP 200、stapler validate + spctl accepted。
+- 未完成：App Store 审核提交（人工演示服务器/分类/年龄分级/隐私标签/截图）；Sparkle 旧版→0.1.5 真实升级安装未人工验证；早前 build 6/105 已废弃。
+
 ### 发布 0.1.4（2026-12-28）
 
 - **门禁**：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-120433`，viewer 510/ruff/G8 113/npm 105/PiKit 135/双端 build）；native gate `/tmp/pi-native-gate-logs/20261228-120519` **ALL GATES GREEN**（G1 365/365、G2 135、G3 31 tests 0 failures 635.0s、G4 10/10、G6 29/29、G7 OK）。版本 bump commit `f30a28c`（`0.1.4 build 5`）。
