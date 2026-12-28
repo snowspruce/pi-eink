@@ -57,7 +57,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 ```json
 {
   "session": {"id":"...","cwd":"...","project":"...","title":"...","live":true,"port":8012,
-    "busy":false,"activity":"","activityKind":"","runPhase":"idle",
+    "busy":false,"activity":"","activityKind":"","runPhase":"idle","busySinceMs":null,
     "model":"provider/id","thinking":"medium",
     "context":{"tokens":1,"window":100,"percent":1},"queued":0,"pending":false,
     "waitingForUser": null,
@@ -73,6 +73,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 `cards.todos` 只返回当前活跃批次（pending/in_progress + 当前用户 turn 内完成的任务），不返回之前 turn 已完成的历史累计任务；全部完成且 assistant 已结束时返回 `[]`。
 - `waitingForUser`：可选对象 `{active:true, kind:"select|confirm|input|editor|custom", title:"...", at?:ms}`，来自 bridge `/state.uiPrompt`（Pi 原生 `ui_prompt_start/ui_prompt_end` 生命周期的 observe-only 状态）；没有阻塞式 `ctx.ui` 对话框或旧 bridge 时为 `null`。**不可操作**：API 不提供该对象的 respond 路由，App 只显示「等待电脑端完成交互」横幅，不会伪造按钮。
 - `runPhase`：`idle|running|settling|compacting|retrying`，来自 bridge `/state.phase`（pi 生命周期事件：`agent_end` 只是 settling，只有 `agent_settled` 回到 idle；自动/手动压缩期间 `compacting`，overflow 压缩重试 `retrying`）。旧 bridge 缺该字段时 viewer 按 `busy ? "running" : "idle"` 兜底；App 用它区分「压缩中/重试中/收尾中」，不再把 settling 误判为空闲。
+- `busySinceMs`：`int|null`，当前 agent run 的实际开始时间（epoch 毫秒），来自 bridge `/state.runStartedAt`（`agent_start` 时写入、`agent_settled`/stop/新 session 清空）；仅 `busy=true` 时非空。App 用它渲染 `activity.card`、底部状态与执行详情右上角 elapsed，重开/切回运行中会话不会从 00:00 重新计时，也不会因客户端轮询延迟漂移；旧 bridge 缺该字段时为 `null`，App 回退到当前 turn 最后一条 user 消息时间戳（仅合理时间窗内）或本地观察时间。
 - `trusted`：`bool|null`，来自 bridge `/state.trusted`（`ctx.isProjectTrusted()`）；旧 bridge 或无法判定时为 `null`。App 在会话页对 `false` 显示未信任警告横幅，会话设置页展示该行。
 - `resources`：`{tools?, toolsAvailable?, commands?, skills?, prompts?}`（可选，整对象为 `null` 时省略语义）；bridge 用 `pi.getActiveTools()/getAllTools()/getCommands()` 统计（5s TTL 缓存），App 在会话设置页展示「已加载资源」。
 - `branching`：`{count, points, summaries}`；viewer 按 JSONL v2/v3 的 `id/parentId` 从叶子（最后追加条目）回溯活动分支：`points` 是活动分支上的分叉条目 id（>1 子节点），`summaries` 是活动分支上的 `branch_summary` 条数，`count` 是叶子数（线性/旧 v1 文件无 `parentId` 时恒为 `{count:1,points:[],summaries:0}` 且不过滤）。`messages`/`inputs` 仅包含活动分支条目；被放弃分支不会串入时间线或 minimap。`count > 1` 时 App 显示会话分支提示横幅。

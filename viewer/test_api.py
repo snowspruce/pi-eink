@@ -696,6 +696,7 @@ class SessionApi(unittest.TestCase):
         self.assertFalse(session["live"])
         self.assertIsNone(session["port"])
         self.assertFalse(session["busy"])
+        self.assertIsNone(session["busySinceMs"])
         self.assertEqual(session["caps"], "full")
         self.assertEqual(set(session["usage"]), {"input", "output"})
         self.assertEqual(snap["runtime"]["usage"], session["usage"])
@@ -873,8 +874,9 @@ class LiveActions(unittest.TestCase):
                 "model": "openai/gpt",
                 "thinking": "medium",
                 "context": {"tokens": 10, "window": 100, "percent": 10},
+                "runStartedAt": 1700000000123,
                 "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image",
-                              "queue", "phase", "steer", "trust", "title"],
+                              "queue", "phase", "steer", "trust", "title", "runStartedAt"],
             },
             "/queue": {"items": [{"i": 1, "text": "queued", "at": 123}],
                        "pending": False, "armed": True},
@@ -900,6 +902,7 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(session["thinking"], "medium")
         self.assertEqual(session["context"], {"tokens": 10, "window": 100, "percent": 10})
         self.assertEqual(session["queued"], 1)
+        self.assertEqual(session["busySinceMs"], 1700000000123)
         self.assertTrue(snap["runtime"]["activity"].startswith("\u25b8"))
         self.assertEqual(snap["session"]["activityKind"], "tool")
         self.assertEqual(snap["runtime"]["activityKind"], "tool")
@@ -1886,6 +1889,7 @@ class P0RunPhaseBranchingApi(unittest.TestCase):
         finally:
             ApiBridge.routes["/state"] = original
         self.assertEqual(legacy["runPhase"], "running")
+        self.assertIsNone(legacy["busySinceMs"])
         self.assertIsNone(legacy["trusted"])
         self.assertIsNone(legacy["resources"])
 

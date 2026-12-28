@@ -46,7 +46,7 @@ const VIEWER_PORT = Number(process.env.EINK_PORT ?? 8000);
 // Bump when the /state contract changes in a way clients must detect (protocol 2:
 // uiPrompt, suggest paging metadata, features list). Older bridges omit both fields.
 export const BRIDGE_PROTOCOL = 2;
-const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title"];
+const BRIDGE_FEATURES = ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title", "runStartedAt"];
 const TOKEN_FILE = join(homedir(), ".pi/eink/token");
 const COOKIE = "pieink";
 // The viewer shows "the newest session file", but actions land in whichever pi
@@ -906,6 +906,10 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// compaction, queued follow-ups and settle hooks can still follow). Derived from
 	// the extension lifecycle events; agent_settled is the only transition to idle.
 	let runPhase: "idle" | "running" | "settling" | "compacting" | "retrying" = "idle";
+	// Wall-clock start of the current agent run (ms since epoch), cleared on settle/stop.
+	// Viewer exposes it so clients reopening a running session show real elapsed time
+	// instead of restarting their local timer at 00:00.
+	let runStartedAt: number | null = null;
 	let inAgentRun = false;
 	let lastCompactError: string | null = null;
 	// Resource counts for the visible "what does this session have loaded" summary;
@@ -1334,6 +1338,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				runPhase = "idle";
 				inAgentRun = false;
 				runStarted = false;
+				runStartedAt = null;
 				ctx.abort();
 				reply(res, "stop", tt(lang, wasBusy ? "aborted" : "nothing_running")
 					+ (dropped > 0 ? tt(lang, "queue_dropped", dropped) : ""), req);
@@ -1790,6 +1795,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					// report compacting/retrying for ever.
 					phase: ((runPhase === "compacting" || runPhase === "retrying")
 						&& !inAgentRun && !runStarted && ctx && ctx.isIdle()) ? "idle" : runPhase,
+					runStartedAt,
 					compactError: lastCompactError,
 					trusted: (() => {
 						try {
@@ -2099,6 +2105,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		armed = event?.reason === "reload";
 		failedQueueIds.clear();
 		runPhase = "idle";
+		runStartedAt = null;
 		inAgentRun = false;
 		lastCompactError = null;
 		resourcesCache = null;
@@ -2141,6 +2148,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		runStarted = true;
 		inAgentRun = true;
 		runPhase = "running";
+		runStartedAt = Date.now();
 	});
 
 	// agent_end is not final: retries, auto-compaction, queued follow-ups and
@@ -2179,6 +2187,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		runStarted = false;
 		inAgentRun = false;
 		runPhase = "idle";
+		runStartedAt = null;
 		uiPrompt = null;
 		await deliverNext();
 	});

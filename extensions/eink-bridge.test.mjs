@@ -251,6 +251,7 @@ describe("eink bridge", () => {
 		await handlers.agent_settled({ aborted: false }, ctx);
 		let state = await readState();
 		assert.equal(state.phase, "idle");
+		assert.equal(state.runStartedAt, null);
 		assert.equal(state.trusted, true);
 		assert.deepEqual(state.resources, {
 			tools: 3, toolsAvailable: 4, commands: 3, skills: 1, prompts: 1,
@@ -259,10 +260,16 @@ describe("eink bridge", () => {
 		assert.ok(state.features.includes("steer"));
 		assert.ok(state.features.includes("trust"));
 		assert.ok(state.features.includes("title"));
+		assert.ok(state.features.includes("runStartedAt"));
 
 		const wasIdle = ctx.isIdle;
+		const beforeStart = Date.now();
 		await handlers.agent_start({}, ctx);
-		assert.equal((await readState()).phase, "running");
+		state = await readState();
+		assert.equal(state.phase, "running");
+		assert.equal(typeof state.runStartedAt, "number");
+		assert.ok(state.runStartedAt >= beforeStart && state.runStartedAt <= Date.now());
+		const runStart = state.runStartedAt;
 		// agent_end is not final: pi may still retry/compact/settle
 		await handlers.agent_end({ messages: [] }, ctx);
 		assert.equal((await readState()).phase, "settling");
@@ -302,7 +309,20 @@ describe("eink bridge", () => {
 			assert.equal(state.phase, "idle");
 		}
 		await handlers.session_compact({ reason: "manual", willRetry: false }, ctx);
-		assert.equal((await readState()).phase, "idle");
+		state = await readState();
+		assert.equal(state.phase, "idle");
+		assert.equal(state.runStartedAt, null);
+
+		// A new run starts a new elapsed anchor; settling keeps it until settled.
+		await handlers.agent_start({}, ctx);
+		state = await readState();
+		assert.equal(typeof state.runStartedAt, "number");
+		await handlers.agent_end({ messages: [] }, ctx);
+		assert.equal((await readState()).runStartedAt, state.runStartedAt);
+		await handlers.agent_settled({ aborted: false }, ctx);
+		assert.equal((await readState()).runStartedAt, null);
+		// Keep prior assertion variable referenced (runStart was captured for mid-run checks).
+		assert.ok(runStart > 0);
 	});
 
 	it("exposes blocking ctx.ui prompts as observe-only waiting state", async () => {

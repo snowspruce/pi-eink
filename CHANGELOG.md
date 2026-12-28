@@ -1,3 +1,7 @@
+- **执行中任务卡片耗时改为真实 run 起点（2026-12-28）**
+  - 根因：`activity.card`（及底部状态/执行详情）右上角 elapsed 用客户端 `busySinceMs`，在首次观察到 `busy` 时设为本地 now；重开/切回已经在运行的会话、或排队下一轮时，计时会从 00:00 重来，不能反映真实执行时长。
+  - 修复：bridge 在 `agent_start` 记录 `runStartedAt=Date.now()`（`agent_settled`/stop/新 session 清空），`/state` 与 `BRIDGE_FEATURES` 暴露，viewer snapshot 透出 `session.busySinceMs`（仅 busy 且 >0）；App `SessionViewModel` 优先采用服务端起点并支持起点变化（无空档切下一轮会校正），旧 bridge 回退到当前 turn 最后一条 user 时间戳（24h 合理窗）否则本地观察时间；activity 卡/底部状态/执行详情共用同一值。API schema/NATIVE_API_V1/DESIGN 同步。
+  - 验证：npm bridge **105**、viewer **512 tests OK** + ruff、PiKit **135**（19 skip）、G8 113、macOS build；G3 `testNativeE2EFlow` 62.7s 通过（fixture 设置 65s 前 `runStartedAt`，断言卡片 elapsed 为 `01:xx` 而非 `00:0x`）。
 - **用户输入定位轨当前对话位置变色对应（2026-12-28）**
   - 定位轨新增“当前位置”高亮：live tail 时高亮最新 human input；阅读历史时通过可见行几何把视口顶部消息映射到其所属 user input，并用暗 accent（`piRailMarkerActive` 0.6）变色显示；scrub/轻点目标仍为全亮 accent；VoiceOver value 同步优先报 active/current 位置。
   - 当 transcript 滚动导致当前位置切换时，定位轨窗口自动 reveal/居中对应横线（不覆盖手动 browse 的窗口）；回到底部时重新钉到尾部并显示最新 tick。G3 overflow 用例新增验证：tail 高亮 61/61、跳转最早为 1/61、transcript 上滑后高亮变化、手动 browse 不改 transcript 位置且窗口确实移位。

@@ -1257,6 +1257,8 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
     raw_phase = srv.as_text((state or {}).get("phase") or "").strip().lower() if isinstance(state, dict) else ""
     if raw_phase not in ("idle", "running", "settling", "compacting", "retrying"):
         raw_phase = "running" if busy else "idle"
+    raw_run_started = _int((state or {}).get("runStartedAt")) if isinstance(state, dict) else 0
+    busy_since_ms = raw_run_started if busy and raw_run_started > 0 else None
     raw_trusted = (state or {}).get("trusted") if isinstance(state, dict) else None
     trusted = raw_trusted if isinstance(raw_trusted, bool) else None
     raw_resources = (state or {}).get("resources") if isinstance(state, dict) else None
@@ -1277,6 +1279,7 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
         "model": model, "thinking": thinking,
         "context": context, "queued": queued, "pending": pending,
         "waitingForUser": waiting_for_user,
+        "busySinceMs": busy_since_ms,
         "trusted": trusted, "resources": resources,
         "branching": branching,
         "caps": caps, "usage": usage,

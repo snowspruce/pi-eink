@@ -207,8 +207,8 @@ class Fixture:
             "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
             "spawn": True, "image": True, "armed": 0, "uiPrompt": None,
             "protocol": 2,
-            "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title"],
-            "phase": "idle", "compactError": None, "trusted": True,
+            "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image", "queue", "phase", "steer", "trust", "title", "runStartedAt"],
+            "phase": "idle", "runStartedAt": None, "compactError": None, "trusted": True,
             "resources": {"tools": 3, "toolsAvailable": 4, "commands": 5, "skills": 1, "prompts": 2},
             "legacyBridge": False, "legacySuggest": False,
             "model": "fixture/model", "thinking": "medium",
@@ -431,7 +431,7 @@ class Fixture:
         with self.lock:
             for key in ("idle", "pending", "queued", "model", "thinking", "spawn", "image",
                         "armed", "context", "legacySuggest", "legacyBridge",
-                        "phase", "compactError", "trusted", "resources"):
+                        "phase", "runStartedAt", "compactError", "trusted", "resources"):
                 if key in patch:
                     self.state[key] = patch[key]
             if "ask" in patch:

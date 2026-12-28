@@ -501,6 +501,20 @@ final class SessionViewModel: ObservableObject {
         return Int64(head)
     }
 
+    /// Best-effort start for older bridges without `/state.runStartedAt`: the last
+    /// human message timestamp when it is plausibly the prompt for this live run.
+    /// Very old / future timestamps are ignored so the card never shows years of time.
+    private static func fallbackTurnStartMs(messages: [Message], nowMs: Int) -> Int? {
+        guard let message = messages.last(where: {
+            $0.role == .user && ($0.timestamp ?? 0) > 0
+        }), let ts = message.timestamp, ts > 0 else {
+            return nil
+        }
+        let maxAgeMs = 24 * 60 * 60 * 1000
+        guard ts >= nowMs - maxAgeMs, ts <= nowMs + 60_000 else { return nil }
+        return min(ts, nowMs)
+    }
+
     @discardableResult
     private func applySnapshot(_ snap: SessionSnapshot, persist: Bool = true) -> Bool {
         let incomingEpoch = snap.runtime.epoch
@@ -571,8 +585,15 @@ final class SessionViewModel: ObservableObject {
         if queue != snap.cards.queue { queue = snap.cards.queue }
 
         if snap.session.busy {
-            if busySinceMs == nil || !wasBusy {
-                busySinceMs = AppFormatting.nowMilliseconds()
+            let nowMs = AppFormatting.nowMilliseconds()
+            if let started = snap.session.busySinceMs, started > 0, started <= nowMs + 60_000 {
+                if busySinceMs != started {
+                    busySinceMs = started
+                }
+            } else if busySinceMs == nil || !wasBusy {
+                // Old bridges do not publish runStartedAt: fall back to the current
+                // turn's last user timestamp if it is plausibly this run, else now.
+                busySinceMs = Self.fallbackTurnStartMs(messages: snap.messages, nowMs: nowMs) ?? nowMs
             }
         } else {
             busySinceMs = nil

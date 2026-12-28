@@ -416,6 +416,9 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var resources: SessionResources?
     /// Session-tree summary (leaf count, branch points, branch summaries).
     public var branching: SessionBranching?
+    /// Wall-clock start of the current agent run in milliseconds since epoch, from
+    /// bridge `/state.runStartedAt` (nil when idle or older bridge/server).
+    public var busySinceMs: Int?
 
     public init(
         id: String = "",
@@ -438,7 +441,8 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         runPhase: String? = nil,
         trusted: Bool? = nil,
         resources: SessionResources? = nil,
-        branching: SessionBranching? = nil
+        branching: SessionBranching? = nil,
+        busySinceMs: Int? = nil
     ) {
         self.id = id
         self.cwd = cwd
@@ -461,6 +465,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.trusted = trusted
         self.resources = resources
         self.branching = branching
+        self.busySinceMs = busySinceMs
     }
 
     public var canWrite: Bool { caps == "full" }
@@ -471,7 +476,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, caps, usage, runPhase, trusted, resources, branching
+        case id, cwd, project, title, live, port, busy, activity, activityKind, model, thinking, context, queued, pending, waitingForUser, caps, usage, runPhase, trusted, resources, branching, busySinceMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -496,6 +501,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.trusted = container.optionalBool(.trusted)
         self.resources = try? container.decode(SessionResources.self, forKey: .resources)
         self.branching = try? container.decode(SessionBranching.self, forKey: .branching)
+        self.busySinceMs = container.optionalInt(.busySinceMs)
         self.usage = (try? container.decode(Usage.self, forKey: .usage)) ?? Usage()
     }
 }

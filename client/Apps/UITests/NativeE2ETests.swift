@@ -216,7 +216,8 @@ final class NativeE2ETests: XCTestCase {
             Thread.sleep(forTimeInterval: 2.0)
             XCTAssertEqual(headers.count, headersBefore,
                            "empty assistant messages must not render blank agent headers")
-            setFixtureState(["idle": false])
+            let startedMs = Int(Date().timeIntervalSince1970 * 1000) - 65_000
+            setFixtureState(["idle": false, "runStartedAt": startedMs])
             XCTAssertTrue(waitUntil(timeout: 5) { descendant(app, "composer.stop").exists },
                           "busy composer should turn the send button into Stop")
             XCTAssertEqual(descendant(app, "composer.stop").label, "Stop")
@@ -227,6 +228,10 @@ final class NativeE2ETests: XCTestCase {
                           "activity card phase: \(activity.label)")
             XCTAssertNotNil(activity.label.range(of: "\\d{2}:\\d{2}", options: .regularExpression),
                             "activity card elapsed timer: \(activity.label)")
+            XCTAssertTrue(waitUntil(timeout: 5) {
+                descendant(app, "activity.card").label
+                    .range(of: "01:\\d{2}", options: .regularExpression) != nil
+            }, "activity card elapsed should use server runStartedAt (~01:05), not restart at 00:00: \(activity.label)")
             XCTAssertTrue(descendant(app, "activity.dots").exists, "running dot matrix missing")
             let dots = descendant(app, "activity.dots")
             XCTAssertGreaterThan(dots.frame.width / max(dots.frame.height, 1), 1.25,

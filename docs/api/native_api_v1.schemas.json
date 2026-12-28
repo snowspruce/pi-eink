@@ -580,6 +580,7 @@
           "type": "string",
           "enum": ["idle", "running", "settling", "compacting", "retrying"]
         },
+        "busySinceMs": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
         "trusted": {"type": ["boolean", "null"]},
         "resources": {
           "anyOf": [{"$ref": "#/$defs/SessionResources"}, {"type": "null"}]

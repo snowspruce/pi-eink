@@ -377,6 +377,12 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 执行中任务卡片耗时改用真实 run 起点（2026-12-28）
+
+- 根因：`busySinceMs` 在客户端首次看到 busy 时置为本地 now，重开/切回运行中会话从 00:00 计时。
+- 修复：bridge `/state.runStartedAt`（`agent_start`→`agent_settled`/stop/session_start 清空，feature `runStartedAt`）→ viewer `session.busySinceMs` → App 优先服务端起点、旧 bridge 回退当前 turn user timestamp（24h 内）或本地观察；activity.card / 底部状态 / ExecutionDetail 共用。
+- 验证：npm 105、viewer 512 tests OK + ruff、PiKit **135**（19 skip）、G8 113、macOS build；G3 Flow 62.7s（fixture 65s 前启动，断言 elapsed `01:xx`）。
+
 ### 用户输入定位轨当前位置变色（2026-12-28）
 
 - live tail 高亮最新输入；阅读历史按视口顶部可见消息映射所属 user input，暗 accent 变色显示当前位置，scrub/轻点为全亮 accent；VoiceOver value 优先 active/current；transcript 滚动切换位置时 rail 窗口自动 reveal/居中，手动 browse 不改变 transcript 位置。
