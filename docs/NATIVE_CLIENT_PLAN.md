@@ -8,6 +8,7 @@
 
 ## 已完成项标记（2026-12-24）
 
+- [x] **首页业务线组合视图（2026-12-28）**：`GET /api/v1/portfolio`（声明源 `~/.pi/eink/portfolio.json`：`lines[]` 的 id/name/summary/stage/next/blocker/metrics/dirs；缺失或非法文件返回空 lines；dirs 相对 project root 或绝对路径，按 `/projects` 可见性规则挂接主项目、一个目录只归第一条声明它的业务线）；PiKit `PortfolioLine/Metric/Response` + `APIClient.portfolio()`；iOS 首页新增「业务线」section（卡片 + 推入 `PortfolioLineDetailView`：声明信息、项目行→ProjectSessions、该业务线会话行→Session）；macOS `MacWorkbenchDetail` 同样卡片 + `PortfolioLineSheet`（选项目→侧栏选中）；契约/文档（schemas/openapi/NATIVE_API_V1.md/DESIGN.md）、fixture（demo-line/alpha-line）、G1 断言、viewer 单测、PiKit 单测、G3 XCUITest（打开业务线→项目→返回）同步。
 - [x] 后端 `/api/v1`：配对/设备管理/revoke/caps/只读强制/pair 限流/projects 分页搜索/临时会话/roots/sessions/messages/images/SSE/suggest/history/queue/bglog/enter/resume/动作/qedit i+text（G1 201/201、viewer 417 tests、ruff）。
 - [x] PiKit：模型/宽松解码、REST+SSE、Keychain/缓存、图片迭代压缩、设备 API、深链解析、路径转义（100 tests，18 条真实集成）。
 - [x] iOS/macOS App：配对/Keychain（真机重启免登录）、项目/会话/会话导航、流式 transcript/Markdown/工具/图片、运行态 5s 档、approval/ask/队列编辑/todos/bg/subagents/workflow 卡片、输入区/图片压缩/斜杠/历史、设置/设备管理/roots/只读 UI 门禁、macOS 菜单/MenuBarExtra/Settings 壳。

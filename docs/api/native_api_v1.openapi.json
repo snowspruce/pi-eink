@@ -509,6 +509,23 @@
         }
       }
     },
+    "/portfolio": {
+      "get": {
+        "operationId": "getPortfolio",
+        "summary": "Home portfolio: declared business lines (stage/next/blocker/metrics) with their projects",
+        "responses": {
+          "200": {
+            "description": "Portfolio lines",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "./native_api_v1.schemas.json#/$defs/PortfolioResponse"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/sessions": {
       "get": {
         "operationId": "listSessions",

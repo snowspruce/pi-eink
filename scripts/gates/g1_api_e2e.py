@@ -459,6 +459,37 @@ def main():
               and sid2 not in [s.get("id") for s in (wb_pin or {}).get("recent", [])],
               wb_pin)
         validate_contract("contract workbench pinned schema", wb_pin, "WorkbenchResponse")
+    # --- home portfolio (declared business lines + attached projects)
+    status, _h, _raw, portfolio = request(base, "/api/v1/portfolio", token=device)
+    check("portfolio 200", status == 200 and isinstance(portfolio, dict), (status, portfolio))
+    validate_contract("contract portfolio schema", portfolio, "PortfolioResponse")
+    plines = portfolio.get("lines", [])
+    check("portfolio keeps declared line order",
+          [line.get("id") for line in plines] == ["demo-line", "alpha-line"], portfolio)
+    first_line = plines[0] if plines else {}
+    check("portfolio line carries stage/next/blocker/metrics",
+          first_line.get("stage") == "上线中"
+          and first_line.get("next") == "完成第二租户上线"
+          and first_line.get("blocker") == ""
+          and first_line.get("metrics") == [{"label": "租户", "value": "2"}],
+          first_line)
+    check("portfolio line attaches demo and drops unknown dirs",
+          [p.get("path") for p in first_line.get("projects", [])] == [project],
+          first_line.get("projects"))
+    check("portfolio project rows match /projects live state",
+          bool(first_line.get("projects")) and first_line["projects"][0].get("live") is True
+          and sid in (first_line["projects"][0].get("sessionIds") or []),
+          first_line.get("projects"))
+    second_line = plines[1] if len(plines) > 1 else {}
+    check("portfolio second line blocker and project",
+          second_line.get("blocker") == "盈利模式未定"
+          and [p.get("name") for p in second_line.get("projects", [])] == ["alpha"],
+          second_line)
+    if readonly_device_token:
+        status, _h, _raw, portfolio_ro = request(
+            base, "/api/v1/portfolio", token=readonly_device_token)
+        check("readonly device GET portfolio 200", status == 200
+              and isinstance((portfolio_ro or {}).get("lines"), list), (status, portfolio_ro))
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)

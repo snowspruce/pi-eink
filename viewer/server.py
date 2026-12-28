@@ -80,6 +80,7 @@ PROJECT_ROOTS = [p.strip() for p in
                  os.environ.get("EINK_PROJECT_ROOTS", str(Path.home() / "Documents" / "Program")).split(":")
                  if p.strip()]
 PROJECT_ROOTS_FILE = Path.home() / ".pi/eink/project-roots.json"
+PORTFOLIO_FILE = Path.home() / ".pi/eink/portfolio.json"
 # A phone uploads a (canvas-resized) JPEG as base64 in the /act/say form; everything
 # else keeps the old 8 KB cap. The VPS edge allows 2 MB per request.
 SAY_BODY_MAX = 1_600_000

@@ -1507,7 +1507,7 @@ final class NativeE2ETests: XCTestCase {
 
         // back to the session list: the row picks up the custom title from the server
         tap(waitForElement(app, "session.back", timeout: 10), in: app)
-        if waitForElement(app, "home.projects", timeout: 8).exists {
+        if revealProjectsEntry(app, timeout: 8).exists {
             openProjects(app)
             let projectRow = waitForElement(app, "project.demo", timeout: 10)
             if projectRow.exists { tap(projectRow, in: app) }
@@ -1988,7 +1988,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(focus.exists, "workbench focus card missing")
         XCTAssertTrue(focus.label.contains("Native E2E Session"),
                       "auto focus should pick the newest live session: \(focus.label)")
-        let projectsEntry = waitForElement(app, "home.projects", timeout: 15)
+        let projectsEntry = revealProjectsEntry(app, timeout: 15)
         XCTAssertTrue(projectsEntry.exists, "workbench all-projects entry missing")
         XCTAssertFalse(descendant(app, "project.demo").exists,
                        "project rows must live on the secondary Projects page")
@@ -2015,10 +2015,39 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "focus.done").exists },
                       "focus picker should dismiss after selecting auto focus")
 
-        tap(waitForElement(app, "home.projects", timeout: 15), in: app)
+        tap(revealProjectsEntry(app, timeout: 15), in: app)
         XCTAssertTrue(waitForElement(app, "projects.back", timeout: 15).exists)
         XCTAssertTrue(waitForElement(app, "project.demo", timeout: 20).exists)
         tap(waitForElement(app, "projects.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
+
+        // Returning from Projects keeps the scrolled offset; bring the list back to the
+        // top so the business-line cards above the fold are fully exposed.
+        let homeList = app.collectionViews.firstMatch
+        if homeList.exists {
+            homeList.swipeDown()
+            homeList.swipeDown()
+        }
+
+        // Business-line cards open the line detail with its declared projects.
+        let portfolioCard = waitForElement(app, "home.portfolio.demo-line", timeout: 15)
+        XCTAssertTrue(portfolioCard.exists, "declared business-line card missing")
+        XCTAssertTrue(portfolioCard.label.contains("Demo Line"), portfolioCard.label)
+        XCTAssertTrue(portfolioCard.label.contains("完成第二租户上线"), portfolioCard.label)
+        XCTAssertTrue(waitUntil(timeout: 5) { portfolioCard.isHittable },
+                      "portfolio card should be hittable: \(portfolioCard.frame)")
+        tap(portfolioCard, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
+                      "business-line detail should open")
+        let lineProject = waitForElement(app, "portfolio.project.demo", timeout: 15)
+        XCTAssertTrue(lineProject.exists, "declared project missing from line detail")
+        tap(lineProject, in: app)
+        XCTAssertTrue(waitForElement(app, "project.back", timeout: 20).exists,
+                      "line project should open the project sessions page")
+        tap(waitForElement(app, "project.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
+                      "back from project should return to the line detail")
+        tap(waitForElement(app, "portfolio.back", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
 
         setFixtureState([
@@ -2087,11 +2116,27 @@ final class NativeE2ETests: XCTestCase {
     /// Workbench home keeps projects on a secondary page. Navigate there and wait for
     /// the compact header before addressing project rows.
     private func openProjects(_ app: XCUIApplication, timeout: TimeInterval = 30) {
-        let entry = waitForElement(app, "home.projects", timeout: timeout)
+        let entry = revealProjectsEntry(app, timeout: timeout)
         XCTAssertTrue(entry.exists, "home all-projects entry missing")
         tap(entry, in: app)
         XCTAssertTrue(waitForElement(app, "projects.back", timeout: 15).exists,
                       "projects page did not open")
+    }
+
+    /// Business-line cards make the workbench list longer than one screen, so the
+    /// all-projects entry can sit below the fold (and out of the lazy List's tree).
+    /// Scroll the list until it is rendered before addressing it.
+    private func revealProjectsEntry(_ app: XCUIApplication, timeout: TimeInterval = 15) -> XCUIElement {
+        let element = descendant(app, "home.projects")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists && element.isHittable { return element }
+            let list = app.collectionViews.firstMatch
+            if list.exists { list.swipeUp() } else { app.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        if element.exists { return element }
+        return waitForElement(app, "home.projects", timeout: 2)
     }
 
     private func waitForElement(

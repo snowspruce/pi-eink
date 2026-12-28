@@ -252,6 +252,40 @@
       },
       "additionalProperties": false
     },
+    "PortfolioMetric": {
+      "type": "object",
+      "required": ["label", "value"],
+      "properties": {
+        "label": {"type": "string"},
+        "value": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "PortfolioLine": {
+      "type": "object",
+      "description": "One declared business line (from ~/.pi/eink/portfolio.json) with the visible main projects whose directories it claims.",
+      "required": ["id", "name", "summary", "stage", "next", "blocker", "metrics", "projects"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "summary": {"type": "string"},
+        "stage": {"type": "string"},
+        "next": {"type": "string"},
+        "blocker": {"type": "string"},
+        "metrics": {"type": "array", "items": {"$ref": "#/$defs/PortfolioMetric"}},
+        "projects": {"type": "array", "items": {"$ref": "#/$defs/Project"}}
+      },
+      "additionalProperties": false
+    },
+    "PortfolioResponse": {
+      "type": "object",
+      "description": "Home portfolio: business lines declared in ~/.pi/eink/portfolio.json (missing/malformed file yields empty lines).",
+      "required": ["lines"],
+      "properties": {
+        "lines": {"type": "array", "items": {"$ref": "#/$defs/PortfolioLine"}}
+      },
+      "additionalProperties": false
+    },
     "FileEntry": {
       "type": "object",
       "required": ["name", "path", "kind", "size", "mtime"],

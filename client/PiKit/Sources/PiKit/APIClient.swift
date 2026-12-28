@@ -223,6 +223,11 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: WorkbenchResponse.self)
     }
 
+    public func portfolio() async throws -> PortfolioResponse {
+        let request = try makeRequest(method: "GET", path: "portfolio")
+        return try await perform(request, as: PortfolioResponse.self)
+    }
+
     public func sessions(project: String) async throws -> [SessionSummary] {
         let request = try makeRequest(
             method: "GET",

@@ -8,6 +8,7 @@ final class WorkbenchViewModel: ObservableObject {
     @Published private(set) var attention: [SessionSummary] = []
     @Published private(set) var focus: SessionSummary?
     @Published private(set) var recent: [SessionSummary] = []
+    @Published private(set) var portfolio: [PortfolioLine] = []
     @Published private(set) var isLoading = false
     @Published private(set) var error: Error?
     @Published private(set) var hasLoaded = false
@@ -87,6 +88,7 @@ final class WorkbenchViewModel: ObservableObject {
             error = nil
             hasLoaded = true
             consecutiveFailures = 0
+            await refreshPortfolio()
         } catch {
             guard generation == loadGeneration else { return }
             if APIErrorMessage.isCancellation(error) { return }
@@ -94,6 +96,14 @@ final class WorkbenchViewModel: ObservableObject {
             if !silent || !hasLoaded || consecutiveFailures >= 2 {
                 self.error = error
             }
+        }
+    }
+
+    /// Portfolio is additive: a failure keeps the last declared lines and never masks
+    /// the workbench rows with an error banner.
+    private func refreshPortfolio() async {
+        if let response = try? await api.portfolio() {
+            portfolio = response.lines
         }
     }
 }
@@ -105,6 +115,7 @@ struct WorkbenchHomeView: View {
     @ObservedObject var vm: WorkbenchViewModel
     let onOpenSession: (SessionSummary) -> Void
     let onOpenProjects: () -> Void
+    var onOpenPortfolioLine: (PortfolioLine) -> Void = { _ in }
     var showsProjectsEntry: Bool = true
 
     @EnvironmentObject private var settings: AppSettings
@@ -325,6 +336,29 @@ struct WorkbenchHomeView: View {
                     }
                 } header: {
                     sectionHeader("home.workbench.attention", count: visibleAttention.count)
+                }
+            }
+
+            if !vm.portfolio.isEmpty {
+                Section {
+                    ForEach(vm.portfolio) { line in
+                        Button {
+                            onOpenPortfolioLine(line)
+                        } label: {
+                            PortfolioLineCard(
+                                line: line,
+                                awaiting: line.attentionCount(in: vm.attention)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(cardInsets)
+                        .accessibilityHint(settings.t("home.workbench.open"))
+                        .accessibilityIdentifier("home.portfolio.\(line.id)")
+                    }
+                } header: {
+                    sectionHeader("home.portfolio", count: vm.portfolio.count)
                 }
             }
 

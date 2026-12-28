@@ -2301,3 +2301,99 @@ class WorkbenchApi(unittest.TestCase):
         self.assertEqual(out["focus"]["id"], "live")
         self.assertEqual([s["id"] for s in out["recent"]], ["dead"])
         self.assertEqual(out["recent"][0]["projectName"], "dead")
+
+
+class PortfolioApi(unittest.TestCase):
+    """`GET /portfolio`: declared business lines enriched with their project rows."""
+
+    @staticmethod
+    def make_srv(root, portfolio, dirs=("demo", "alpha", "beta")):
+        srv = mock.Mock()
+        srv.PORTFOLIO_FILE = root / "portfolio.json"
+        srv.as_text.side_effect = lambda value: "" if value is None else str(value)
+        srv.project_roots.return_value = [str(root / "projects")]
+        srv.is_main_workdir.return_value = True
+        srv.live_bridges.return_value = {}
+        srv.live_bridge_is_main.return_value = True
+        srv.live_session_in.return_value = ""
+        srv.short_path.side_effect = lambda path: path
+        srv.project_entries.return_value = [
+            (str(root / "projects" / name), False) for name in dirs
+        ]
+        if portfolio is not None:
+            srv.PORTFOLIO_FILE.write_text(json.dumps(portfolio), encoding="utf-8")
+        return srv
+
+    def test_portfolio_attaches_declared_main_projects_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for name in ("demo", "alpha", "beta"):
+                (root / "projects" / name).mkdir(parents=True)
+            portfolio = {"lines": [
+                {"id": "core", "name": "核心业务", "summary": "一句话", "stage": "上线中",
+                 "next": "完成上线", "blocker": "", "dirs": ["demo", "missing"],
+                 "metrics": [{"label": "租户", "value": "2"}, "junk", {"label": ""}],
+                 "notes": "ignored"},
+                {"name": "第二阶段", "dirs": ["alpha", "demo"]},
+                {"name": "", "dirs": ["beta"]},
+                {"id": "core", "name": "重复 id", "dirs": ["beta"]},
+            ]}
+            srv = self.make_srv(root, portfolio)
+            out = server.api._portfolio(srv)
+        self.assertEqual([line["id"] for line in out["lines"]], ["core", "第二阶段"])
+        first = out["lines"][0]
+        self.assertEqual([p["name"] for p in first["projects"]], ["demo"])
+        self.assertEqual(first["metrics"], [{"label": "租户", "value": "2"}])
+        self.assertEqual(first["stage"], "上线中")
+        self.assertEqual(first["next"], "完成上线")
+        second = out["lines"][1]
+        self.assertEqual(second["id"], "第二阶段")
+        self.assertEqual([p["name"] for p in second["projects"]], ["alpha"])
+
+    def test_portfolio_missing_and_malformed_file_yield_empty_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            srv = self.make_srv(root, None)
+            self.assertEqual(server.api._portfolio(srv), {"lines": []})
+            srv.PORTFOLIO_FILE.write_text("{not json", encoding="utf-8")
+            self.assertEqual(server.api._portfolio(srv), {"lines": []})
+            srv.PORTFOLIO_FILE.write_text(json.dumps({"lines": "bad"}), encoding="utf-8")
+            self.assertEqual(server.api._portfolio(srv), {"lines": []})
+
+    def test_portfolio_resolves_absolute_and_secondary_root_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "projects").mkdir()
+            (root / "extra" / "gamma").mkdir(parents=True)
+            absolute = root / "projects" / "abs"
+            absolute.mkdir()
+            srv = self.make_srv(root, {"lines": [
+                {"id": "abs", "name": "Absolute", "dirs": [str(absolute)]},
+                {"id": "gamma", "name": "Gamma", "dirs": ["gamma"]},
+            ]}, dirs=("abs",))
+            srv.project_roots.return_value = [str(root / "projects"), str(root / "extra")]
+            srv.project_entries.return_value = [
+                (str(absolute), False), (str(root / "extra" / "gamma"), False),
+            ]
+            out = server.api._portfolio(srv)
+        self.assertEqual([p["name"] for p in out["lines"][0]["projects"]], ["abs"])
+        self.assertEqual([p["name"] for p in out["lines"][1]["projects"]], ["gamma"])
+
+    def test_portfolio_endpoint_requires_auth_and_returns_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "portfolio.json"
+            path.write_text(json.dumps({"lines": [
+                {"id": "core", "name": "核心", "dirs": []},
+            ]}), encoding="utf-8")
+            viewer = Viewer()
+            try:
+                with mock.patch.object(server, "PORTFOLIO_FILE", path):
+                    status, _data, _h = api_request(viewer.port, "/api/v1/portfolio")
+                    self.assertEqual(status, 401)
+                    status, data, _h = api_request(viewer.port, "/api/v1/portfolio", token=TOKEN)
+            finally:
+                viewer.close()
+        self.assertEqual(status, 200, data[:200])
+        payload = json.loads(data)
+        self.assertEqual(payload["lines"][0]["id"], "core")
+        self.assertEqual(payload["lines"][0]["projects"], [])

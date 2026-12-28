@@ -269,6 +269,25 @@ final class APIClientIntegrationTests: XCTestCase {
         XCTAssertFalse(pinned.recent.contains { $0.id == env.sessionId2 })
     }
 
+    func testPortfolioReturnsDeclaredFixtureLines() async throws {
+        let client = makeClient()
+        let portfolio = try await client.portfolio()
+        XCTAssertEqual(portfolio.lines.map(\.id), ["demo-line", "alpha-line"])
+        let demoLine = try XCTUnwrap(portfolio.lines.first)
+        XCTAssertEqual(demoLine.stage, "上线中")
+        XCTAssertEqual(demoLine.next, "完成第二租户上线")
+        XCTAssertEqual(demoLine.blocker, "")
+        XCTAssertEqual(demoLine.metrics, [PortfolioMetric(label: "租户", value: "2")])
+        XCTAssertEqual(demoLine.projects.map(\.name), ["demo"])
+        XCTAssertTrue(demoLine.projects[0].live)
+        XCTAssertTrue(demoLine.projects[0].sessionIds.contains(env.sessionId))
+        XCTAssertEqual(demoLine.liveSessionCount, demoLine.projects[0].sessionIds.count)
+
+        let alphaLine = try XCTUnwrap(portfolio.lines.last)
+        XCTAssertEqual(alphaLine.blocker, "盈利模式未定")
+        XCTAssertEqual(alphaLine.projects.map(\.name), ["alpha"])
+    }
+
     func testProjectsPageSearchPaginationAndRoots() async throws {
         let client = makeClient()
         let page = try await client.projectsPage(limit: 40, offset: 0)

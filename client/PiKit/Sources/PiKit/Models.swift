@@ -232,6 +232,113 @@ public struct WorkbenchResponse: Codable, Sendable, Equatable {
     }
 }
 
+/// One business-line metric chip from `GET /portfolio` (`~/.pi/eink/portfolio.json`).
+public struct PortfolioMetric: Codable, Sendable, Equatable, Hashable {
+    public var label: String
+    public var value: String
+
+    public init(label: String = "", value: String = "") {
+        self.label = label
+        self.value = value
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case label, value
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.label = container.string(.label)
+        self.value = container.string(.value)
+    }
+}
+
+/// One declared business line (stage/next/blocker/metrics) with the main projects
+/// whose directories it claims. Declaration lives in `~/.pi/eink/portfolio.json`.
+public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var name: String
+    public var summary: String
+    public var stage: String
+    public var next: String
+    public var blocker: String
+    public var metrics: [PortfolioMetric]
+    public var projects: [Project]
+
+    public init(
+        id: String = "",
+        name: String = "",
+        summary: String = "",
+        stage: String = "",
+        next: String = "",
+        blocker: String = "",
+        metrics: [PortfolioMetric] = [],
+        projects: [Project] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.summary = summary
+        self.stage = stage
+        self.next = next
+        self.blocker = blocker
+        self.metrics = metrics
+        self.projects = projects
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, summary, stage, next, blocker, metrics, projects
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = container.string(.id)
+        self.name = container.string(.name)
+        self.summary = container.string(.summary)
+        self.stage = container.string(.stage)
+        self.next = container.string(.next)
+        self.blocker = container.string(.blocker)
+        self.metrics = container.lossyArray(PortfolioMetric.self, forKey: .metrics)
+        self.projects = container.lossyArray(Project.self, forKey: .projects)
+    }
+
+    /// Live sessions across the line's projects (`Project.sessionIds` is live-only).
+    public var liveSessionCount: Int {
+        projects.reduce(0) { $0 + $1.sessionIds.count }
+    }
+
+    /// True when `cwd` belongs to one of the line's project directories.
+    public func contains(cwd: String) -> Bool {
+        guard !cwd.isEmpty else { return false }
+        let target = URL(fileURLWithPath: cwd).resolvingSymlinksInPath().path
+        return projects.contains { project in
+            URL(fileURLWithPath: project.path).resolvingSymlinksInPath().path == target
+        }
+    }
+
+    /// Sessions on this line that currently need the user (live + waiting).
+    public func attentionCount(in sessions: [SessionSummary]) -> Int {
+        sessions.filter { $0.live && !$0.waiting.isEmpty && contains(cwd: $0.cwd) }.count
+    }
+}
+
+/// Home portfolio (`GET /portfolio`): declared business lines in file order.
+public struct PortfolioResponse: Codable, Sendable, Equatable {
+    public var lines: [PortfolioLine]
+
+    public init(lines: [PortfolioLine] = []) {
+        self.lines = lines
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lines
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.lines = container.lossyArray(PortfolioLine.self, forKey: .lines)
+    }
+}
+
 public struct ContextUsage: Codable, Sendable, Equatable, Hashable {
     public var tokens: Int
     public var window: Int

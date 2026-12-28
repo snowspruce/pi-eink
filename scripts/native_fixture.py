@@ -49,6 +49,14 @@ DEVICE_BASELINE = [
     {"id": "fixture-readonly", "name": "Readonly Device", "token": DEVICE_READONLY_TOKEN,
      "caps": "readonly", "createdAt": 1700000002000},
 ]
+PORTFOLIO_LINES = [
+    {"id": "demo-line", "name": "Demo Line", "summary": "Fixture line",
+     "stage": "上线中", "next": "完成第二租户上线", "blocker": "",
+     "dirs": ["demo", "missing-dir"],
+     "metrics": [{"label": "租户", "value": "2"}]},
+    {"id": "alpha-line", "name": "Alpha Line", "summary": "", "stage": "开发中",
+     "next": "", "blocker": "盈利模式未定", "dirs": ["alpha"]},
+]
 PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEsCAIAAACUnPcNAAAAAXNSR0IArs4c6QAAAERlWElm"
     "TU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAB4KAD"
@@ -393,6 +401,9 @@ class Fixture:
             os.chmod(devices_file, 0o600)
         except OSError:
             pass
+        portfolio_file = self.eink_dir / "portfolio.json"
+        portfolio_file.write_text(
+            json.dumps({"lines": PORTFOLIO_LINES}, ensure_ascii=False, indent=2))
         for extra_sid, title in ((SID2, "Second Demo Session"), (TEMP_SID, "Temp Session")):
             extra_rows = [
                 {"type": "session", "id": extra_sid,

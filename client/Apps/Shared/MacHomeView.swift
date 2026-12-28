@@ -281,9 +281,11 @@ struct MacHomeView: View {
     private var detailPane: some View {
         switch selection {
         case .workbench:
-            MacWorkbenchDetail(workbenchVM: workbenchVM) { session in
+            MacWorkbenchDetail(workbenchVM: workbenchVM, onOpenSession: { session in
                 selection = .session(id: session.id, title: session.title)
-            }
+            }, onOpenProject: { project in
+                selection = .project(path: project.path)
+            })
             .id(MacDetailIdentity.workbench)
         case .session(let id, let title):
             SessionView(
@@ -554,12 +556,14 @@ private struct MacSidebarProjectRow: View {
 private struct MacWorkbenchDetail: View {
     @ObservedObject var workbenchVM: WorkbenchViewModel
     let onOpenSession: (SessionSummary) -> Void
+    let onOpenProject: (Project) -> Void
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
     @Environment(\.piReduceMotion) private var reduceMotion
     @State private var expandedAttention = false
     @State private var showFocusPicker = false
     @State private var renameTarget: SessionSummary?
+    @State private var portfolioLine: PortfolioLine?
     @State private var hoveredSessionId: String?
 
     private let contentMaxWidth: CGFloat = 760
@@ -605,6 +609,15 @@ private struct MacWorkbenchDetail: View {
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 220)
         }
+        .sheet(item: $portfolioLine) { line in
+            PortfolioLineSheet(
+                line: line,
+                awaiting: line.attentionCount(in: workbenchVM.attention),
+                onOpenProject: onOpenProject
+            )
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 480)
+        }
         .task {
             await workbenchVM.loadIfNeeded()
             while !Task.isCancelled {
@@ -625,6 +638,26 @@ private struct MacWorkbenchDetail: View {
                         color: .piWarning,
                         identifier: "mac.workbench.error"
                     )
+                }
+
+                if !workbenchVM.portfolio.isEmpty {
+                    VStack(alignment: .leading, spacing: DSSpacing.lg) {
+                        sectionHeader("home.portfolio", count: workbenchVM.portfolio.count)
+                        ForEach(workbenchVM.portfolio) { line in
+                            Button {
+                                portfolioLine = line
+                            } label: {
+                                PortfolioLineCard(
+                                    line: line,
+                                    awaiting: line.attentionCount(in: workbenchVM.attention)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .contentShape(Rectangle())
+                            .accessibilityHint(settings.t("home.workbench.open"))
+                            .accessibilityIdentifier("home.portfolio.\(line.id)")
+                        }
+                    }
                 }
 
                 if !visibleAttention.isEmpty {

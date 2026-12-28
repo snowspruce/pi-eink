@@ -1456,14 +1456,8 @@ def _is_temp_path(path: str, roots: list) -> bool:
     return False
 
 
-def _projects(srv, q=None) -> dict:
-    q = q or {}
-    try:
-        limit = srv.qint(q, "limit", 40, 1, 200)
-        offset = srv.qint(q, "offset", 0, 0, 1_000_000)
-    except Exception:
-        limit, offset = 40, 0
-    search = (q.get("q") or [""])[0].strip().lower()
+def _project_rows(srv) -> tuple:
+    """Every visible main-project row (live first) plus the effective project roots."""
     roots = srv.project_roots()
     live = srv.live_bridges()
     by_cwd = {}
@@ -1494,14 +1488,28 @@ def _projects(srv, q=None) -> dict:
             if isinstance(info, dict) and srv.live_bridge_is_main(info):
                 live_sid = candidate
                 live_sids = [candidate]
-        item = {
+        out.append({
             "path": path,
             "name": Path(path).name or path,
             "shortPath": srv.short_path(path),
             "live": bool(live_sids or has_live),
             "sessionId": live_sid,
             "sessionIds": live_sids,
-        }
+        })
+    return out, roots
+
+
+def _projects(srv, q=None) -> dict:
+    q = q or {}
+    try:
+        limit = srv.qint(q, "limit", 40, 1, 200)
+        offset = srv.qint(q, "offset", 0, 0, 1_000_000)
+    except Exception:
+        limit, offset = 40, 0
+    search = (q.get("q") or [""])[0].strip().lower()
+    rows, roots = _project_rows(srv)
+    out = []
+    for item in rows:
         if search:
             hay = ("%s\n%s\n%s" % (item["name"], item["path"], item["shortPath"])).lower()
             if search not in hay:
@@ -1527,6 +1535,121 @@ _WORKBENCH_RECENT_LOCK = threading.Lock()
 _WORKBENCH_RECENT_CACHE = {"key": None, "at": 0.0, "rows": []}
 _WORKBENCH_RECENT_TTL = 10.0
 _WORKBENCH_RECENT_LIMIT = 12
+
+
+PORTFOLIO_MAX_LINES = 20
+PORTFOLIO_MAX_DIRS = 20
+
+
+def _portfolio_lines(srv) -> list:
+    """Declared business lines from `PORTFOLIO_FILE` (missing/malformed file → []).
+
+    Each line: id (defaults to name, first duplicate wins), name (required), summary,
+    stage, next, blocker, metrics [{label, value}] and dirs (project-root relative or
+    absolute). Only the first 20 lines / 20 dirs / 6 metrics are read; unknown keys are
+    ignored so the file can carry operator notes without breaking clients.
+    """
+    path = getattr(srv, "PORTFOLIO_FILE", None)
+    if not path:
+        return []
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    raw_lines = data.get("lines") if isinstance(data, dict) else None
+    if not isinstance(raw_lines, list):
+        return []
+    out, seen = [], set()
+    for raw in raw_lines:
+        if not isinstance(raw, dict) or len(out) >= PORTFOLIO_MAX_LINES:
+            continue
+        name = srv.as_text(raw.get("name") or "").strip()
+        if not name:
+            continue
+        ident = srv.as_text(raw.get("id") or "").strip() or name
+        if ident in seen:
+            continue
+        seen.add(ident)
+        dirs = []
+        raw_dirs = raw.get("dirs")
+        if isinstance(raw_dirs, list):
+            for entry in raw_dirs[:PORTFOLIO_MAX_DIRS]:
+                text = srv.as_text(entry).strip()
+                if text and text not in dirs:
+                    dirs.append(text)
+        metrics = []
+        raw_metrics = raw.get("metrics")
+        if isinstance(raw_metrics, list):
+            for metric in raw_metrics[:6]:
+                if not isinstance(metric, dict):
+                    continue
+                label = srv.as_text(metric.get("label") or "").strip()
+                if not label:
+                    continue
+                metrics.append({
+                    "label": label,
+                    "value": srv.as_text(metric.get("value") or "").strip(),
+                })
+        out.append({
+            "id": ident,
+            "name": name,
+            "summary": srv.as_text(raw.get("summary") or "").strip(),
+            "stage": srv.as_text(raw.get("stage") or "").strip(),
+            "next": srv.as_text(raw.get("next") or "").strip(),
+            "blocker": srv.as_text(raw.get("blocker") or "").strip(),
+            "metrics": metrics,
+            "dirs": dirs,
+        })
+    return out
+
+
+def _portfolio_dir_key(srv, entry: str, roots: list) -> str:
+    """Resolve a declared dir (relative to a project root, or absolute) to a real path."""
+    raw = os.path.expanduser(entry.strip())
+    if not raw:
+        return ""
+    if os.path.isabs(raw):
+        return _real(os.path.abspath(raw))
+    for root in roots:
+        candidate = os.path.join(os.path.expanduser(str(root)), raw)
+        if os.path.isdir(candidate):
+            return _real(os.path.abspath(candidate))
+    if not roots:
+        return ""
+    return _real(os.path.abspath(os.path.join(os.path.expanduser(str(roots[0])), raw)))
+
+
+def _portfolio(srv) -> dict:
+    """Home portfolio: declared business lines enriched with their visible project rows.
+
+    Only main projects (same visibility rules as `/projects`) are attached. A directory
+    belongs to the first line that declares it; unknown/duplicate dirs are skipped so a
+    typo cannot show the same project twice.
+    """
+    rows, roots = _project_rows(srv)
+    by_path = {_real(row["path"]): row for row in rows}
+    used = set()
+    lines = []
+    for line in _portfolio_lines(srv):
+        projects = []
+        for entry in line["dirs"]:
+            key = _portfolio_dir_key(srv, entry, roots)
+            row = by_path.get(key) if key else None
+            if row is None or key in used:
+                continue
+            used.add(key)
+            projects.append(row)
+        lines.append({
+            "id": line["id"],
+            "name": line["name"],
+            "summary": line["summary"],
+            "stage": line["stage"],
+            "next": line["next"],
+            "blocker": line["blocker"],
+            "metrics": line["metrics"],
+            "projects": projects,
+        })
+    return {"lines": lines}
 
 
 def _workbench_recent_rows(srv) -> list:
@@ -2349,6 +2472,9 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
     if parts == ["workbench"]:
         focus_id = (q.get("focus") or [""])[0].strip()
         _send_json(handler, 200, _workbench(srv, caps, focus_id))
+        return
+    if parts == ["portfolio"]:
+        _send_json(handler, 200, _portfolio(srv))
         return
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]

@@ -43,6 +43,27 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(sessions.sessions[0].projectName, "")
     }
 
+    func testPortfolioDecodesLinesDefaultsAndHelpers() throws {
+        let json = #"{"lines":[{"id":"core","name":"核心业务","summary":"多租户","stage":"上线中","next":"完成上线","blocker":"","metrics":[{"label":"租户","value":"2"}],"projects":[{"path":"/p/demo","name":"demo","shortPath":"/p/demo","live":true,"sessionId":"s1","sessionIds":["s1","s2"]}]},{"name":"缺字段"}]}"#
+        let portfolio = try decode(PortfolioResponse.self, json)
+        XCTAssertEqual(portfolio.lines.map(\.id), ["core", ""])
+        let core = portfolio.lines[0]
+        XCTAssertEqual(core.stage, "上线中")
+        XCTAssertEqual(core.metrics, [PortfolioMetric(label: "租户", value: "2")])
+        XCTAssertEqual(core.projects.map(\.name), ["demo"])
+        XCTAssertEqual(core.liveSessionCount, 2)
+        XCTAssertTrue(core.contains(cwd: "/p/demo"))
+        XCTAssertFalse(core.contains(cwd: "/p/other"))
+        let waiting = SessionSummary(id: "s1", cwd: "/p/demo", live: true, waiting: "approval")
+        let idle = SessionSummary(id: "s2", cwd: "/p/demo", live: true)
+        XCTAssertEqual(core.attentionCount(in: [waiting, idle]), 1)
+        let sparse = portfolio.lines[1]
+        XCTAssertEqual(sparse.summary, "")
+        XCTAssertEqual(sparse.metrics, [])
+        XCTAssertEqual(sparse.projects, [])
+        XCTAssertEqual(try decode(PortfolioResponse.self, #"{"other":1}"#).lines, [])
+    }
+
     func testVersionInfoDecodesProtocolAndSessions() throws {
         let json = #"{"apiVersion":"1","viewerRev":"abc123","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id":"s1","title":"Demo","cwd":"/tmp/demo","live":true,"busy":false,"protocol":2,"features":["reload","suggestPaging"],"legacy":false,"canReload":true},{"id":"s2","title":"Old","cwd":"/tmp/old","live":true,"busy":true,"protocol":null,"features":[],"legacy":true,"canReload":false}]}"#
         let info = try decode(VersionInfo.self, json)

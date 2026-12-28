@@ -47,6 +47,7 @@ EXPECTED_OPERATIONS = {
     ("/devices/{id}/caps", "post"),
     ("/projects", "get"),
     ("/workbench", "get"),
+    ("/portfolio", "get"),
     ("/projects/roots", "post"),
     ("/projects/enter", "post"),
     ("/sessions", "get"),
@@ -72,7 +73,8 @@ EXPECTED_SCHEMAS = {
     "PushPlatform", "PushRegisterRequest", "PushRegisterResponse",
     "OkResponse", "Project", "TempSession", "ProjectsResponse", "ProjectRootsRequest",
     "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
-    "SessionsResponse", "WorkbenchResponse", "Message", "MessageBlock", "MessagePage", "SessionInput",
+    "SessionsResponse", "WorkbenchResponse", "PortfolioResponse", "PortfolioLine",
+    "PortfolioMetric", "Message", "MessageBlock", "MessagePage", "SessionInput",
     "SessionInputsResponse", "PostMessageRequest",
     "BackgroundTaskDetails", "SubagentNotifyDetails", "SubagentNotifyRunDetails",
     "IntercomMessageDetails", "FileEntry", "FileListing", "FileContent",
@@ -377,6 +379,25 @@ class ValidatorSelfTest(unittest.TestCase):
         bad_type = dict(base_message, details={"exitCode": "zero"})
         self.assertTrue(self.validator.validate(bad_type, "Message"))
         self.assertTrue(self.validator.validate(dict(base_message, details="oops"), "Message"))
+
+    def test_portfolio_schema_rejects_unknown_and_missing_fields(self):
+        project = {"path": "/p/demo", "name": "demo", "shortPath": "~/p/demo",
+                   "live": False, "sessionId": None, "sessionIds": []}
+        line = {"id": "core", "name": "核心", "summary": "s", "stage": "上线中",
+                "next": "", "blocker": "", "metrics": [{"label": "租户", "value": "2"}],
+                "projects": [project]}
+        self.assertEqual(self.validator.validate({"lines": [line]}, "PortfolioResponse"), [])
+        self.assertEqual(self.validator.validate({"lines": []}, "PortfolioResponse"), [])
+        leaky = json.loads(json.dumps(line))
+        leaky["dirs"] = ["demo"]
+        self.assertTrue(self.validator.validate({"lines": [leaky]}, "PortfolioResponse"))
+        missing = json.loads(json.dumps(line))
+        del missing["stage"]
+        self.assertTrue(self.validator.validate({"lines": [missing]}, "PortfolioResponse"))
+        bad_metric = json.loads(json.dumps(line))
+        bad_metric["metrics"] = [{"label": "租户", "value": 2}]
+        self.assertTrue(self.validator.validate({"lines": [bad_metric]}, "PortfolioResponse"))
+        self.assertTrue(self.validator.validate({}, "PortfolioResponse"))
 
     def test_error_response_accepts_all_documented_error_shapes(self):
         for payload in ({"error": "unauthorized"},

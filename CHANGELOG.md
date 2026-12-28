@@ -1,3 +1,7 @@
+- **首页业务线组合视图（2026-12-28）**
+  - 定位：首页从「只有会话工作台」升级为「业务线组合 + 会话工作台」——新增 `GET /api/v1/portfolio`，读取 `~/.pi/eink/portfolio.json`（缺失/非法 JSON → `{"lines":[]}`，200）声明的业务线 id/name/summary/stage/next/blocker/metrics/dirs，并把 dirs（相对任意 project root 或绝对路径）解析成可见主项目行（与 `/projects` 同规则，重复/不存在静默跳过、一个目录只归第一条声明的业务线）。
+  - 客户端：PiKit `PortfolioLine/PortfolioMetric/PortfolioResponse` + `APIClient.portfolio()`；iOS 首页新增「业务线」section（`home.portfolio.<id>` 卡片：stage `StatusBadge`、summary/下一步/阻塞、活跃/待你 `LiveBadge`、指标；推入 `PortfolioLineDetailView`：`portfolio.project.<name>` → ProjectSessions、`portfolio.session.<id>` → Session）；macOS `MacWorkbenchDetail` 同卡片，点击打开 `PortfolioLineSheet`（`portfolio.done`）选项目跳到侧栏；portfolio 拉取失败保留上次结果且不遮蔽 workbench 错误横幅。
+  - 契约/文档：`docs/api/native_api_v1.schemas.json`（PortfolioMetric/PortfolioLine/PortfolioResponse）、`docs/api/native_api_v1.openapi.json`（GET /portfolio）、`docs/NATIVE_API_V1.md`、`DESIGN.md`、`docs/NATIVE_CLIENT_PLAN.md` 同步；fixture 写入 demo-line/alpha-line（`scripts/native_fixture.py`）。
 - **修复：早期命名的会话从列表中消失（2026-12-28）**
   - 根因：`viewer/server.py:session_is_main` 把任何带 `session_info` name 的会话都当 workflow/subagent 子会话；新会话刚创建就通过 pi `/name` 或 App 重命名（如「开发新功能」）时，`session_meta` 头部扫描读到名称，导致主会话被 `/sessions`、`/workbench`、`/projects` 过滤。
   - 修复：子会话改为按路径（flat sessions root / 嵌套 run 目录）+ session 头 `parentSession` 链接 + 子会话命名模式（`subagent-*` / `*:attempt-N`）识别，不再把普通用户标题当子会话；`session_meta` 记录 `parentSession`；fixture 直接子会话补齐真实 `parentSession`；新增 `test_session_is_main_allows_renamed_main_and_hides_child_markers`。

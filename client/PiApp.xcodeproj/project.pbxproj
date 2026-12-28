@@ -34,6 +34,7 @@
 		3343D2AF5D0767F74B578970 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 258DF7E280C23190D8CCE3D1 /* PiApp.swift */; };
 		33581B15594FB8404DC2F21A /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C745DEBE1255952B2321785 /* AppSettings.swift */; };
 		346E56FD97CB6ABE68E6A239 /* ViewStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FA0CFD436EE5942B0960E63 /* ViewStyles.swift */; };
+		3526DDA948EF840452D2085E /* PortfolioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C65B52240F277A6A5BE68C38 /* PortfolioView.swift */; };
 		355D59F9E81DB3CA82E6278A /* MacHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C31437D4615B4E8C43C6D2B /* MacHomeView.swift */; };
 		3631600DE08240B8C83FA830 /* ExecutionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB2DE54F20E2A03958370223 /* ExecutionDetailView.swift */; };
 		368BF129C1950446056CDC6C /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066F0A1530F0FFFDA41F6171 /* HomeView.swift */; };
@@ -129,6 +130,7 @@
 		E4A2C843A000B881844DBF16 /* ViewStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FA0CFD436EE5942B0960E63 /* ViewStyles.swift */; };
 		E8057A6260B88E58A26492F3 /* Rows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A7C96602DD897EA7E4C21A7 /* Rows.swift */; };
 		E8773EF5BFA69892932C22D6 /* Icon.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB15239CA2A08F935319C47 /* Icon.swift */; };
+		E8F4B507A61658C6FCA233A8 /* PortfolioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C65B52240F277A6A5BE68C38 /* PortfolioView.swift */; };
 		EB89A0698E4D01B9289819F9 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F897E9D76CCE46C629284041 /* Localization.swift */; };
 		EE357EF27909A3A21579F9C1 /* StateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DC527E90A865387A01FF3C /* StateViews.swift */; };
 		EE636E47513F3E3423CC7A2B /* WorkflowFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DED6556489E44C35F92A04F /* WorkflowFlow.swift */; };
@@ -204,6 +206,7 @@
 		C136D72BFB09583DA25BBC3D /* PiApp-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "PiApp-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C531C1208688C3E5FC72489F /* ChatRoleHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRoleHeader.swift; sourceTree = "<group>"; };
 		C615A48D3FF396BD5FF82B31 /* PiKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PiKit; path = PiKit; sourceTree = SOURCE_ROOT; };
+		C65B52240F277A6A5BE68C38 /* PortfolioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioView.swift; sourceTree = "<group>"; };
 		C6B3760808D10594FD2D0CCA /* PiAppUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PiAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C945C29D02A88B7C9B1592C0 /* Buttons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Buttons.swift; sourceTree = "<group>"; };
 		CAA35166DE69B0395BEEEE8B /* FileBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileBrowserView.swift; sourceTree = "<group>"; };
@@ -320,6 +323,7 @@
 				2E52EC6CF39BDBEF0A8153AA /* ModelPickerSheet.swift */,
 				49B65E4A8138EE7A8386646D /* PairView.swift */,
 				258DF7E280C23190D8CCE3D1 /* PiApp.swift */,
+				C65B52240F277A6A5BE68C38 /* PortfolioView.swift */,
 				01750E25093DD04060514244 /* PrivacyInfo.xcprivacy */,
 				4BB6BE37BC8D2D57854F7260 /* ProjectsView.swift */,
 				5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */,
@@ -583,6 +587,7 @@
 				9272CE14118B47E912F274D1 /* PairView.swift in Sources */,
 				3343D2AF5D0767F74B578970 /* PiApp.swift in Sources */,
 				220A9D8AD18812AE056B741A /* PlatformHaptics.swift in Sources */,
+				3526DDA948EF840452D2085E /* PortfolioView.swift in Sources */,
 				FB508F2B9B741C06D759959F /* ProjectsView.swift in Sources */,
 				16E687591BA94585C43781CD /* PushNotifications.swift in Sources */,
 				53805D5355E35E5C32403187 /* QueueSheet.swift in Sources */,
@@ -649,6 +654,7 @@
 				7C20CD041DED1083ABDBED2A /* PairView.swift in Sources */,
 				22BD90992611EF993F7545D1 /* PiApp.swift in Sources */,
 				98A2F1C6ECEFD580AD8F7A02 /* PlatformHaptics.swift in Sources */,
+				E8F4B507A61658C6FCA233A8 /* PortfolioView.swift in Sources */,
 				9E08DDA643D6B2A1041B8CF7 /* ProjectsView.swift in Sources */,
 				B12D646C1BED6ADE78E5C91E /* PushNotifications.swift in Sources */,
 				50E67FE6CEB310FACC977462 /* QueueSheet.swift in Sources */,
