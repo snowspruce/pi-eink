@@ -299,73 +299,251 @@ struct PortfolioLineDetailView: View {
     }
 }
 
-#if os(macOS)
-/// macOS sheet opened from a workbench business-line card: declared facts plus its
-/// projects; choosing a project selects it in the sidebar.
-struct PortfolioLineSheet: View {
-    let line: PortfolioLine
-    var awaiting: Int = 0
-    let onOpenProject: (Project) -> Void
+extension PortfolioLine {
+    /// A line demands a spot on the workbench only when it has a declared blocker or
+    /// one of its live sessions is waiting for the user; everything else lives behind
+    /// the secondary business-lines entry.
+    func needsAttention(in sessions: [SessionSummary]) -> Bool {
+        !blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || attentionCount(in: sessions) > 0
+    }
+}
+
+/// Secondary business-lines browser opened from the workbench quiet entry. Lists all
+/// declared lines and pushes the existing line detail page.
+struct PortfolioListView: View {
+    @ObservedObject var vm: WorkbenchViewModel
+    let onOpenLine: (PortfolioLine) -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
     @Environment(\.dismiss) private var dismiss
 
+    private let cardInsets = EdgeInsets(
+        top: DSSpacing.sm,
+        leading: DSSpacing.gutter,
+        bottom: DSSpacing.sm,
+        trailing: DSSpacing.gutter
+    )
+
     var body: some View {
+        VStack(spacing: .zero) {
+            header
+            if vm.portfolio.isEmpty {
+                EmptyStateView(
+                    icon: .flowchart,
+                    title: settings.t("portfolio.empty.title"),
+                    message: settings.t("portfolio.empty.message")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.piBackground.ignoresSafeArea())
+            } else {
+                List {
+                    ForEach(vm.portfolio) { line in
+                        Button {
+                            onOpenLine(line)
+                        } label: {
+                            PortfolioLineCard(
+                                line: line,
+                                awaiting: line.attentionCount(in: vm.attention)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(cardInsets)
+                        .accessibilityHint(settings.t("home.workbench.open"))
+                        .accessibilityIdentifier("portfolioList.line.\(line.id)")
+                    }
+                }
+                .listStyle(.plain)
+                #if os(iOS)
+                .listSectionSpacing(DSSpacing.sm)
+                #endif
+                .scrollContentBackground(.hidden)
+                .refreshable { await vm.load(silent: true) }
+                .frame(maxWidth: PiLayout.regularMaxContentWidth)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.piBackground.ignoresSafeArea())
+        #if os(iOS)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .edgeSwipeBack()
+        #endif
+        .task { await vm.load(silent: true) }
+    }
+
+    private var header: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Button {
+                dismiss()
+            } label: {
+                DSIconView(icon: .chevronLeft, size: .control)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextPrimary)
+            .accessibilityLabel(settings.t("common.back"))
+            .accessibilityIdentifier("portfolioList.back")
+            Text(settings.t("home.portfolio"))
+                .font(piFont(17, weight: .semibold, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(1)
+            Text(verbatim: "\(vm.portfolio.count)")
+                .font(piFont(12, weight: .medium, design: .monospaced, scale: scale))
+                .monospacedDigit()
+                .foregroundStyle(Color.piTextSecondary)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(minHeight: DSHitTarget.minimum)
+        .background(Color.piBackground)
+    }
+}
+
+#if os(macOS)
+/// macOS sheet opened from the workbench business-lines entry (or an exception card):
+/// lists all lines, then shows one line's facts/projects inline; choosing a project
+/// selects it in the sidebar. The single sheet keeps the Done button stable.
+struct PortfolioListSheet: View {
+    let lines: [PortfolioLine]
+    let attention: [SessionSummary]
+    let onOpenProject: (Project) -> Void
+    @State private var selectedId: String?
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+    @Environment(\.dismiss) private var dismiss
+
+    init(
+        lines: [PortfolioLine],
+        attention: [SessionSummary],
+        initialLineId: String? = nil,
+        onOpenProject: @escaping (Project) -> Void
+    ) {
+        self.lines = lines
+        self.attention = attention
+        self.onOpenProject = onOpenProject
+        _selectedId = State(initialValue: initialLineId)
+    }
+
+    private var selectedLine: PortfolioLine? {
+        guard let selectedId else { return nil }
+        return lines.first(where: { $0.id == selectedId })
+    }
+
+    var body: some View {
+        let selected = selectedLine
         DSSheetScaffold(
-            title: line.name,
+            title: selected?.name ?? settings.t("home.portfolio"),
             doneTitle: settings.t("common.done"),
-            doneIdentifier: "portfolio.done"
+            doneIdentifier: "portfolio.done",
+            trailing: selected == nil ? nil : AnyView(backToListButton)
         ) {
+            content(selected: selected)
+        }
+    }
+
+    private var backToListButton: some View {
+        Button(settings.t("common.back")) {
+            selectedId = nil
+        }
+        .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+        .accessibilityIdentifier("portfolioList.back")
+    }
+
+    @ViewBuilder
+    private func content(selected: PortfolioLine?) -> some View {
+        if let line = selected {
+            lineDetail(line)
+        } else if lines.isEmpty {
+            EmptyStateView(
+                icon: .flowchart,
+                title: settings.t("portfolio.empty.title"),
+                message: settings.t("portfolio.empty.message")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.piBackground)
+        } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.lg) {
-                    DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
-                        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                            if !line.stage.isEmpty {
-                                StatusBadge(text: line.stage, color: .piInfo)
-                            }
-                            PortfolioLineFacts(line: line)
-                            PortfolioLineFooter(line: line, awaiting: awaiting)
+                    ForEach(lines) { line in
+                        Button {
+                            selectedId = line.id
+                        } label: {
+                            PortfolioLineCard(
+                                line: line,
+                                awaiting: line.attentionCount(in: attention)
+                            )
                         }
-                    }
-                    DSSectionHeader(
-                        title: "\(settings.t("portfolio.projects")) · \(line.projects.count)")
-                    if line.projects.isEmpty {
-                        Text(settings.t("portfolio.projects.empty"))
-                            .font(piFont(13, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                            .accessibilityIdentifier("portfolio.projects.empty")
-                    } else {
-                        VStack(spacing: .zero) {
-                            ForEach(line.projects, id: \.path) { project in
-                                Button {
-                                    dismiss()
-                                    onOpenProject(project)
-                                } label: {
-                                    DSListRow(
-                                        title: project.name.isEmpty ? project.path : project.name,
-                                        subtitle: project.shortPath,
-                                        showsChevron: true,
-                                        trailing: {
-                                            if project.live {
-                                                LiveBadge(text: settings.t("project.session.live"))
-                                            }
-                                        }
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("portfolio.project.\(project.name)")
-                            }
-                        }
-                        .padding(.horizontal, DSSpacing.gutter)
-                        .padding(.vertical, DSSpacing.xs)
-                        .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
+                        .buttonStyle(.plain)
+                        .accessibilityHint(settings.t("home.workbench.open"))
+                        .accessibilityIdentifier("portfolioList.line.\(line.id)")
                     }
                 }
                 .padding(DSSpacing.gutter)
             }
             .background(Color.piBackground)
         }
+    }
+
+    private func lineDetail(_ line: PortfolioLine) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DSSpacing.lg) {
+                DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+                    VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                        if !line.stage.isEmpty {
+                            StatusBadge(text: line.stage, color: .piInfo)
+                        }
+                        PortfolioLineFacts(line: line)
+                        PortfolioLineFooter(
+                            line: line,
+                            awaiting: line.attentionCount(in: attention)
+                        )
+                    }
+                }
+                DSSectionHeader(
+                    title: "\(settings.t("portfolio.projects")) · \(line.projects.count)")
+                if line.projects.isEmpty {
+                    Text(settings.t("portfolio.projects.empty"))
+                        .font(piFont(13, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityIdentifier("portfolio.projects.empty")
+                } else {
+                    VStack(spacing: .zero) {
+                        ForEach(line.projects, id: \.path) { project in
+                            Button {
+                                dismiss()
+                                onOpenProject(project)
+                            } label: {
+                                DSListRow(
+                                    title: project.name.isEmpty ? project.path : project.name,
+                                    subtitle: project.shortPath,
+                                    showsChevron: true,
+                                    trailing: {
+                                        if project.live {
+                                            LiveBadge(text: settings.t("project.session.live"))
+                                        }
+                                    }
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("portfolio.project.\(project.name)")
+                        }
+                    }
+                    .padding(.horizontal, DSSpacing.gutter)
+                    .padding(.vertical, DSSpacing.xs)
+                    .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
+                }
+            }
+            .padding(DSSpacing.gutter)
+        }
+        .background(Color.piBackground)
     }
 }
 #endif

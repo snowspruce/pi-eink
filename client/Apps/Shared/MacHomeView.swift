@@ -656,14 +656,30 @@ private struct MacWorkbenchDetail: View {
     @State private var expandedAttention = false
     @State private var showFocusPicker = false
     @State private var renameTarget: SessionSummary?
-    @State private var portfolioLine: PortfolioLine?
+    @State private var showPortfolioSheet = false
+    @State private var portfolioInitialLineId: String?
     @State private var hoveredSessionId: String?
+    @State private var hoveredPortfolioEntry = false
 
     private let contentMaxWidth: CGFloat = 760
 
     private var visibleAttention: [SessionSummary] {
         guard let focusId = workbenchVM.focus?.id else { return workbenchVM.attention }
         return workbenchVM.attention.filter { $0.id != focusId }
+    }
+
+    private var portfolioExceptions: [PortfolioLine] {
+        workbenchVM.portfolio.filter { $0.needsAttention(in: workbenchVM.attention) }
+    }
+
+    private var portfolioEntrySummary: String {
+        let total = workbenchVM.portfolio.count
+        let exceptions = portfolioExceptions.count
+        if exceptions > 0 {
+            return String(format: settings.t("home.portfolio.entrySummaryAttention"),
+                          total, exceptions)
+        }
+        return String(format: settings.t("home.portfolio.entrySummary"), total)
     }
 
     private var summaryText: String {
@@ -717,12 +733,14 @@ private struct MacWorkbenchDetail: View {
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 220)
         }
-        .sheet(item: $portfolioLine) { line in
-            PortfolioLineSheet(
-                line: line,
-                awaiting: line.attentionCount(in: workbenchVM.attention),
+        .sheet(isPresented: $showPortfolioSheet) {
+            PortfolioListSheet(
+                lines: workbenchVM.portfolio,
+                attention: workbenchVM.attention,
+                initialLineId: portfolioInitialLineId,
                 onOpenProject: onOpenProject
             )
+            .id(portfolioInitialLineId ?? "portfolio-all")
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 480)
         }
@@ -790,26 +808,6 @@ private struct MacWorkbenchDetail: View {
                         color: .piWarning,
                         identifier: "mac.workbench.error"
                     )
-                }
-
-                if !workbenchVM.portfolio.isEmpty {
-                    VStack(alignment: .leading, spacing: DSSpacing.lg) {
-                        sectionHeader("home.portfolio", count: workbenchVM.portfolio.count)
-                        ForEach(workbenchVM.portfolio) { line in
-                            Button {
-                                portfolioLine = line
-                            } label: {
-                                PortfolioLineCard(
-                                    line: line,
-                                    awaiting: line.attentionCount(in: workbenchVM.attention)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .contentShape(Rectangle())
-                            .accessibilityHint(settings.t("home.workbench.open"))
-                            .accessibilityIdentifier("home.portfolio.\(line.id)")
-                        }
-                    }
                 }
 
                 if !visibleAttention.isEmpty {
@@ -884,6 +882,27 @@ private struct MacWorkbenchDetail: View {
                     }
                 }
 
+                if !portfolioExceptions.isEmpty {
+                    VStack(alignment: .leading, spacing: DSSpacing.lg) {
+                        sectionHeader("home.portfolio.attention", count: portfolioExceptions.count)
+                        ForEach(portfolioExceptions) { line in
+                            Button {
+                                portfolioInitialLineId = line.id
+                                showPortfolioSheet = true
+                            } label: {
+                                PortfolioLineCard(
+                                    line: line,
+                                    awaiting: line.attentionCount(in: workbenchVM.attention)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .contentShape(Rectangle())
+                            .help(settings.t("home.workbench.open"))
+                            .accessibilityIdentifier("home.portfolio.\(line.id)")
+                        }
+                    }
+                }
+
                 if !workbenchVM.recent.isEmpty {
                     VStack(alignment: .leading, spacing: DSSpacing.xs) {
                         sectionHeader("home.workbench.recent", count: workbenchVM.recent.count)
@@ -916,6 +935,31 @@ private struct MacWorkbenchDetail: View {
                         }
                         .animation(reduceMotion ? nil : DSMotion.standard, value: hoveredSessionId)
                     }
+                }
+
+                if !workbenchVM.portfolio.isEmpty {
+                    Button {
+                        portfolioInitialLineId = nil
+                        showPortfolioSheet = true
+                    } label: {
+                        DSListRow(
+                            title: settings.t("home.portfolio"),
+                            subtitle: portfolioEntrySummary,
+                            showsChevron: true
+                        )
+                        .padding(.horizontal, DSSpacing.md)
+                        .padding(.vertical, DSSpacing.md)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(hoveredPortfolioEntry ? Color.piSurface : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: DSRadius.field, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        hoveredPortfolioEntry = hovering
+                    }
+                    .help(settings.t("home.workbench.open"))
+                    .accessibilityIdentifier("home.portfolioEntry")
                 }
 
                 if visibleAttention.isEmpty && workbenchVM.focus == nil && workbenchVM.recent.isEmpty {

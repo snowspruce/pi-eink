@@ -2338,23 +2338,47 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
 
         // Returning from Projects keeps the scrolled offset; bring the list back to the
-        // top so the business-line cards above the fold are fully exposed.
+        // top so the focus/exception sections above the fold are fully exposed.
         let homeList = app.collectionViews.firstMatch
         if homeList.exists {
             homeList.swipeDown()
             homeList.swipeDown()
         }
 
-        // Business-line cards open the line detail with its declared projects.
-        let portfolioCard = waitForElement(app, "home.portfolio.demo-line", timeout: 15)
-        XCTAssertTrue(portfolioCard.exists, "declared business-line card missing")
-        XCTAssertTrue(portfolioCard.label.contains("Demo Line"), portfolioCard.label)
-        XCTAssertTrue(portfolioCard.label.contains("完成第二租户上线"), portfolioCard.label)
-        XCTAssertTrue(waitUntil(timeout: 5) { portfolioCard.isHittable },
-                      "portfolio card should be hittable: \(portfolioCard.frame)")
-        tap(portfolioCard, in: app)
+        // Home no longer renders every declared business line above current work:
+        // healthy lines stay behind the quiet entry; only blocker/waiting lines surface.
+        XCTAssertFalse(descendant(app, "home.portfolio.demo-line").exists,
+                       "non-attention business line must stay off the workbench home")
+        let exceptionCard = waitForElement(app, "home.portfolio.alpha-line", timeout: 15)
+        XCTAssertTrue(exceptionCard.exists && exceptionCard.isHittable,
+                      "blocked business line should surface as an exception card")
+        XCTAssertTrue(exceptionCard.label.contains("Alpha Line"), exceptionCard.label)
+        XCTAssertTrue(exceptionCard.label.contains("盈利模式未定"), exceptionCard.label)
+        tap(exceptionCard, in: app)
         XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
-                      "business-line detail should open")
+                      "business-line exception should open its detail")
+        tap(waitForElement(app, "portfolio.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
+
+        // Quiet entry -> secondary business-lines list -> line detail -> project -> back.
+        let portfolioEntry = descendant(app, "home.portfolioEntry")
+        for _ in 0..<8 where !(portfolioEntry.exists && portfolioEntry.isHittable) {
+            if homeList.exists { homeList.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertTrue(waitUntil(timeout: 5) { portfolioEntry.exists && portfolioEntry.isHittable },
+                      "quiet business-lines entry missing on workbench home")
+        tap(portfolioEntry, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists,
+                      "business-lines list should open from the quiet entry")
+        let demoLine = waitForElement(app, "portfolioList.line.demo-line", timeout: 15)
+        XCTAssertTrue(demoLine.exists, "declared business-line row missing in list")
+        XCTAssertTrue(demoLine.label.contains("Demo Line"), demoLine.label)
+        XCTAssertTrue(demoLine.label.contains("完成第二租户上线"), demoLine.label)
+        XCTAssertTrue(waitForElement(app, "portfolioList.line.alpha-line", timeout: 10).exists)
+        tap(demoLine, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
+                      "business-line detail should open from the list")
         let lineProject = waitForElement(app, "portfolio.project.demo", timeout: 15)
         XCTAssertTrue(lineProject.exists, "declared project missing from line detail")
         tap(lineProject, in: app)
@@ -2364,6 +2388,9 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
                       "back from project should return to the line detail")
         tap(waitForElement(app, "portfolio.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists,
+                      "back from line detail should return to the business-lines list")
+        tap(waitForElement(app, "portfolioList.back", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
 
         setFixtureState([

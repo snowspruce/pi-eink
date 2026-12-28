@@ -116,6 +116,7 @@ struct WorkbenchHomeView: View {
     let onOpenSession: (SessionSummary) -> Void
     let onOpenProjects: () -> Void
     var onOpenPortfolioLine: (PortfolioLine) -> Void = { _ in }
+    var onOpenPortfolioList: () -> Void = {}
     var showsProjectsEntry: Bool = true
 
     @EnvironmentObject private var settings: AppSettings
@@ -143,6 +144,20 @@ struct WorkbenchHomeView: View {
         bottom: DSSpacing.md,
         trailing: DSSpacing.gutter
     )
+
+    private var portfolioExceptions: [PortfolioLine] {
+        vm.portfolio.filter { $0.needsAttention(in: vm.attention) }
+    }
+
+    private var portfolioEntrySummary: String {
+        let total = vm.portfolio.count
+        let exceptions = portfolioExceptions.count
+        if exceptions > 0 {
+            return String(format: settings.t("home.portfolio.entrySummaryAttention"),
+                          total, exceptions)
+        }
+        return String(format: settings.t("home.portfolio.entrySummary"), total)
+    }
 
     var body: some View {
         content
@@ -339,29 +354,6 @@ struct WorkbenchHomeView: View {
                 }
             }
 
-            if !vm.portfolio.isEmpty {
-                Section {
-                    ForEach(vm.portfolio) { line in
-                        Button {
-                            onOpenPortfolioLine(line)
-                        } label: {
-                            PortfolioLineCard(
-                                line: line,
-                                awaiting: line.attentionCount(in: vm.attention)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(cardInsets)
-                        .accessibilityHint(settings.t("home.workbench.open"))
-                        .accessibilityIdentifier("home.portfolio.\(line.id)")
-                    }
-                } header: {
-                    sectionHeader("home.portfolio", count: vm.portfolio.count)
-                }
-            }
-
             if let focus = vm.focus {
                 Section {
                     Button {
@@ -397,6 +389,29 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.focus.none")
                 } header: {
                     focusSectionHeader
+                }
+            }
+
+            if !portfolioExceptions.isEmpty {
+                Section {
+                    ForEach(portfolioExceptions) { line in
+                        Button {
+                            onOpenPortfolioLine(line)
+                        } label: {
+                            PortfolioLineCard(
+                                line: line,
+                                awaiting: line.attentionCount(in: vm.attention)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(cardInsets)
+                        .accessibilityHint(settings.t("home.workbench.open"))
+                        .accessibilityIdentifier("home.portfolio.\(line.id)")
+                    }
+                } header: {
+                    sectionHeader("home.portfolio.attention", count: portfolioExceptions.count)
                 }
             }
 
@@ -442,19 +457,35 @@ struct WorkbenchHomeView: View {
                 }
             }
 
-            if showsProjectsEntry {
+            if showsProjectsEntry || !vm.portfolio.isEmpty {
                 Section {
-                    Button(action: onOpenProjects) {
-                        DSListRow(
-                            title: settings.t("home.allProjects"),
-                            showsChevron: true
-                        )
+                    if showsProjectsEntry {
+                        Button(action: onOpenProjects) {
+                            DSListRow(
+                                title: settings.t("home.allProjects"),
+                                showsChevron: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(projectsInsets)
+                        .accessibilityIdentifier("home.projects")
                     }
-                    .buttonStyle(.plain)
-                    .listRowBackground(Color.piBackground)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(projectsInsets)
-                    .accessibilityIdentifier("home.projects")
+                    if !vm.portfolio.isEmpty {
+                        Button(action: onOpenPortfolioList) {
+                            DSListRow(
+                                title: settings.t("home.portfolio"),
+                                subtitle: portfolioEntrySummary,
+                                showsChevron: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(projectsInsets)
+                        .accessibilityIdentifier("home.portfolioEntry")
+                    }
                 }
             }
         }

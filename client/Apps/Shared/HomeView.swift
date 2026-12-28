@@ -4,6 +4,7 @@ import PiKit
 enum HomeRoute: Hashable {
     case projects(openSearch: Bool)
     case project(Project)
+    case portfolioList
     case portfolioLine(id: String, name: String)
     case session(id: String, title: String)
 }
@@ -43,6 +44,9 @@ struct HomeView: View {
                 },
                 onOpenPortfolioLine: { line in
                     path.append(.portfolioLine(id: line.id, name: line.name))
+                },
+                onOpenPortfolioList: {
+                    path.append(.portfolioList)
                 }
             )
             .safeAreaInset(edge: .top, spacing: 0) { workbenchHeader }
@@ -55,6 +59,10 @@ struct HomeView: View {
                 case .project(let project):
                     ProjectSessionsView(project: project, api: app.api) { sessionId, title in
                         path.append(.session(id: sessionId, title: title))
+                    }
+                case .portfolioList:
+                    PortfolioListView(vm: vm) { line in
+                        path.append(.portfolioLine(id: line.id, name: line.name))
                     }
                 case .portfolioLine(let id, let name):
                     PortfolioLineDetailView(

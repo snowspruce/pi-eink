@@ -1,3 +1,8 @@
+- **首页业务线降级为二级组合视图（2026-12-28）**
+  - 问题：业务线全量卡片插在首页 `当前焦点` 前，用静态手填字段（stage/next/blocker）制造长期不更新的组合噪音，且详情只截取全局前 5 条会话，偏离「管理当前工作」。
+  - 调整：Home 恢复 `需要你 → 当前焦点 → 最近` 主体；业务线仅对 `blocker` 非空或对应 live session waiting 的异常线渲染 `PortfolioLineCard`（`home.portfolio.<id>`），放在焦点之后、最近之前；其余业务线收进底部安静入口 `home.portfolioEntry`（`业务线 · N 条 · M 项需关注`）→ 新推入页 `PortfolioListView`（`portfolioList.back` + `portfolioList.line.<id>`）→ 既有 `PortfolioLineDetailView`。macOS `MacWorkbenchDetail` 同步：移除顶部全量业务线卡片，仅保留异常卡 + 安静入口，`PortfolioListSheet` 在同一 sheet 内完成列表→线详情→项目选择（`portfolio.done`/`portfolioList.back`/`portfolioList.line.<id>`）。
+  - 复用 `PortfolioLine.needsAttention(in:)`；`GET /portfolio` 契约与 `portfolio.json` 不变；本地化新增 `home.portfolio.attention`、入口摘要与空态文案，DESIGN/NATIVE_CLIENT_PLAN 同步。
+  - 验证：G3 `testNativeE2EWorkbench` 通过（69.5s：断言 demo-line 不在首页、alpha-line 异常卡 → 详情，安静入口 → 业务线列表 → demo-line 详情 → 项目 → 逐级返回）；G8 113；iOS/macOS build 通过。
 - **会话页下拉/上拉跟随修复（2026-12-28）**
   - 根因：iOS 18+/macOS 15+ `ScrollGeometry.containerSize` 已排除安全区 inset，旧公式 `visibleBottom = contentOffset + containerSize.height - contentInsets.bottom` 在物理底部仍算出 `topInset + bottomInset`（实测 246pt）的“距底部距离”。结果：在底部下拉回弹就可能被判定离开跟随并出现回底按钮；手动上拉回到底部永远达不到 ≤60/80 阈值，`jumpBottom` 不消失、自动跟随不恢复。
   - 修复：`visibleBottom = contentOffset + containerSize.height + contentInsets.top`，物理底部归零；下拉回弹保持跟随、上拉回底自动恢复 follow 并隐藏回底按钮，新消息继续自动显示。

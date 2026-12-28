@@ -382,6 +382,11 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 首页业务线降级为二级组合视图（2026-12-28）
+
+- Home 恢复 `需要你 → 当前焦点 → 最近` 主体；业务线仅 blocker/waiting 异常线显示卡片（`home.portfolio.<id>`，位于焦点后），其余走安静入口 `home.portfolioEntry`（`业务线 · N 条 · M 项需关注`）→ `PortfolioListView`（`portfolioList.back`/`portfolioList.line.<id>`）→ 既有详情。macOS 同步移除顶部全量卡片，异常卡/入口打开 `PortfolioListSheet`（列表→详情→项目选择）。
+- 证据：G3 `testNativeE2EWorkbench` 69.5s 通过（demo-line 不在首页、alpha-line 异常卡与详情、入口列表、demo-line→项目→逐级返回）；G8 113；iOS/macOS build。API 契约与 `portfolio.json` 未变，未重跑全量 G3/G5a/G7。
+
 ### 会话页下拉/上拉跟随修复（2026-12-28）
 
 - 根因：`ScrollGeometry` 的 `containerSize` 已扣安全区；旧公式再减 `contentInsets.bottom` 导致物理底部 distance 恒为 `topInset+bottomInset`（实测 246pt），底部回弹被误判离跟、上拉回底 never 达 ≤60/80 阈值（jumpBottom 不消失、不恢复自动跟随）。
