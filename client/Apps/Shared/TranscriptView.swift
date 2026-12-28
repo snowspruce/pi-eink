@@ -359,8 +359,10 @@ struct TranscriptScrollView: View {
                     onOpenActivity: onOpenActivity,
                     onOpenDocument: onOpenDocument,
                     forkDisabled: !vm.sessionInfo.canWrite || vm.sessionInfo.busy
-                        || vm.busyAction != nil || !vm.sessionInfo.live,
-                    onFork: onFork.map { handler in { handler(message) } }
+                        || vm.busyAction != nil,
+                    onFork: vm.sessionInfo.live
+                        ? onFork.map { handler in { handler(message) } }
+                        : nil
                 )
                 .equatable()
                 .id(message.id)

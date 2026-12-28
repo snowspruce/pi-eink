@@ -1,3 +1,8 @@
+- **会话页发送后空白修复（2026-12-28）**
+  - 根因：长/高内容下 `LazyVStack` 虚拟高度估算会让底部锚点落入空白虚拟间隙，发送新消息或忙碌状态触发的 `scrollTo(bottomID)` 会把视口留在空白处，需手动下拉才回到内容；纯 `VStack` 虽稳定但会显著抬高长会话内存。
+  - 修复：正常会话继续用 `LazyVStack`（保留懒加载与内存收益），仅在病态超高正文（任一可见消息纯文本 > 6,000 字或总可见文本 > 32,000 字）时切换全量测量的 `VStack`；`LazyVStack` 自动跟随改由 `.defaultScrollAnchor(.bottom)` 驱动，新增消息/直播卡片不再显式 `scrollTo(bottomID)`，静态栈才显式重钉；阅读历史时保持锚点并继续显示未读跳底按钮。
+  - 另：非 live/历史会话隐藏 Fork 按钮（无 bridge 可分叉；避免长历史每行多一个禁用控件拖慢滚动，G3 AutoLoads 回归 193s 超时 → 43.7s 通过）。
+  - 验证：新增 G3 `testNativeE2ETallTranscriptRendersTailAndSend`（先红后绿：旧实现空白/新消息不可见；修复后首屏/发送后/忙碌行均可见）与 `testNativeE2ENewMessageWhileReadingHistoryKeepsPosition`（阅读历史时新消息不移动锚点且出现未读提示）；定向 G3 11 用例全部通过（Flow 65.7s、AutoLoads 44.0s、Overflow 26.9s、Minimap 16.6s、Tall 16.8s、Away 13.7s、Cards 51.0s、Artifacts 20.8s、UiDialog 8.0s、Draft 13.4s、MultiImage 7.1s）；G8 113 checks；iOS/macOS build。
 - **回复下方分叉按钮（2026-12-28）**
   - 复用 pi 原生 `ctx.fork(entryId, {position:"at"})`：每条 assistant 回复底部新增「分叉/Fork」按钮（`fork.<messageId>`，`.branch` 图标，busy/非 live/只读禁用）；原会话文件保持不变，新分叉写入带 `parentSession` 的新 JSONL，原 pi 进程切到新会话（新 bridge 以新 sessionId 注册），App 在新页面打开（iOS 推进 `SessionView`、macOS 新开 session 窗口）。
   - 契约：`POST /sessions/{sid}/actions/fork`（`ForkActionRequest {entryId, position? at|before}`）→ bridge `/act/fork`（隐藏命令 `eink:fork` 提供 `ExtensionCommandContext.fork`，`withSession` 捕获新 sessionId）；`BRIDGE_FEATURES` 新增 `forkAt` 并加入空闲旧 bridge 自动回填（`_BACKFILL_BRIDGE_FEATURES`）；`ActionName`/schema/openapi 文档同步。

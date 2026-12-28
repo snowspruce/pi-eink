@@ -382,6 +382,12 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 会话页发送后空白修复（2026-12-28）
+
+- 根因与修复：`LazyVStack` 高度估算导致底部虚拟空白间隙；正常会话保留 `LazyVStack` + `.defaultScrollAnchor(.bottom)` 自动跟随（不再在消息/卡片增长时 `scrollTo(bottomID)`）；仅病态超高正文（单条 >6,000 字或总量 >32,000 字）切 `VStack` 并显式重钉。非 live 历史会话隐藏 Fork 按钮，恢复长历史滚动性能。
+- 新增 G3：`testNativeE2ETallTranscriptRendersTailAndSend`（红→绿，首屏/发送后/working 可见）、`testNativeE2ENewMessageWhileReadingHistoryKeepsPosition`（历史阅读不被新消息拉动 + New messages 未读）。
+- 证据：定向 G3 11 用例全通过（最新 `/tmp/final2-g3.log`：AutoLoads 44.0s、Flow 65.7s、Cards 51.0s、Overflow 26.9s、Tall 16.8s、Minimap 16.6s、Away 13.7s、Artifacts 20.8s、Draft 13.4s、UiDialog 8.0s、MultiImage 7.1s）；G8 113；iOS/macOS build。未重跑全量 G3/G5a。
+
 ### 会话内容与定位轨复查（2026-12-28）
 
 - 验证/修复：当前位置高亮按可见 viewport 与行 global frame 求交（忽略视口上方/头部后旧行）；定位轨只以右侧 24pt 作为触控形状，左侧 20pt 恢复 transcript 滚动/按钮/选择；live-tail 形态变化（working/uiDialog/approval/ask/runtime cards）统一重钉与未读；根目录 artifact 隐藏重复 path 行。

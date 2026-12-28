@@ -1115,6 +1115,101 @@ final class NativeE2ETests: XCTestCase {
                       "plain drag should have shifted the rail window to the earliest input; preview=\(earliestPreview.label)")
     }
 
+    /// A very tall message used to leave LazyVStack's bottom anchor in a blank
+    /// virtual gap after sending a new message; the transcript must keep the tail
+    /// and working row visible without requiring manual pull-down.
+    /// Reading older history must not be yanked when new live content arrives while
+    /// automatic follow relies on the bottom scroll anchor.
+    func testNativeE2ENewMessageWhileReadingHistoryKeepsPosition() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("reading-history scroll position drives the simulator fixture control plane")
+        }
+        resetFixture()
+        var rows: [[String: Any]] = []
+        for i in 1...30 {
+            rows.append(["type": "message", "id": "away-u\(i)", "timestamp": 1700000400000 + i * 3000,
+                         "message": ["role": "user", "content": [["type": "text", "text": "History question \(i)"] as [String: Any]] as [Any]] as [String: Any]])
+            rows.append(["type": "message", "id": "away-a\(i)", "timestamp": 1700000401000 + i * 3000,
+                         "message": ["role": "assistant", "content": [["type": "text", "text": "History reply \(i): \(String(repeating: "detail text ", count: 10))"] as [String: Any]] as [Any]] as [String: Any]])
+        }
+        setFixtureState(["sessionRows": [], "replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let tail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "History reply 30:")).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 8) { tail.exists && tail.isHittable })
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        for _ in 0..<2 {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        let jump = descendant(app, "transcript.jumpBottom")
+        XCTAssertTrue(waitUntil(timeout: 5) { jump.exists }, "scrolling up should show jump-to-bottom")
+        let anchor = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "History reply 28:")).firstMatch
+        let anchorBefore = anchor.exists ? anchor.frame.minY : -1
+        appendMessage(role: "assistant", text: "NEW_WHILE_AWAY_MARKER \(String(repeating: "away content ", count: 8))")
+        Thread.sleep(forTimeInterval: 2.0)
+        let anchorAfter = anchor.exists ? anchor.frame.minY : -1
+        XCTAssertTrue(anchor.exists, "reading anchor should remain rendered")
+        XCTAssertLessThan(abs(anchorAfter - anchorBefore), 8,
+                          "new live content must not move the reading position (before=\(anchorBefore), after=\(anchorAfter))")
+        XCTAssertTrue(jump.exists && jump.label.contains("New messages"),
+                      "away update should raise the unread jump-to-bottom indicator: \(jump.label)")
+    }
+
+    func testNativeE2ETallTranscriptRendersTailAndSend() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("tall transcript rendering drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let huge = String(
+            repeating: "Line of long assistant output used to reproduce lazy stack height estimation and blank viewport.\n",
+            count: 1400
+        )
+        var rows: [[String: Any]] = []
+        rows.append(["type": "message", "id": "tall-u1", "timestamp": 1700000500000,
+                     "message": ["role": "user", "content": [["type": "text", "text": "Start question"] as [String: Any]] as [Any]] as [String: Any]])
+        rows.append(["type": "message", "id": "tall-huge", "timestamp": 1700000501000,
+                     "message": ["role": "assistant", "content": [["type": "text", "text": huge] as [String: Any]] as [Any]] as [String: Any]])
+        rows.append(["type": "message", "id": "tall-u2", "timestamp": 1700000502000,
+                     "message": ["role": "user", "content": [["type": "text", "text": "Second short question"] as [String: Any]] as [Any]] as [String: Any]])
+        rows.append(["type": "message", "id": "tall-a2", "timestamp": 1700000503000,
+                     "message": ["role": "assistant", "content": [["type": "text", "text": "Short answer at tail."] as [String: Any]] as [Any]] as [String: Any]])
+        setFixtureState(["sessionRows": [], "replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let tail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Short answer at tail.")).firstMatch
+        XCTAssertTrue(tail.waitForExistence(timeout: 8) && tail.isHittable,
+                      "initial tail should render in the viewport, not a blank virtual gap")
+
+        let editor = waitForElement(app, "composer.editor", timeout: 15)
+        tap(editor, in: app)
+        editor.typeText("new-message-probe")
+        let sendButton = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { sendButton.isEnabled })
+        tap(sendButton, in: app)
+        XCTAssertNotNil(waitForAction(timeout: 10) { $0["action"] as? String == "say" })
+        let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", "new-message-probe")).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 6) { sent.exists && sent.isHittable },
+                      "newly sent message should remain visible after append")
+        setFixtureState(["idle": false, "runStartedAt": Int(Date().timeIntervalSince1970 * 1000) - 8000])
+        let working = descendant(app, "agent.working")
+        XCTAssertTrue(waitUntil(timeout: 6) { working.exists && working.isHittable },
+                      "working agent row should stay visible while following the tail")
+        XCTAssertFalse(descendant(app, "transcript.jumpBottom").exists,
+                       "following the tail must not show the jump-to-bottom control")
+    }
+
     func testNativeE2EModelPickerReloadLegacyBridge() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("legacy bridge reload probe drives the simulator fixture control plane")
