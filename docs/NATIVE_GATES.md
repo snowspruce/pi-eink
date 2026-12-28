@@ -380,7 +380,7 @@ scripts/native_device_gate.sh
 ### 首页/会话列表滑动重命名与置顶（2026-12-28，0.1.3 之后）
 
 - iOS Home（attention/focus/recent）与 ProjectSessions 行 trailing swipe actions（text-only，full swipe off）：Rename（共享 SessionRenameSheet/native pi title）+ Pin/Unpin（单置顶=当前焦点）；Mac context menu 同名操作；SessionRow pinned pin glyph。
-- 验证：G3 新增 `testNativeE2ESwipeRenameAndPin`（Home pin/unpin + attention rename + ProjectSessions swipe sheet），G3 **31 tests 0 failures 662.3s**；viewer 510、ruff、G8 113、npm 105、PiKit 135、双端 build；`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-100730`）；native gate `/tmp/pi-native-gate-logs/20261228-100813` **ALL GATES GREEN**。真机 G5a 未重跑。
+- 验证：G3 新增 `testNativeE2ESwipeRenameAndPin`（Home pin/unpin + attention rename + ProjectSessions swipe sheet），G3 **31 tests 0 failures 662.3s**；viewer 510、ruff、G8 113、npm 105、PiKit 135、双端 build；`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-100730`）；native gate `/tmp/pi-native-gate-logs/20261228-100813` **ALL GATES GREEN**。**真机 G5a**（解锁后，HEAD `f51e58f`）`/tmp/pi-native-device-logs/20261228-111949`：**31 tests / 19 skipped / 0 failures（439.4s）**，12 条真机用例通过；滑动重命名/置顶、Workbench、ExecutionDetail 等控制面用例按设计在真机 skipped（G3 模拟器覆盖）。
 
 ### 待办当前批次过滤 + 会话完成时间（2026-12-28，0.1.3 之后）
 
