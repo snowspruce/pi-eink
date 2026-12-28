@@ -17,14 +17,14 @@ li { margin: 4px 0; }
 </head>
 <body>
 <h1>pi work — Privacy Policy / 隐私政策</h1>
-<p>Effective date / 生效日期：2026-12-27</p>
+<p>Effective date / 生效日期：2026-12-28</p>
 <p>Contact / 联系方式：branch.wang@gmail.com</p>
 <h2>中文</h2>
 <p>pi work（下称“本应用”）是连接你自己运行的 <strong>pi</strong> 编码代理会话的只读看板与控制客户端。本应用不提供账号系统，也没有由开发者运营的服务器：所有会话、消息、图片、设备与推送令牌都保存在<strong>你配置的服务器</strong>（你自己的 pi viewer / bridge）和你的设备上。</p>
 <ul>
 <li><strong>开发者不收集任何数据</strong>：本应用不包含统计、广告、追踪或崩溃上报 SDK，不向开发者或第三方发送任何信息。App Store 隐私标签为「数据不被收集（Data Not Collected）」，隐私清单不声明任何收集的数据类型或追踪域。</li>
 <li><strong>你配置的服务器</strong>：你在应用内填写的服务器地址与主令牌仅保存在设备钥匙串与本机设置中，用于与你的服务器配对；配对后设备名、设备 ID 与（可选）APNs 推送令牌保存在你的服务器上（<code>~/.pi/eink/devices.json</code>，权限 0600）。会话内容来自你服务器上的 pi 会话文件。</li>
-<li><strong>推送通知</strong>：开启通知后，设备 APNs 令牌发送到<strong>你自己的服务器</strong>，由它经 Apple 推送服务（APNs）向你发送审批、提问、后台任务或会话提醒。开发者不接触该令牌或通知内容。</li>
+<li><strong>推送通知（可选）</strong>：仅当你的服务器配置了 APNs 凭据（<code>/api/v1/me</code> 的 <code>pushEnabled=true</code>）时，应用才显示通知设置并请求通知权限；开启后设备 APNs 令牌发送到<strong>你自己的服务器</strong>，由它经 Apple 推送服务（APNs）发送审批、提问、后台任务或会话提醒。未配置 APNs 时应用不会请求通知权限、不会发送通知令牌；开发者不接触该令牌或通知内容。</li>
 <li><strong>权限</strong>：相机/相册仅在你要给 pi 发送图片时使用，不会在后台访问；本地网络权限用于连接同一局域网内的 viewer 服务器；通知权限用于推送提醒。可随时在系统设置中关闭。</li>
 <li><strong>删除数据</strong>：卸载应用或删除应用设置可清除本机数据（钥匙串中的配对令牌可在设置中撤销设备）；服务器端数据由你自行管理、删除。</li>
 <li><strong>儿童</strong>：本应用不面向 13 岁以下儿童，也不收集儿童数据。</li>
@@ -35,8 +35,8 @@ li { margin: 4px 0; }
 <ul>
 <li><strong>No data collected by the developer</strong>: no analytics, advertising, tracking or crash-reporting SDKs are included, and nothing is sent to the developer or third parties. The App Store privacy label is &quot;Data Not Collected&quot;; the privacy manifest declares no collected data types and no tracking domains.</li>
 <li><strong>Your server</strong>: the server URL and master token you enter are stored only on your device (Keychain + local settings) to pair with your server. After pairing, the device name, device ID and (optional) APNs push token are stored on your server (<code>~/.pi/eink/devices.json</code>, mode 0600). Session content is read from the pi session files on your server.</li>
-<li><strong>Notifications</strong>: if enabled, your device APNs token is sent to your server, which uses Apple Push Notification service (APNs) to deliver approval, question, background-task or session alerts. The developer never sees the token or notification payloads.</li>
-<li><strong>Permissions</strong>: camera/photos are used only when you choose an image to send to pi; local network access is used to reach a pi viewer server on your LAN; notifications are used for alerts. All can be disabled in system settings.</li>
+<li><strong>Notifications (optional)</strong>: only when your server has APNs credentials configured (<code>pushEnabled=true</code> in <code>/api/v1/me</code>) does the App show notification settings and request permission. If enabled, your device APNs token is sent to your server, which uses Apple Push Notification service (APNs) to deliver approval, question, background-task or session alerts. Without APNs configured, the App does not request notification permission or send a notification token; the developer never sees the token or notification payloads.</li>
+<li><strong>Permissions</strong>: camera/photos are used only when you choose an image to send to pi; local network access is used to reach a pi viewer server on your LAN; notifications are used for alerts only when your server has push enabled. All can be disabled in system settings.</li>
 <li><strong>Deleting data</strong>: uninstalling the App or clearing its settings removes local data (device tokens can be revoked in Settings); server-side data is managed and deleted by you.</li>
 <li><strong>Children</strong>: the App is not directed to children under 13 and does not collect children&#x27;s data.</li>
 <li><strong>Changes</strong>: updates to this policy will be posted on this page with a new effective date.</li>

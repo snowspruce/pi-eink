@@ -58,7 +58,9 @@ struct SettingsView: View {
                     projectRootsSection
                     devicesSection
                     #if os(iOS)
-                    notificationsSection
+                    if app.serverSupportsPush {
+                        notificationsSection
+                    }
                     #endif
                     accountSection
                     aboutSection

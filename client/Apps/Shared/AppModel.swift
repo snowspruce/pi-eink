@@ -53,7 +53,8 @@ enum PairError: Error {
 
 @MainActor
 final class AppModel: ObservableObject {
-    static let defaultServerString = "https://eink.blueberry.cafe"
+    /// Fallback URL used only while unpaired (PairView leaves the field empty).
+    static let unpairedServerURL = URL(string: "http://127.0.0.1:8000")!
 
     private static let lastServerKey = "pi.lastServerURL"
     private static let lastSessionKey = "pi.lastSessionId"
@@ -66,6 +67,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var deviceName: String
     @Published private(set) var deviceId: String?
     @Published private(set) var caps: String?
+    @Published private(set) var serverSupportsPush: Bool = false
     @Published private(set) var lastServerString: String
     @Published private(set) var sessionGeneration = 0
     @Published var pendingSessionId: String?
@@ -144,12 +146,14 @@ final class AppModel: ObservableObject {
         let persistedServerString = UserDefaults.standard.string(forKey: Self.lastServerKey) ?? ""
         let resolvedURL = storedConfig?.baseURL
             ?? AppModel.normalizeServerURL(persistedServerString)
-            ?? URL(string: Self.defaultServerString)!
+            ?? Self.unpairedServerURL
         let token = (try? resolvedTokenStore.loadToken()) ?? nil
         let paired = !(token ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         self.serverURL = resolvedURL
-        self.lastServerString = persistedServerString.isEmpty ? resolvedURL.absoluteString : persistedServerString
+        self.lastServerString = persistedServerString.isEmpty
+            ? (storedConfig?.baseURL.absoluteString ?? "")
+            : persistedServerString
         self.deviceName = storedConfig?.deviceName ?? AppModel.defaultDeviceName
         self.deviceId = storedConfig?.deviceId
         self.caps = nil
@@ -308,6 +312,7 @@ final class AppModel: ObservableObject {
             if !me.caps.isEmpty {
                 caps = me.caps
             }
+            serverSupportsPush = me.pushEnabled
         } catch {
             // Keep optimistic caps on network blips; write attempts still hit the
             // server-side readonly enforcement.
@@ -357,6 +362,7 @@ final class AppModel: ObservableObject {
         lastServerString = previous
         deviceId = nil
         caps = nil
+        serverSupportsPush = false
         api = APIClient(baseURL: serverURL, tokenStore: tokenStore)
         isPaired = false
         sessionGeneration += 1
@@ -373,7 +379,7 @@ final class AppModel: ObservableObject {
     /// Requests authorization (only after pairing and never under `PI_E2E_BASE_URL`) and
     /// registers for remote notifications. Existing authorization is reused without a prompt.
     func syncPushRegistration(requestIfNeeded: Bool = true) {
-        guard isPaired, !isReadOnly, !PushNotifications.isUITest else { return }
+        guard isPaired, !isReadOnly, serverSupportsPush, !PushNotifications.isUITest else { return }
         if PushNotifications.isOptedOut {
             pushStatus = .disabled
             return
@@ -393,9 +399,9 @@ final class AppModel: ObservableObject {
     /// Refreshes the displayed status from the system settings without prompting.
     func refreshPushStatus() async {
         // Same gate as `syncPushRegistration`: a read-only device cannot register
-        // (POST /devices/push is a write), so it must not display an "authorized" state
-        // that will never become registered. SettingsView shows the read-only text instead.
-        guard isPaired, !isReadOnly else { return }
+        // (POST /devices/push is a write), and a server without APNs configured cannot
+        // deliver push; neither should display an "authorized" state that never registers.
+        guard isPaired, !isReadOnly, serverSupportsPush else { return }
         PushNotifications.registerCategories(settings: settings)
         if PushNotifications.isOptedOut {
             pushStatus = .disabled
@@ -416,6 +422,7 @@ final class AppModel: ObservableObject {
 
     /// Settings action: clear the in-app opt-out and re-request authorization/registration.
     func requestPushAuthorization() {
+        guard serverSupportsPush else { return }
         PushNotifications.setOptedOut(false)
         if pushStatus == .disabled { pushStatus = .notDetermined }
         Task { @MainActor in
@@ -448,7 +455,7 @@ final class AppModel: ObservableObject {
 
     /// APNs device token received: upload as lowercase hex; failures never block the UI.
     func reportPushToken(_ token: String) async {
-        guard isPaired, canWrite, !token.isEmpty else { return }
+        guard isPaired, canWrite, serverSupportsPush, !token.isEmpty else { return }
         do {
             let device = try await api.registerPushToken(token: token, platform: "ios")
             pushStatus = device.pushEnabled == false ? .failed : .registered

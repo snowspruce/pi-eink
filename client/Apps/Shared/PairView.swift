@@ -145,8 +145,8 @@ struct PairView: View {
     private func prefill() {
         guard !didPrefill else { return }
         didPrefill = true
-        if server.isEmpty {
-            server = app.lastServerString.isEmpty ? AppModel.defaultServerString : app.lastServerString
+        if server.isEmpty, !app.lastServerString.isEmpty {
+            server = app.lastServerString
         }
         if deviceName.isEmpty {
             deviceName = app.deviceName.isEmpty ? AppModel.defaultDeviceName : app.deviceName

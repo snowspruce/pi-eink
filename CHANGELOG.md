@@ -1,3 +1,8 @@
+- **公开自托管：推送能力开关与 App 自托管引导（2026-12-28）**
+  - 背景：App Store 公开下载由用户在自己的电脑安装 pi-eink；标准自建没有开发者的 APNs key。原设计 App 会无条件请求通知权限且配对页预填 `https://eink.blueberry.cafe`，不适合公开分发。
+  - 服务端/契约：`GET /api/v1/me` 新增 `pushEnabled`（本机配置有效 APNs 凭据时为 true；自建默认 false；旧 server 缺省客户端按 false）；`MeResponse` schema/PiKit/文档同步；viewer 单测覆盖 provider 真假，G1 断言 fixture `pushEnabled=true`。
+  - App：`MeResponse.pushEnabled` 驱动 `serverSupportsPush`；未启用推送的服务器不显示通知设置、不请求系统通知权限、不注册 APNs（`syncPushRegistration`/`refreshPushStatus`/`requestPushAuthorization`/`reportPushToken` 全部门控）；PairView 移除默认服务器预填并提示先在电脑安装 pi-eink（viewer + pi 扩展）再填本机地址与 `~/.pi/eink/token`。
+  - 文档/上架：`docs/SUPPORT.md`、隐私政策及线上 HTML 更新（自建安装/配对/远程访问安全：不要把 8000 暴露公网，公网用 HTTPS + `EINK_NO_PIN=1`；推送可选且默认关闭）；App Store 元数据与 ASC 线上 description/keywords/promotionalText 移除 APNs 推送宣传（线上回读一致，Data Not Collected 不变）。
 - **待办只显示当前活跃批次 + 相对时间改为最近完成时间（2026-12-28）**
   - 待办：根因是 rpiv-todo 的 `rpiv-todo-state` 快照是**会话累计列表**（本会话 46 条历史任务全在最新快照里），而 API/Web 只按“最新快照 + turn”过滤，导致卡片把历史已完成任务全部显示。新增 `todo_display_tasks`：以当前用户 turn 为边界，用 turn 之前最后一次快照的 completed ID 集合隐藏更早回合完成的任务；保留 pending/in_progress，以及当前 turn 内完成/新建的任务；全部完成且 assistant 已结束时隐藏。`/snapshot cards.todos` 与 Web 手机 `todo_html` 共用该规则，done/total 统计也只算当前批次（如 `Todos (1/4)`），旧累计任务不再出现；PiKit/App 渲染逻辑无需改动，自动随 API 生效。新增渲染/API 单测。
   - 时间：首页/会话列表的“xx 时间前”根因是 live 会话 `updatedAt` 取 bridge 60s 心跳（刷新即变“刚刚”）。新增 `_session_completion_ms`：取会话中最后一条 `stopReason` 非 `toolUse`/`pending` 的 assistant 消息时间戳作为**最近完成时间**，回退会话文件 mtime，再回退 bridge 注册时间；live/dead/recent/focus 统一使用该时间与排序（不再使用心跳或刷新时间）。同步 `docs/NATIVE_API_V1.md`、JSON Schema 描述与测试（mtime 回退 + 完成时间优先、跨 turn 待办过滤）。

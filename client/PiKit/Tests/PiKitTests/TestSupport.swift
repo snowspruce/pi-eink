@@ -187,7 +187,7 @@ enum Fixtures {
 
     static let pairJSON = #"{"deviceToken":"dev-token-1","deviceId":"dev-1","name":"iPhone","caps":"full"}"#
 
-    static let meJSON = #"{"id":"dev-1","name":"iPhone","caps":"full","version":"1"}"#
+    static let meJSON = #"{"id":"dev-1","name":"iPhone","caps":"full","version":"1","pushEnabled":true}"#
 
     static let devicesJSON = #"""
     {

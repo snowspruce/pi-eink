@@ -568,6 +568,7 @@ class ContractFixtureTest(unittest.TestCase):
         status, payload = self.json_of("/api/v1/me", token=device_token)
         self.assertEqual(status, 200)
         self.assert_schema(payload, "MeResponse")
+        self.assertIsInstance(payload.get("pushEnabled"), bool)
 
         status, payload = self.json_of("/api/v1/devices")
         self.assertEqual(status, 200)

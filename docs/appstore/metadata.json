@@ -2,23 +2,23 @@
   "zh-Hans": {
     "name": "pi work",
     "subtitle": "远程看板与控制 pi 会话",
-    "promotionalText": "远程查看并控制你的 pi 会话：实时对话、审批、提问、队列与推送通知。连接你自己的服务器，不收集数据。",
-    "description": "pi work 是你自建 pi 编码代理的第二屏。\n\n把正在运行的 pi 会话装进口袋：只读查看完整对话与执行细节，随时发送消息、图片、排队指令，审批危险命令，回答 agent 的提问，并在任务完成或需要你处理时收到推送。\n\n主要功能\n• 实时会话看板：通过 SSE 实时同步对话、运行阶段（思考/工具/压缩/重试）、上下文占用与分支/压缩摘要\n• 远程控制：发送消息与图片、停止/继续、可编辑队列，忙时可选择“排队”或“插话”\n• 审批与提问：在手机上允许或拒绝待执行命令，回答 ask 问卷；只读设备自动隐藏危险操作\n• 推送通知：审批、提问、后台任务、Intercom 消息的 APNs 提醒（支持聚合与未处理提醒）\n• 执行详情：回合产物、工具调用概览与用户输入定位轨\n• 原生体验：iOS/macOS 通用，支持深色模式、动态字体、VoiceOver 与降低动态效果\n\npi work 不提供账号或云端服务：连接你自己运行并配置的 pi viewer 服务器即可使用。你的数据保存在你的设备与服务器上，开发者不收集任何数据。",
-    "keywords": "pi,编码代理,AI,远程,会话,看板,审批,推送,终端,开发工具,工作流,agent,coding",
+    "promotionalText": "远程查看并控制你的 pi 会话：实时对话、审批、提问与队列。连接你自己运行的服务器，不收集数据。",
+    "description": "pi work 是你自建 pi 编码代理的第二屏。\n\n把正在运行的 pi 会话装进口袋：只读查看完整对话与执行细节，随时发送消息、图片、排队指令，审批危险命令，回答 agent 的提问。\n\n主要功能\n• 实时会话看板：通过 SSE 实时同步对话、运行阶段（思考/工具/压缩/重试）、上下文占用与分支/压缩摘要\n• 远程控制：发送消息与图片、停止/继续、可编辑队列，忙时可选择“排队”或“插话”\n• 审批与提问：在手机上允许或拒绝待执行命令，回答 ask 问卷；只读设备自动隐藏危险操作\n• 执行详情：回合产物、工具调用概览与用户输入定位轨\n• 原生体验：iOS/macOS 通用，支持深色模式、动态字体、VoiceOver 与降低动态效果\n\npi work 不提供账号或云端服务：需要先在电脑上安装 pi-eink（viewer 与 pi 扩展），再连接你自己运行的服务器即可使用。你的数据保存在你的设备与服务器上，开发者不收集任何数据。",
+    "keywords": "pi,编码代理,AI,远程,会话,看板,审批,终端,开发工具,工作流,agent,coding",
     "supportUrl": "https://eink.blueberry.cafe/support.html",
     "marketingUrl": "https://github.com/snowspruce/pi-eink",
-    "whatsNew": "首个公开版本：会话看板与控制、审批/提问应答、队列、执行详情、Context/分支摘要与 APNs 推送。",
+    "whatsNew": "首个公开版本：会话看板与控制、审批/提问应答、队列、执行详情、Context/分支摘要。",
     "privacyPolicyUrl": "https://eink.blueberry.cafe/privacy.html"
   },
   "en-US": {
     "name": "pi work",
     "subtitle": "Second screen for pi sessions",
-    "promotionalText": "Follow and drive your pi sessions remotely: live transcript, approvals, questions, queue and push alerts. Self-hosted; no data collected.",
-    "description": "pi work is a second screen for your self-hosted pi coding-agent sessions.\n\nKeep live pi sessions in your pocket: follow the full transcript and execution details, send messages or images, queue instructions, approve commands, answer the agent's questions, and get notified when a task finishes or needs your decision.\n\nFeatures\n• Live session dashboard: real-time SSE transcript, run phase (thinking, tool, compacting, retrying), context usage, branch and compaction summaries\n• Remote control: send text and images, stop or continue, editable queue, and choose Queue vs Steer while the agent is busy\n• Approvals & questions: approve or deny pending commands and answer ask questionnaires from your phone; read-only devices cannot perform dangerous actions\n• Push notifications: APNs alerts for approvals, questions, background tasks and intercom messages (with digests and pending reminders)\n• Execution detail: turn artifacts, tool-call overview and an input minimap\n• Native experience: universal iOS/macOS app with dark mode, Dynamic Type, VoiceOver and Reduce Motion support\n\npi work has no account or cloud service: connect it to the pi viewer server that you run and configure. Your data stays on your device and your server; the developer collects no data.",
-    "keywords": "pi,coding agent,AI,remote,session,terminal,approval,push,workflow,developer tools",
+    "promotionalText": "Follow and drive your pi sessions remotely: live transcript, approvals, questions and queue. Self-hosted; no data collected.",
+    "description": "pi work is a second screen for your self-hosted pi coding-agent sessions.\n\nKeep live pi sessions in your pocket: follow the full transcript and execution details, send messages or images, queue instructions, approve commands, and answer the agent's questions.\n\nFeatures\n• Live session dashboard: real-time SSE transcript, run phase (thinking, tool, compacting, retrying), context usage, branch and compaction summaries\n• Remote control: send text and images, stop or continue, editable queue, and choose Queue vs Steer while the agent is busy\n• Approvals & questions: approve or deny pending commands and answer ask questionnaires from your phone; read-only devices cannot perform dangerous actions\n• Execution detail: turn artifacts, tool-call overview and an input minimap\n• Native experience: universal iOS/macOS app with dark mode, Dynamic Type, VoiceOver and Reduce Motion support\n\npi work has no account or cloud service: install pi-eink (viewer + pi extension) on your own computer, then connect to the server you run. Your data stays on your device and your server; the developer collects no data.",
+    "keywords": "pi,coding agent,AI,remote,session,terminal,approval,workflow,developer tools",
     "supportUrl": "https://eink.blueberry.cafe/support.html",
     "marketingUrl": "https://github.com/snowspruce/pi-eink",
-    "whatsNew": "First public release: live session dashboard and controls, approvals and questions, editable queue, execution detail, compaction/branch summaries and APNs notifications.",
+    "whatsNew": "First public release: live session dashboard and controls, approvals and questions, editable queue, execution detail, compaction/branch summaries.",
     "privacyPolicyUrl": "https://eink.blueberry.cafe/privacy.html"
   }
 }

@@ -1230,18 +1230,26 @@ public struct MeResponse: Codable, Sendable, Equatable, Hashable {
     public var name: String
     public var caps: String
     public var version: String
+    public var pushEnabled: Bool
 
-    public init(id: String = "", name: String = "", caps: String = "", version: String = "") {
+    public init(
+        id: String = "",
+        name: String = "",
+        caps: String = "",
+        version: String = "",
+        pushEnabled: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.caps = caps
         self.version = version
+        self.pushEnabled = pushEnabled
     }
 
     public var canWrite: Bool { caps == "full" }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, caps, version
+        case id, name, caps, version, pushEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -1252,6 +1260,7 @@ public struct MeResponse: Codable, Sendable, Equatable, Hashable {
         self.name = container.string(.name)
         self.caps = container.string(.caps)
         self.version = container.string(.version)
+        self.pushEnabled = container.bool(.pushEnabled, default: false)
     }
 }
 

@@ -582,8 +582,10 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(me.caps, "full")
         XCTAssertEqual(me.version, "1")
         XCTAssertTrue(me.canWrite)
+        XCTAssertTrue(me.pushEnabled)
         let readOnly = try decode(MeResponse.self, #"{"id":"x","caps":"readonly"}"#)
         XCTAssertFalse(readOnly.canWrite)
+        XCTAssertFalse(readOnly.pushEnabled)
 
         let health = try decode(HealthResponse.self, Fixtures.healthJSON)
         XCTAssertEqual(health, HealthResponse(ok: true, version: "1"))

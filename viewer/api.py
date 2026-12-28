@@ -304,6 +304,17 @@ def clear_device_push_token(srv, device_id: str) -> bool:
 
 
 
+def _push_enabled(srv) -> bool:
+    """Whether this viewer has an APNs provider configured (self-hosted default: off)."""
+    push_mod = getattr(srv, "push", None)
+    if push_mod is None:
+        return False
+    try:
+        return bool(push_mod.enabled(push_mod.load_config()))
+    except Exception:
+        return False
+
+
 def _authenticate(handler, srv):
     raw = (handler.headers.get("Authorization") or "").strip()
     parts = raw.split(None, 1)
@@ -2318,6 +2329,7 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
             "name": srv.as_text(ident.get("name") or ""),
             "caps": caps,
             "version": VERSION,
+            "pushEnabled": _push_enabled(srv),
         })
         return
     if parts == ["version"]:

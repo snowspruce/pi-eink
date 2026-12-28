@@ -8,8 +8,8 @@
 |---|---|---|
 | App 名称 | pi work | pi work |
 | 副标题（≤30） | 远程看板与控制 pi 会话（13） | Second screen for pi sessions（29） |
-| 推广文本（≤170） | 远程查看并控制你的 pi 会话：实时对话、审批、提问、队列与推送通知。连接你自己的服务器，不收集数据。 | Follow and drive your pi sessions remotely: live transcript, approvals, questions, queue and push alerts. Self-hosted; no data collected. |
-| 关键词（≤100） | pi,编码代理,AI,远程,会话,看板,审批,推送,终端,开发工具,工作流,agent,coding（50） | pi,coding agent,AI,remote,session,terminal,approval,push,workflow,developer tools（81） |
+| 推广文本（≤170） | 远程查看并控制你的 pi 会话：实时对话、审批、提问与队列。连接你自己运行的服务器，不收集数据。 | Follow and drive your pi sessions remotely: live transcript, approvals, questions and queue. Self-hosted; no data collected. |
+| 关键词（≤100） | pi,编码代理,AI,远程,会话,看板,审批,终端,开发工具,工作流,agent,coding（47） | pi,coding agent,AI,remote,session,terminal,approval,workflow,developer tools（76） |
 | 支持 URL | https://eink.blueberry.cafe/support.html | 同左 |
 | 隐私政策 URL | https://eink.blueberry.cafe/privacy.html | 同左 |
 | 营销 URL | https://github.com/snowspruce/pi-eink | 同左 |
@@ -18,36 +18,34 @@
 ## 描述（zh-Hans）
 pi work 是你自建 pi 编码代理的第二屏。
 
-把正在运行的 pi 会话装进口袋：只读查看完整对话与执行细节，随时发送消息、图片、排队指令，审批危险命令，回答 agent 的提问，并在任务完成或需要你处理时收到推送。
+把正在运行的 pi 会话装进口袋：只读查看完整对话与执行细节，随时发送消息、图片、排队指令，审批危险命令，回答 agent 的提问。
 
 主要功能
 • 实时会话看板：通过 SSE 实时同步对话、运行阶段（思考/工具/压缩/重试）、上下文占用与分支/压缩摘要
 • 远程控制：发送消息与图片、停止/继续、可编辑队列，忙时可选择“排队”或“插话”
 • 审批与提问：在手机上允许或拒绝待执行命令，回答 ask 问卷；只读设备自动隐藏危险操作
-• 推送通知：审批、提问、后台任务、Intercom 消息的 APNs 提醒（支持聚合与未处理提醒）
 • 执行详情：回合产物、工具调用概览与用户输入定位轨
 • 原生体验：iOS/macOS 通用，支持深色模式、动态字体、VoiceOver 与降低动态效果
 
-pi work 不提供账号或云端服务：连接你自己运行并配置的 pi viewer 服务器即可使用。你的数据保存在你的设备与服务器上，开发者不收集任何数据。
+pi work 不提供账号或云端服务：需要先在电脑上安装 pi-eink（viewer 与 pi 扩展），再连接你自己运行的服务器即可使用。你的数据保存在你的设备与服务器上，开发者不收集任何数据。
 
 ## Description (en-US)
 pi work is a second screen for your self-hosted pi coding-agent sessions.
 
-Keep live pi sessions in your pocket: follow the full transcript and execution details, send messages or images, queue instructions, approve commands, answer the agent's questions, and get notified when a task finishes or needs your decision.
+Keep live pi sessions in your pocket: follow the full transcript and execution details, send messages or images, queue instructions, approve commands, and answer the agent's questions.
 
 Features
 • Live session dashboard: real-time SSE transcript, run phase (thinking, tool, compacting, retrying), context usage, branch and compaction summaries
 • Remote control: send text and images, stop or continue, editable queue, and choose Queue vs Steer while the agent is busy
 • Approvals & questions: approve or deny pending commands and answer ask questionnaires from your phone; read-only devices cannot perform dangerous actions
-• Push notifications: APNs alerts for approvals, questions, background tasks and intercom messages (with digests and pending reminders)
 • Execution detail: turn artifacts, tool-call overview and an input minimap
 • Native experience: universal iOS/macOS app with dark mode, Dynamic Type, VoiceOver and Reduce Motion support
 
-pi work has no account or cloud service: connect it to the pi viewer server that you run and configure. Your data stays on your device and your server; the developer collects no data.
+pi work has no account or cloud service: install pi-eink (viewer + pi extension) on your own computer, then connect to the server you run. Your data stays on your device and your server; the developer collects no data.
 
 ## 版本更新说明（What's New）
-- zh：首个公开版本：会话看板与控制、审批/提问应答、队列、执行详情、Context/分支摘要与 APNs 推送。
-- en：First public release: live session dashboard and controls, approvals and questions, editable queue, execution detail, compaction/branch summaries and APNs notifications.
+- zh：首个公开版本：会话看板与控制、审批/提问应答、队列、执行详情、Context/分支摘要。
+- en：First public release: live session dashboard and controls, approvals and questions, editable queue, execution detail, compaction/branch summaries.
 
 ## 分类 / 分级 / 合规
 - 主要分类：Developer Tools（开发者工具）；次要分类：Productivity（效率）。
@@ -83,6 +81,7 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - [x] 安全审查文档 `docs/SECURITY_REVIEW.md`；公网明文 HTTP 校验修复（`ServerURLPolicy`，PiKit 131 tests）
 - [x] App Store 截图脚本 `scripts/appstore_screenshots.sh`（iPhone 17 Pro Max 6.9" ↔ 1320×2868；iPad Pro 13-inch (M5) ↔ 2064×2752；zh/en；Home/Session/Settings/ExecutionDetail）；产物已生成并核对尺寸/画面：`build/appstore/screenshots/{iphone69,ipad13}/{zh,en}/{01-home,02-session,03-settings,04-execution}.png`（共 16 张；Session/Settings 用短对话 fixture + 审批卡，Execution 用完整 fixture）
 - [ ] **App Review 演示服务器**：公网可达、只含 fixture/demo 会话的 viewer + 只读主令牌，填入上方评审备注（不要用生产 token）——需人工部署/提供
+- **推送能力口径（2026-12-28）**：App Store 对外元数据不宣传 APNs 推送；viewer `/api/v1/me` 返回 `pushEnabled`（仅服务器配置 APNs key 时为 true），App 未收到 true 时不显示通知设置、不请求通知权限、不注册 APNs token；标准自建安装默认无 APNs 凭据 → 推送可选且默认关闭，保持 Data Not Collected。
 - [ ] ASC 网页：主要分类 Developer Tools / 次要 Productivity；年龄分级问卷（建议 4+，Messaging and Chat=Yes，Unrestricted Web Access=No）；App 隐私标签「Data Not Collected」；价格 Free、无 IAP；可用地区；发布方式（手动/自动）
 - [ ] ASC 截图上传：`build/appstore/screenshots/iphone69/{zh,en}`（≥3 张，1320×2868）+ `ipad13/{zh,en}`（≥3 张，2064×2752）
 - [x] 版本对齐（2026-12-28）：ASC App Store 版本已改为 `0.1.3`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.3 (4)` `VALID` build（Delivery UUID `67710368-5095-4476-b193-044e759232a4`）

@@ -74,7 +74,8 @@
         "id": {"type": "string"},
         "name": {"type": "string"},
         "caps": {"$ref": "#/$defs/Caps"},
-        "version": {"const": "1"}
+        "version": {"const": "1"},
+        "pushEnabled": {"type": "boolean", "description": "Whether this viewer has an APNs provider configured. Optional on older servers; clients treat a missing value as false."}
       },
       "additionalProperties": false
     },

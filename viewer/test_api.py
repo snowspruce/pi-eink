@@ -310,11 +310,30 @@ class AuthAndPair(unittest.TestCase):
         self.assertEqual(me["name"], "iPhone")
         self.assertEqual(me["caps"], "full")
         self.assertEqual(me["version"], "1")
+        self.assertIs(me["pushEnabled"], False)
 
     def test_master_token_is_accepted(self):
         status, data, _h = api_request(self.viewer.port, "/api/v1/me", token=TOKEN)
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(data)["caps"], "full")
+        me = json.loads(data)
+        self.assertEqual(me["caps"], "full")
+        self.assertIs(me["pushEnabled"], False)
+
+    def test_push_capability_reflects_provider_config(self):
+        class FakePush:
+            def __init__(self, disabled):
+                self._disabled = disabled
+            def load_config(self):
+                return {"disabled": self._disabled}
+            def enabled(self, cfg):
+                return not cfg.get("disabled")
+        self.assertFalse(server.api._push_enabled(server))
+        self.assertFalse(server.api._push_enabled(
+            type("Srv", (), {"push": FakePush("missing key file")})()))
+        self.assertTrue(server.api._push_enabled(
+            type("Srv", (), {"push": FakePush("")})()))
+        self.assertFalse(server.api._push_enabled(
+            type("Srv", (), {"push": object()})()))
 
     def test_api_requires_bearer_not_viewer_cookie(self):
         status, data, _h = api_request(self.viewer.port, "/api/v1/me",

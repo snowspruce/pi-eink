@@ -202,7 +202,8 @@ def main():
     device = pair["deviceToken"]
     status, _h, _raw, me = request(base, "/api/v1/me", token=device)
     check("me via device token", status == 200 and me.get("name") == "gate-phone"
-          and me.get("caps") == "full" and me.get("version") == "1", me)
+          and me.get("caps") == "full" and me.get("version") == "1"
+          and me.get("pushEnabled") is True, me)
     validate_contract("contract me schema", me, "MeResponse")
     status, _h, _raw, version = request(base, "/api/v1/version", token=device)
     check("version overview exposes protocol metadata",
