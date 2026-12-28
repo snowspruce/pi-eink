@@ -32,17 +32,12 @@ struct SessionRenameSheet: View {
                     placeholder: settings.t("session.rename.placeholder"),
                     icon: .pencil,
                     error: errorMessage,
+                    errorIdentifier: "session.rename.error",
                     identifier: "session.rename.input",
                     submitLabel: .done,
                     onSubmit: { submit() }
                 )
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(piFont(12, scale: scale))
-                        .foregroundStyle(Color.piDanger)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("session.rename.error")
-                } else if saving {
+                if saving {
                     HStack(spacing: DSSpacing.sm) {
                         ProgressView().controlSize(.small)
                         Text(settings.t("session.rename.saving"))

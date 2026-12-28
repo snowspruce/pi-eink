@@ -377,6 +377,11 @@ scripts/native_device_gate.sh
 - **偶发**：本轮遇到 G1 `no APNs delivery after unregister`（unregister 后收到在途 watcher push）与 G4 SSE 首帧读超时各一次，单独重跑均通过；后续可加固两条计时断言。
 - 相关修复：`e428db4` 无障碍审计仅跑可强制类别（修 `VStack` 会话页审计 20s 看门狗超时，保留长会话修复）；`testNativeE2EAccessibilityAudit` 会话页 5.1s / `testNativeE2ESettingsPageAudit` 10.0s 通过，`enforced=0`。
 
+### 重命名旧扩展自动重载 + 错误去重（2026-12-28，0.1.4 之后）
+
+- 根因：长生命周期 pi 进程 bridge 仍是旧扩展（features 无 `title`）→ App 501 unsupported；`SessionRenameSheet` 同时经 `DSInputField(error:)` 与额外 Text 渲染错误导致重复两行。
+- 修复：`_post_title` 对 idle 且支持 reload 的旧 bridge 自动 `/act/say` `/reload`，最长 8s 轮询新 bridge 注册后对 新端口 `/act/title`；busy → 423 `bridge_busy`（App 映射 `session.rename.running`）；reload 失败/超时 503/504 msg；不可重载 501；`DSInputField` 增加 `errorIdentifier`，`SessionRenameSheet` 单处错误。测试覆盖 auto-reload/busy（viewer 512 tests OK、ruff、G1 365/365、G8 113、G3 RenameSession 19.9s、双端 build）；生产 viewer 重启后生效。
+
 ### 发布 0.1.4（2026-12-28）
 
 - **门禁**：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-120433`，viewer 510/ruff/G8 113/npm 105/PiKit 135/双端 build）；native gate `/tmp/pi-native-gate-logs/20261228-120519` **ALL GATES GREEN**（G1 365/365、G2 135、G3 31 tests 0 failures 635.0s、G4 10/10、G6 29/29、G7 OK）。版本 bump commit `f30a28c`（`0.1.4 build 5`）。

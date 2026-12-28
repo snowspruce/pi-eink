@@ -181,6 +181,7 @@ struct WorkbenchHomeView: View {
                 case 501: return settings.t("session.rename.unsupported")
                 case 404: return settings.t("session.rename.notFound")
                 case 409: return settings.t("session.rename.notLive")
+                case 423: return settings.t("session.rename.running")
                 default: break
                 }
             }

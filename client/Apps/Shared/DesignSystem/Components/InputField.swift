@@ -11,6 +11,7 @@ struct DSInputField: View {
     var background: Color = .piSurface
     var showsClear: Bool = true
     var error: String? = nil
+    var errorIdentifier: String? = nil
     var readOnly: Bool = false
     var identifier: String? = nil
     var accessibilityLabel: String? = nil
@@ -62,6 +63,8 @@ struct DSInputField: View {
                 Text(error)
                     .font(piFont(12, scale: scale))
                     .foregroundStyle(Color.piDanger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(errorIdentifier ?? "")
             }
         }
     }

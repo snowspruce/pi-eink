@@ -2654,14 +2654,49 @@ def _post_title(handler, srv, sid: str, lang: str) -> None:
                                   "msg": srv.tr("session_no_bridge", lang)})
         return
     info = srv.live_bridges().get(sid)
-    features = _bridge_protocol_status(srv, sid, info).get("features") if isinstance(info, dict) else []
-    if "title" not in (features or []):
-        # Bridge loaded before /act/title existed (or an unknown protocol 1 build):
-        # answer with an explicit unsupported code instead of proxying its 404 HTML,
-        # so clients can tell "reload extensions" apart from "session disappeared".
-        _send_json(handler, 501, {"ok": False, "error": "unsupported",
-                                  "msg": srv.tr("rename_bridge_old", lang)})
-        return
+    bridge_status = _bridge_protocol_status(srv, sid, info) if isinstance(info, dict) else {}
+    features = bridge_status.get("features") or []
+    if "title" not in features:
+        # Old bridge extension (loaded before /act/title existed): if it can run
+        # /reload and the session is idle, reload it once and wait for a title-capable
+        # registry entry, then continue with the actual rename. Busy sessions return a
+        # clear retry-later code; truly legacy bridges stay explicitly unsupported.
+        protocol = _int(bridge_status.get("protocol"))
+        supports_reload = ("reload" in features) if protocol >= EXPECTED_BRIDGE_PROTOCOL else bool(bridge_status.get("canReload"))
+        if not supports_reload:
+            _send_json(handler, 501, {"ok": False, "error": "unsupported",
+                                      "msg": srv.tr("rename_bridge_old", lang)})
+            return
+        if bridge_status.get("busy"):
+            _send_json(handler, 423, {"ok": False, "error": "bridge_busy",
+                                      "msg": srv.tr("rename_bridge_busy", lang)})
+            return
+        reload_data = urlencode([("text", "/reload")]).encode("utf-8")
+        reload_status, _raw, _headers = _bridge_request(
+            srv, port, "POST", "/act/say", data=reload_data, lang=lang, timeout=4.0)
+        if reload_status >= 400:
+            _send_json(handler, 503, {"ok": False, "error": "reload_failed",
+                                      "msg": srv.tr("rename_reload_failed", lang)})
+            return
+        new_port = 0
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            time.sleep(0.3)
+            fresh = srv.live_bridges().get(sid)
+            if not isinstance(fresh, dict):
+                continue
+            candidate_port = _int(fresh.get("port"))
+            if not candidate_port:
+                continue
+            fresh_status = _bridge_protocol_status(srv, sid, fresh)
+            if "title" in (fresh_status.get("features") or []):
+                new_port = candidate_port
+                break
+        if not new_port:
+            _send_json(handler, 504, {"ok": False, "error": "reload_timeout",
+                                      "msg": srv.tr("rename_reload_timeout", lang)})
+            return
+        port = new_port
     data = urlencode([("title", title)]).encode("utf-8")
     status, raw, _headers = _bridge_request(
         srv, port, "POST", "/act/title", data=data, lang=lang)

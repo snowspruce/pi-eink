@@ -1,3 +1,7 @@
+- **重命名旧扩展自动重载 + 错误展示去重（2026-12-28）**
+  - 根因：运行已久的 pi 进程内 bridge 仍是旧扩展（`/state.features` 缺 `title`），App 重命名得到 501 `unsupported`；之前只能手动去会话设置重载扩展。且 `SessionRenameSheet` 同时把 error 传给 `DSInputField` 又额外渲染一条错误，截图出现重复两行。
+  - 修复：`POST /sessions/{sid}/title` 检测到旧 bridge 时，若 idle 且支持 reload，自动调用该 bridge `/act/say` `/reload`，轮询最长 8s 等新 bridge 注册（features 含 `title`）后对**新端口**继续 `/act/title`；busy 返回 423 `bridge_busy`（客户端映射 `session.rename.running`），reload 失败/超时返回 503/504 msg，不可重载旧 bridge 仍 501；`DSInputField` 新增 `errorIdentifier`，`SessionRenameSheet` 只保留字段内一处错误（`session.rename.error`）并保留保存中指示。
+  - 验证：viewer 新增 auto-reload/busy 单测，全量 **512 tests OK**；ruff、G1 **365/365**、G8 113；G3 `testNativeE2ERenameSession` 19.9s passed；iOS/macOS build 通过。生产 viewer 已重启到新 rev：空闲旧会话首次重命名会自动重载扩展（保存时等待约 1–3 秒）；运行中的会话会提示结束本轮后重试。
 - **发布 0.1.4（2026-12-28）**
   - 范围：会话待办只显示当前活跃批次、会话“xx 时间前”改用最近完成时间、Home/ProjectSessions 左滑重命名与置顶、macOS 桌面端极简界面全面优化（侧栏原生选择/搜索 ⌘K、专用工作台 Canvas、项目会话页 hover/工具栏）、自托管 onboarding/push capability/配对引导与支持文档等 0.1.3 之后全部改动。
   - 门禁：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261228-120433`）：viewer **510 tests**、ruff、G8 **113**、npm bridge 105、PiKit 135（19 skip）、iOS+macOS build；native gate `/tmp/pi-native-gate-logs/20261228-120519` **ALL GATES GREEN**（G1 365/365、G2 135、G3 **31 tests 0 failures 635.0s**、G4 10/10、G6 29/29、G7 OK）。

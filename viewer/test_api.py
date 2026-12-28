@@ -48,6 +48,8 @@ class ApiBridge(BaseHTTPRequestHandler):
         })
         route = self.path.split("?", 1)[0]
         entry = ApiBridge.routes.get(self.path, ApiBridge.routes.get(route, ApiBridge.default))
+        if callable(entry):
+            entry = entry(self)
         status = 200
         if isinstance(entry, tuple):
             status, entry = entry
@@ -973,6 +975,60 @@ class LiveActions(unittest.TestCase):
             self.assertFalse(payload["ok"])
             self.assertEqual(payload["error"], "unsupported")
             self.assertIn("reload", payload["msg"])
+            self.assertFalse(any(r["path"] == "/act/title" for r in ApiBridge.seen))
+        finally:
+            ApiBridge.routes["/state"] = original
+
+    def test_rename_auto_reloads_old_bridge_when_idle(self):
+        original = dict(ApiBridge.routes["/state"])
+        old_state = dict(original)
+        old_state["idle"] = True
+        old_state["protocol"] = 2
+        old_state["features"] = [f for f in original["features"] if f != "title"]
+        ApiBridge.routes["/state"] = old_state
+        ApiBridge.routes["/act/title"] = {"ok": True, "msg": "renamed"}
+
+        def reload_route(_handler):
+            ApiBridge.routes["/state"] = original
+            return {"ok": True, "msg": "reloading"}
+
+        ApiBridge.routes["/act/say"] = reload_route
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/title" % self.SID, "POST",
+                token=TOKEN, body={"title": "auto reload"})
+            self.assertEqual(status, 200, data[:300])
+            payload = json.loads(data)
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["name"], "auto reload")
+            paths = [r["path"] for r in ApiBridge.seen]
+            self.assertIn("/act/say", paths)
+            self.assertIn("/act/title", paths)
+            self.assertLess(paths.index("/act/say"), paths.index("/act/title"))
+            say = next(r for r in ApiBridge.seen if r["path"] == "/act/say")
+            self.assertEqual(urllib.parse.parse_qs(say["body"]).get("text"), ["/reload"])
+        finally:
+            ApiBridge.routes["/state"] = original
+            ApiBridge.routes.pop("/act/say", None)
+            ApiBridge.routes.pop("/act/title", None)
+
+    def test_rename_old_bridge_busy_returns_423_without_reload(self):
+        original = dict(ApiBridge.routes["/state"])
+        busy = dict(original)
+        busy["idle"] = False
+        busy["protocol"] = 2
+        busy["features"] = [f for f in original["features"] if f != "title"]
+        ApiBridge.routes["/state"] = busy
+        try:
+            status, data, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/title" % self.SID, "POST",
+                token=TOKEN, body={"title": "x"}, headers={"X-Eink-Lang": "en"})
+            self.assertEqual(status, 423, data[:200])
+            payload = json.loads(data)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["error"], "bridge_busy")
+            self.assertIn("running", payload["msg"].lower())
+            self.assertFalse(any(r["path"] == "/act/say" for r in ApiBridge.seen))
             self.assertFalse(any(r["path"] == "/act/title" for r in ApiBridge.seen))
         finally:
             ApiBridge.routes["/state"] = original

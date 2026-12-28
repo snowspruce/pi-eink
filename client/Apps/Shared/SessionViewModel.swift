@@ -996,6 +996,8 @@ final class SessionViewModel: ObservableObject {
                     return settings.t("session.rename.notFound")
                 case 409:
                     return settings.t("session.rename.notLive")
+                case 423:
+                    return settings.t("session.rename.running")
                 default:
                     break
                 }
