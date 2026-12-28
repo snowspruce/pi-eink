@@ -49,3 +49,6 @@ node_modules/
 
 # background-task runtime output created when pi runs with cwd in this repo
 .pi/
+
+# local tool plugin marker (zcode video2code writes .v2c/plugin_root into cwd)
+.v2c/

@@ -1,3 +1,7 @@
+- **uiDialog 旧空闲 bridge 自动升级 + 真 pi 探针门禁（2026-12-28）**
+  - viewer：snapshot 时若 live bridge protocol≥2、带 `reload` 但缺 `uiAnswer` 且 `idle=true`，后台转发 `/act/say text=/reload` 升级（30s 冷却、每会话最多 3 次，出现 `uiAnswer` 后清记录）；busy 跳过；打开会话即可升级，无需手动「重载全部空闲会话」。
+  - G6：新增 probe 扩展（触发后调 `ctx.ui.confirm("Send message", ...)`），断言 `/version` 报 `uiAnswer`、snapshot 出现 `session.uiDialog`、`actions/uianswer` 解析该扩展 Promise（`{answer:true}`）且 `uiDialog`/`waitingForUser` 清除，作为 pi 升级的机器回归。
+  - 仓库：`.gitignore` 忽略 zcode video2code 插件写入的 `.v2c/` 标记目录，`pi-config/scripts/doctor.sh` 工作树检查恢复干净。
 - **产出物按对话归属展示（2026-12-28）**
   - 根因：`TranscriptView` 只把 artifacts 传给最后一条可见 assistant 消息，产出物被集中放在页面最底部/历史对话的产出物丢失；且只在 live tail 状态计算。
   - 修复：`TurnArtifactExtractor.artifactsByAssistant` 按 user turn 分组（每轮取最后一条可见 assistant 作为锚点，前导/无 user 窗口也兼容），每个 assistant 只收到自己 turn 的文档与 tool-result 图片；`TranscriptView` 对每条 assistant 用 `artifactsByAssistant[message.id]`，detached 历史窗口同样显示；`SessionViewModel` 缓存按 `runtime.epoch/seq` + 消息窗口形状失效。

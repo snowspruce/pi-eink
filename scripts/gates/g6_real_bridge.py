@@ -126,10 +126,36 @@ def main():
         "EINK_PROJECT_ROOTS": str(home / "projects"),
         "EINK_PORT": str(VIEWER_PORT),
     })
+    # Second extension that asks ctx.ui.confirm on demand: proves the bridge intercepts
+    # the shared ExtensionUIContext and that an app reply resolves the caller's promise.
+    probe_ext = temp_root / "probe-ext.ts"
+    probe_trigger = temp_root / "probe.trigger"
+    probe_out = temp_root / "probe.out"
+    probe_ext.write_text(
+        "import { existsSync, writeFileSync } from \"node:fs\";\n"
+        "export default function (pi: any) {\n"
+        "  pi.on(\"session_start\", async (_event: any, ctx: any) => {\n"
+        "    const trigger = process.env.PROBE_TRIGGER ?? \"\";\n"
+        "    const out = process.env.PROBE_OUT ?? \"\";\n"
+        "    if (!trigger || !out) return;\n"
+        "    const timer = setInterval(async () => {\n"
+        "      if (!existsSync(trigger)) return;\n"
+        "      clearInterval(timer);\n"
+        "      try {\n"
+        "        const answer = await ctx.ui.confirm(\"Send message\", \"Send to peer\");\n"
+        "        writeFileSync(out, JSON.stringify({ answer }));\n"
+        "      } catch (err) {\n"
+        "        writeFileSync(out, JSON.stringify({ error: String(err) }));\n"
+        "      }\n"
+        "    }, 100);\n"
+        "  });\n"
+        "}\n", encoding="utf-8")
+    env.update({"PROBE_TRIGGER": str(probe_trigger), "PROBE_OUT": str(probe_out)})
     pi_log = open(temp_root / "pi.log", "wb")
     pi_proc = subprocess.Popen([
         pi_bin, "--mode", "rpc",
         "--no-extensions", "--extension", str(BRIDGE_EXT),
+        "--extension", str(probe_ext),
         "--agent-dir", str(agent_dir),
         "--session", str(session_file),
         "--no-tools", "--no-skills", "--no-context-files",
@@ -283,6 +309,54 @@ def main():
         check("real SSE update keeps real bridge model",
               update["data"]["session"]["model"] == session["model"])
         conn.close()
+
+        # App-answerable blocking ctx.ui dialog: another extension calls
+        # ctx.ui.confirm; the bridge offers it as session.uiDialog and the app's
+        # actions/uianswer resolves that caller's promise.
+        status, _h, _raw, ver = request(base, "/api/v1/version")
+        live_row = next((s for s in (ver or {}).get("sessions", [])
+                         if s.get("id") == SID), {})
+        check("real bridge advertises uiAnswer",
+              "uiAnswer" in (live_row.get("features") or []), live_row.get("features"))
+        request(base, "/api/v1/sessions/%s/snapshot" % SID)
+        probe_trigger.write_text("go", encoding="utf-8")
+        dialog = None
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            status, _h, _raw, snap_d = request(base, "/api/v1/sessions/%s/snapshot" % SID)
+            if isinstance(snap_d, dict):
+                dialog = snap_d.get("session", {}).get("uiDialog")
+            if dialog:
+                break
+            time.sleep(0.3)
+        check("real pi ctx.ui.confirm surfaces as uiDialog",
+              isinstance(dialog, dict) and dialog.get("kind") == "confirm"
+              and dialog.get("title") == "Send message"
+              and dialog.get("message") == "Send to peer", dialog)
+        status, _h, _raw, answered = request(
+            base, "/api/v1/sessions/%s/actions/uianswer" % SID, "POST",
+            body={"id": dialog["id"], "value": True})
+        check("real uiDialog answered from app",
+              status == 200 and isinstance(answered, dict) and answered.get("ok") is True,
+              (status, answered))
+        answer = None
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            if probe_out.exists():
+                try:
+                    answer = json.loads(probe_out.read_text())
+                except Exception:
+                    answer = None
+                if answer is not None:
+                    break
+            time.sleep(0.15)
+        check("real ctx.ui.confirm resolved with app answer", answer == {"answer": True}, answer)
+        status, _h, _raw, snap_after = request(base, "/api/v1/sessions/%s/snapshot" % SID)
+        check("real uiDialog and desktop banner clear after answer",
+              status == 200
+              and snap_after.get("session", {}).get("uiDialog") is None
+              and snap_after.get("session", {}).get("waitingForUser") is None,
+              snap_after.get("session", {}))
 
         # verify safety: no queue file entries created / no pending touched
         check("no real queue file mutation", not (eink / "queue.json").exists()

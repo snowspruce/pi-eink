@@ -1192,6 +1192,8 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
     live = isinstance(info, dict)
     port = pf["port"] if "port" in pf else srv.bridge_port_for(sid)
     state = pf["state"] if "state" in pf else (srv.agent_state(port) if port else None)
+    if live and isinstance(state, dict):
+        _maybe_upgrade_ui_answer(srv, sid, info, state)
     busy = bool(state) and state.get("idle") is False
     activity, activity_kind = srv.running_activity_info(rows) if busy else ("", "")
     waiting_for_user = None
@@ -2220,6 +2222,52 @@ def _legacy_bridge_supports_reload(srv, port: int) -> bool:
         if first == "/reload":
             return True
     return False
+
+
+_UI_ANSWER_UPGRADE_LOCK = threading.Lock()
+_UI_ANSWER_UPGRADE: dict = {}
+_UI_ANSWER_UPGRADE_COOLDOWN = 30.0
+_UI_ANSWER_UPGRADE_MAX_TRIES = 3
+
+
+def _maybe_upgrade_ui_answer(srv, sid: str, info, state) -> bool:
+    """Background-upgrade an idle bridge that predates the `uiAnswer` feature.
+
+    Opening a session should not require the operator to hit “reload idle sessions”:
+    the first snapshot of an idle live session whose protocol-2 bridge lacks
+    `uiAnswer` posts `/reload` once (30s cooldown, at most 3 tries per session) so
+    the next poll picks up the new registry entry. Busy sessions are skipped — a
+    blocked ctx.ui dialog cannot process `/reload` — as are bridges without the
+    reload feature. Once the new bridge reports `uiAnswer` the record is cleared.
+    """
+    if not isinstance(info, dict) or not isinstance(state, dict):
+        return False
+    raw_features = state.get("features")
+    features = ([str(f) for f in raw_features if isinstance(f, str)]
+                if isinstance(raw_features, list) else [])
+    if "uiAnswer" in features:
+        with _UI_ANSWER_UPGRADE_LOCK:
+            _UI_ANSWER_UPGRADE.pop(sid, None)
+        return False
+    if _int(state.get("protocol")) < EXPECTED_BRIDGE_PROTOCOL or "reload" not in features:
+        return False
+    if state.get("idle") is not True:
+        return False
+    port = _int(info.get("port")) or _int(state.get("port"))
+    if not port:
+        return False
+    now = time.monotonic()
+    with _UI_ANSWER_UPGRADE_LOCK:
+        record = _UI_ANSWER_UPGRADE.get(sid) or {"at": 0.0, "tries": 0}
+        if record["tries"] >= _UI_ANSWER_UPGRADE_MAX_TRIES:
+            return False
+        if now - record["at"] < _UI_ANSWER_UPGRADE_COOLDOWN:
+            return False
+        _UI_ANSWER_UPGRADE[sid] = {"at": now, "tries": record["tries"] + 1}
+    data = urlencode([("text", "/reload")]).encode("utf-8")
+    status, _raw, _headers = _bridge_request(
+        srv, port, "POST", "/act/say", data=data, timeout=2.0)
+    return status < 400
 
 
 def _bridge_protocol_status(srv, sid: str, info: dict) -> dict:

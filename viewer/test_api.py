@@ -875,8 +875,9 @@ class LiveActions(unittest.TestCase):
                 "thinking": "medium",
                 "context": {"tokens": 10, "window": 100, "percent": 10},
                 "runStartedAt": 1700000000123,
-                "features": ["reload", "suggestPaging", "uiPrompt", "spawn", "image",
-                              "queue", "phase", "steer", "trust", "title", "runStartedAt"],
+                "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "spawn",
+                              "image", "queue", "phase", "steer", "trust", "title",
+                              "runStartedAt"],
             },
             "/queue": {"items": [{"i": 1, "text": "queued", "at": 123}],
                        "pending": False, "armed": True},
@@ -1014,6 +1015,46 @@ class LiveActions(unittest.TestCase):
             ApiBridge.routes["/state"] = original
             ApiBridge.routes.pop("/act/say", None)
             ApiBridge.routes.pop("/act/title", None)
+
+    def test_snapshot_auto_reloads_old_bridge_missing_ui_answer(self):
+        server.api._UI_ANSWER_UPGRADE.clear()
+        original = dict(ApiBridge.routes["/state"])
+        old = dict(original)
+        old["idle"] = True
+        old["protocol"] = 2
+        old["features"] = [f for f in original["features"] if f != "uiAnswer"]
+        ApiBridge.routes["/state"] = old
+        ApiBridge.routes["/act/say"] = {"ok": True, "msg": "reloading"}
+        try:
+            status, _d, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+            self.assertEqual(status, 200)
+            says = [r for r in ApiBridge.seen if r["path"] == "/act/say"]
+            self.assertEqual(len(says), 1)
+            self.assertEqual(urllib.parse.parse_qs(says[0]["body"]).get("text"), ["/reload"])
+            # Cooldown keeps the 1.2s snapshot poll from reloading on every request.
+            status, _d, _h = api_request(
+                self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+            self.assertEqual(status, 200)
+            self.assertEqual(len([r for r in ApiBridge.seen if r["path"] == "/act/say"]), 1)
+            # A busy session cannot process /reload; skip it.
+            busy = dict(old)
+            busy["idle"] = False
+            server.api._UI_ANSWER_UPGRADE.clear()
+            ApiBridge.routes["/state"] = busy
+            api_request(self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+            self.assertEqual(len([r for r in ApiBridge.seen if r["path"] == "/act/say"]), 1)
+            # Once the upgraded bridge reports uiAnswer the attempt record is cleared.
+            fresh = dict(old)
+            fresh["features"] = list(original["features"])
+            ApiBridge.routes["/state"] = fresh
+            server.api._UI_ANSWER_UPGRADE[self.SID] = {"at": time.monotonic(), "tries": 1}
+            api_request(self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+            self.assertNotIn(self.SID, server.api._UI_ANSWER_UPGRADE)
+        finally:
+            ApiBridge.routes["/state"] = original
+            ApiBridge.routes.pop("/act/say", None)
+            server.api._UI_ANSWER_UPGRADE.pop(self.SID, None)
 
     def test_rename_old_bridge_busy_returns_423_without_reload(self):
         original = dict(ApiBridge.routes["/state"])
