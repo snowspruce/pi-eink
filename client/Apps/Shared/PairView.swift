@@ -117,6 +117,8 @@ struct PairView: View {
                         Text(settings.t("pair.setup.help"))
                             .font(piFont(12, weight: .semibold, scale: scale))
                             .foregroundStyle(Color.piAccent)
+                            .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("pair.setup.help")
                 }

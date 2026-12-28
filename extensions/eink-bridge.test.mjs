@@ -282,6 +282,20 @@ describe("eink bridge", () => {
 		assert.equal((await readState()).liveText, "决定先检查文件");
 		await handlers.message_end({ message: { role: "assistant" } }, ctx);
 		assert.equal((await readState()).liveText, "");
+		// A new message_start clears any stale live preview (e.g. after an interrupted turn).
+		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "text", text: "stale preview" },
+		] } }, ctx);
+		assert.equal((await readState()).liveText, "stale preview");
+		await handlers.message_start({ message: { role: "assistant" } }, ctx);
+		assert.equal((await readState()).liveText, "");
+		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "text", text: "settled preview" },
+		] } }, ctx);
+		await handlers.agent_settled({ aborted: false }, ctx);
+		assert.equal((await readState()).liveText, "");
+		await handlers.agent_start({}, ctx);
+		state = await readState();
 		assert.equal(typeof state.runStartedAt, "number");
 		assert.ok(state.runStartedAt >= beforeStart && state.runStartedAt <= Date.now());
 		const runStart = state.runStartedAt;
@@ -999,10 +1013,21 @@ describe("eink bridge", () => {
 		assert.equal(res.status, 200);
 	});
 
-	it("stops the current run", async () => {
+	it("stops the current run and clears live text", async () => {
+		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "text", text: "正在输出" },
+		] } }, ctx);
+		let state = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		assert.equal(state.liveText, "正在输出");
 		const res = await post("/act/stop");
 		assert.equal(res.status, 200);
 		assert.match(res.json.msg, /中止|Nothing|没有/);
+		state = await (await fetch(`http://127.0.0.1:${port}/state`, {
+			headers: { Cookie: `pieink=${TOKEN}` },
+		})).json();
+		assert.equal(state.liveText, "");
 	});
 
 	it("sends an attached image to the session as content blocks", async () => {

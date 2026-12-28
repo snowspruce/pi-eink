@@ -1589,6 +1589,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				inAgentRun = false;
 				runStarted = false;
 				runStartedAt = null;
+				liveText = "";
 				ctx.abort();
 				reply(res, "stop", tt(lang, wasBusy ? "aborted" : "nothing_running")
 					+ (dropped > 0 ? tt(lang, "queue_dropped", dropped) : ""), req);
