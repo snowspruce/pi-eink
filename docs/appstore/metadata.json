@@ -7,7 +7,7 @@
     "keywords": "pi,编码代理,AI,远程,会话,看板,审批,终端,开发工具,工作流,agent,coding",
     "supportUrl": "https://eink.blueberry.cafe/support.html",
     "marketingUrl": "https://github.com/snowspruce/pi-eink",
-    "whatsNew": "本次更新：用户输入定位轨支持按住拖动与滑动浏览、近大远小并高亮当前对话位置；产出物按对话归属展示；修复会话名显示与输入草稿保存；执行中任务显示真实运行时间；macOS 界面全面优化。",
+    "whatsNew": "本次更新：输入框支持最多 4 张图片同时发送；修复文档产出物误报与归属；执行中任务显示真实运行时间；macOS 界面全面优化。",
     "privacyPolicyUrl": "https://eink.blueberry.cafe/privacy.html"
   },
   "en-US": {
@@ -18,7 +18,7 @@
     "keywords": "pi,coding agent,AI,remote,session,terminal,approval,workflow,developer tools",
     "supportUrl": "https://eink.blueberry.cafe/support.html",
     "marketingUrl": "https://github.com/snowspruce/pi-eink",
-    "whatsNew": "This update adds press-and-hold minimap scrubbing with browse/lens scaling and current-position highlight, per-turn artifact sections, real run-start elapsed time, reliable session titles and instant composer drafts, plus a redesigned quiet-cockpit macOS UI.",
+    "whatsNew": "This update adds up to four images per message, fixes per-turn artifact extraction, shows real run-start elapsed time, and includes the quiet-cockpit macOS redesign.",
     "privacyPolicyUrl": "https://eink.blueberry.cafe/privacy.html"
   }
 }

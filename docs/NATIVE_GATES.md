@@ -421,6 +421,14 @@ scripts/native_device_gate.sh
 - 根因：长生命周期 pi 进程 bridge 仍是旧扩展（features 无 `title`）→ App 501 unsupported；`SessionRenameSheet` 同时经 `DSInputField(error:)` 与额外 Text 渲染错误导致重复两行。
 - 修复：`_post_title` 对 idle 且支持 reload 的旧 bridge 自动 `/act/say` `/reload`，最长 8s 轮询新 bridge 注册后对 新端口 `/act/title`；busy → 423 `bridge_busy`（App 映射 `session.rename.running`）；reload 失败/超时 503/504 msg；不可重载 501；`DSInputField` 增加 `errorIdentifier`，`SessionRenameSheet` 单处错误。测试覆盖 auto-reload/busy（viewer 512 tests OK、ruff、G1 365/365、G8 113、G3 RenameSession 19.9s、双端 build）；生产 viewer 重启后生效。
 
+### 发布 0.1.6（2026-12-28）
+
+- 范围：4 图上传（Composer 多选多图/缩略图条/上限 + PiKit `OutgoingImage` + API `images[]` + viewer/bridge multiImage/队列/auto-upgrade）、产出物误报修复、idle bridge uiAnswer 自动补齐。
+- 门禁：CI LOCAL OK `/tmp/pi-ci-local/20261228-180304`（viewer 525/ruff/G8 113/npm 107/PiKit 138（20 skip）/双端 build）；native gate `/tmp/pi-native-gate-logs/20261228-180358` **ALL GATES GREEN**（G1 381/381、G2 138、G3 35 tests 0 failures 705.4s、G4 10/10、G6 34/34、G7 OK、G8 113）。
+- iOS：`0.1.6 (8)`，IPA `build/pi-ios-20261228-016/export/Pi.ipa`（3,688,679 bytes）→ Delivery UUID `031f6cdc-0031-47f2-87f2-7baf9eb45327`；ASC build 8 `VALID`/`usesNonExemptEncryption=false`/minOs 17.0；内部组含 build 8；ASC 版本 `0.1.6` 绑定 build 8。
+- macOS：`0.1.6 (107)`，`PI_BUILD_NUMBER=107 scripts/mac_release.sh --release --upload --version 0.1.6` → Accepted（submission `f3a9be77-f920-475f-9fd9-271b41ef828c`）→ DMG 5,099,654 bytes + appcast（`sparkle:version 107`）；线上校验通过。
+- 未完成：App Store 审核提交；Sparkle 旧版→0.1.6 实际升级未人工验证；G5a 最近为 0.1.5（e4b4fae）34/22/0，0.1.6 未重跑。
+
 ### 发布 0.1.5（2026-12-28）
 
 - 范围：会话名 mmap 全文件解析 + 增量缓存、重命名旧桥自动 reload/错误去重、定位轨 browse/scrub + 镜头 + 当前位置、任务卡片真实 runStartedAt、草稿每输入同步保存、产出物按 turn 归属、macOS 安静控制台全面优化、portfolio 业务线、可应答 ctx.ui 对话框。

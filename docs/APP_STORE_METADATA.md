@@ -1,7 +1,7 @@
 # App Store 元数据（pi work，iOS）
 
 > 机器事实源：`docs/appstore/metadata.json`（zh-Hans / en-US 文案，长度见下）；App Store Connect App ID `6852346010`，Bundle ID `com.wangke.pi.app`，SKU `pi-work-ios`，主语言 `zh-Hans`。
-> 当前 ASC 状态：App Store 版本 **`0.1.5`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，已绑定 build 7），TestFlight 已上传 `0.1.5 (7)`（`VALID`，内部组 `pi work test` 自动含 build 7；早前 build 6 为并行写入期间的中间构建，已废弃）；**尚未提交 App Review**。
+> 当前 ASC 状态：App Store 版本 **`0.1.6`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，已绑定 build 8），TestFlight 已上传 `0.1.6 (8)`（`VALID`，内部组 `pi work test` 自动含 build 8）；**尚未提交 App Review**。
 
 ## 基本信息
 | 字段 | zh-Hans | en-US |
@@ -84,5 +84,5 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - **推送能力口径（2026-12-28）**：App Store 对外元数据不宣传 APNs 推送；viewer `/api/v1/me` 返回 `pushEnabled`（仅服务器配置 APNs key 时为 true），App 未收到 true 时不显示通知设置、不请求通知权限、不注册 APNs token；标准自建安装默认无 APNs 凭据 → 推送可选且默认关闭，保持 Data Not Collected。
 - [ ] ASC 网页：主要分类 Developer Tools / 次要 Productivity；年龄分级问卷（建议 4+，Messaging and Chat=Yes，Unrestricted Web Access=No）；App 隐私标签「Data Not Collected」；价格 Free、无 IAP；可用地区；发布方式（手动/自动）
 - [ ] ASC 截图上传：`build/appstore/screenshots/iphone69/{zh,en}`（≥3 张，1320×2868）+ `ipad13/{zh,en}`（≥3 张，2064×2752）
-- [x] 版本对齐（2026-12-28）：ASC App Store 版本已改为 `0.1.5`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.5 (7)` `VALID` build（Delivery UUID `1eb06527-6400-4bea-96ed-56ca2a156aaf`）
+- [x] 版本对齐（2026-12-28）：ASC App Store 版本已改为 `0.1.6`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.6 (8)` `VALID` build（Delivery UUID `031f6cdc-0031-47f2-87f2-7baf9eb45327`）
 - [ ] 提交审核（App Review 备注粘贴上方文案）
