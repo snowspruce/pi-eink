@@ -967,6 +967,11 @@ final class NativeE2ETests: XCTestCase {
                       "first preview label was: \(firstPreview.label)")
         XCTAssertTrue(descendant(app, "user.header.rail-u1").waitForExistence(timeout: 5),
                       "releasing the first tick should jump to the first input")
+        // After the preview's 2s hold clears, the highlighted tick must still be the
+        // top visible turn (slot 2 of 4), not the offscreen turn above the header.
+        Thread.sleep(forTimeInterval: 2.6)
+        XCTAssertEqual((descendant(app, "transcript.inputRail").value as? String) ?? "", "2/4",
+                       "current rail tick must follow the top visible turn after the jump")
 
         // Press-and-hold, then drag from first to second tick; preview updates and release jumps.
         let second = rail.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 5.0 / 8.0))
@@ -977,6 +982,22 @@ final class NativeE2ETests: XCTestCase {
                       "second preview label was: \(secondPreview.label)")
         XCTAssertTrue(descendant(app, "user.header.rail-u2").waitForExistence(timeout: 5),
                       "releasing the second tick should jump to the second input")
+
+        // The leading 20pt of the 44pt rail frame must stay transparent to transcript
+        // scrolling: a vertical swipe started in that strip moves the transcript.
+        let target = descendant(app, "user.header.rail-u2")
+        let beforeY = target.frame.minY
+        let appWidth = max(app.frame.width, 1)
+        let swipeX = rail.frame.maxX - 34
+        let nx = min(max(swipeX / appWidth, 0.02), 0.98)
+        let swipeStart = app.coordinate(withNormalizedOffset: CGVector(dx: nx, dy: 0.72))
+        let swipeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: nx, dy: 0.35))
+        swipeStart.press(forDuration: 0.05, thenDragTo: swipeEnd,
+                         withVelocity: .slow, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 0.8)
+        let movedUp = !target.exists || target.frame.minY < beforeY - 30
+        XCTAssertTrue(movedUp,
+                      "swipe on the leading edge of the rail frame must scroll the transcript (before=\(beforeY))")
     }
 
     /// Overflowing minimap: >35 human inputs use minimum spacing with a sliding

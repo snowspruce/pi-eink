@@ -382,6 +382,12 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 会话内容与定位轨复查（2026-12-28）
+
+- 验证/修复：当前位置高亮按可见 viewport 与行 global frame 求交（忽略视口上方/头部后旧行）；定位轨只以右侧 24pt 作为触控形状，左侧 20pt 恢复 transcript 滚动/按钮/选择；live-tail 形态变化（working/uiDialog/approval/ask/runtime cards）统一重钉与未读；根目录 artifact 隐藏重复 path 行。
+- 回归：G3 新增 `testNativeE2EUserInputMinimap` 2.6s 后仍 `2/4` 的高亮断言与 rail 左缘 `dx=0.90` 上滑滚动断言。
+- 证据：定向 G3（minimap 10.5s、overflow 26.4s、a11y audit 5.5s、uiDialog 8.8s、artifacts 21.0s、flow 64.3s、workflow 18.9s）通过；G8 113；iOS/macOS build；截图 `/tmp/pi-session-review/02-tail-fixed.png`。未重跑全量 G3/G5a。
+
 ### 输入框多图上传（2026-12-28，0.1.6）
 
 - App Composer `attachments`（最多 4 张，PhotosPicker 多选/Files 多选/拖拽多 provider/相机追加，横向缩略图条 + 单张移除 + 禁用/上限提示）；PiKit `OutgoingImage` + `POST /messages` `images[]`（legacy `image`/`mime`、首图兜底）；viewer 多组 form 字段 + `SAY_BODY_MAX` 7MB + `multiImage` feature/旧 idle bridge auto-reload；bridge `/state.features` + 多图队列/落盘/投递；schema/NATIVE_API_V1/DESIGN/CHANGELOG 同步。

@@ -315,6 +315,7 @@ struct TurnArtifactsView: View {
         let name = URL(fileURLWithPath: path).lastPathComponent.isEmpty
             ? path
             : URL(fileURLWithPath: path).lastPathComponent
+        let normalized = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
         return HStack(alignment: .top, spacing: DSSpacing.sm) {
             DSIconView(icon: .docText, size: .regular)
                 .foregroundStyle(Color.piAccent)
@@ -324,11 +325,13 @@ struct TurnArtifactsView: View {
                     .font(piFont(14, weight: .medium, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .lineLimit(2)
-                Text(path)
-                    .font(piFont(11, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
+                if normalized != name {
+                    Text(path)
+                        .font(piFont(11, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
             }
             Spacer(minLength: 0)
             DSIconView(icon: .chevronRight, size: .tiny)

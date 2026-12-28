@@ -18,9 +18,9 @@ private struct ScrollTopPreferenceKey: PreferenceKey {
 }
 
 private struct MessageViewportPreferenceKey: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
+    static var defaultValue: [String: CGRect] = [:]
 
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
@@ -155,7 +155,7 @@ struct TranscriptScrollView: View {
                                         Color.clear.preference(
                                             key: MessageViewportPreferenceKey.self,
                                             value: [
-                                                message.id: geo.frame(in: .named("pi.transcript")).minY
+                                                message.id: geo.frame(in: .global)
                                             ]
                                         )
                                     }
@@ -228,8 +228,14 @@ struct TranscriptScrollView: View {
                         anchorEligible = eligible
                     }
                 }
-                .onPreferenceChange(MessageViewportPreferenceKey.self) { positions in
-                    updateRailCurrentInput(positions: positions, viewportHeight: outer.size.height)
+                .onPreferenceChange(MessageViewportPreferenceKey.self) { frames in
+                    let viewport = outer.frame(in: .global)
+                    let insets = outer.safeAreaInsets
+                    updateRailCurrentInput(
+                        frames: frames,
+                        visibleTop: viewport.minY + insets.top,
+                        visibleBottom: viewport.maxY - insets.bottom
+                    )
                 }
                 .onChange(of: nearTop) { _, isNear in
                     if isNear {
@@ -286,10 +292,7 @@ struct TranscriptScrollView: View {
                     }
                     lastSeenTailId = newLast?.id
                 }
-                .onChange(of: vm.cards.approval?.id) { _, _ in
-                    cardsChanged(proxy: proxy)
-                }
-                .onChange(of: vm.cards.ask.count) { _, _ in
+                .onChange(of: liveTailSignature) { _, _ in
                     cardsChanged(proxy: proxy)
                 }
                 .onPreferenceChange(ScrollBottomPreferenceKey.self) { bottomY in
@@ -487,27 +490,24 @@ struct TranscriptScrollView: View {
             height: layout.railHeight,
             alignment: .trailing
         )
-        .padding(.trailing, DSSpacing.xs)
     }
 
-    private func updateRailCurrentInput(positions: [String: CGFloat], viewportHeight: CGFloat) {
-        guard !positions.isEmpty, viewportHeight > 0 else { return }
-        let anchorY: CGFloat = 0
-        var above: (id: String, y: CGFloat)?
-        var below: (id: String, y: CGFloat)?
-        for (id, y) in positions {
-            if y <= anchorY {
-                if above == nil || y > above!.y {
-                    above = (id, y)
-                }
-            } else if y < viewportHeight {
-                if below == nil || y < below!.y {
-                    below = (id, y)
-                }
+    private func updateRailCurrentInput(frames: [String: CGRect],
+                                         visibleTop: CGFloat,
+                                         visibleBottom: CGFloat) {
+        guard !frames.isEmpty, visibleBottom > visibleTop else { return }
+        // The topmost row that still intersects the visible reading area. Rows kept
+        // above the viewport by LazyVStack (or hidden behind the header) must not win;
+        // otherwise the highlighted rail tick lags one full turn while scrolling.
+        var topId: String?
+        var topMinY = CGFloat.greatestFiniteMagnitude
+        for (id, frame) in frames where frame.maxY > visibleTop && frame.minY < visibleBottom {
+            if frame.minY < topMinY {
+                topMinY = frame.minY
+                topId = id
             }
         }
-        guard let topId = above?.id ?? below?.id else { return }
-        guard let topIndex = vm.messages.firstIndex(where: { $0.id == topId }) else { return }
+        guard let topId, let topIndex = vm.messages.firstIndex(where: { $0.id == topId }) else { return }
         var candidate: String?
         if let previous = vm.messages[...topIndex].last(where: {
             $0.role == .user && $0.hasVisibleContent
@@ -859,6 +859,25 @@ struct TranscriptScrollView: View {
         return nil
     }
 
+    /// Changes that add/remove rows at the live tail (working row, approval/ask/ui
+    /// dialog, runtime cards) must re-pin or raise the unread indicator even when no
+    /// message body changed.
+    private var liveTailSignature: String {
+        guard vm.showsLiveTailState else { return "hidden" }
+        let approval = vm.cards.approval?.id ?? "-"
+        let asks = vm.cards.ask.map(\.toolCallId).joined(separator: ",")
+        let dialog = vm.sessionInfo.uiDialog?.id ?? "-"
+        let busy = vm.sessionInfo.busy ? "1" : "0"
+        let running = runningAssistantId ?? "-"
+        let cards = [
+            String(vm.cards.todos.count),
+            String(vm.cards.workflows.count),
+            String(vm.cards.subagents.count),
+            String(vm.cards.bg.count),
+        ].joined(separator: "|")
+        return "\(busy)|\(running)|\(approval)|\(asks)|\(dialog)|\(cards)"
+    }
+
     private var activityText: String {
         vm.sessionInfo.activity.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -1126,7 +1145,10 @@ private struct UserInputMinimapItem: Identifiable, Equatable {
 
 private struct UserInputMinimapLayout {
     static let railWidth: CGFloat = DSHitTarget.minimum
-    static let trailingInset: CGFloat = DSSpacing.xs
+    /// Only the trailing strip claims touches; the leading part of the 44pt frame
+    /// stays transparent to transcript scrolling/buttons/links underneath.
+    static let touchWidth: CGFloat = 24
+    static let trailingInset: CGFloat = DSSpacing.xxs
     static let markerWidth: CGFloat = 12
     static let markerHeight: CGFloat = 3
     static let activeMarkerWidth: CGFloat = 18
@@ -1212,10 +1234,26 @@ private struct UserInputMinimapLayout {
     }
 }
 
+/// Trailing-edge touch region of the 44pt rail frame. Content behind the leading
+/// 20pt remains interactive and the transcript still scrolls when a swipe starts there.
+private struct RailTouchShape: Shape {
+    let width: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(
+            x: max(rect.minX, rect.maxX - width),
+            y: rect.minY,
+            width: min(width, rect.width),
+            height: rect.height
+        ))
+    }
+}
+
 /// Interactive right-edge user-input navigator. The visible marks are short rounded
-/// horizontal lines; the whole 44pt × railHeight strip is the drag target and clips
-/// its marker strip into a sliding window when there are too many inputs to fit at
-/// the minimum spacing.
+/// horizontal lines; only the trailing 24pt of the 44pt × railHeight frame is the
+/// drag target (the leading 20pt stays transparent to the transcript) and the marker
+/// strip clips into a sliding window when there are too many inputs to fit at the
+/// minimum spacing.
 private struct UserInputMinimapRail: View {
     let inputs: [UserInputMinimapItem]
     let layout: UserInputMinimapLayout
@@ -1275,7 +1313,7 @@ private struct UserInputMinimapRail: View {
         .frame(width: UserInputMinimapLayout.railWidth, height: layout.railHeight, alignment: .topTrailing)
         .clipped()
         .dsVerticalFadeMask(top: topFade, bottom: bottomFade)
-        .contentShape(Rectangle())
+        .contentShape(RailTouchShape(width: UserInputMinimapLayout.touchWidth))
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { value in

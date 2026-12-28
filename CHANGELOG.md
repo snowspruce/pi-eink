@@ -1,3 +1,10 @@
+- **会话内容与定位轨复查（2026-12-28）**
+  - 复现并修复当前位置高亮滞后一整轮：旧实现取「最后一个 y<=0 的行」，会被 LazyVStack 保留在视口上方/头部遮罩后的旧行抢走；且坐标锚点未扣安全区。改为收集各行 **global frame**，与 `outer.frame(in:.global) ± safeAreaInsets` 的实际可见区求交，取仍与阅读区相交的最顶行再映射到所属 user input。新增 G3 回归：跳到第二个输入并等 2s 预览清理后，rail value 仍为 `2/4`（修复前为 `1/4`）。
+  - 定位轨 44pt 框内**仅右侧 24pt 作为触控形状**（`RailTouchShape`），左侧 20pt 对正文滚动/按钮/链接/文本选择完全透明；横线整体右移（`trailingInset` 2pt，去掉外层 4pt padding），正常 tick 不再压到正文右缘、活动 tick 也基本离开 text/代码复制按钮。原右侧 44pt 整条吞掉纵向滑动（<35 输入时 browse 无内容，形成死区）的问题解决；G3 新增断言：从 rail 框左缘 `dx=0.90` 上滑必须滚动 transcript。
+  - 直播尾部重钉/未读触发补齐：`liveTailSignature`（busy、running assistant、approval/ask/uiDialog、runtime cards 计数）统一驱动 `cardsChanged`，修复 `uiDialog` 出现时顶部等待横幅被抑制、卡片却在折叠线以下且没有未读提示的缺口；工作行/卡片出现同理。
+  - 根目录文档产出物（`name == path`）不再在 artifact 行重复显示同名两行。
+  - 验证：定向 G3 `testNativeE2EUserInputMinimap` 10.5s（含 2.6s 高亮回归与边缘滑动回归）、`testNativeE2EInputMinimapOverflowAndLazyLoad` 26.4s、`testNativeE2EAccessibilityAudit` 5.5s、`testNativeE2EUiDialogAnswer` 8.8s、`testNativeE2EExecutionDetailAndArtifacts` 21.0s、`testNativeE2EFlow` 64.3s、`testNativeE2EWorkflowCard` 18.9s 全部通过；G8 **113 checks**；iOS/macOS build 通过；截图 `/tmp/pi-session-review/02-tail-fixed.png`。未重跑全量 G3/G5a（仅会话内容与定位轨改动）。
+  - 已知保留权衡：右侧最外 24pt 仍是定位轨专属触控区（按设计拖动只滚动横线窗口）；`uiDialog` 在 detached 历史窗口中不挂载（仍按原设计通过 jump-to-bottom 回 live tail）。
 - **后台任务不再发送推送通知（2026-12-28，服务端）**
   - `viewer/push.py` 移除 `/state.bg` 终态（completed/failed/error）触发：后台任务只在 App 内通过运行态背景任务卡片与结构化 note 展示状态，不产生 APNs 通知；`_flush_delayed` 静默丢弃旧版本遗留的延迟 `bg` 队列项，避免升级后补发。
   - approval / ask / intercom 推送策略不变；NATIVE_API_V1 APNs 触发/策略文档同步。
