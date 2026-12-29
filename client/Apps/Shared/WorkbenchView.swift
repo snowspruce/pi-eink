@@ -214,12 +214,6 @@ struct WorkbenchHomeView: View {
         bottom: DSSpacing.lg,
         trailing: DSSpacing.gutter
     )
-    private let projectsInsets = EdgeInsets(
-        top: DSSpacing.md,
-        leading: DSSpacing.gutter,
-        bottom: DSSpacing.md,
-        trailing: DSSpacing.gutter
-    )
 
     private var portfolioExceptions: [PortfolioLine] {
         vm.portfolio.filter { $0.needsAttention(in: vm.attention) }
@@ -543,31 +537,33 @@ struct WorkbenchHomeView: View {
                 Section {
                     if showsProjectsEntry {
                         Button(action: onOpenProjects) {
-                            DSListRow(
+                            WorkbenchDirectoryCard(
+                                icon: .folder,
                                 title: settings.t("home.allProjects"),
-                                showsChevron: true
+                                subtitle: settings.t("home.allProjects.subtitle")
                             )
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.piBackground)
                         .listRowSeparator(.hidden)
-                        .listRowInsets(projectsInsets)
+                        .listRowInsets(cardInsets)
                         .accessibilityIdentifier("home.projects")
                     }
                     if !vm.portfolio.isEmpty {
                         Button {
                             onOpenPortfolioList(.needsAction)
                         } label: {
-                            DSListRow(
+                            WorkbenchDirectoryCard(
+                                icon: .checklist,
                                 title: settings.t("home.portfolio"),
                                 subtitle: portfolioEntrySummary,
-                                showsChevron: true
+                                showsAttention: !portfolioExceptions.isEmpty
                             )
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.piBackground)
                         .listRowSeparator(.hidden)
-                        .listRowInsets(projectsInsets)
+                        .listRowInsets(cardInsets)
                         .accessibilityIdentifier("home.portfolioEntry")
                     }
                 }
@@ -843,6 +839,59 @@ struct WorkbenchRecentRow: View {
 
     private var accessibilityText: String {
         WorkbenchFormatting.accessibilityLabel(session, settings: settings, includeMessages: false)
+    }
+}
+
+/// Full-width home directory/ledger entry. Uses the same `DSCard` surface weight as
+/// the session cards above so the two exit points read as destinations rather than
+/// faint footer links.
+struct WorkbenchDirectoryCard: View {
+    let icon: DSIcon
+    let title: String
+    var subtitle: String? = nil
+    var showsAttention: Bool = false
+    var isHighlighted: Bool = false
+    @Environment(\.appScale) private var scale
+
+    private var iconColor: Color {
+        if showsAttention { return .piWarning }
+        return isHighlighted ? .piAccent : .piTextSecondary
+    }
+
+    var body: some View {
+        DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+            HStack(spacing: DSSpacing.lg) {
+                DSIconView(icon: icon, size: .regular)
+                    .foregroundStyle(iconColor)
+                    .frame(width: 36, height: 36)
+                    .dsSurface(Color.piElevated, cornerRadius: DSRadius.sm)
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    Text(title)
+                        .font(piFont(17, weight: .semibold, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                    if let subtitle, !subtitle.isEmpty {
+                        HStack(spacing: DSSpacing.xs) {
+                            if showsAttention {
+                                DSIconView(icon: .warning, size: .micro)
+                                    .foregroundStyle(Color.piWarning)
+                            }
+                            Text(subtitle)
+                                .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.piTextSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+                DSIconView(icon: .chevronRight, size: .tiny)
+                    .foregroundStyle(isHighlighted ? Color.piAccent : Color.piTextSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 

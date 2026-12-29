@@ -969,17 +969,13 @@ private struct MacWorkbenchDetail: View {
                         portfolioSheetToken = UUID()
                         showPortfolioSheet = true
                     } label: {
-                        DSListRow(
+                        WorkbenchDirectoryCard(
+                            icon: .checklist,
                             title: settings.t("home.portfolio"),
                             subtitle: portfolioEntrySummary,
-                            showsChevron: true
+                            showsAttention: !portfolioExceptions.isEmpty,
+                            isHighlighted: hoveredPortfolioEntry
                         )
-                        .padding(.horizontal, DSSpacing.md)
-                        .padding(.vertical, DSSpacing.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(hoveredPortfolioEntry ? Color.piSurface : Color.clear)
-                        .clipShape(RoundedRectangle(cornerRadius: DSRadius.field, style: .continuous))
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .onHover { hovering in
