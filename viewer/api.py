@@ -1233,9 +1233,16 @@ def _live_placeholder(sid: str, seed_ms: int, lang: str = "zh") -> str:
 
 
 def _live_activity_text(activity: str, kind: str, live_text: str, placeholder: bool) -> str:
-    """Real liveText is shown above the card, so drop the duplicate one-line
-    activity snippet for thinking/text phases; placeholder keeps the activity."""
-    if live_text and not placeholder and kind in ("thinking", "text"):
+    """Keep the legacy card detail non-empty for thinking/starting phases while
+    liveText carries the real one-line text above the card. Shipped 0.1.7 renders
+    ``detailText == "等待模型响应…"`` whenever activity is empty, so a tiny ``▸ …``
+    avoids that stuck waiting line there; newer App hides the detail row entirely
+    for thinking/text. Tool detail (and text-phase hidden detail) stay untouched."""
+    if not live_text:
+        return activity
+    if kind == "thinking":
+        return "\u25b8 \u2026"
+    if kind == "text":
         return ""
     return activity
 
@@ -1243,12 +1250,15 @@ def _live_activity_text(activity: str, kind: str, live_text: str, placeholder: b
 def _live_activity_kind(kind: str, live_text: str, placeholder: bool,
                         live_text_kind: str) -> str:
     """While the model is still streaming, nothing is persisted yet so
-    running_activity_info is empty; use the streaming text type to keep the card
-    from sitting on 'waiting for model response' for the whole thinking phase."""
+    running_activity_info is empty; use the streaming text type (thinking while
+    only a placeholder exists) to keep the card from sitting on 'waiting for
+    model response' for the whole thinking phase."""
     if kind:
         return kind
-    if not live_text or placeholder:
+    if not live_text:
         return ""
+    if placeholder:
+        return "thinking"
     return live_text_kind if live_text_kind in ("thinking", "text") else "thinking"
 
 

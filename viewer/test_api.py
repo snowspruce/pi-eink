@@ -974,14 +974,15 @@ class LiveActions(unittest.TestCase):
     def test_live_placeholder_language_and_activity_suppression(self):
         self.assertIn(server.api._live_placeholder("sid", 1, "en"), server.api._LIVE_PLACEHOLDERS_EN)
         self.assertIn(server.api._live_placeholder("sid", 1, "zh"), server.api._LIVE_PLACEHOLDERS)
-        self.assertEqual(server.api._live_activity_text("▸ think", "thinking", "x", False), "")
+        self.assertEqual(server.api._live_activity_text("▸ think", "thinking", "x", False), "▸ …")
         self.assertEqual(server.api._live_activity_text("▸ text", "text", "x", False), "")
         self.assertEqual(server.api._live_activity_text("▸ bash ls", "tool", "x", False), "▸ bash ls")
-        self.assertEqual(server.api._live_activity_text("▸ think", "thinking", "x", True), "▸ think")
+        self.assertEqual(server.api._live_activity_text("▸ think", "thinking", "x", True), "▸ …")
+        self.assertEqual(server.api._live_activity_text("", "", "", False), "")
         self.assertEqual(server.api._live_activity_kind("", "x", False, "thinking"), "thinking")
         self.assertEqual(server.api._live_activity_kind("", "x", False, "text"), "text")
         self.assertEqual(server.api._live_activity_kind("", "x", False, ""), "thinking")
-        self.assertEqual(server.api._live_activity_kind("", "x", True, ""), "")
+        self.assertEqual(server.api._live_activity_kind("", "x", True, ""), "thinking")
         self.assertEqual(server.api._live_activity_kind("tool", "x", False, "thinking"), "tool")
 
     def test_live_text_is_clipped_to_one_phone_line(self):
