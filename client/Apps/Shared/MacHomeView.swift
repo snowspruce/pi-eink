@@ -1437,10 +1437,10 @@ private struct MacSessionRow: View {
                     .font(piFont(15, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .lineLimit(1)
-                if session.live {
+                if session.live || session.hasRunningBackgroundTasks {
                     if !session.waiting.isEmpty {
                         LiveBadge(text: waitingLabel(session.waiting), color: .piWarning)
-                    } else if session.busy {
+                    } else if session.busy || session.hasRunningBackgroundTasks {
                         LiveBadge(text: settings.t("project.session.running"),
                                   color: .piAccent, animated: true)
                     } else {

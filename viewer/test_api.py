@@ -1499,6 +1499,39 @@ class LiveActions(unittest.TestCase):
         finally:
             ApiBridge.routes["/state"] = original
 
+    def test_sessions_list_reports_running_background_tasks(self):
+        def fetch():
+            with mock.patch.object(server, "project_roots", lambda: [self.tmp]), \
+                 mock.patch.object(server, "is_temp_dir", lambda path, roots=None: False), \
+                 mock.patch.object(server, "is_worktree_dir", lambda path: False), \
+                 mock.patch.object(server, "is_main_workdir",
+                                   lambda cwd, roots=None: True):
+                status, data, _h = api_request(
+                    self.viewer.port,
+                    "/api/v1/sessions?" + urllib.parse.urlencode({"project": self.tmp}),
+                    token=TOKEN)
+            self.assertEqual(status, 200, data[:200])
+            return next(item for item in json.loads(data)["sessions"]
+                        if item["id"] == self.SID)
+
+        original = ApiBridge.routes["/state"]
+        patched = dict(original)
+        patched["bg"] = [
+            {"id": "bg-run", "name": "job", "status": "running", "startTime": 1},
+            {"id": "bg-done", "name": "done", "status": "completed", "startTime": 1},
+            {"id": "bg-fail", "name": "fail", "status": "failed", "startTime": 1},
+        ]
+        ApiBridge.routes["/state"] = patched
+        try:
+            row = fetch()
+            self.assertTrue(row["live"])
+            self.assertEqual(row["bgRunning"], 1)
+            patched["bg"] = [{"id": "bg-done", "name": "done", "status": "completed"}]
+            ApiBridge.routes["/state"] = dict(patched)
+            self.assertEqual(fetch()["bgRunning"], 0)
+        finally:
+            ApiBridge.routes["/state"] = original
+
     def test_sessions_list_reports_waiting_kind(self):
         def fetch():
             with mock.patch.object(server, "project_roots", lambda: [self.tmp]), \
@@ -2431,6 +2464,21 @@ class WorkbenchApi(unittest.TestCase):
              mock.patch.object(server.api, "_workbench_recent_rows", return_value=[]):
             out = server.api._workbench(server, "full")
         self.assertEqual(out["focus"]["id"], "busy-older")
+        self.assertEqual([s["id"] for s in out["recent"]], ["idle-newer"])
+
+    def test_workbench_auto_focus_prefers_running_background_tasks(self):
+        live = [
+            {"id": "idle-newer", "cwd": "/work/a", "project": "/work/a", "title": "idle",
+             "live": True, "port": 1, "busy": False, "waiting": "", "bgRunning": 0,
+             "updatedAt": "2026-12-27T12:00:00Z", "messageCount": 1},
+            {"id": "bg-older", "cwd": "/work/b", "project": "/work/b", "title": "bg",
+             "live": True, "port": 2, "busy": False, "waiting": "", "bgRunning": 1,
+             "updatedAt": "2026-12-27T11:00:00Z", "messageCount": 1},
+        ]
+        with mock.patch.object(server.api, "_sessions", return_value={"sessions": live}), \
+             mock.patch.object(server.api, "_workbench_recent_rows", return_value=[]):
+            out = server.api._workbench(server, "full")
+        self.assertEqual(out["focus"]["id"], "bg-older")
         self.assertEqual([s["id"] for s in out["recent"]], ["idle-newer"])
 
     def test_workbench_auto_focus_skips_degraded_live_rows(self):

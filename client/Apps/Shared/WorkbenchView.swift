@@ -808,9 +808,9 @@ struct WorkbenchFocusCard: View {
                     DSIconView(icon: .chevronRight, size: .tiny)
                         .foregroundStyle(Color.piTextSecondary)
                 }
-                if session.live || session.messageCount > 0 {
+                if session.live || session.hasRunningBackgroundTasks || session.messageCount > 0 {
                     HStack(spacing: DSSpacing.md) {
-                        if session.live {
+                        if session.live || session.hasRunningBackgroundTasks {
                             WorkbenchStatusBadge(session: session)
                         }
                         if session.messageCount > 0 {
@@ -864,7 +864,7 @@ struct WorkbenchRecentRow: View {
                     .foregroundStyle(Color.piTextSecondary)
             }
             HStack(spacing: DSSpacing.sm) {
-                if session.live {
+                if session.live || session.hasRunningBackgroundTasks {
                     WorkbenchStatusBadge(session: session)
                 }
                 Text(WorkbenchFormatting.projectName(session))
@@ -949,7 +949,7 @@ struct WorkbenchStatusBadge: View {
     var body: some View {
         if !session.waiting.isEmpty {
             LiveBadge(text: waitLabel, color: .piWarning)
-        } else if session.busy {
+        } else if session.busy || session.hasRunningBackgroundTasks {
             LiveBadge(text: settings.t("project.session.running"), color: .piAccent, animated: true)
         } else {
             LiveBadge(text: settings.t("project.session.live"), color: .piSuccess)
@@ -1079,13 +1079,14 @@ enum WorkbenchFormatting {
 
     @MainActor
     static func statusLabel(_ session: SessionSummary, settings: AppSettings) -> String? {
-        guard session.live else { return nil }
+        guard session.live || session.hasRunningBackgroundTasks else { return nil }
         if !session.waiting.isEmpty {
             let key = "session.waiting.\(session.waiting)"
             let value = settings.t(key)
             return value == key ? session.waiting : value
         }
-        return settings.t(session.busy ? "project.session.running" : "project.session.live")
+        let running = session.busy || session.hasRunningBackgroundTasks
+        return settings.t(running ? "project.session.running" : "project.session.live")
     }
 
     /// Single VoiceOver label shared by attention/focus/recent rows: title → status →

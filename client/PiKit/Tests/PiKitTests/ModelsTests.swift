@@ -21,6 +21,16 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(response.sessions[0].waiting, "")
     }
 
+    func testSessionSummaryDecodesRunningBackgroundTasks() throws {
+        let json = #"{"sessions":[{"id":"s1","project":"/p","cwd":"/p","title":"T","live":true,"port":8012,"busy":false,"waiting":"","bgRunning":2,"updatedAt":"","messageCount":0},{"id":"s2","project":"/p","cwd":"/p","title":"U","live":true,"port":8013,"busy":false,"updatedAt":"","messageCount":0}]}"#
+        let response = try decode(SessionListPage.self, json)
+        XCTAssertEqual(response.sessions[0].bgRunning, 2)
+        XCTAssertTrue(response.sessions[0].hasRunningBackgroundTasks)
+        // Older servers omit bgRunning: default to 0.
+        XCTAssertEqual(response.sessions[1].bgRunning, 0)
+        XCTAssertFalse(response.sessions[1].hasRunningBackgroundTasks)
+    }
+
     func testSessionSummaryDecodesWaitingKind() throws {
         let json = #"{"sessions":[{"id":"s1","project":"/p","cwd":"/p","title":"T","live":true,"port":8012,"busy":false,"waiting":"approval","updatedAt":"","messageCount":0},{"id":"s2","project":"/p","cwd":"/p","title":"Q","live":true,"port":8013,"busy":true,"waiting":"ask","updatedAt":"","messageCount":0}]}"#
         let response = try decode(SessionListPage.self, json)

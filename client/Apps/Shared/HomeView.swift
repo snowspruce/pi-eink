@@ -652,14 +652,14 @@ struct SessionRow: View {
                         .foregroundStyle(Color.piAccent)
                         .accessibilityHidden(true)
                 }
-                if session.live {
+                if session.live || session.hasRunningBackgroundTasks {
                     if !session.waiting.isEmpty {
                         LiveBadge(
                             text: waitingLabel(session.waiting),
                             color: .piWarning
                         )
                         .accessibilityIdentifier("session.waiting.\(session.id)")
-                    } else if session.busy {
+                    } else if session.busy || session.hasRunningBackgroundTasks {
                         LiveBadge(
                             text: settings.t("project.session.running"),
                             color: .piAccent,

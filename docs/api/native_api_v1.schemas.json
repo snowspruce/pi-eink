@@ -458,6 +458,7 @@
         "port",
         "busy",
         "waiting",
+        "bgRunning",
         "updatedAt",
         "messageCount"
       ],
@@ -494,6 +495,11 @@
             "ask",
             "ui"
           ]
+        },
+        "bgRunning": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Count of background tasks the bridge reports as running in /state.bg; non-live rows are always 0."
         },
         "updatedAt": {
           "type": "string",

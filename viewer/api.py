@@ -1979,6 +1979,7 @@ def _workbench_recent_rows(srv) -> list:
                 "port": None,
                 "busy": False,
                 "waiting": "",
+                "bgRunning": 0,
                 "updatedAt": _session_updated_iso(srv, path),
                 "messageCount": message_count,
                 "projectName": (Path(cwd).name if cwd else "") or cwd,
@@ -2015,6 +2016,7 @@ def _workbench_resolve_focus(srv, focus_id: str, roots: list, live_rows: list):
         "port": None,
         "busy": False,
         "waiting": "",
+        "bgRunning": 0,
         "updatedAt": _session_updated_iso(srv, path),
         "messageCount": message_count,
         "projectName": (Path(cwd).name if cwd else "") or cwd,
@@ -2082,7 +2084,8 @@ def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
             ]
             focus_value = max(
                 focus_pool,
-                key=lambda s: (1 if s.get("busy") else 0, stamp(s)),
+                key=lambda s: (1 if (s.get("busy") or _int(s.get("bgRunning"))) else 0,
+                               stamp(s)),
             ) if focus_pool else None
         else:
             focus_pool = [s for s in dead_rows if s.get("id") not in attention_ids]
@@ -2137,6 +2140,18 @@ def _file_mtime_iso(path) -> str:
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(path.stat().st_mtime))
     except OSError:
         return ""
+
+
+def _bg_running_count(state) -> int:
+    """Number of background tasks the bridge reports as running for this session."""
+    if not isinstance(state, dict):
+        return 0
+    raw = state.get("bg")
+    if not isinstance(raw, list):
+        return 0
+    return sum(1 for task in raw
+               if isinstance(task, dict)
+               and str(task.get("status") or "").strip().lower() == "running")
 
 
 def _waiting_kind(srv, port, state, caps, pending) -> str:
@@ -2236,6 +2251,7 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True,
             "port": port,
             "busy": bool(state) and state.get("idle") is False,
             "waiting": waiting,
+            "bgRunning": _bg_running_count(state),
             "updatedAt": activity,
             "messageCount": message_count,
         }
@@ -2287,6 +2303,7 @@ def _sessions(srv, project: str, caps: str = "full", include_dead: bool = True,
             "port": None,
             "busy": False,
             "waiting": "",
+            "bgRunning": 0,
             "updatedAt": _session_updated_iso(srv, path),
             "messageCount": message_count,
         })

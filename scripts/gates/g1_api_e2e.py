@@ -431,6 +431,20 @@ def main():
     expected_ids = {sid} | ({sid2} if sid2 else set()) | ({history_sid} if history_sid else set())
     check("sessions list includes all main sessions only", listed_ids == expected_ids, listed_ids)
     validate_contract("contract sessions schema", sessions, "SessionsResponse")
+    control(control_url, "/__control/set", "POST", {
+        "bg": [{"id": "bg-run", "name": "sleep 30", "status": "running",
+                "startTime": 1700000000000, "isAgent": False},
+               {"id": "bg-done", "name": "done", "status": "completed",
+                "startTime": 1700000000000, "endTime": 1700000001000, "isAgent": False}],
+    })
+    status, _h, _raw, sessions_bg = request(
+        base, "/api/v1/sessions?project=" + urllib.parse.quote(project, safe=""), token=device)
+    bg_rows = [s for s in (sessions_bg or {}).get("sessions", []) if s.get("id") == sid]
+    check("sessions reports running background tasks",
+          status == 200 and len(bg_rows) == 1 and bg_rows[0].get("live") is True
+          and bg_rows[0].get("bgRunning") == 1, sessions_bg)
+    validate_contract("contract sessions bg schema", sessions_bg, "SessionsResponse")
+    control(control_url, "/__control/set", "POST", {"bg": []})
 
     # --- home workbench summary (attention / focus / recent)
     status, _h, _raw, workbench = request(base, "/api/v1/workbench", token=device)
@@ -459,6 +473,18 @@ def main():
               and sid2 not in [s.get("id") for s in (wb_pin or {}).get("recent", [])],
               wb_pin)
         validate_contract("contract workbench pinned schema", wb_pin, "WorkbenchResponse")
+    control(control_url, "/__control/set", "POST", {
+        "bg": [{"id": "bg-run", "name": "sleep 30", "status": "running",
+                "startTime": 1700000000000, "isAgent": False}],
+    })
+    status, _h, _raw, wb_bg = request(base, "/api/v1/workbench", token=device)
+    wb_bg_focus = (wb_bg or {}).get("focus") if isinstance(wb_bg, dict) else None
+    check("workbench focus reports running background tasks",
+          status == 200 and isinstance(wb_bg_focus, dict)
+          and wb_bg_focus.get("id") == sid and wb_bg_focus.get("bgRunning") == 1,
+          wb_bg)
+    validate_contract("contract workbench bg schema", wb_bg, "WorkbenchResponse")
+    control(control_url, "/__control/set", "POST", {"bg": []})
     # --- home portfolio (declared business lines + attached projects)
     status, _h, _raw, portfolio = request(base, "/api/v1/portfolio", token=device)
     check("portfolio 200", status == 200 and isinstance(portfolio, dict), (status, portfolio))

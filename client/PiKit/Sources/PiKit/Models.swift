@@ -152,6 +152,8 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
     public var busy: Bool
     /// What a live session is blocked on: "approval" | "ask" | "ui" | "".
     public var waiting: String
+    /// Running background-task count reported by the bridge `/state.bg`.
+    public var bgRunning: Int
     public var updatedAt: String
     public var messageCount: Int
     /// Project display name; present on `/workbench` rows, empty on `/sessions`.
@@ -166,6 +168,7 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         port: Int? = nil,
         busy: Bool = false,
         waiting: String = "",
+        bgRunning: Int = 0,
         updatedAt: String = "",
         messageCount: Int = 0,
         projectName: String = ""
@@ -178,14 +181,18 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         self.port = port
         self.busy = busy
         self.waiting = waiting
+        self.bgRunning = bgRunning
         self.updatedAt = updatedAt
         self.messageCount = messageCount
         self.projectName = projectName
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, project, cwd, title, live, port, busy, waiting, updatedAt, messageCount, projectName
+        case id, project, cwd, title, live, port, busy, waiting, bgRunning, updatedAt, messageCount, projectName
     }
+
+    /// Background tasks keep the session active even while the agent turn is idle.
+    public var hasRunningBackgroundTasks: Bool { bgRunning > 0 }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -197,6 +204,7 @@ public struct SessionSummary: Codable, Sendable, Equatable, Hashable, Identifiab
         self.port = container.optionalInt(.port)
         self.busy = container.bool(.busy, default: false)
         self.waiting = container.optionalString(.waiting) ?? ""
+        self.bgRunning = container.int(.bgRunning, default: 0)
         self.updatedAt = container.string(.updatedAt)
         self.messageCount = container.int(.messageCount, default: 0)
         self.projectName = container.optionalString(.projectName) ?? ""
