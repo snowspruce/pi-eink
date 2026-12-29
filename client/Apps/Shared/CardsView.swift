@@ -704,6 +704,8 @@ struct TodosCardView: View {
 ///   count row; every other phase stays collapsed to its summary row.
 struct WorkflowTree {
     static let settledStates: Set<String> = ["completed", "failed", "cancelled"]
+    static let activeStates: Set<String> = ["running", "waiting_for_child", "retrying"]
+    static let pausedStates: Set<String> = ["paused", "pausing"]
     static let failedStates: Set<String> = ["failed", "budget_exhausted"]
     static let expandedAgentLimit = 4
 
@@ -759,10 +761,12 @@ struct WorkflowTree {
             let slice = Array(allAgents[start..<end])
 
             let phaseState: String
-            if slice.contains(where: { $0.state == "running" }) {
+            if slice.contains(where: { Self.activeStates.contains($0.state) }) {
                 phaseState = "running"
             } else if slice.contains(where: { Self.failedStates.contains($0.state) }) {
                 phaseState = "failed"
+            } else if slice.contains(where: { Self.pausedStates.contains($0.state) }) {
+                phaseState = "paused"
             } else if !slice.isEmpty && slice.allSatisfy({ Self.settledStates.contains($0.state) }) {
                 phaseState = "completed"
             } else {
@@ -797,15 +801,21 @@ struct WorkflowTree {
 }
 
 /// `_wf_mark` in the Web renderer: running is the 3x3 dot matrix, the rest are glyphs.
+/// `paused`/`pausing` and `awaiting_input` are still active run states from
+/// pi-extensible-workflows; they must not be mislabeled as queued/pending.
 enum WorkflowMarkKind: Equatable {
     case running
+    case paused
+    case awaitingInput
     case completed
     case failed
     case pending
 
     init(state: String) {
         switch state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "running": self = .running
+        case "running", "waiting_for_child", "retrying": self = .running
+        case "paused", "pausing": self = .paused
+        case "awaiting_input": self = .awaitingInput
         case "completed": self = .completed
         case "failed", "budget_exhausted": self = .failed
         default: self = .pending
@@ -816,6 +826,8 @@ enum WorkflowMarkKind: Equatable {
         switch self {
         case .completed: return .checkmark
         case .failed: return .close
+        case .paused: return .pauseFill
+        case .awaitingInput: return .questionBubbleFill
         case .pending: return .ellipsis
         case .running: return .ellipsis
         }
@@ -826,6 +838,8 @@ enum WorkflowMarkKind: Equatable {
     var localizationKey: String {
         switch self {
         case .running: return "cards.running"
+        case .paused: return "cards.paused"
+        case .awaitingInput: return "cards.workflow.awaitingInput"
         case .completed: return "cards.workflow.completed"
         case .failed: return "cards.workflow.failed"
         case .pending: return "cards.workflow.pending"
@@ -846,15 +860,16 @@ enum WorkflowCardFormatting {
         UsageFormatting.cost(value)
     }
 
-    /// Web `_wf_elapsed`: `MM:SS`, floored to the second only. Settled/failed/pending
-    /// durations keep their raw value so a completed 7.3 s run reads `00:07` like Web.
+    /// Web `_wf_elapsed`: `MM:SS`, floored to the second only. The workflow head uses
+    /// the API's `usage.durationMs` raw, matching Web `_wf_elapsed(w["ms"])`; bucketing
+    /// it again would make a running 7.5 s workflow read `00:05` instead of `00:07`.
     static func elapsed(milliseconds: Int) -> String {
         TimeFormatting.elapsed(milliseconds: milliseconds)
     }
 
-    /// Running durations use the same 5 s bucket as the Web bridge (`_WF_TICK_MS`):
-    /// `_wf_agents` floors `now - startedAt` to 5 s so the digest stays stable between
-    /// ticks. Only the running state is bucketed.
+    /// Running agent rows mirror the Web bridge (`_WF_TICK_MS`): `_wf_agents` floors
+    /// `now - startedAt` to 5 s so the digest stays stable between ticks. The server
+    /// already sends bucketed values; floor defensively for raw/legacy payloads.
     static func runningElapsed(milliseconds: Int) -> String {
         elapsed(milliseconds: TimeFormatting.floorToRunningBucket(milliseconds: milliseconds))
     }
@@ -869,7 +884,7 @@ enum WorkflowCardFormatting {
         stats([
             tokens(tree.tokens),
             cost(tree.cost),
-            elapsed(milliseconds: tree.ms, state: tree.state),
+            elapsed(milliseconds: tree.ms),
         ])
     }
 
@@ -1028,6 +1043,7 @@ private struct WorkflowTreeView: View {
     private func progressTint(_ state: String) -> Color {
         switch state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "running": return .piAccent
+        case "paused", "pausing", "awaiting_input": return .piWarning
         case "failed", "budget_exhausted": return .piDanger
         default: return .piTextSecondary
         }
@@ -1212,6 +1228,7 @@ private struct WorkflowMarkView: View {
         switch kind {
         case .completed: return .piTextSecondary
         case .failed: return .piDanger
+        case .paused, .awaitingInput: return .piWarning
         case .pending: return .piTextSecondary
         case .running: return .piAccent
         }
@@ -1523,7 +1540,7 @@ private struct SubagentRowEntry: Identifiable {
 private struct SubagentWorkflowGroup: Identifiable {
     let id: String
     let workflowId: String?
-    let relation: String
+    var relation: String
     var rows: [SubagentRowEntry]
 }
 
@@ -1597,8 +1614,11 @@ struct SubagentsCardView: View {
         }
     }
 
-    /// Group workflow children under one header while preserving the existing
-    /// active-first order and the `subagent.<index>` identifiers of the flat list.
+    /// Group workflow children under one header. Groups keep the active-first order of
+    /// the flat list, but rows inside a workflow are ordered by when they started
+    /// (unstarted/queued last) so a serial rail reads top→bottom in execution order
+    /// instead of reverse-ending/active-first order. Child identifiers stay
+    /// `subagent.<index>` in final visual order.
     private func workflowGroups(_ shown: [SubagentRun]) -> [SubagentWorkflowGroup] {
         var groups: [SubagentWorkflowGroup] = []
         var byWorkflow: [String: Int] = [:]
@@ -1610,15 +1630,20 @@ struct SubagentsCardView: View {
             )
             let workflowId = (run.workflowId ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+            let relation = (run.workflowRelation ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             if !workflowId.isEmpty {
                 if let groupIndex = byWorkflow[workflowId] {
                     groups[groupIndex].rows.append(entry)
+                    if groups[groupIndex].relation.isEmpty, !relation.isEmpty {
+                        groups[groupIndex].relation = relation
+                    }
                 } else {
                     byWorkflow[workflowId] = groups.count
                     groups.append(SubagentWorkflowGroup(
                         id: "wf-\(workflowId)",
                         workflowId: workflowId,
-                        relation: run.workflowRelation ?? "",
+                        relation: relation,
                         rows: [entry]
                     ))
                 }
@@ -1629,6 +1654,28 @@ struct SubagentsCardView: View {
                     relation: "",
                     rows: [entry]
                 ))
+            }
+        }
+        for groupIndex in groups.indices where groups[groupIndex].workflowId != nil {
+            groups[groupIndex].rows.sort { lhs, rhs in
+                let lStart = lhs.run.startTime ?? 0
+                let rStart = rhs.run.startTime ?? 0
+                let lKey = lStart > 0 ? lStart : Int.max
+                let rKey = rStart > 0 ? rStart : Int.max
+                if lKey != rKey { return lKey < rKey }
+                return lhs.index < rhs.index
+            }
+        }
+        var displayIndex = 0
+        for groupIndex in groups.indices {
+            for rowIndex in groups[groupIndex].rows.indices {
+                let entry = groups[groupIndex].rows[rowIndex]
+                groups[groupIndex].rows[rowIndex] = SubagentRowEntry(
+                    id: "\(displayIndex)-\(entry.run.id ?? "")",
+                    index: displayIndex,
+                    run: entry.run
+                )
+                displayIndex += 1
             }
         }
         return groups
@@ -1664,7 +1711,9 @@ struct SubagentsCardView: View {
         let activeCount = group.rows.filter { $0.run.active }.count
         let a11y = String(format: settings.t("cards.subagents.workflowAccessibility"),
                           relation, group.rows.count, activeCount)
-        let isSerial = group.relation.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "serial"
+        let relationKind = group.relation.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isSerial = relationKind == "serial"
+        let isBranch = relationKind == "parallel" || relationKind == "mixed"
         let groupActive = activeCount > 0
         let rows = group.rows
         VStack(alignment: .leading, spacing: .zero) {
@@ -1702,7 +1751,7 @@ struct SubagentsCardView: View {
                         }
                     )
                 }
-            } else {
+            } else if isBranch {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { pair in
                     let entry = pair.element
                     HStack(alignment: .top, spacing: .zero) {
@@ -1711,6 +1760,13 @@ struct SubagentsCardView: View {
                             showsBelow: pair.offset < rows.count - 1,
                             active: groupActive
                         )
+                        subagentRow(entry.run, index: entry.index, nowMs: nowMs)
+                    }
+                }
+            } else {
+                // Missing/unknown relation must not be drawn as a parallel bracket.
+                VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                    ForEach(rows) { entry in
                         subagentRow(entry.run, index: entry.index, nowMs: nowMs)
                     }
                 }

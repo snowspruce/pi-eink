@@ -1,3 +1,7 @@
+- **workflow 执行显示审查修复（2026-12-29）**
+  - 串行子代理顺序：API 按 active-first/结束时间倒序返回，`SubagentsCardView` 分组后按 `startTime` 升序（未启动/queued 排最后，缺失时保持原序）重排组内行并重排 `subagent.<index>`，避免串行轨道把 step 2 显示在 step 1 前；未知/缺省 `workflowRelation` 不再画成并行括号，改为普通分组行。
+  - workflow 富卡：head 时长改用 API `usage.durationMs` 原值（对齐 Web `_wf_elapsed`，不再把 running 7.5s 取桶成 00:05；仅 running agent 行保留 5s 桶）；`paused`/`pausing` 与 `awaiting_input` 显示 warning 暂停/待确认标记与进度条 warning tint（新增 `cards.workflow.awaitingInput`），不再误标「待运行」；agent 活跃态 `waiting_for_child`/`retrying` 归 running，paused phase 用 pause 标记；`DSPhaseFlowStrip` 改为自动换行布局，多轮 6+ phase 不截断且不引入嵌套滚动。
+  - 验证：G3 `testNativeE2EWorkflowCard`（head 原始时长、paused/awaiting 状态）+ `testNativeE2ESubagentWorkflowRelationGroups`（串行顺序、未知关系组）2/2 passed（29.2s，`/tmp/pi-wf-review-g3.log`）；G8 113；iOS/macOS build（`/tmp/pi-wf-review-{ios,mac}.log`）；未跑全量 G3/G5a。
 - **审查修复：liveText 单行宽度与边界（2026-12-29）**
   - P1：`_clip_live_text` 宽度预算 44→36 半角单位（0.1.7 的 MarkdownTextView 正文 17pt、iPhone SE 343pt 正文宽度），并补 CJK 宽度/无换行断言，避免中文 thinking 在旧版折两行导致占位↔文本行高跳动。
   - P2：bridge 忽略仅含空白 `text` block（不吞 thinking 回退）；ExecutionDetailView 在 `activity` 被 liveText 抑制为空时用 `liveText` 兜底；测试更新旧 500 字符/10 行断言并补占位同 run 稳定性；同步注释/API 文档（约 36 半角宽度、activity 可空而 activityKind 保留）。

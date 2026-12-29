@@ -43,16 +43,20 @@ struct DSPhaseFlowStrip: View {
     @Environment(\.appScale) private var scale
 
     var body: some View {
-        HStack(spacing: DSSpacing.xs) {
+        // Multi-round workflows can carry 6+ phases; wrapping keeps every phase name
+        // readable without squeezing/truncating or introducing a nested scroll view.
+        DSPhaseFlowLayout(spacing: DSSpacing.xs) {
             ForEach(Array(steps.enumerated()), id: \.element.id) { pair in
-                stepView(pair.element)
-                if pair.offset < steps.count - 1 {
-                    DSIconView(icon: .chevronRight, size: .tiny, weight: .semibold, label: "")
-                        .foregroundStyle(Color.piSeparator)
-                        .accessibilityHidden(true)
+                HStack(spacing: DSSpacing.xs) {
+                    stepView(pair.element)
+                    if pair.offset < steps.count - 1 {
+                        DSIconView(icon: .chevronRight, size: .tiny, weight: .semibold, label: "")
+                            .foregroundStyle(Color.piSeparator)
+                            .accessibilityHidden(true)
+                    }
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
-            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .contain)
     }
@@ -66,12 +70,58 @@ struct DSPhaseFlowStrip: View {
                              design: .monospaced, scale: scale))
                 .foregroundStyle(kind.color)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, kind.isRunning ? DSSpacing.sm : DSSpacing.xxs)
         .padding(.vertical, DSSpacing.xxs)
-        .background(kind.isRunning ? Color.piAccent.opacity(0.14) : Color.clear)
+        .background(kind.isRunning ? Color.piAccent.opacity(0.14)
+                    : kind.isPaused ? Color.piWarning.opacity(0.14) : Color.clear)
         .clipShape(Capsule())
+    }
+}
+
+/// Left-to-right flow of phase units that wraps to the next line when the card is too
+/// narrow (multi-round workflows have more phases than fit on one phone line).
+private struct DSPhaseFlowLayout: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxRowWidth: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            maxRowWidth = max(maxRowWidth, x - spacing)
+        }
+        let width = proposal.width ?? maxRowWidth
+        return CGSize(width: width, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxWidth = bounds.width
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.minX + maxWidth {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 
@@ -85,11 +135,13 @@ private struct DSPhaseFlowKind {
     }
 
     var isRunning: Bool { state == "running" }
+    var isPaused: Bool { state == "paused" || state == "pausing" || state == "awaiting_input" }
     var isFailed: Bool { state == "failed" || state == "budget_exhausted" }
     var isCompleted: Bool { state == "completed" }
 
     var color: Color {
         if isRunning { return .piAccent }
+        if isPaused { return .piWarning }
         if isFailed { return .piDanger }
         return .piTextSecondary
     }
@@ -102,6 +154,9 @@ private struct DSPhaseFlowKind {
         } else if isFailed {
             DSIconView(icon: .close, size: .tiny, weight: .semibold, label: "")
                 .foregroundStyle(Color.piDanger)
+        } else if isPaused {
+            DSIconView(icon: .pauseFill, size: .tiny, weight: .semibold, label: "")
+                .foregroundStyle(Color.piWarning)
         } else if isRunning {
             Circle()
                 .fill(Color.piAccent)

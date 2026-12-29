@@ -31,8 +31,10 @@ final class NativeE2ETests: XCTestCase {
         static let sentText = "from-ui-test"
         /// Workflow card fixture injected through `PI_E2E_WORKFLOWS_JSON` (DEBUG only).
         /// `release` covers phase slicing/collapse, the last-4 agent expansion, the
-        /// hidden-agent count and the 5 s running-duration bucket; `nightly` covers an
-        /// empty `phaseHistory` fallback and a completed workflow.
+        /// hidden-agent count, raw head duration and the 5 s running-agent bucket;
+        /// `nightly` covers an empty `phaseHistory` fallback and a completed workflow;
+        /// `hotfix` covers a non-last running phase; `paused`/`awaiting` cover active
+        /// non-running run states (pi-extensible-workflows paused/awaiting_input).
         static let workflowCardsJSON = """
         [
           {
@@ -86,6 +88,30 @@ final class NativeE2ETests: XCTestCase {
             "tokens": 100,
             "cost": 0.002,
             "ms": 7300
+          },
+          {
+            "name": "paused-flow",
+            "state": "paused",
+            "phase": "wait",
+            "history": [{"phase": "wait", "after": 0}],
+            "agents": [
+              {"label": "waiter", "state": "paused", "model": "prov/waiter", "tokens": 0, "cost": 0, "ms": 1000}
+            ],
+            "tokens": 0,
+            "cost": 0,
+            "ms": 1000
+          },
+          {
+            "name": "awaiting-flow",
+            "state": "awaiting_input",
+            "phase": "approve",
+            "history": [{"phase": "approve", "after": 0}],
+            "agents": [
+              {"label": "approver", "state": "queued", "model": "prov/approver", "tokens": 0, "cost": 0, "ms": 0}
+            ],
+            "tokens": 0,
+            "cost": 0,
+            "ms": 1000
           }
         ]
         """
@@ -614,7 +640,8 @@ final class NativeE2ETests: XCTestCase {
 
     /// Workflow rich card: full phase tree, collapsed phases with their summary rows,
     /// last-4 agent expansion with a hidden-agent count, 3x3 dot-matrix running marks
-    /// (vs glyph marks) and 5 s-bucketed durations.
+    /// (vs glyph marks), raw head duration vs 5 s-bucketed running agent duration,
+    /// and paused/awaiting active states.
     func testNativeE2EWorkflowCard() throws {
         if !isDeviceFixtureMode { resetFixture() }
         let app = XCUIApplication()
@@ -632,7 +659,7 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: "HelloNativeE2E", timeout: 30)
 
         // Head row: running dot-matrix mark, done/total (failed counts as settled)
-        // and the 5 s-bucketed elapsed (7500 ms -> 00:05).
+        // and raw API elapsed like Web `_wf_elapsed` (7500 ms -> 00:07, not bucketed).
         let headTitle = reveal(app, "workflow.0.head.title", timeout: 20)
         XCTAssertTrue(headTitle.label.contains("release"), "head title missing name: \(headTitle.label)")
         XCTAssertTrue(headTitle.label.contains("4/9"), "head title missing done/total: \(headTitle.label)")
@@ -641,7 +668,7 @@ final class NativeE2ETests: XCTestCase {
         let headStats = reveal(app, "workflow.0.head.stats", timeout: 10)
         XCTAssertTrue(headStats.label.contains("1.5kt"), "head stats missing tokens: \(headStats.label)")
         XCTAssertTrue(headStats.label.contains("$0.42"), "head stats missing cost: \(headStats.label)")
-        XCTAssertTrue(headStats.label.contains("00:05"), "head stats missing bucketed elapsed: \(headStats.label)")
+        XCTAssertTrue(headStats.label.contains("00:07"), "head stats must keep raw elapsed: \(headStats.label)")
         // Flow affordances: linear progress bar + left→right phase strip (build → test → review).
         XCTAssertTrue(reveal(app, "workflow.0.head.progress", timeout: 10).exists,
                       "workflow head progress bar missing")
@@ -724,6 +751,14 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(patcherTitle.label.contains("patcher"),
                       "last phase must expand its agents: \(patcherTitle.label)")
 
+        // Active non-running run states must not fall back to "Pending".
+        let pausedMark = reveal(app, "workflow.3.head.mark.glyph", timeout: 10)
+        XCTAssertEqual(pausedMark.label, "Paused")
+        XCTAssertEqual(reveal(app, "workflow.3.phase.0.mark.glyph", timeout: 10).label, "Paused")
+        XCTAssertEqual(reveal(app, "workflow.3.phase.0.agent.0.mark.glyph", timeout: 10).label, "Paused")
+        let awaitingMark = reveal(app, "workflow.4.head.mark.glyph", timeout: 10)
+        XCTAssertEqual(awaitingMark.label, "Awaiting input")
+
         if !isDeviceFixtureMode { resetFixture() }
     }
 
@@ -732,12 +767,14 @@ final class NativeE2ETests: XCTestCase {
             throw XCTSkip("simulator fixture test")
         }
         resetFixture()
+        let nowMs = Int(Date().timeIntervalSince1970 * 1000)
         let subagentsJSON = """
         [
           {"id": "p1", "active": true, "state": "running", "agent": "agent-a", "task": "task-a", "workflowId": "wf-par", "workflowRelation": "parallel", "tokens": 100, "step": 1, "stepCount": 1, "ms": 3000},
           {"id": "p2", "active": true, "state": "running", "agent": "agent-b", "task": "task-b", "workflowId": "wf-par", "workflowRelation": "parallel", "tokens": 200, "step": 1, "stepCount": 1, "ms": 3000},
-          {"id": "s1", "active": false, "state": "completed", "agent": "agent-c", "task": "step-1", "workflowId": "wf-ser", "workflowRelation": "serial", "tokens": 50, "step": 1, "stepCount": 1, "ms": 5000},
-          {"id": "s2", "active": false, "state": "completed", "agent": "agent-d", "task": "step-2", "workflowId": "wf-ser", "workflowRelation": "serial", "tokens": 60, "step": 1, "stepCount": 1, "ms": 5000}
+          {"id": "s1", "active": false, "state": "completed", "agent": "agent-c", "task": "step-1", "workflowId": "wf-ser", "workflowRelation": "serial", "tokens": 50, "step": 1, "stepCount": 1, "startTime": \(nowMs - 10000), "endTime": \(nowMs - 9000), "ms": 1000},
+          {"id": "s2", "active": false, "state": "completed", "agent": "agent-d", "task": "step-2", "workflowId": "wf-ser", "workflowRelation": "serial", "tokens": 60, "step": 1, "stepCount": 1, "startTime": \(nowMs - 8000), "endTime": \(nowMs - 7000), "ms": 1000},
+          {"id": "u1", "active": false, "state": "completed", "agent": "agent-e", "task": "mystery", "workflowId": "wf-unk", "tokens": 70, "step": 1, "stepCount": 1, "ms": 1000}
         ]
         """
         let app = XCUIApplication()
@@ -747,7 +784,7 @@ final class NativeE2ETests: XCTestCase {
         app.launchEnvironment["PI_E2E_SUBAGENTS_JSON"] = subagentsJSON
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        XCTAssertTrue(reveal(app, "cards.subagents.header", timeout: 20).label.contains("2 running / 4"))
+        XCTAssertTrue(reveal(app, "cards.subagents.header", timeout: 20).label.contains("2 running / 5"))
         let parallel = reveal(app, "subagent.workflow.wf-par", timeout: 10)
         XCTAssertTrue(parallel.label.contains("Parallel") && parallel.label.contains("2 subagents"),
                       "parallel group label: \(parallel.label)")
@@ -757,7 +794,16 @@ final class NativeE2ETests: XCTestCase {
         let serial = reveal(app, "subagent.workflow.wf-ser", timeout: 10)
         XCTAssertTrue(serial.label.contains("Serial") && serial.label.contains("2 subagents"),
                       "serial group label: \(serial.label)")
-        XCTAssertTrue(reveal(app, "subagent.2.name", timeout: 10).label.contains("agent-c"))
+        // Serial children arrive active/latest-first from the API; the rail must show
+        // execution order (s1 started before s2) with identifiers renumbered visually.
+        XCTAssertTrue(reveal(app, "subagent.2.name", timeout: 10).label.contains("agent-c"),
+                      "serial group must start with step-1 agent-c")
+        XCTAssertTrue(reveal(app, "subagent.3.name", timeout: 10).label.contains("agent-d"),
+                      "serial group must continue with step-2 agent-d")
+        let unknown = reveal(app, "subagent.workflow.wf-unk", timeout: 10)
+        XCTAssertTrue(unknown.label.contains("Workflow") && unknown.label.contains("1 subagent"),
+                      "unknown-relation group label: \(unknown.label)")
+        XCTAssertTrue(reveal(app, "subagent.4.name", timeout: 10).label.contains("agent-e"))
     }
 
     func testNativeE2ENewSessionCreatesFreshSession() throws {
