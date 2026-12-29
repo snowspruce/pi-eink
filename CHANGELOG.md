@@ -1,3 +1,7 @@
+- **主管简报可读性强化（2026-12-29）**
+  - 使用 `ui-ux-pro-max` readability / progressive disclosure 指南重排 `SupervisorBriefView`：目标卡采用自适应字号（短目标 19pt，长目标 15pt 次要色，不再压过正文）；「本窗口概览」独立成节，按行/中文句读拆成 15pt bullet 列表（分行 `- ` 优先，旧版单段自动按 `。！？；` 拆分并去掉分号）；项目卡改为 进展/风险/建议 分节：progress 15pt 正文、风险图标+正文、建议 15pt 标题/14pt 下一步/13pt rationale；变更依据与 suggestion 证据默认折叠为 44pt 触控行按需展开；`status=unchanged` 项目压缩为单行「无变化 / 本窗口无变化」卡片；openLoops 14pt。
+  - `supervisor_prompt_v7`：在 v6 降噪/硬配额基础上强化人类可读性——overallGoal 必须一句 ≤80 中文字（不逐项目罗列）；summary 2-4 行 `- ` 要点（≤300 字、不写 ①②③ 长链）；正文（overallGoal/summary/progress/risks/suggestion/openLoops）禁止 session id / commit sha / 文件路径 / 工具名 / 原始 ledger 文本，技术引用仅放 evidence/change 的 kind+ref+quote；同步 `docs/NATIVE_API_V1.md` 与 `test_supervisor` 20 tests、eval 15/15。
+  - 验证：重生成 v7 生产简报（goal 131 / summary 129 字，6 项目全部 unchanged 压缩，openLoops 6），模拟器生产截图 `/tmp/brief-readable-shots/prod_v7_brief.png`；G3 `testNativeE2ESupervisorBriefInNeedsYou` 29.7s 通过。
 - **主管简报降噪：无变化即不报 + 硬配额（2026-12-29）**
   - 背景：单份 brief 22.9 KB / 6 条线 / 13 条建议（progress 平均 356 字，多为重复背景），一天触发 5 次看不过来。
   - prompt `supervisor_prompt_v6`：相对 `previousBrief` 无新提交/新会话/新失败且 status、ledger blocker/next 未变的项目 → `status=unchanged`、progress 一行 ≤40 字、changes/risks/suggestions 留空；summary 改为 ≤300 字且先写 ≤3 条必看；硬配额 progress ≤120 / rationale ≤80 / quote ≤60 / 每项目 ≤2 条建议 × ≤2 条证据 / openLoops ≤6 条 × ≤160 字。

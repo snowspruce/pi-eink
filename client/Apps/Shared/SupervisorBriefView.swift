@@ -16,6 +16,7 @@ struct SupervisorBriefView: View {
     @State private var actionError = ""
     @State private var actionMessage = ""
     @State private var copiedSuggestionId = ""
+    @State private var expandedBriefSections: Set<String> = []
 
     var body: some View {
         VStack(spacing: .zero) {
@@ -217,35 +218,14 @@ struct SupervisorBriefView: View {
                     let goal = report.overallGoal?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     let summary = report.summary.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !goal.isEmpty || !summary.isEmpty {
-                        DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
-                            VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                                Text(settings.t("supervisor.overallGoal"))
-                                    .font(piFont(11, weight: .semibold, scale: scale))
-                                    .foregroundStyle(Color.piTextSecondary)
-                                    .accessibilityIdentifier("supervisor.overallGoal")
-                                Text(goal.isEmpty ? summary : goal)
-                                    .font(piFont(17, weight: .semibold, scale: scale))
-                                    .foregroundStyle(Color.piTextPrimary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .accessibilityIdentifier("supervisor.overallGoal.text")
-                                if !goal.isEmpty && !summary.isEmpty {
-                                    Text(settings.t("supervisor.windowSummary"))
-                                        .font(piFont(11, weight: .semibold, scale: scale))
-                                        .foregroundStyle(Color.piTextSecondary)
-                                    Text(summary)
-                                        .font(piFont(13, scale: scale))
-                                        .foregroundStyle(Color.piTextSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .accessibilityIdentifier("supervisor.summary")
-                                }
-                            }
-                        }
+                        goalCard(goal.isEmpty ? summary : goal)
+                    }
+                    if !goal.isEmpty && !summary.isEmpty {
+                        summarySection(summary)
                     }
                     if report.projects.isEmpty {
                         Text(settings.t("workLedger.brief.emptyReport"))
-                            .font(piFont(13, scale: scale))
+                            .font(piFont(15, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                     } else {
                         DSSectionHeader(title: String(format: settings.t("supervisor.allProjects"),
@@ -261,12 +241,13 @@ struct SupervisorBriefView: View {
                             DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
                                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
                                     ForEach(Array(report.openLoops.enumerated()), id: \.offset) { item in
-                                        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                                        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
                                             DSIconView(icon: .warning, size: .tiny)
                                                 .foregroundStyle(Color.piWarning)
                                             Text(item.element)
-                                                .font(piFont(13, scale: scale))
+                                                .font(piFont(14, scale: scale))
                                                 .foregroundStyle(Color.piTextPrimary)
+                                                .lineSpacing(2)
                                                 .fixedSize(horizontal: false, vertical: true)
                                         }
                                         .accessibilityElement(children: .combine)
@@ -280,7 +261,7 @@ struct SupervisorBriefView: View {
                     }
                 } else {
                     Text(settings.t("workLedger.brief.emptyReport"))
-                        .font(piFont(13, scale: scale))
+                        .font(piFont(15, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                 }
             }
@@ -294,8 +275,88 @@ struct SupervisorBriefView: View {
         }
     }
 
-    private func projectCard(_ project: SupervisorProjectReport) -> some View {
+    private func goalCard(_ text: String) -> some View {
         DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                Text(settings.t("supervisor.overallGoal"))
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("supervisor.overallGoal")
+                Text(text)
+                    .font(piFont(text.count > 120 ? 15 : 19,
+                                 weight: text.count > 120 ? .medium : .semibold,
+                                 scale: scale))
+                    .foregroundStyle(text.count > 120 ? Color.piTextSecondary : Color.piTextPrimary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("supervisor.overallGoal.text")
+            }
+        }
+    }
+
+    private func summarySection(_ summary: String) -> some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            DSSectionHeader(title: settings.t("supervisor.windowSummary"))
+            DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+                VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                    ForEach(Array(summaryBullets(summary).enumerated()), id: \.offset) { item in
+                        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                            Text("•")
+                                .font(piFont(15, weight: .bold, scale: scale))
+                                .foregroundStyle(Color.piAccent)
+                                .accessibilityHidden(true)
+                            Text(item.element)
+                                .font(piFont(15, scale: scale))
+                                .foregroundStyle(Color.piTextPrimary)
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("supervisor.summary")
+            }
+        }
+    }
+
+    private func summaryBullets(_ raw: String) -> [String] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let explicit = trimmed.split(whereSeparator: { $0.isNewline }).map { line -> String in
+            var value = String(line).trimmingCharacters(in: .whitespacesAndNewlines)
+            for prefix in ["- ", "• ", "* "] where value.hasPrefix(prefix) {
+                value.removeFirst(prefix.count)
+            }
+            return value
+        }.filter { !$0.isEmpty }
+        if explicit.count > 1 { return explicit }
+        var sentences: [String] = []
+        var current = ""
+        for character in trimmed {
+            if character == "；" || character == ";" {
+                let sentence = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !sentence.isEmpty { sentences.append(sentence) }
+                current = ""
+                continue
+            }
+            current.append(character)
+            if "。！？!?".contains(character) {
+                let sentence = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !sentence.isEmpty { sentences.append(sentence) }
+                current = ""
+            }
+        }
+        let rest = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rest.isEmpty { sentences.append(rest) }
+        return sentences.isEmpty ? [trimmed] : sentences
+    }
+
+    private func projectCard(_ project: SupervisorProjectReport) -> some View {
+        let status = project.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let unchanged = status == "unchanged"
+        return DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
             VStack(alignment: .leading, spacing: DSSpacing.sm) {
                 HStack(alignment: .center, spacing: DSSpacing.sm) {
                     Text(project.name.isEmpty ? project.lineId : project.name)
@@ -311,61 +372,107 @@ struct SupervisorBriefView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                if !project.progress.isEmpty {
-                    Text(project.progress)
+                if unchanged {
+                    Text(settings.t("supervisor.unchangedProgress"))
                         .font(piFont(13, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if !project.changes.isEmpty {
-                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                        Text(settings.t("supervisor.changes"))
-                            .font(piFont(11, weight: .semibold, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                        ForEach(Array(project.changes.enumerated()), id: \.offset) { item in
-                            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                                Text(item.element.summary)
-                                    .font(piFont(12, scale: scale))
-                                    .foregroundStyle(Color.piTextPrimary)
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text("\(item.element.kind):\(item.element.ref)")
-                                    .font(piFont(10, design: .monospaced, scale: scale))
-                                    .foregroundStyle(Color.piTextSecondary)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(item.element.kind):\(item.element.ref) \(item.element.summary)")
+                } else {
+                    if !project.progress.isEmpty {
+                        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                            sectionCaption(settings.t("supervisor.progress"))
+                            Text(project.progress)
+                                .font(piFont(15, scale: scale))
+                                .foregroundStyle(Color.piTextPrimary)
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                }
-                if !project.risks.isEmpty {
-                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                        Text(settings.t("supervisor.risks"))
-                            .font(piFont(11, weight: .semibold, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                        ForEach(Array(project.risks.enumerated()), id: \.offset) { item in
-                            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
-                                DSIconView(icon: .warning, size: .tiny)
-                                    .foregroundStyle(Color.piWarning)
-                                Text(item.element)
-                                    .font(piFont(12, scale: scale))
-                                    .foregroundStyle(Color.piWarning)
-                                    .fixedSize(horizontal: false, vertical: true)
+                    if !project.risks.isEmpty {
+                        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                            sectionCaption("\(settings.t("supervisor.risks")) · \(project.risks.count)")
+                            ForEach(Array(project.risks.enumerated()), id: \.offset) { item in
+                                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                                    DSIconView(icon: .warning, size: .tiny)
+                                        .foregroundStyle(Color.piWarning)
+                                    Text(item.element)
+                                        .font(piFont(14, scale: scale))
+                                        .foregroundStyle(Color.piTextPrimary)
+                                        .lineSpacing(2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .accessibilityElement(children: .combine)
                             }
-                            .accessibilityElement(children: .combine)
                         }
                     }
-                }
-                if !project.suggestions.isEmpty {
-                    VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                        Text(settings.t("supervisor.suggestions"))
-                            .font(piFont(11, weight: .semibold, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                        ForEach(Array(project.suggestions.enumerated()), id: \.offset) { item in
-                            suggestionRow(item.element)
+                    if !project.suggestions.isEmpty {
+                        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                            sectionCaption("\(settings.t("supervisor.suggestions")) · \(project.suggestions.count)")
+                            ForEach(Array(project.suggestions.enumerated()), id: \.offset) { item in
+                                suggestionRow(item.element)
+                            }
                         }
+                    }
+                    if !project.changes.isEmpty {
+                        changesDisclosure(project)
+                    }
+                }
+            }
+        }
+    }
+
+    private func sectionCaption(_ text: String) -> some View {
+        Text(text)
+            .font(piFont(11, weight: .semibold, scale: scale))
+            .foregroundStyle(Color.piTextSecondary)
+    }
+
+    private func toggle(_ key: String) {
+        if expandedBriefSections.contains(key) {
+            expandedBriefSections.remove(key)
+        } else {
+            expandedBriefSections.insert(key)
+        }
+    }
+
+    private func changesDisclosure(_ project: SupervisorProjectReport) -> some View {
+        let key = "changes:\(project.id)"
+        let expanded = expandedBriefSections.contains(key)
+        return VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            Button {
+                toggle(key)
+            } label: {
+                HStack(spacing: DSSpacing.xs) {
+                    Text("\(settings.t("supervisor.changes")) · \(project.changes.count)")
+                        .font(piFont(12, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                    DSIconView(icon: expanded ? .chevronUp : .chevronDown, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("supervisor.changes.toggle.\(project.id)")
+            if expanded {
+                VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                    ForEach(Array(project.changes.enumerated()), id: \.offset) { item in
+                        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                            Text(item.element.summary)
+                                .font(piFont(13, scale: scale))
+                                .foregroundStyle(Color.piTextPrimary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("\(item.element.kind):\(item.element.ref)")
+                                .font(piFont(10, design: .monospaced, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(item.element.kind):\(item.element.ref) \(item.element.summary)")
                     }
                 }
             }
@@ -373,11 +480,14 @@ struct SupervisorBriefView: View {
     }
 
     private func suggestionRow(_ suggestion: SupervisorSuggestion) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+        let evidenceKey = "evidence:\(suggestion.id)"
+        let evidenceExpanded = expandedBriefSections.contains(evidenceKey)
+        return VStack(alignment: .leading, spacing: DSSpacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
                 Text(suggestion.title)
-                    .font(piFont(13, weight: .semibold, scale: scale))
+                    .font(piFont(15, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let onOpenSession,
@@ -407,33 +517,62 @@ struct SupervisorBriefView: View {
             }
             if !suggestion.rationale.isEmpty {
                 Text(suggestion.rationale)
-                    .font(piFont(12, scale: scale))
+                    .font(piFont(13, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !suggestion.nextAction.isEmpty {
-                Text(settings.t("workLedger.next") + ": " + suggestion.nextAction)
-                    .font(piFont(12, weight: .medium, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(suggestion.evidence.enumerated()), id: \.offset) { item in
-                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                    Text("\(item.element.kind):\(item.element.ref)")
-                        .font(piFont(10, design: .monospaced, scale: scale))
+                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                    Text(settings.t("workLedger.next"))
+                        .font(piFont(10, weight: .semibold, scale: scale))
+                        .tracking(0.4)
                         .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(2)
+                        .fixedSize()
+                    Text(suggestion.nextAction)
+                        .font(piFont(14, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !item.element.quote.isEmpty {
-                        Text(item.element.quote)
-                            .font(piFont(11, scale: scale))
+                }
+            }
+            if !suggestion.evidence.isEmpty {
+                Button {
+                    toggle(evidenceKey)
+                } label: {
+                    HStack(spacing: DSSpacing.xs) {
+                        Text("\(settings.t("supervisor.evidence")) · \(suggestion.evidence.count)")
+                            .font(piFont(12, weight: .medium, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                        DSIconView(icon: evidenceExpanded ? .chevronUp : .chevronDown, size: .tiny)
+                            .foregroundStyle(Color.piTextSecondary)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("supervisor.evidence.toggle.\(suggestion.id)")
+                if evidenceExpanded {
+                    ForEach(Array(suggestion.evidence.enumerated()), id: \.offset) { item in
+                        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                            Text("\(item.element.kind):\(item.element.ref)")
+                                .font(piFont(10, design: .monospaced, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !item.element.quote.isEmpty {
+                                Text(item.element.quote)
+                                    .font(piFont(12, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
+                                    .lineLimit(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(item.element.kind):\(item.element.ref) \(item.element.quote)")
                     }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(item.element.kind):\(item.element.ref) \(item.element.quote)")
             }
         }
         .padding(.top, DSSpacing.xs)

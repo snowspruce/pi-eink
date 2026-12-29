@@ -18,7 +18,7 @@ from pathlib import Path
 
 import work_ledger
 
-PROMPT_VERSION = "supervisor_prompt_v6"
+PROMPT_VERSION = "supervisor_prompt_v7"
 DEFAULTS = {
     "enabled": False,
     "sessionId": "",
@@ -764,6 +764,16 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "from the last 24h (child/side-chat sessions are already excluded); "
         "zcode.memories[] has project memory name/description/excerpt; use them "
         "together with pi sessions/ledger/git to judge real progress.\n"
+        "Readability rules (strict, write for a busy human reader): use plain Chinese "
+        "sentences (project names may stay English). Do NOT put session ids, commit "
+        "shas, file paths, branch names, tool names or raw ledger/log text in "
+        "overallGoal, summary, progress, risks, suggestion title/rationale/nextAction "
+        "or openLoops; keep technical references ONLY in evidence/change kind+ref+quote. "
+        "summary should be 2-4 short lines separated by newlines, each starting with "
+        "'- ', each line one plain-language change/decision and its human impact; avoid "
+        "①②③ enumerations and long chains of clauses. overallGoal is ONE short sentence "
+        "(<=80 Chinese chars / <=160 English chars) naming the shared mainline; do NOT "
+        "enumerate every project or use lists in overallGoal. "
         "Brevity rules (hard caps, validated): write ONE line per project unless it "
         "actually changed. Compare against previousBrief: if a project's status/ledger "
         "blocker/next are unchanged AND it has no new commit, no new session and no new "
@@ -780,10 +790,8 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "projects[{lineId,name,status,progress,changes[{kind,ref,summary}],risks,"
         "suggestions[{id,title,rationale,nextAction,evidence[{kind,ref,quote}]}]}], "
         "openLoops (array of strings). "
-        "overallGoal MUST be 1-2 plain-language sentences (under 600 chars) stating the "
-        "shared overall goal/current mainline across all projects; summary MUST be <=300 "
-        "chars, lead with what changed and which projects need attention next (do not "
-        "narrate raw window sessions, do not repeat unchanged background). "
+        "summary MUST be <=300 chars, lead with what changed and which projects need "
+        "attention next (do not narrate raw window sessions, do not repeat unchanged background). "
         "projects MUST include every project from snapshot.projects (up to 20). "
         "status MUST be one of: unchanged, live, active, busy, waiting, blocked, idle, done, completed, failed, paused. "
         "Every suggestion needs at least one evidence item "

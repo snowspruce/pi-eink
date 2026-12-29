@@ -599,7 +599,7 @@ enum SupervisorBriefFormatting {
         case "blocked", "failed", "paused", "waiting": return .piWarning
         case "live", "active", "completed", "done": return .piSuccess
         case "busy", "running": return .piAccent
-        case "idle", "no_sessions": return .piTextSecondary
+        case "idle", "no_sessions", "unchanged": return .piTextSecondary
         default: return .piInfo
         }
     }
