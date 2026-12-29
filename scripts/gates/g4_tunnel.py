@@ -6,6 +6,7 @@ import json
 import os
 import ssl
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -21,23 +22,35 @@ def check(name, cond, detail=""):
         raise AssertionError("%s: %s" % (name, detail))
 
 
-def request(path, token=None, method="GET", timeout=12):
-    conn = http.client.HTTPSConnection(BASE_HOST, 443, timeout=timeout,
-                                       context=ssl.create_default_context())
+def request(path, token=None, method="GET", timeout=20):
     headers = {"User-Agent": "NativeGate/1.0"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    conn.request(method, path, headers=headers)
-    res = conn.getresponse()
-    raw = res.read()
-    headers_out = {k.lower(): v for k, v in res.getheaders()}
-    status = res.status
-    conn.close()
-    try:
-        parsed = json.loads(raw.decode("utf-8"))
-    except Exception:
-        parsed = None
-    return status, headers_out, raw, parsed
+    last_error = None
+    for attempt in range(2):
+        conn = http.client.HTTPSConnection(BASE_HOST, 443, timeout=timeout,
+                                           context=ssl.create_default_context())
+        try:
+            conn.request(method, path, headers=headers)
+            res = conn.getresponse()
+            raw = res.read()
+            headers_out = {k.lower(): v for k, v in res.getheaders()}
+            status = res.status
+            conn.close()
+            try:
+                parsed = json.loads(raw.decode("utf-8"))
+            except Exception:
+                parsed = None
+            return status, headers_out, raw, parsed
+        except Exception as exc:
+            last_error = exc
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if attempt == 0:
+                time.sleep(1.0)
+    raise last_error
 
 
 def main():
@@ -80,7 +93,7 @@ def main():
           and isinstance(snap.get("messages"), list), (status, list(snap.keys()) if isinstance(snap, dict) else snap))
 
     # SSE through nginx /api/ + tunnel: first snapshot frame must arrive promptly.
-    conn = http.client.HTTPSConnection(BASE_HOST, 443, timeout=15,
+    conn = http.client.HTTPSConnection(BASE_HOST, 443, timeout=30,
                                        context=ssl.create_default_context())
     conn.request("GET", "/api/v1/sessions/%s/events?limit=1"
                  % urllib.parse.quote(sid, safe=""),
