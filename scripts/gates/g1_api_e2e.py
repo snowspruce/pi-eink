@@ -366,6 +366,8 @@ def main():
           isinstance(projects.get("roots"), list) and projects["roots"] == [project_root],
           projects.get("roots"))
     demo = [p for p in projects["projects"] if p.get("path") == project]
+    check("projects exposes running flag", len(demo) == 1
+          and isinstance(demo[0].get("running"), bool), demo[0].get("running") if demo else None)
     check("projects contains demo live", len(demo) == 1 and demo[0].get("live") is True
           and demo[0].get("sessionId") == sid, projects)
     check("projects returns all live sessionIds", isinstance(demo[0].get("sessionIds"), list)

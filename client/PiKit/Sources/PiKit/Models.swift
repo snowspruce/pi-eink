@@ -7,6 +7,8 @@ public struct Project: Codable, Sendable, Equatable, Hashable {
     public var name: String
     public var shortPath: String
     public var live: Bool
+    /// Any live session in this project is executing (busy or running background task).
+    public var running: Bool
     public var sessionId: String?
     public var sessionIds: [String]
 
@@ -15,6 +17,7 @@ public struct Project: Codable, Sendable, Equatable, Hashable {
         name: String = "",
         shortPath: String = "",
         live: Bool = false,
+        running: Bool = false,
         sessionId: String? = nil,
         sessionIds: [String] = []
     ) {
@@ -22,6 +25,7 @@ public struct Project: Codable, Sendable, Equatable, Hashable {
         self.name = name
         self.shortPath = shortPath
         self.live = live
+        self.running = running
         var resolvedIds = sessionIds.filter { !$0.isEmpty }
         if resolvedIds.isEmpty, let sessionId, !sessionId.isEmpty {
             resolvedIds = [sessionId]
@@ -32,7 +36,7 @@ public struct Project: Codable, Sendable, Equatable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case path, name, shortPath, live, sessionId, sessionIds
+        case path, name, shortPath, live, running, sessionId, sessionIds
     }
 
     public init(from decoder: Decoder) throws {
@@ -51,6 +55,7 @@ public struct Project: Codable, Sendable, Equatable, Hashable {
             : decodedName
         self.shortPath = decodedShortPath.isEmpty ? path : decodedShortPath
         self.live = container.bool(.live, default: false)
+        self.running = container.bool(.running, default: false)
         self.sessionId = session ?? ids.first
         self.sessionIds = ids
     }

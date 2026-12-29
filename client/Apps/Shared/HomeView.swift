@@ -266,20 +266,29 @@ struct HomeView: View {
 struct ProjectRow: View {
     let project: Project
     let liveText: String
+    var runningText: String = ""
     @Environment(\.appScale) private var scale
+
+    private var statusText: String {
+        if project.running { return runningText.isEmpty ? liveText : runningText }
+        return liveText
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: DSSpacing.cardInset) {
-            DSIconView(icon: project.live ? .folderFill : .folder, size: .control)
-                .foregroundStyle(project.live ? Color.piSuccess : Color.piAccent)
+            DSIconView(icon: project.live || project.running ? .folderFill : .folder, size: .control)
+                .foregroundStyle(project.running ? Color.piAccent
+                                 : (project.live ? Color.piSuccess : Color.piAccent))
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: DSSpacing.sm) {
                     Text(project.name.isEmpty ? project.path : project.name)
                         .font(piFont(16, weight: .semibold, scale: scale))
                         .lineLimit(1)
-                    if project.live {
-                        LiveBadge(text: liveText)
+                    if project.running {
+                        LiveBadge(text: statusText, color: .piAccent, animated: true)
+                    } else if project.live {
+                        LiveBadge(text: statusText)
                     }
                 }
                 Text(project.shortPath.isEmpty ? project.path : project.shortPath)
@@ -294,7 +303,8 @@ struct ProjectRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(project.name.isEmpty ? project.path : project.name)
-        .accessibilityValue(project.live ? liveText : (project.shortPath.isEmpty ? project.path : project.shortPath))
+        .accessibilityValue((project.live || project.running) ? statusText
+                            : (project.shortPath.isEmpty ? project.path : project.shortPath))
     }
 }
 
@@ -451,6 +461,16 @@ struct ProjectSessionsView: View {
         }
     }
 
+    private var projectRunning: Bool {
+        sessions.contains { session in
+            session.waiting.isEmpty && (session.busy || session.hasRunningBackgroundTasks)
+        }
+    }
+
+    private var projectLive: Bool {
+        sessions.contains { $0.live || $0.hasRunningBackgroundTasks }
+    }
+
     private var projectHeader: some View {
         HStack(spacing: DSSpacing.xs) {
             Button {
@@ -465,10 +485,20 @@ struct ProjectSessionsView: View {
             .accessibilityLabel(settings.t("common.back"))
             .accessibilityIdentifier("project.back")
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                Text(project.name.isEmpty ? settings.t("project.title") : project.name)
-                    .font(piFont(17, weight: .semibold, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
-                    .lineLimit(1)
+                HStack(spacing: DSSpacing.sm) {
+                    Text(project.name.isEmpty ? settings.t("project.title") : project.name)
+                        .font(piFont(17, weight: .semibold, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .lineLimit(1)
+                    if project.running || projectRunning {
+                        LiveBadge(text: settings.t("project.session.running"),
+                                  color: .piAccent, animated: true)
+                            .accessibilityIdentifier("project.status.running")
+                    } else if project.live || projectLive {
+                        LiveBadge(text: settings.t("project.session.live"), color: .piSuccess)
+                            .accessibilityIdentifier("project.status.live")
+                    }
+                }
                 let pathText = project.shortPath.isEmpty ? project.path : project.shortPath
                 if !pathText.isEmpty, pathText != project.name {
                     Text(pathText)

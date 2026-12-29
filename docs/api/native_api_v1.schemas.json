@@ -301,6 +301,9 @@
         "live": {
           "type": "boolean"
         },
+        "running": {
+          "type": "boolean"
+        },
         "sessionId": {
           "type": [
             "string",

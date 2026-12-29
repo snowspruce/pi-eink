@@ -308,7 +308,11 @@ struct MacHomeView: View {
                     } else {
                         ForEach(projectOrder, id: \.self) { index in
                             let project = vm.projects[index]
-                            MacSidebarProjectRow(project: project, liveText: settings.t("home.live"))
+                            MacSidebarProjectRow(
+                                project: project,
+                                liveText: settings.t("home.live"),
+                                runningText: settings.t("project.session.running")
+                            )
                                 .tag(MacSelection.project(path: project.path))
                                 .accessibilityIdentifier("project.\(project.name.isEmpty ? project.path : project.name)")
                                 .contextMenu {
@@ -609,7 +613,13 @@ struct MacHomeView: View {
 private struct MacSidebarProjectRow: View {
     let project: Project
     let liveText: String
+    var runningText: String = ""
     @Environment(\.appScale) private var scale
+
+    private var statusText: String {
+        if project.running { return runningText.isEmpty ? liveText : runningText }
+        return liveText
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: DSSpacing.md) {
@@ -631,14 +641,17 @@ private struct MacSidebarProjectRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if project.live {
-                LiveBadge(text: liveText)
+            if project.running {
+                LiveBadge(text: statusText, color: .piAccent, animated: true)
+            } else if project.live {
+                LiveBadge(text: statusText)
             }
         }
         .frame(minHeight: 42)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(project.name.isEmpty ? project.path : project.name)
-        .accessibilityValue(project.live ? liveText : (project.shortPath.isEmpty ? project.path : project.shortPath))
+        .accessibilityValue((project.live || project.running) ? statusText
+                            : (project.shortPath.isEmpty ? project.path : project.shortPath))
     }
 }
 
@@ -1222,7 +1235,10 @@ struct MacProjectPane: View {
                         .font(piFont(22, weight: .bold, scale: scale))
                         .foregroundStyle(Color.piTextPrimary)
                         .lineLimit(1)
-                    if project.live {
+                    if project.running {
+                        LiveBadge(text: settings.t("project.session.running"),
+                                  color: .piAccent, animated: true)
+                    } else if project.live {
                         LiveBadge(text: settings.t("home.live"))
                     }
                 }

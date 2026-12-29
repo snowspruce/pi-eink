@@ -1759,10 +1759,26 @@ def _is_temp_path(path: str, roots: list) -> bool:
     return False
 
 
-def _project_rows(srv) -> tuple:
+def _running_cwds(live_rows) -> set:
+    """Real cwds whose live sessions are actually executing (busy or running bg task)."""
+    out = set()
+    for row in live_rows or []:
+        if not isinstance(row, dict) or not row.get("live"):
+            continue
+        if row.get("waiting"):
+            continue
+        if row.get("busy") or _int(row.get("bgRunning")) > 0:
+            cwd = _real(str(row.get("cwd") or ""))
+            if cwd:
+                out.add(cwd)
+    return out
+
+
+def _project_rows(srv, live_rows=None) -> tuple:
     """Every visible main-project row (live first) plus the effective project roots."""
     roots = srv.project_roots()
     live = srv.live_bridges()
+    running_cwds = _running_cwds(live_rows)
     by_cwd = {}
     for sid_raw, info in live.items():
         if not isinstance(info, dict) or not srv.live_bridge_is_main(info):
@@ -1791,11 +1807,14 @@ def _project_rows(srv) -> tuple:
             if isinstance(info, dict) and srv.live_bridge_is_main(info):
                 live_sid = candidate
                 live_sids = [candidate]
+        running = any(cwd == key or cwd.startswith(key.rstrip("/") + "/")
+                      for cwd in running_cwds)
         out.append({
             "path": path,
             "name": Path(path).name or path,
             "shortPath": srv.short_path(path),
-            "live": bool(live_sids or has_live),
+            "live": bool(live_sids or has_live or running),
+            "running": running,
             "sessionId": live_sid,
             "sessionIds": live_sids,
         })
@@ -1810,7 +1829,11 @@ def _projects(srv, q=None) -> dict:
     except Exception:
         limit, offset = 40, 0
     search = (q.get("q") or [""])[0].strip().lower()
-    rows, roots = _project_rows(srv)
+    try:
+        live_rows = _portfolio_live_sessions(srv, "full")
+    except Exception:
+        live_rows = []
+    rows, roots = _project_rows(srv, live_rows=live_rows)
     out = []
     for item in rows:
         if search:
@@ -1897,13 +1920,13 @@ def _portfolio_dir_key(srv, entry: str, roots: list) -> str:
 
 def _portfolio(srv, caps: str = "full") -> dict:
     """Work ledger: declared lines + visible projects + derived live/busy/waiting state."""
-    rows, roots = _project_rows(srv)
-    by_path = {_real(row["path"]): row for row in rows}
-    used = set()
     try:
         all_sessions = _portfolio_live_sessions(srv, caps)
     except Exception:
         all_sessions = []
+    rows, roots = _project_rows(srv, live_rows=all_sessions)
+    by_path = {_real(row["path"]): row for row in rows}
+    used = set()
     now_ms = int(time.time() * 1000)
     stale_days = work_ledger.DEFAULT_STALE_DAYS
     lines = []

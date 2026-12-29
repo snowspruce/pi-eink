@@ -919,6 +919,14 @@ final class ModelsTests: XCTestCase {
         let legacy = try decode(Suggestion.self, #"{"text":"/compact","desc":"compact","current":false}"#)
         XCTAssertNil(legacy.group)
     }
+    func testProjectDecodesRunningFlagWithDefaultFalse() throws {
+        let running = try decode(Project.self, #"{"path":"/p/a","name":"A","shortPath":"/p/a","live":true,"running":true,"sessionId":"s1","sessionIds":["s1"]}"#)
+        XCTAssertTrue(running.live)
+        XCTAssertTrue(running.running)
+        let legacy = try decode(Project.self, #"{"path":"/p/b","name":"B","shortPath":"/p/b","live":false,"sessionId":null,"sessionIds":[]}"#)
+        XCTAssertFalse(legacy.running)
+    }
+
     func testPortfolioLineContainsSubdirectory() {
         let line = PortfolioLine(
             id: "core", name: "Core",

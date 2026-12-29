@@ -291,7 +291,11 @@ struct PortfolioLineDetailView: View {
                                     subtitle: project.shortPath,
                                     showsChevron: true,
                                     trailing: {
-                                        if project.live {
+                                        if project.running {
+                                            LiveBadge(text: settings.t("project.session.running"),
+                                                      color: .piAccent, animated: true)
+                                                .accessibilityIdentifier("portfolio.project.\(project.name).running")
+                                        } else if project.live {
                                             LiveBadge(text: settings.t("project.session.live"))
                                         }
                                     }
@@ -1268,7 +1272,11 @@ struct PortfolioListSheet: View {
                                     subtitle: project.shortPath,
                                     showsChevron: true,
                                     trailing: {
-                                        if project.live {
+                                        if project.running {
+                                            LiveBadge(text: settings.t("project.session.running"),
+                                                      color: .piAccent, animated: true)
+                                                .accessibilityIdentifier("portfolio.project.\(project.name).running")
+                                        } else if project.live {
                                             LiveBadge(text: settings.t("project.session.live"))
                                         }
                                     }

@@ -207,7 +207,8 @@ struct ProjectsView: View {
                 NavigationLink(value: HomeRoute.project(project)) {
                     ProjectRow(
                         project: project,
-                        liveText: settings.t("home.live")
+                        liveText: settings.t("home.live"),
+                        runningText: settings.t("project.session.running")
                     )
                 }
                 .listRowBackground(Color.piBackground)

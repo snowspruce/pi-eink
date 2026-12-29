@@ -2695,6 +2695,39 @@ class WorkbenchApi(unittest.TestCase):
         self.assertEqual(out["recent"][0]["projectName"], "dead")
 
 
+class ProjectRunningApi(unittest.TestCase):
+    def test_project_running_tracks_busy_bg_and_waiting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            proj = root / "projects" / "demo"
+            proj.mkdir(parents=True)
+            srv = mock.Mock()
+            srv.project_roots.return_value = [str(root / "projects")]
+            srv.live_bridges.return_value = {}
+            srv.live_bridge_is_main.return_value = True
+            srv.live_session_in.return_value = ""
+            srv.project_entries.return_value = [(str(proj), False)]
+            srv.is_main_workdir.return_value = True
+            srv.short_path.return_value = "demo"
+            srv.as_text.side_effect = lambda value: "" if value is None else str(value)
+            def rows(live_rows):
+                out, _roots = server.api._project_rows(srv, live_rows=live_rows)
+                return out[0]
+            busy = rows([{"cwd": str(proj), "live": True, "busy": True,
+                          "waiting": "", "bgRunning": 0}])
+            self.assertTrue(busy["running"])
+            self.assertTrue(busy["live"])
+            waiting = rows([{"cwd": str(proj), "live": True, "busy": True,
+                             "waiting": "approval", "bgRunning": 0}])
+            self.assertFalse(waiting["running"])
+            bg = rows([{"cwd": str(proj), "live": True, "busy": False,
+                        "waiting": "", "bgRunning": 2}])
+            self.assertTrue(bg["running"])
+            idle = rows([{"cwd": str(proj), "live": True, "busy": False,
+                          "waiting": "", "bgRunning": 0}])
+            self.assertFalse(idle["running"])
+
+
 class PortfolioApi(unittest.TestCase):
     """`GET /portfolio`: declared business lines enriched with their project rows."""
 

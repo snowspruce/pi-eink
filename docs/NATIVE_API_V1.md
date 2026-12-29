@@ -38,7 +38,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 
 ## 项目 / 会话
 - `GET /projects?limit=40&offset=0&q=` → 
-  `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"sessionId":"...","sessionIds":["..."]}],"total":N,"hidden":N,"hasMore":bool,"nextOffset":int|null,"roots":["/abs/root"],"tempSessions":[]}`
+  `{"projects":[{"path":"/abs","name":"demo","shortPath":"~/…","live":true,"running":false,"sessionId":"...","sessionIds":["..."]}],"total":N,"hidden":N,"hasMore":bool,"nextOffset":int|null,"roots":["/abs/root"],"tempSessions":[]}`
   - 项目来源：live bridge 的 cwd + `PROJECT_ROOTS` 下直接子目录；**只返回主工作目录**——临时目录（`/tmp`、`/private/tmp`、`/var/folders`、`/private/var/folders` 且不在项目根下）与 git worktree（`.git` 为指针文件、或目录名含 `worktree` / `-wt` / `_wt`）都不进 `projects`（例外：当前运行中的 viewer 自身 checkout 根目录在 worktree 环境开发/测试时仍视为主工作目录）；`tempSessions` 保留字段但恒为 `[]`（客户端不再显示临时会话）；
   - `/sessions` 只返回**主会话**：排除 `session_info` 带 name 的 workflow/subagent 子会话、`sessions` 根目录下的散落子会话文件、以及嵌套在会话目录下的 `run-*/session.jsonl` 等子会话；对应的项目路径为临时目录或 worktree 时返回空列表；
   - `limit` 默认 40、最大 200；`offset` 分页；`q` 对 name/path/shortPath 大小写不敏感子串搜索；`hidden = max(0, total - offset - len(projects))`，`hasMore = hidden > 0`；
