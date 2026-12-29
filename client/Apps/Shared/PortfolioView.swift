@@ -507,23 +507,25 @@ struct PortfolioListView: View {
                 .listRowSeparator(.hidden)
                 .listRowInsets(ledgerInsets)
             }
-            Section {
-                Button {
-                    onOpenBrief()
-                } label: {
-                    DSListRow(
-                        title: settings.t("workLedger.briefEntry"),
-                        subtitle: briefSubtitle,
-                        icon: .sparkle,
-                        iconColor: briefUnread ? .piAccent : .piTextSecondary,
-                        showsChevron: true
-                    )
+            if vm.supervisorBrief?.state != "disabled" {
+                Section {
+                    Button {
+                        onOpenBrief()
+                    } label: {
+                        DSListRow(
+                            title: settings.t("workLedger.briefEntry"),
+                            subtitle: briefSubtitle,
+                            icon: .sparkle,
+                            iconColor: briefUnread ? .piAccent : .piTextSecondary,
+                            showsChevron: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.piBackground)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(ledgerInsets)
+                    .accessibilityIdentifier("workLedger.briefEntry")
                 }
-                .buttonStyle(.plain)
-                .listRowBackground(Color.piBackground)
-                .listRowSeparator(.hidden)
-                .listRowInsets(ledgerInsets)
-                .accessibilityIdentifier("workLedger.briefEntry")
             }
 
             Section {
@@ -907,20 +909,22 @@ struct PortfolioListSheet: View {
                                 identifier: "portfolio.error"
                             )
                         }
-                        Button {
-                            onOpenBrief()
-                        } label: {
-                            DSListRow(
-                                title: settings.t("workLedger.briefEntry"),
-                                subtitle: briefSubtitle,
-                                icon: .sparkle,
-                                iconColor: (brief?.state == "ready" && brief?.read == false)
-                                    ? .piAccent : .piTextSecondary,
-                                showsChevron: true
-                            )
+                        if brief?.state != "disabled" {
+                            Button {
+                                onOpenBrief()
+                            } label: {
+                                DSListRow(
+                                    title: settings.t("workLedger.briefEntry"),
+                                    subtitle: briefSubtitle,
+                                    icon: .sparkle,
+                                    iconColor: (brief?.state == "ready" && brief?.read == false)
+                                        ? .piAccent : .piTextSecondary,
+                                    showsChevron: true
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("workLedger.briefEntry")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("workLedger.briefEntry")
                         if filteredLines.isEmpty {
                             Text(settings.t(filter == .needsAction
                                             ? "workLedger.emptyFilter" : "workLedger.emptyFilterMatch"))

@@ -136,6 +136,11 @@ class SupervisorTests(unittest.TestCase):
         self.assertIsNotNone(supervisor.brief_payload(self.srv)["report"])
 
     def test_mark_read_and_missing_states(self):
+        self.assertEqual(supervisor.brief_payload(self.srv)["state"], "disabled")
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps({
+            "enabled": True, "sessionId": "sup-1", "intervalSeconds": 60,
+            "projectCwd": "/p",
+        }), encoding="utf-8")
         brief = supervisor.brief_payload(self.srv)
         self.assertEqual(brief["state"], "never")
         supervisor.write_json(self.srv, "snapshot.json", snapshot_fixture())
@@ -266,7 +271,9 @@ class SupervisorTests(unittest.TestCase):
         self.assertFalse(supervisor.process_incoming(self.srv, "p1", now_ms=1798461800000))
 
     def test_poll_once_report_timeout_and_error_state_mapping(self):
-        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps({"enabled": False}), encoding="utf-8")
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps({
+            "enabled": True, "sessionId": "sup-1",
+        }), encoding="utf-8")
         supervisor.write_json(self.srv, "state.json", {
             "lastPromptId": "p-old", "pendingSince": 1000, "lastTriggerAt": 1000,
         })

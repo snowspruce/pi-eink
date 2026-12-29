@@ -2846,7 +2846,8 @@
             "never",
             "ready",
             "unavailable",
-            "invalid"
+            "invalid",
+            "disabled"
           ]
         },
         "generatedAt": {

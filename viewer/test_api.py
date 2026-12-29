@@ -2757,6 +2757,17 @@ class WorkLedgerAndSupervisorApi(unittest.TestCase):
                                        {"next": "x", "blocker": ""})
         self.assertEqual((status, payload["error"]), (404, "line_not_found"))
 
+    def test_supervisor_disabled_brief_state(self):
+        (self.sup_dir / "brief.json").unlink()
+        self.sup_cfg.write_text(json.dumps({"enabled": False}), encoding="utf-8")
+        status, payload = self.request("/api/v1/supervisor/brief")
+        self.assertEqual((status, payload["state"]), (200, "disabled"))
+        self.sup_cfg.write_text(json.dumps({
+            "enabled": True, "sessionId": "sup-1", "projectCwd": str(self.root),
+        }), encoding="utf-8")
+        status, payload = self.request("/api/v1/supervisor/brief")
+        self.assertEqual((status, payload["state"]), (200, "never"))
+
     def test_supervisor_brief_read_and_run_routes(self):
         status, payload = self.request("/api/v1/supervisor/brief")
         self.assertEqual(status, 200)

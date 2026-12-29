@@ -135,7 +135,10 @@ def brief_payload(srv):
             "error": state.get("lastError") or None,
         }
     err = str(state.get("lastError") or "")
-    if err.startswith("report_invalid"):
+    cfg = load_config(srv)
+    if not cfg.get("enabled") or not cfg.get("sessionId"):
+        status = "disabled"
+    elif err.startswith("report_invalid"):
         status = "invalid"
     elif err and err != "disabled":
         status = "unavailable"

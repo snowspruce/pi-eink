@@ -389,6 +389,11 @@ scripts/native_device_gate.sh
 - **macOS 0.1.7 (build 109)**：`PI_BUILD_NUMBER=109 scripts/mac_release.sh --release --upload --version 0.1.7` → `RELEASE OK: 0.1.7 (109)`；notary submission `a904d9c6-73d1-4d33-979c-7a1b322b198e` **Accepted** → staple/validate → `spctl accepted / Notarized Developer ID`；`PiApp-0.1.7.dmg` 5,453,379 bytes（SHA-256 `ca9d23f3…6bb29`）+ appcast 上传；线上 `sparkle:version 109`、DMG HTTP 200、stapler/spctl 通过。
 - 未完成：App Store 审核提交（人工演示服务器/分类/分级/隐私标签/截图）、Sparkle 旧版→0.1.7 实际升级、真机 G5a（上一记录 0.1.5 `e4b4fae` 34/22/0）。
 
+### 主管简报未启用处理（2026-12-29）
+
+- 服务器无 `supervisor.json`/未启用时 `GET /supervisor/brief` 返回 `state:"disabled"`（schema enum 增加 disabled）；App 台账页隐藏 `workLedger.briefEntry`，disabled 简报页中性说明且无 `supervisor.run`；`never` 仅用于已启用未运行。
+- 验证：`python3 -m unittest` viewer **551 tests**（新增 disabled/never API 单测与 contract 样本）+ ruff；G3 `testNativeE2ESupervisorStatesAndReadOnly` 44.4s（disabled 无运行按钮）；G8 113；iOS/macOS build。下一步需重建 App 版本才在手机生效。
+
 ### 首页业务线单一入口（2026-12-29）
 
 - 用户反馈首页同时出现顶部 `home.workLedgerAttention` 与底部 `home.portfolioEntry` 两个业务线入口；收敛为只保留底部安静入口（副标题继续显示 `N 条 · M 待处理 · 简报未读`），`需要你` 仅展示 live 等待会话；iOS `WorkbenchHomeView` 与 macOS `WorkbenchDetail` 同步移除聚合行及 `workLedger.attention/attentionSummary` 文案。

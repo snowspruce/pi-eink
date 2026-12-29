@@ -2739,9 +2739,13 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "supervisor.lastError", timeout: 12).exists,
                       "ready brief should surface the latest failed run")
 
-        // unavailable / invalid / never states.
-        setSupervisorFixture(["brief": NSNull(),
-                              "state": ["lastError": "supervisor_unavailable"]])
+        // unavailable / invalid / never states (supervisor enabled but no brief yet).
+        setSupervisorFixture([
+            "brief": NSNull(),
+            "config": ["enabled": true, "sessionId": "sup-1",
+                       "projectCwd": "/tmp/supervisor-cwd"],
+            "state": ["lastError": "supervisor_unavailable"],
+        ])
         tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "supervisor.unavailable", timeout: 12).exists)
         setSupervisorFixture(["brief": NSNull(),
@@ -2752,6 +2756,16 @@ final class NativeE2ETests: XCTestCase {
         tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "supervisor.never", timeout: 12).exists)
         XCTAssertTrue(descendant(app, "supervisor.run").exists)
+        // disabled config: neutral state, no run button (entry is hidden in ledger).
+        setSupervisorFixture([
+            "brief": NSNull(),
+            "config": ["enabled": false],
+            "state": [:],
+        ])
+        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.disabled", timeout: 12).exists)
+        XCTAssertFalse(descendant(app, "supervisor.run").exists,
+                       "disabled supervisor must not offer manual run")
         app.terminate()
 
         // Readonly device token: hide ledger edit + supervisor run and never mark brief read.

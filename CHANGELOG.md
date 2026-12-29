@@ -1,3 +1,7 @@
+- **主管简报未启用状态处理（2026-12-29）**
+  - 问题：服务器未配置 `supervisor.json` 时，App 仍显示「主管简报」入口，点进去显示空态与「立即运行主管」，点击后报红色「主管会话尚未启用」。
+  - 处理：`GET /supervisor/brief` 在无有效简报且 `enabled=false`/缺 `sessionId` 时返回 `state:"disabled"`（`never` 保留给已启用但未跑过的配置）；台账页隐藏未启用的主管简报入口；简报页 disabled 态显示中性说明且不提供运行按钮（无红色错误）；`ready/unavailable/invalid/never` 行为不变。
+  - 验证：viewer **551 tests** + ruff + contract 16；G3 `testNativeE2ESupervisorStatesAndReadOnly` 44.4s（含 disabled 无运行按钮）；G8 113；iOS/macOS build；G1 与 schema/API 文档同步。该 UI/接口改动需下一次 App 构建（0.1.8+）才到 TestFlight；配置 `supervisor.json` 并保持专用 heiyunshan 会话在线后入口自动出现。
 - **首页业务线收敛为单一入口（2026-12-29）**
   - 用户反馈首页同时出现顶部「业务线待处理」聚合行与底部「业务线」入口；收敛为仅保留底部安静入口 `home.portfolioEntry`（副标题继续显示总条数/待处理数/简报未读），`需要你` 只显示 live 等待会话；iOS 与 macOS Workbench 同步移除 `home.workLedgerAttention` 聚合行与 `workLedger.attention/attentionSummary` 文案。
   - 测试：G3 `testNativeE2EWorkbench` 91.0s / `testNativeE2ESupervisorStatesAndReadOnly` 42.1s 通过（断言首页无 `home.workLedgerAttention`，从底部入口进入台账）；iOS/macOS build 与 G8 113 复验。

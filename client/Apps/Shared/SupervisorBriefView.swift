@@ -99,6 +99,14 @@ struct SupervisorBriefView: View {
                     message: localizedBriefError(brief.error ?? ""),
                     identifier: "supervisor.invalid"
                 )
+            case "disabled":
+                stateView(
+                    icon: .sparkle,
+                    title: settings.t("workLedger.brief.disabled.title"),
+                    message: settings.t("workLedger.brief.disabled.message"),
+                    identifier: "supervisor.disabled",
+                    canRun: false
+                )
             default:
                 stateView(
                     icon: .sparkle,
@@ -136,7 +144,7 @@ struct SupervisorBriefView: View {
     }
 
     private func stateView(icon: DSIcon, title: String, message: String,
-                           identifier: String) -> some View {
+                           identifier: String, canRun: Bool = true) -> some View {
         ScrollView {
             VStack(spacing: DSSpacing.lg) {
                 EmptyStateView(icon: icon, title: title, message: message)
@@ -155,7 +163,7 @@ struct SupervisorBriefView: View {
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("supervisor.message")
                 }
-                if canWrite {
+                if canWrite && canRun {
                     Button {
                         runSupervisor()
                     } label: {
@@ -167,6 +175,8 @@ struct SupervisorBriefView: View {
                     .buttonStyle(DSSecondaryButtonStyle(scale: scale, size: .compact))
                     .disabled(busy)
                     .accessibilityIdentifier("supervisor.run")
+                } else if !canRun {
+                    EmptyView()
                 } else {
                     Text(settings.t("error.readonly"))
                         .font(piFont(12, scale: scale))

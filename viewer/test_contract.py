@@ -428,6 +428,9 @@ class ValidatorSelfTest(unittest.TestCase):
                                                            "evidence": [{"kind": "ledger", "ref": "core", "quote": "next"}]}]}]},
                  "error": None}
         self.assertEqual(self.validator.validate(brief, "SupervisorBrief"), [])
+        self.assertEqual(self.validator.validate(
+            {"state": "disabled", "generatedAt": None, "read": True,
+             "report": None, "error": None}, "SupervisorBrief"), [])
         bad_brief = json.loads(json.dumps(brief))
         bad_brief["report"]["projects"][0]["suggestions"][0]["evidence"] = []
         self.assertTrue(self.validator.validate(bad_brief, "SupervisorBrief"))
