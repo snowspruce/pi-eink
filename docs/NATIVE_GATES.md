@@ -382,6 +382,15 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 发布 0.1.10（2026-12-29）
+
+- **范围（main `7cebaeb`）**：两行高 TUI 滚动活动视口（liveBody/liveToolText，`6ab790b`）；Intercom 已发送 note 卡片（`2dcf2f6`）；iOS 27 发送后空白修复（`.defaultScrollAnchor(.bottom)` + repin 条件收紧 + +200pt 阈值，`7b4e8e4`）；业务线详情按项目拉取真实会话（`65280a4`）；项目有执行中会话时显示「执行中」徽章、`Project.running` 字段覆盖项目列表/项目会话页/业务线详情/Mac 侧栏与 header（`7cebaeb`）；并含 `4f60175`/`86ec07c`。版本 0.1.10 (15/114)。
+- **门禁**：干净 worktree `/Users/wangke/Documents/Program/pi-eink-0110-clean` @ `7cebaeb`，`scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261229-221941`）：viewer **567 tests**、ruff、G8 **113**、bridge **107**、PiKit **148（20 skip）**、xcodegen、iOS/macOS build；`native_gate`（`/tmp/pi-native-gate-logs/20261229-222035`）→ **ALL GATES GREEN**：G1 **403/403**、G2 **148 tests 0 failures**、G3 **53 tests 0 failures（1000.659s）**、G4 **10/10**、G6 **43/43**、G7 OK、G8 113。
+- **iOS 0.1.10 (build 15)**：`pi-eink-0110-release/build/pi-ios-20261229-0110/export/Pi.ipa`（4,520,486 bytes，SHA-256 `c510c62a78b095b30c709e820623df89956f657e1f108dc4e8d5b1bca6ff3dd8`）；校验 `0.1.10 (15)`、`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`、profile `PiWork Prod Store`；`altool` `UPLOAD SUCCEEDED`（Delivery UUID `cb08829f-e869-4ca4-95a2-54ffadeebf99`）；ASC API 回读 build 15 `VALID`、`usesNonExemptEncryption=false`、`minOsVersion 17.0`；内部组 `pi work test` 含 build 15；ASC App Store 版本 `0.1.10`（id `fba72560-326c-41ce-900f-1a2337eb9848`，`PREPARE_FOR_SUBMISSION`）绑定 build 15。
+- **macOS 0.1.10 (build 114)**：`PI_BUILD_NUMBER=114 scripts/mac_release.sh --release --upload --version 0.1.10` → `RELEASE OK: 0.1.10 (114)`；notary submission `d06aed50-9efb-4e03-9ca7-017b5837b0bf` **Accepted** → staple/validate → `spctl accepted / Notarized Developer ID`；`PiApp-0.1.10.dmg` 5,861,833 bytes（SHA-256 `940e17a65e735f8490569d7ccc5d3c8a384974b724af08424ea63ca8fa1183fb`）+ appcast 上传；线上 `sparkle:version 114`、DMG HTTP 200、stapler/spctl 通过。
+- **真机验证（iPhone 15 Pro / iOS 27.2.1）**：项目页生产状态「执行中」截图 `/tmp/device-verify-0110/02_projects_running.png`（Debug build `7cebaeb`，生产 `pi-eink` running=true）；业务线详情 fixture「会话 · 3」`03_line_detail_sessions.png`；dev-signed Release 0.1.10 (15) 安装并打开生产首页 `04_release_home.png`；生产 viewer 重启到 `7cebaeb`，`/projects` 返回 `running` 字段且 `/healthz` 200。G5a XCUITest 仍受 iOS 27 自动化模式限制，未声称机器通过。
+- 未完成：App Store 审核提交（人工演示服务器/分类/年龄分级/隐私标签/截图）、Sparkle 旧版→0.1.10 实际升级、真机 G5a（关 Wi-Fi/USB 直连后重试）。
+
 ### 发布 0.1.9（2026-12-29）
 
 - **范围**：首页 header 固定主管简报入口（unread 角标仅 full caps + 未读，只读/disabled 隐藏）、首页「需要你」未读简报卡展示 `overallGoal`；可读简报页（整体目标 17pt / 本窗口概览 / 全部项目 / 未闭环；变更依据/风险/建议分节，kind:ref 次要 mono）；`supervisor_prompt_v5` + 可选 `overallGoal`（≤600 字，schema/validator/PiKit/Fixture/测试同步），status 补 `active|completed`；业务线列表每行展示主管状态胶囊/进度/下一步/风险与同行更新时间，业务线详情新增「主管评估」区块并改为 ledger+brief 双刷；Mac 台账 sheet 同步；并行纳入 `c9a4526` 首页目录卡与 `bc029e0` 后台任务运行态 active（PiKit `bgRunning`/viewer `/sessions`/`/workbench`/G1）。
