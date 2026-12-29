@@ -1580,14 +1580,10 @@ struct SubagentsCardView: View {
         ) {
             VStack(alignment: .leading, spacing: DSSpacing.md) {
                 ForEach(workflowGroups(presentation.shown)) { group in
-                    VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                        if group.workflowId != nil {
-                            workflowGroupHeader(group)
-                        }
-                        ForEach(group.rows) { entry in
-                            subagentRow(entry.run, index: entry.index, nowMs: nowMs)
-                                .padding(.leading, group.workflowId == nil ? 0 : DSSpacing.md)
-                        }
+                    if let workflowId = group.workflowId {
+                        workflowGroupRows(group, workflowId: workflowId, nowMs: nowMs, phase: phase)
+                    } else if let entry = group.rows.first {
+                        subagentRow(entry.run, index: entry.index, nowMs: nowMs)
                     }
                 }
                 if presentation.hidden > 0 {
@@ -1650,36 +1646,80 @@ struct SubagentsCardView: View {
         return settings.t(key)
     }
 
-    private func workflowGroupHeader(_ group: SubagentWorkflowGroup) -> some View {
-        let relation = relationLabel(group.relation)
-        let active = group.rows.filter { $0.run.active }.count
-        let header = String(format: settings.t("cards.subagents.workflowHeader"),
-                            relation, group.rows.count)
-        let a11y = String(format: settings.t("cards.subagents.workflowAccessibility"),
-                          relation, group.rows.count, active)
-        return HStack(spacing: DSSpacing.xs) {
-            DSIconView(icon: .flowchart, size: .small)
-                .foregroundStyle(Color.piAccent)
-                .accessibilityHidden(true)
-            Text(header)
-                .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
-                .foregroundStyle(Color.piTextPrimary)
-                .lineLimit(2)
-            Spacer(minLength: 0)
+    private func railState(_ state: String) -> String {
+        switch state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "complete", "completed", "done": return "completed"
+        case "failed", "budget_exhausted": return "failed"
+        case "running": return "running"
+        default: return state
         }
-        .padding(.vertical, DSSpacing.xxs)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(a11y))
-        .accessibilityIdentifier("subagent.workflow.\(group.workflowId ?? "")")
     }
 
-    private func subagentRow(_ run: SubagentRun, index: Int, nowMs: Int) -> some View {
+    @ViewBuilder
+    private func workflowGroupRows(_ group: SubagentWorkflowGroup,
+                                   workflowId: String,
+                                   nowMs: Int,
+                                   phase: Double) -> some View {
+        let relation = relationLabel(group.relation)
+        let activeCount = group.rows.filter { $0.run.active }.count
+        let a11y = String(format: settings.t("cards.subagents.workflowAccessibility"),
+                          relation, group.rows.count, activeCount)
+        let isSerial = group.relation.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "serial"
+        let groupActive = activeCount > 0
+        let rows = group.rows
+        VStack(alignment: .leading, spacing: .zero) {
+            if isSerial {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { pair in
+                    let entry = pair.element
+                    DSFlowRow(
+                        state: railState(entry.run.state),
+                        showsAbove: pair.offset > 0,
+                        showsBelow: pair.offset < rows.count - 1,
+                        flowPhase: phase,
+                        mark: {
+                            CardMarkView(
+                                mark: entry.run.active ? .running : CardRowMark.subagent(entry.run.state),
+                                identifier: "subagent.\(entry.index)",
+                                scale: scale
+                            )
+                            .padding(DSSpacing.xxs)
+                            .background(Color.piSurface)
+                        },
+                        content: {
+                            subagentRow(entry.run, index: entry.index, nowMs: nowMs,
+                                        showsMark: false)
+                        }
+                    )
+                }
+            } else {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { pair in
+                    let entry = pair.element
+                    HStack(alignment: .top, spacing: .zero) {
+                        DSBranchRail(
+                            showsAbove: pair.offset > 0,
+                            showsBelow: pair.offset < rows.count - 1,
+                            active: groupActive
+                        )
+                        subagentRow(entry.run, index: entry.index, nowMs: nowMs)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(a11y))
+        .accessibilityIdentifier("subagent.workflow.\(workflowId)")
+    }
+
+    private func subagentRow(_ run: SubagentRun, index: Int, nowMs: Int,
+                             showsMark: Bool = true) -> some View {
         let mark = run.active ? CardRowMark.running : CardRowMark.subagent(run.state)
         let meta = SubagentsPresentation.metaBits(run, nowMs: nowMs, settings: settings)
         let agentName = run.agent.isEmpty ? (run.id ?? settings.t("cards.subagents")) : run.agent
         return VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             HStack(spacing: DSSpacing.sm) {
-                CardMarkView(mark: mark, identifier: "subagent.\(index)", scale: scale)
+                if showsMark {
+                    CardMarkView(mark: mark, identifier: "subagent.\(index)", scale: scale)
+                }
                 Text(agentName)
                     .font(piFont(13, weight: .semibold, scale: scale))
                     .lineLimit(1)

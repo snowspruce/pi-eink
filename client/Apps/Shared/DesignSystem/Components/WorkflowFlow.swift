@@ -182,6 +182,45 @@ struct DSFlowRail<Mark: View>: View {
     }
 }
 
+/// Branch rail for parallel sibling rows: a 14pt stem with a horizontal stub per row
+/// (no node mark on the rail; child marks stay inside the row). First/last rows close
+/// the bracket (`┌` / `└`); middle rows branch (`├`). Static (no scan) and quiet.
+struct DSBranchRail: View {
+    let showsAbove: Bool
+    let showsBelow: Bool
+    let active: Bool
+    @Environment(\.appScale) private var scale
+
+    private static var columnWidth: CGFloat { 14 }
+    private var lineColor: Color { active ? .piAccent : .piTableSeparator }
+
+    var body: some View {
+        let width: CGFloat = 1.5
+        Canvas { context, size in
+            let x = size.width / 2 - width / 2
+            // Align the branch tick with the row's title line (not the full row center),
+            // so the bracket joins agent names rather than metadata lines.
+            let tickY = min(size.height / 2, 10 * min(max(scale, 0.9), 1.3))
+            let top = showsAbove ? 0 : tickY
+            let bottom = showsBelow ? size.height : tickY
+            if bottom > top {
+                context.fill(
+                    Path(CGRect(x: x, y: top, width: width, height: bottom - top)),
+                    with: .color(lineColor)
+                )
+            }
+            context.fill(
+                Path(CGRect(x: size.width / 2, y: tickY - width / 2,
+                            width: size.width / 2, height: width)),
+                with: .color(lineColor)
+            )
+        }
+        .frame(maxHeight: .infinity)
+        .frame(width: Self.columnWidth * min(max(scale, 0.9), 1.3))
+        .accessibilityHidden(true)
+    }
+}
+
 /// One workflow row: flow rail column (line + optional mark) on the left, row content on
 /// the right. Stack rows with `spacing: 0` so the rail stays continuous between them.
 struct DSFlowRow<Mark: View, Content: View>: View {

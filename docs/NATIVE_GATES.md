@@ -394,6 +394,11 @@ scripts/native_device_gate.sh
 - 服务器无 `supervisor.json`/未启用时 `GET /supervisor/brief` 返回 `state:"disabled"`（schema enum 增加 disabled）；App 台账页隐藏 `workLedger.briefEntry`，disabled 简报页中性说明且无 `supervisor.run`；`never` 仅用于已启用未运行。
 - 验证：`python3 -m unittest` viewer **551 tests**（新增 disabled/never API 单测与 contract 样本）+ ruff；G3 `testNativeE2ESupervisorStatesAndReadOnly` 44.4s（disabled 无运行按钮）；G8 113；iOS/macOS build。下一步需重建 App 版本才在手机生效。
 
+### workflow 关系线条化（2026-12-29）
+
+- iOS 去掉可见「并行/串行」文字分组头：串行组用 `DSFlowRow`/`DSFlowRail` 串联状态 mark（mark 背景 `piSurface` 遮罩避免竖线穿 glyph）；并行/混合组新增 `DSBranchRail`（竖干 + 横向 stub 括号，tick 对齐标题行，active accent / settled `piTableSeparator`）；子行 agent/状态/task/耗时/tool 信息保留，关系保留在 VoiceOver label 与 `subagent.workflow.<id>` identifier。
+- 验证：VLM 亮/暗截图 `/tmp/pi-workflow-rel-shots/workflow_rel_{light,dark}.png`（括号=并行、竖轨=串行，无文字标签）；G3 `testNativeE2ESubagentWorkflowRelationGroups`、`testNativeE2ECardsMediaParity`；G8 113；iOS/macOS build。
+
 ### workflow 并行/串行关系显示（2026-12-29）
 
 - viewer 从 pi-subagents workflow 父 run（resource/trace/步骤时间段）推导 `parallel|serial|mixed`，将 `workflowId`/`workflowRelation` 附到 child `SubagentRun`；父 run 不作为独立行。iOS `SubagentsCardView` 按 workflow 分组，组头显示 `并行/串行/混合 · N 个子代理`（含 VoiceOver label，child 缩进并保留全局 index identifier）；Web `subagents_html` 同组头；`cards.workflows` 的 phase flow strip 继续用 `→` 显示阶段串行。
