@@ -86,6 +86,8 @@ def _error(handler, code: int, msg: str, ok: bool = True) -> None:
 
 def _lang(handler, srv) -> str:
     raw = (handler.headers.get("X-Eink-Lang") or "").strip().lower()
+    if not raw:
+        raw = (handler.headers.get("Accept-Language") or "").strip().lower()
     if raw in ("zh", "en"):
         return raw
     if raw.startswith("en"):
@@ -1194,6 +1196,13 @@ _LIVE_PLACEHOLDERS = (
     "正在组织回答…",
     "正在检查细节…",
 )
+_LIVE_PLACEHOLDERS_EN = (
+    "Working through the context…",
+    "Planning the next step…",
+    "Analyzing the problem…",
+    "Organizing the answer…",
+    "Checking the details…",
+)
 
 
 def _clip_live_text(srv, text: str, max_units: int = 36) -> str:
@@ -1217,9 +1226,18 @@ def _clip_live_text(srv, text: str, max_units: int = 36) -> str:
     return out
 
 
-def _live_placeholder(sid: str, seed_ms: int) -> str:
+def _live_placeholder(sid: str, seed_ms: int, lang: str = "zh") -> str:
+    pool = _LIVE_PLACEHOLDERS_EN if lang == "en" else _LIVE_PLACEHOLDERS
     digest = hashlib.sha256(("%s:%s" % (sid, seed_ms)).encode("utf-8")).digest()
-    return _LIVE_PLACEHOLDERS[digest[0] % len(_LIVE_PLACEHOLDERS)]
+    return pool[digest[0] % len(pool)]
+
+
+def _live_activity_text(activity: str, kind: str, live_text: str, placeholder: bool) -> str:
+    """Real liveText is shown above the card, so drop the duplicate one-line
+    activity snippet for thinking/text phases; placeholder keeps the activity."""
+    if live_text and not placeholder and kind in ("thinking", "text"):
+        return ""
+    return activity
 
 
 def _persisted_thinking_live_text(srv, rows: list) -> str:
@@ -1264,7 +1282,7 @@ def _persisted_thinking_live_text(srv, rows: list) -> str:
     return ""
 
 
-def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> dict:
+def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None, lang: str = "zh") -> dict:
     pf = prefetched if isinstance(prefetched, dict) else {}
     path = pf["path"] if "path" in pf else _resolve_path(srv, sid)
     if path is not None:
@@ -1383,13 +1401,11 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
                 if mm.get("role") == "user":
                     seed_ms = _timestamp(row.get("timestamp"))
                     break
-        live_text = _live_placeholder(sid, int(seed_ms or 0))
+        live_text = _live_placeholder(sid, int(seed_ms or 0), lang)
         live_placeholder = True
     live_text = _clip_live_text(srv, live_text)
-    if busy and live_text and not live_placeholder and activity_kind in ("thinking", "text"):
-        # The decision text is rendered above the card; do not repeat its one-line
-        # snippet inside the card for older clients.
-        activity = ""
+    if busy:
+        activity = _live_activity_text(activity, activity_kind, live_text, live_placeholder)
     raw_resources = (state or {}).get("resources") if isinstance(state, dict) else None
     resources = None
     if isinstance(raw_resources, dict):
@@ -1500,7 +1516,7 @@ def _snapshot_fingerprint(srv, sid, path, info, port, state, queue_raw, workflow
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _snapshot_payload(srv, sid: str, limit: int, caps: str):
+def _snapshot_payload(srv, sid: str, limit: int, caps: str, lang: str = "zh"):
     started = time.monotonic()
     path = _resolve_path(srv, sid)
     info = srv.live_bridges().get(sid)
@@ -1539,7 +1555,7 @@ def _snapshot_payload(srv, sid: str, limit: int, caps: str):
         content = _snapshot_content(srv, sid, limit, caps, prefetched={
             "path": path, "info": info, "port": port, "state": state,
             "queue": queue_raw, "workflows": workflows, "subagents": subagents,
-        })
+        }, lang=lang)
         digest = _digest(content)
         if not has_pending:
             with _SNAPSHOT_LOCK:
@@ -2280,7 +2296,8 @@ def _stream_events(handler, srv, sid: str, limit: int, caps: str) -> None:
     last_event = (handler.headers.get("Last-Event-ID") or "").strip()
     if last_event.isdigit():
         _raise_seq(_seq_key(sid, limit, caps), int(last_event))
-    payload, digest, seq = _snapshot_payload(srv, sid, limit, caps)
+    lang = _lang(handler, srv)
+    payload, digest, seq = _snapshot_payload(srv, sid, limit, caps, lang)
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
     handler.send_header("Cache-Control", "no-cache")
@@ -2306,7 +2323,7 @@ def _stream_events(handler, srv, sid: str, limit: int, caps: str) -> None:
             if _peer_closed(handler):
                 break
             srv.begin_request()
-            fresh, fresh_digest, fresh_seq = _snapshot_payload(srv, sid, limit, caps)
+            fresh, fresh_digest, fresh_seq = _snapshot_payload(srv, sid, limit, caps, lang)
             if fresh_digest != last_digest:
                 last_digest = fresh_digest
                 emit("update", fresh, fresh_seq)
@@ -2691,7 +2708,8 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
                 return
             if sub == "snapshot":
                 limit = srv.qint(q, "limit", 50, 1, 200)
-                payload, _digest_value, _seq = _snapshot_payload(srv, sid, limit, caps)
+                payload, _digest_value, _seq = _snapshot_payload(
+                    srv, sid, limit, caps, _lang(handler, srv))
                 _send_json(handler, 200, payload)
                 return
             if sub == "messages":

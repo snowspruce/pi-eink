@@ -1742,6 +1742,35 @@ private struct WorkingPulseDots: View {
     }
 }
 
+/// Smooth bottom-up reveal for the live status line + activity card: starts slightly
+/// lower and transparent, then springs into place; phase changes (thinking ↔ tool)
+/// re-run the reveal; placeholder/text updates within a phase do not. Reduce Motion
+/// renders immediately with no offset.
+struct LiveStatusReveal<Content: View>: View {
+    let stage: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.piReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        content()
+            .opacity(reduceMotion || shown ? 1 : 0)
+            .offset(y: reduceMotion || shown ? 0 : 14)
+            .task(id: stage) {
+                if reduceMotion {
+                    shown = true
+                    return
+                }
+                shown = false
+                try? await Task.sleep(nanoseconds: 12_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    shown = true
+                }
+            }
+    }
+}
+
 /// Fresh agent card shown while busy before this turn has produced an assistant message.
 struct WorkingAgentRow: View {
     let activity: String
@@ -1752,6 +1781,12 @@ struct WorkingAgentRow: View {
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
 
+    private var liveStage: String {
+        let head = activity.split(whereSeparator: { $0.isWhitespace })
+            .first.map(String.init) ?? ""
+        return (activityKind.isEmpty ? "running" : activityKind) + "|" + head
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.sm) {
             DSChatRoleHeader(
@@ -1761,21 +1796,25 @@ struct WorkingAgentRow: View {
                 running: true,
                 dotsIdentifier: "activity.dots"
             )
-            if !liveText.isEmpty {
-                Text(liveText)
-                    .font(piFont(13, scale: scale))
-                    .foregroundStyle(Color.piTextPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("assistant.liveText")
+            LiveStatusReveal(stage: liveStage) {
+                VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                    if !liveText.isEmpty {
+                        Text(liveText)
+                            .font(piFont(13, scale: scale))
+                            .foregroundStyle(Color.piTextPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("assistant.liveText")
+                    }
+                    RunningActivityLine(
+                        activity: activity,
+                        kind: activityKind,
+                        startedAtMs: startedAtMs,
+                        onTap: onOpenActivity
+                    )
+                }
             }
-            RunningActivityLine(
-                activity: activity,
-                kind: activityKind,
-                startedAtMs: startedAtMs,
-                onTap: onOpenActivity
-            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

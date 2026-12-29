@@ -292,6 +292,18 @@ describe("eink bridge", () => {
 		assert.equal((await readState()).liveText, "决定先检查文件");
 		await handlers.message_end({ message: { role: "assistant" } }, ctx);
 		assert.equal((await readState()).liveText, "");
+		// A thinking-only tool call keeps the preview during tool execution (no placeholder flash).
+		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "thinking", thinking: "工具执行期间保留" },
+			{ type: "toolCall", name: "bash", arguments: "{}" },
+		] } }, ctx);
+		await handlers.message_end({ message: { role: "assistant", content: [
+			{ type: "thinking", thinking: "工具执行期间保留" },
+			{ type: "toolCall", name: "bash", arguments: "{}" },
+		] } }, ctx);
+		assert.equal((await readState()).liveText, "工具执行期间保留");
+		await handlers.message_start({ message: { role: "assistant" } }, ctx);
+		assert.equal((await readState()).liveText, "");
 		// A new message_start clears any stale live preview (e.g. after an interrupted turn).
 		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "text", text: "stale preview" },

@@ -227,6 +227,12 @@ struct AssistantMessageView: View {
     var showsFork: Bool = false
     @EnvironmentObject private var settings: AppSettings
 
+    private var liveStage: String {
+        let head = (runningActivity ?? "").split(whereSeparator: { $0.isWhitespace })
+            .first.map(String.init) ?? ""
+        return (runningActivityKind.isEmpty ? "running" : runningActivityKind) + "|" + head
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.md) {
             DSChatRoleHeader(
@@ -274,21 +280,25 @@ struct AssistantMessageView: View {
                 }
             }
             if let runningActivity {
-                if !liveText.isEmpty {
-                    Text(liveText)
-                        .font(piFont(13, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("assistant.liveText")
+                LiveStatusReveal(stage: liveStage) {
+                    VStack(alignment: .leading, spacing: DSSpacing.md) {
+                        if !liveText.isEmpty {
+                            Text(liveText)
+                                .font(piFont(13, scale: scale))
+                                .foregroundStyle(Color.piTextPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("assistant.liveText")
+                        }
+                        RunningActivityLine(
+                            activity: runningActivity,
+                            kind: runningActivityKind,
+                            startedAtMs: runningActivityStartedAt,
+                            onTap: onOpenActivity
+                        )
+                    }
                 }
-                RunningActivityLine(
-                    activity: runningActivity,
-                    kind: runningActivityKind,
-                    startedAtMs: runningActivityStartedAt,
-                    onTap: onOpenActivity
-                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

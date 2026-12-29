@@ -971,6 +971,14 @@ class LiveActions(unittest.TestCase):
         self.assertNotIn("liveText", snap["session"])
         self.assertNotIn("liveTextPlaceholder", snap["session"])
 
+    def test_live_placeholder_language_and_activity_suppression(self):
+        self.assertIn(server.api._live_placeholder("sid", 1, "en"), server.api._LIVE_PLACEHOLDERS_EN)
+        self.assertIn(server.api._live_placeholder("sid", 1, "zh"), server.api._LIVE_PLACEHOLDERS)
+        self.assertEqual(server.api._live_activity_text("▸ think", "thinking", "x", False), "")
+        self.assertEqual(server.api._live_activity_text("▸ text", "text", "x", False), "")
+        self.assertEqual(server.api._live_activity_text("▸ bash ls", "tool", "x", False), "▸ bash ls")
+        self.assertEqual(server.api._live_activity_text("▸ think", "thinking", "x", True), "▸ think")
+
     def test_live_text_is_clipped_to_one_phone_line(self):
         self.assertEqual(server.api._clip_live_text(server, "a\n\nb  c"), "a b c")
         clipped = server.api._clip_live_text(server, "思考内容" * 40)

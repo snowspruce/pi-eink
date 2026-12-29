@@ -2467,8 +2467,21 @@ export default function einkBridge(pi: ExtensionAPI) {
 		liveText = assistantTextFromMessage(message);
 	});
 	pi.on("message_end", async (event) => {
-		const role = (event as { message?: { role?: unknown } } | null)?.message?.role;
-		if (role === "assistant") liveText = "";
+		const message = (event as { message?: { role?: unknown; content?: unknown } } | null)?.message;
+		if (!message || message.role !== "assistant") return;
+		const content = Array.isArray(message.content) ? message.content : [];
+		let hasText = false;
+		let hasToolCall = false;
+		for (const block of content) {
+			if (!block || typeof block !== "object") continue;
+			const b = block as Record<string, unknown>;
+			if (b.type === "text" && typeof b.text === "string" && b.text.trim()) hasText = true;
+			if (b.type === "toolCall") hasToolCall = true;
+		}
+		// A thinking-only tool call keeps its decision preview through the tool
+		// execution (until the next message_start / settle / stop); persisted
+		// messages with visible text replace the preview immediately.
+		if (!(hasToolCall && !hasText)) liveText = "";
 	});
 
 	// The queue's delivery point: one message per settled run. `aborted` is ignored on

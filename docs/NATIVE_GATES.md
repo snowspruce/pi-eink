@@ -675,3 +675,9 @@ scripts/native_device_gate.sh
 - P1：`_clip_live_text` `max_units` 44→36（0.1.7 17pt 正文 / 343pt 最小正文宽度），测试补无换行 + CJK 宽度上界（`len*17 <= 343`），避免旧版中文 thinking 折两行造成占位↔文本跳动。
 - P2：bridge `text` block 用 `trim()` 判非空；ExecutionDetailView 在 `activity` 为空时回退 `liveText`；测试更新旧 500 字符/10 行断言并补占位同 run 稳定性；同步注释与 NATIVE_API_V1。
 - 验证：viewer 定向 3 tests + bridge 107 + G8 113；`scripts/ci_local.sh` 日志见本批最终输出；完整 `--gates` 未重跑。
+
+### liveText 动画与剩余 P2 修复（2026-12-29）
+
+- 动画：新增 `LiveStatusReveal`（TranscriptView.swift）：把 liveText 单行状态 + 活动卡片成组，从 opacity 0 / offset y=14pt 以 spring(response 0.34, damping 0.86) 上移显现；阶段变化（thinking↔tool，tool 名变化）重放，占位↔真实文本同阶段不重播；`piReduceMotion` 下无动画无位移直接显示。MessageRowView 与 WorkingAgentRow 共用。
+- P2：bridge `message_end` 对 thinking-only toolCall 保留 liveText 到下一次 message_start/settle/stop（消除 message_end→JSONL 落盘窗口的占位闪现，并保留工具执行期间单行决策文本）；空白 `text` 不吞 thinking；viewer `_lang` 支持 Accept-Language，占位文案 zh/en 双池（按请求头选）；`_live_activity_text` 抽出以便测试；补语言/占位稳定性/activity 抑制单测。
+- 验证：viewer **554 tests** + ruff；bridge **107 tests**；PiKit **143 tests（20 skipped）**；G8 113；`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-113403`）；G3 6 个 liveText/占位/Reduce Motion 用例 passed（48.3s，`/tmp/pi-anim-g3.log`，含 `testNativeE2EDynamicTypeAndMotion`）。
