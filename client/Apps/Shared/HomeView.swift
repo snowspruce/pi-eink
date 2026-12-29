@@ -61,7 +61,11 @@ struct HomeView: View {
                 },
                 onOpenPortfolioList: { filter in
                     path.append(.portfolioList(filter: filter))
-                }
+                },
+                onOpenSupervisorBrief: {
+                    path.append(.supervisorBrief)
+                },
+                canWrite: app.canWrite
             )
             .safeAreaInset(edge: .top, spacing: 0) { workbenchHeader }
             .toolbar(.hidden, for: .navigationBar)

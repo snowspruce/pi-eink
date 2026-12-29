@@ -101,10 +101,11 @@ final class ModelsTests: XCTestCase {
             #"{"ok":true,"line":{"id":"core","name":"核心","next":"edited","blocker":"","reviewedAt":2}}"#)
         XCTAssertTrue(update.ok)
         XCTAssertEqual(update.line?.next, "edited")
-        let brief = try decode(SupervisorBrief.self, #"{"state":"ready","generatedAt":5,"read":false,"report":{"schemaVersion":1,"generatedAt":5,"summary":"ok","projects":[{"lineId":"core","name":"Core","status":"live","progress":"p","changes":[],"risks":[],"suggestions":[{"id":"s1","title":"t","rationale":"r","nextAction":"n","evidence":[{"kind":"ledger","ref":"core","quote":"q"}]}]}]},"error":null}"#)
+        let brief = try decode(SupervisorBrief.self, #"{"state":"ready","generatedAt":5,"read":false,"report":{"schemaVersion":1,"generatedAt":5,"summary":"ok","projects":[{"lineId":"core","name":"Core","status":"live","progress":"p","changes":[],"risks":[],"suggestions":[{"id":"s1","title":"t","rationale":"r","nextAction":"n","evidence":[{"kind":"ledger","ref":"core","quote":"q"}]}]}],"openLoops":["watch core"]},"error":null}"#)
         XCTAssertEqual(brief.state, "ready")
         XCTAssertFalse(brief.read)
         XCTAssertEqual(brief.report?.projects.first?.suggestions.first?.evidence.first?.ref, "core")
+        XCTAssertEqual(brief.report?.openLoops, ["watch core"])
         let empty = try decode(SupervisorBrief.self, #"{"state":"never","generatedAt":null,"read":true,"report":null,"error":null}"#)
         XCTAssertNil(empty.report)
     }

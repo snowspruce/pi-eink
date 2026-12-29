@@ -429,7 +429,7 @@ struct PortfolioListView: View {
         .toolbar(.hidden, for: .navigationBar)
         .edgeSwipeBack()
         #endif
-        .task { await vm.refreshLedger() }
+        .task { await vm.refreshPortfolio() }
         .sheet(item: $editTarget) { line in
             WorkLedgerEditSheet(line: line) { next, blocker in
                 _ = try await vm.updatePortfolioLine(id: line.id, next: next, blocker: blocker)
@@ -580,7 +580,7 @@ struct PortfolioListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .refreshable { await vm.refreshLedger() }
+        .refreshable { await vm.refreshPortfolio() }
         .frame(maxWidth: PiLayout.regularMaxContentWidth)
         .frame(maxWidth: .infinity)
     }

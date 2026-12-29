@@ -343,7 +343,7 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(out["triggered"], out)
         self.assertEqual(len(sent), 2)
         self.assertEqual(sent[0], "/model sushi/qwen4")
-        self.assertIn("supervisor_prompt_v3", sent[1])
+        self.assertIn("supervisor_prompt_v4", sent[1])
         # A failed model switch aborts before sending the analysis prompt.
         cfg["sessionId"] = "sup-1"
         self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")

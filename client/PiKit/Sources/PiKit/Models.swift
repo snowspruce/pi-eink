@@ -529,17 +529,20 @@ public struct SupervisorReport: Codable, Sendable, Equatable {
     public var generatedAt: Int?
     public var summary: String
     public var projects: [SupervisorProjectReport]
+    public var openLoops: [String]
 
     public init(schemaVersion: Int = 1, generatedAt: Int? = nil,
-                summary: String = "", projects: [SupervisorProjectReport] = []) {
+                summary: String = "", projects: [SupervisorProjectReport] = [],
+                openLoops: [String] = []) {
         self.schemaVersion = schemaVersion
         self.generatedAt = generatedAt
         self.summary = summary
         self.projects = projects
+        self.openLoops = openLoops
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, generatedAt, summary, projects
+        case schemaVersion, generatedAt, summary, projects, openLoops
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -547,6 +550,7 @@ public struct SupervisorReport: Codable, Sendable, Equatable {
         self.generatedAt = c.optionalInt(.generatedAt)
         self.summary = c.string(.summary)
         self.projects = c.lossyArray(SupervisorProjectReport.self, forKey: .projects)
+        self.openLoops = c.stringArray(.openLoops)
     }
 }
 

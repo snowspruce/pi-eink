@@ -439,7 +439,7 @@ class Fixture:
                     "evidence": [{"kind": "ledger", "ref": "demo-line", "quote": "完成第二租户上线"}],
                 }],
             }],
-            "openLoops": [],
+            "openLoops": ["Fixture open loop"],
         }, ensure_ascii=False, indent=2))
         for extra_sid, title in ((SID2, "Second Demo Session"), (TEMP_SID, "Temp Session")):
             extra_rows = [

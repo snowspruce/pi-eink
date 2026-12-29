@@ -679,17 +679,19 @@ private struct MacWorkbenchDetail: View {
     private var portfolioEntrySummary: String {
         let total = workbenchVM.portfolio.count
         let exceptions = portfolioExceptions.count
-        var text: String
         if exceptions > 0 {
-            text = String(format: settings.t("home.portfolio.entrySummaryAttention"),
+            return String(format: settings.t("home.portfolio.entrySummaryAttention"),
                           total, exceptions)
-        } else {
-            text = String(format: settings.t("home.portfolio.entrySummary"), total)
         }
-        let unread = workbenchVM.supervisorBrief.map { $0.state == "ready" && !$0.read }
-            ?? (workbenchVM.portfolioMeta?.counts.unreadBrief ?? false)
-        if unread { text += " · " + settings.t("workLedger.briefUnread") }
-        return text
+        return String(format: settings.t("home.portfolio.entrySummary"), total)
+    }
+
+    private var briefUnread: Bool {
+        guard canWrite else { return false }
+        if let brief = workbenchVM.supervisorBrief {
+            return brief.state == "ready" && !brief.read
+        }
+        return workbenchVM.portfolioMeta?.counts.unreadBrief ?? false
     }
 
 
@@ -842,9 +844,21 @@ private struct MacWorkbenchDetail: View {
                     )
                 }
 
-                if !visibleAttention.isEmpty {
+                if !visibleAttention.isEmpty || briefUnread {
                     VStack(alignment: .leading, spacing: DSSpacing.lg) {
-                        sectionHeader("home.workbench.attention", count: visibleAttention.count)
+                        sectionHeader("home.workbench.attention",
+                                      count: visibleAttention.count + (briefUnread ? 1 : 0))
+                        if briefUnread {
+                            Button {
+                                showSupervisorBrief = true
+                            } label: {
+                                WorkbenchBriefAttentionCard(brief: workbenchVM.supervisorBrief)
+                            }
+                            .buttonStyle(.plain)
+                            .contentShape(Rectangle())
+                            .help(settings.t("home.workbench.open"))
+                            .accessibilityIdentifier("home.attention.brief")
+                        }
                         let shown = expandedAttention
                             ? visibleAttention
                             : Array(visibleAttention.prefix(3))
@@ -902,7 +916,7 @@ private struct MacWorkbenchDetail: View {
                         .accessibilityIdentifier("home.focus")
                         .contextMenu { rowActions(focus) }
                     }
-                } else if !visibleAttention.isEmpty || !workbenchVM.recent.isEmpty {
+                } else if !visibleAttention.isEmpty || briefUnread || !workbenchVM.recent.isEmpty {
                     VStack(alignment: .leading, spacing: DSSpacing.md) {
                         focusHeader
                         Text(settings.t("home.workbench.focus.none"))

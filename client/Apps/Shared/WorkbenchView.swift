@@ -191,7 +191,9 @@ struct WorkbenchHomeView: View {
     let onOpenSession: (SessionSummary) -> Void
     let onOpenProjects: () -> Void
     var onOpenPortfolioList: (WorkLedgerFilter) -> Void = { _ in }
+    var onOpenSupervisorBrief: () -> Void = {}
     var showsProjectsEntry: Bool = true
+    var canWrite: Bool = true
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -233,14 +235,19 @@ struct WorkbenchHomeView: View {
         } else {
             text = String(format: settings.t("home.portfolio.entrySummary"), total)
         }
-        let unread = vm.supervisorBrief.map { $0.state == "ready" && !$0.read }
-            ?? (vm.portfolioMeta?.counts.unreadBrief ?? false)
-        if unread {
-            text += " · " + settings.t("workLedger.briefUnread")
-        }
         return text
     }
 
+    /// Unread supervisor brief is an actionable item for "Needs you"; readonly devices
+    /// cannot POST /supervisor/read, so don't pin an unclearable card there. When the
+    /// brief body has not loaded yet, fall back to the portfolio meta flag.
+    private var briefUnread: Bool {
+        guard canWrite else { return false }
+        if let brief = vm.supervisorBrief {
+            return brief.state == "ready" && !brief.read
+        }
+        return vm.portfolioMeta?.counts.unreadBrief ?? false
+    }
 
     var body: some View {
         content
@@ -326,6 +333,10 @@ struct WorkbenchHomeView: View {
         return vm.attention.filter { $0.id != focusId }
     }
 
+    private var attentionSectionCount: Int {
+        visibleAttention.count + (briefUnread ? 1 : 0)
+    }
+
     private func sectionHeader(_ key: String, count: Int) -> some View {
         HStack(spacing: DSSpacing.sm) {
             DSSectionHeader(title: settings.t(key))
@@ -380,8 +391,19 @@ struct WorkbenchHomeView: View {
                                           bottom: DSSpacing.xs, trailing: DSSpacing.gutter))
             }
 
-            if !visibleAttention.isEmpty {
+            if attentionSectionCount > 0 {
                 Section {
+                    if briefUnread {
+                        Button(action: onOpenSupervisorBrief) {
+                            WorkbenchBriefAttentionCard(brief: vm.supervisorBrief)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(cardInsets)
+                        .accessibilityHint(settings.t("home.workbench.open"))
+                        .accessibilityIdentifier("home.attention.brief")
+                    }
                     let shownAttention = expandedAttention
                         ? visibleAttention
                         : Array(visibleAttention.prefix(3))
@@ -433,7 +455,7 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.attention.more")
                     }
                 } header: {
-                    sectionHeader("home.workbench.attention", count: visibleAttention.count)
+                    sectionHeader("home.workbench.attention", count: attentionSectionCount)
                 }
             }
 
@@ -504,7 +526,7 @@ struct WorkbenchHomeView: View {
                 }
             }
 
-            if visibleAttention.isEmpty && vm.focus == nil && vm.recent.isEmpty {
+            if attentionSectionCount == 0 && vm.focus == nil && vm.recent.isEmpty {
                 Section {
                     EmptyStateView(
                         icon: .bubbleLeftRight,
@@ -560,6 +582,82 @@ struct WorkbenchHomeView: View {
         .frame(maxWidth: PiLayout.regularMaxContentWidth)
         .frame(maxWidth: .infinity)
         .background(Color.piBackground.ignoresSafeArea())
+    }
+}
+
+struct WorkbenchBriefAttentionCard: View {
+    let brief: SupervisorBrief?
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    private var summaryText: String {
+        let summary = brief?.report?.summary.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if summary.isEmpty { return settings.t("home.brief.attention.fallback") }
+        let collapsed = summary.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return collapsed.count > 180 ? String(collapsed.prefix(179)) + "…" : collapsed
+    }
+
+    private var metaText: String? {
+        guard let report = brief?.report, !report.projects.isEmpty else { return nil }
+        let blocked = report.projects.filter {
+            $0.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "blocked"
+        }.count
+        return String(format: settings.t("home.brief.attention.meta"), report.projects.count, blocked)
+    }
+
+    private var timeText: String? {
+        guard let generated = brief?.generatedAt, generated > 0 else { return nil }
+        return AppFormatting.sessionTime(String(generated), language: settings.effectiveLanguage)
+    }
+
+    var body: some View {
+        DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                HStack(spacing: DSSpacing.sm) {
+                    DSIconView(icon: .sparkle, size: .small)
+                        .foregroundStyle(Color.piAccent)
+                    Text(settings.t("workLedger.briefEntry"))
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let timeText {
+                        Text(timeText)
+                            .font(piFont(11, design: .monospaced, scale: scale))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.piTextSecondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    DSIconView(icon: .chevronRight, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
+                    Text(settings.t("home.brief.attention.title"))
+                        .font(piFont(17, weight: .semibold, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                Text(summaryText)
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let metaText {
+                    Text(metaText)
+                        .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(settings.t("home.brief.attention.title")), \(summaryText)"))
     }
 }
 

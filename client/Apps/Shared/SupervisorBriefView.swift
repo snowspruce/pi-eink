@@ -216,11 +216,17 @@ struct SupervisorBriefView: View {
                 if let report = brief.report {
                     if !report.summary.isEmpty {
                         DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
-                            Text(report.summary)
-                                .font(piFont(15, scale: scale))
-                                .foregroundStyle(Color.piTextPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                                Text(settings.t("supervisor.overallGoal"))
+                                    .font(piFont(11, weight: .semibold, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
+                                    .accessibilityIdentifier("supervisor.overallGoal")
+                                Text(report.summary)
+                                    .font(piFont(15, scale: scale))
+                                    .foregroundStyle(Color.piTextPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                     }
                     if report.projects.isEmpty {
@@ -228,8 +234,34 @@ struct SupervisorBriefView: View {
                             .font(piFont(13, scale: scale))
                             .foregroundStyle(Color.piTextSecondary)
                     } else {
+                        DSSectionHeader(title: String(format: settings.t("supervisor.allProjects"),
+                                                      report.projects.count))
+                            .accessibilityIdentifier("supervisor.allProjects")
                         ForEach(Array(report.projects.enumerated()), id: \.offset) { item in
                             projectCard(item.element)
+                        }
+                    }
+                    if !report.openLoops.isEmpty {
+                        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                            DSSectionHeader(title: settings.t("supervisor.openLoops"))
+                            DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+                                VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                                    ForEach(Array(report.openLoops.enumerated()), id: \.offset) { item in
+                                        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                                            DSIconView(icon: .warning, size: .tiny)
+                                                .foregroundStyle(Color.piWarning)
+                                            Text(item.element)
+                                                .font(piFont(13, scale: scale))
+                                                .foregroundStyle(Color.piTextPrimary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .accessibilityElement(children: .combine)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("supervisor.openLoops.card")
                         }
                     }
                 } else {

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import work_ledger
 
-PROMPT_VERSION = "supervisor_prompt_v3"
+PROMPT_VERSION = "supervisor_prompt_v4"
 DEFAULTS = {
     "enabled": False,
     "sessionId": "",
@@ -740,7 +740,13 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "(integer ms near snapshot.generatedAt), windowStart, windowEnd, summary, "
         "projects[{lineId,name,status,progress,changes[{kind,ref,summary}],risks,"
         "suggestions[{id,title,rationale,nextAction,evidence[{kind,ref,quote}]}]}], "
-        "openLoops (array of strings). Every suggestion needs at least one evidence item "
+        "openLoops (array of strings). "
+        "summary MUST be concise (under 2000 chars): open with 1-2 sentences stating the "
+        "overall goal/current mainline across all projects, then highlight the projects "
+        "that most need attention and their next step; do not narrate raw window sessions. "
+        "projects MUST include every project from snapshot.projects (up to 20). "
+        "status MUST be one of: live, busy, waiting, blocked, idle, done, failed, paused. "
+        "Every suggestion needs at least one evidence item "
         "with a non-empty quote. Maximum 20 projects and 3 suggestions per project. "
         "Write it to: %s\n"
         "If some data is unavailable, mention the limitation in risks instead of guessing."

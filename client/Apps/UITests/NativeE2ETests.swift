@@ -2455,7 +2455,8 @@ final class NativeE2ETests: XCTestCase {
                          "at": 1700000000000],
         ])
         let attentionID = "home.attention.\(Fixture.sessionId)"
-        let attentionRow = waitForElement(app, attentionID, timeout: 15)
+        let attentionRow = reveal(app, attentionID, timeout: 15)
+        scrollIntoView(attentionRow, in: app)
         attentionRow.swipeLeft()
         let rename = app.buttons["Rename"]
         XCTAssertTrue(rename.waitForExistence(timeout: 10), "swipe Rename action missing")
@@ -3098,8 +3099,8 @@ final class NativeE2ETests: XCTestCase {
         let portfolioEntry = revealPortfolioEntry(app, timeout: 15)
         XCTAssertTrue(waitUntil(timeout: 5) { portfolioEntry.exists && portfolioEntry.isHittable },
                       "quiet business-lines entry missing on workbench home")
-        XCTAssertFalse(portfolioEntry.label.lowercased().contains("brief unread"),
-                       "brief unread marker should clear on home after reading: \(portfolioEntry.label)")
+        XCTAssertFalse(descendant(app, "home.attention.brief").exists,
+                       "brief attention card should clear on home after reading")
         tap(portfolioEntry, in: app)
         XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
         XCTAssertTrue(waitForElement(app, "portfolioList.line.alpha-line", timeout: 10).exists)
@@ -3338,6 +3339,56 @@ final class NativeE2ETests: XCTestCase {
         }
         if descendant(app, identifier).exists { return }
         XCTFail("Timed out waiting for state \(identifier)\n\(app.debugDescription)", file: file, line: line)
+    }
+
+    /// Unread supervisor brief appears as an actionable card in Home "Needs you",
+    /// opens the brief (marking it read), and the ledger entry refreshes its brief
+    /// state instead of showing "No supervisor brief yet".
+    func testNativeE2ESupervisorBriefInNeedsYou() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("supervisor home attention drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_RESET_WORKBENCH_FOCUS"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let briefCard = waitForElement(app, "home.attention.brief", timeout: 20)
+        XCTAssertTrue(briefCard.exists, "unread supervisor brief should appear in Needs you")
+        XCTAssertTrue(briefCard.label.lowercased().contains("unread"),
+                      "brief attention label should mark unread: \(briefCard.label)")
+        tap(briefCard, in: app)
+        XCTAssertTrue(waitForElement(app, "supervisor.overallGoal", timeout: 15).exists)
+        XCTAssertTrue(waitForElement(app, "supervisor.allProjects", timeout: 15).exists)
+        XCTAssertTrue(waitForElement(app, "supervisor.project.demo-line", timeout: 15).exists)
+        XCTAssertTrue(waitForElement(app, "supervisor.openLoops.card", timeout: 15).exists)
+        waitForText(app, containing: "Fixture open loop", timeout: 10)
+        tap(waitForElement(app, "supervisor.back", timeout: 10), in: app)
+        XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "home.attention.brief").exists },
+                      "brief attention card should clear after reading")
+        tap(revealPortfolioEntry(app, timeout: 15), in: app)
+        let briefEntry = waitForElement(app, "workLedger.briefEntry", timeout: 15)
+        XCTAssertTrue(briefEntry.exists)
+        XCTAssertFalse(briefEntry.label.lowercased().contains("no supervisor brief yet"),
+                       "ledger page must refresh the brief, not show stale empty state: \(briefEntry.label)")
+
+        // Cold-start directly into the ledger: the brief must be fetched by
+        // PortfolioListView itself (previously only refreshLedger ran there).
+        app.terminate()
+        resetFixture()
+        let cold = XCUIApplication()
+        cold.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        cold.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        cold.launchEnvironment["PI_E2E_START_ROUTE"] = "portfolio"
+        cold.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        cold.launch()
+        XCTAssertTrue(waitForElement(cold, "portfolioList.back", timeout: 15).exists)
+        let coldBrief = waitForElement(cold, "workLedger.briefEntry", timeout: 15)
+        XCTAssertTrue(coldBrief.label.lowercased().contains("unread"),
+                      "cold ledger should fetch the ready unread brief: \(coldBrief.label)")
     }
 
     /// Supervisor brief state machine + readonly gating (ledger edit / supervisor run).
