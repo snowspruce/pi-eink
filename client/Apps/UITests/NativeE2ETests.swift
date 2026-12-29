@@ -1657,6 +1657,61 @@ final class NativeE2ETests: XCTestCase {
     /// A short transcript (content fits the viewport) must render on open. On iOS 27
     /// an explicit scrollTo(bottomID) in a short transcript pushed all rows offscreen
     /// (blank page); the viewport-fit guard in TranscriptScrollView prevents that.
+    /// Fork appears only on the final assistant reply of each turn (not on an
+    /// intermediate tool-use assistant reply with the same user question).
+    func testNativeE2EForkOnlyOnLastAssistantReply() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("fork placement drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "fu1", "timestamp": now - 7000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Question one"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "fa1", "timestamp": now - 6000,
+             "message": ["role": "assistant", "stopReason": "toolUse", "content": [
+                ["type": "text", "text": "Intermediate reply before tool"] as [String: Any],
+                ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
+             ]]],
+            ["type": "message", "id": "ft1", "timestamp": now - 5500,
+             "message": ["role": "toolResult", "toolName": "bash", "isError": false, "content": [
+                ["type": "text", "text": "hidden tool output"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "fa2", "timestamp": now - 5000,
+             "message": ["role": "assistant", "stopReason": "stop", "content": [
+                ["type": "text", "text": "Final answer one"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "fu2", "timestamp": now - 4000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Question two"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "fa3", "timestamp": now - 3000,
+             "message": ["role": "assistant", "stopReason": "stop", "content": [
+                ["type": "text", "text": "Final answer two"] as [String: Any],
+             ]]],
+        ]
+        setFixtureState(["replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            descendant(app, "fork.fa2").exists && descendant(app, "fork.fa3").exists
+        }, "final assistant replies should each expose fork")
+        XCTAssertFalse(descendant(app, "fork.fa1").exists,
+                       "intermediate tool-use assistant reply must not show fork")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "fork-last-assistant"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testNativeE2EShortSessionStaysVisible() throws {
         if isDeviceFixtureMode && !deviceProbesEnabled {
             throw XCTSkip("short-session probe drives the fixture control plane (set PI_E2E_DEVICE_PROBES=1 on device)")

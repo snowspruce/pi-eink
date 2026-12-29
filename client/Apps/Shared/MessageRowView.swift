@@ -270,9 +270,16 @@ struct AssistantMessageView: View {
                     Spacer(minLength: 0)
                     if showsFork, let onFork {
                         Button(action: onFork) {
-                            DSLabel(title: settings.t("session.fork"), icon: .branch)
+                            HStack(spacing: DSSpacing.xs) {
+                                DSIconView(icon: .branch, size: .micro)
+                                Text(settings.t("session.fork"))
+                                    .font(piFont(11, weight: .medium, scale: scale))
+                            }
+                            .foregroundStyle(Color.piTextSecondary)
+                            .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum)
+                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
+                        .buttonStyle(.plain)
                         .disabled(forkDisabled)
                         .accessibilityLabel(settings.t("session.fork"))
                         .accessibilityIdentifier("fork.\(message.id)")

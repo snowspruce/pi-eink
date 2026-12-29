@@ -161,6 +161,7 @@ struct TranscriptScrollView: View {
                 verticalSizeClass: vSize
             )
             let visible = visibleMessages
+            let forkableIds = Self.forkableAssistantIds(visible)
             let artifactsByAssistant = vm.artifactsByAssistant()
             ScrollViewReader { proxy in
                 ZStack(alignment: .trailing) {
@@ -170,6 +171,7 @@ struct TranscriptScrollView: View {
                             VStack(alignment: .leading, spacing: Self.transcriptStackSpacing) {
                                 transcriptContent(
                                     visible: visible,
+                                    forkableIds: forkableIds,
                                     artifactsByAssistant: artifactsByAssistant,
                                     proxy: proxy
                                 )
@@ -178,6 +180,7 @@ struct TranscriptScrollView: View {
                             LazyVStack(alignment: .leading, spacing: Self.transcriptStackSpacing) {
                                 transcriptContent(
                                     visible: visible,
+                                    forkableIds: forkableIds,
                                     artifactsByAssistant: artifactsByAssistant,
                                     proxy: proxy
                                 )
@@ -380,6 +383,27 @@ struct TranscriptScrollView: View {
         }
     }
 
+    /// Fork is only meaningful on the final assistant reply of a turn: forking an
+    /// earlier tool-use assistant message would discard the rest of the answer. Track
+    /// the last visible assistant between consecutive user messages.
+    private static func forkableAssistantIds(_ visible: [Message]) -> Set<String> {
+        var out = Set<String>()
+        var pending: String?
+        for message in visible {
+            switch message.role {
+            case .user:
+                if let pending { out.insert(pending) }
+                pending = nil
+            case .assistant:
+                pending = message.id
+            default:
+                break
+            }
+        }
+        if let pending { out.insert(pending) }
+        return out
+    }
+
     /// LazyVStack's height estimation can park the viewport in a blank virtual gap
     /// when a single row is extremely tall (thousands of lines). Use a fully-measured
     /// VStack only for that pathological shape; normal transcripts keep the
@@ -424,6 +448,7 @@ struct TranscriptScrollView: View {
 
     @ViewBuilder
     private func transcriptContent(visible: [Message],
+                                   forkableIds: Set<String>,
                                    artifactsByAssistant: [String: [TurnArtifact]],
                                    proxy: ScrollViewProxy) -> some View {
         if vm.hasMoreHistory && !vm.messages.isEmpty {
@@ -452,6 +477,7 @@ struct TranscriptScrollView: View {
                         ? onFork.map { handler in { handler(message) } }
                         : nil,
                     showsFork: vm.sessionInfo.live && onFork != nil
+                        && forkableIds.contains(message.id)
                 )
                 .equatable()
                 .id(message.id)
