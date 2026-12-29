@@ -2921,9 +2921,12 @@ class SubagentDetailApi(unittest.TestCase):
         ])
         cls.root = pathlib.Path(tempfile.mkdtemp(prefix="pi-subagent-detail-"))
         cls.now_ms = int(time.time() * 1000)
+        cls.child_dirs = []
 
     @classmethod
     def tearDownClass(cls):
+        for child_dir in cls.child_dirs:
+            shutil.rmtree(child_dir, ignore_errors=True)
         cleanup_session(cls.parent)
         cleanup_session(cls.other)
         shutil.rmtree(cls.root, ignore_errors=True)
@@ -2941,7 +2944,9 @@ class SubagentDetailApi(unittest.TestCase):
         runs = self.root / "async-subagent-runs" / rid
         runs.mkdir(parents=True, exist_ok=True)
         if child_rows is not None:
-            child = self.parent.parent / rid / "run-0" / "session.jsonl"
+            child_dir = self.parent.parent / rid
+            self.child_dirs.append(child_dir)
+            child = child_dir / "run-0" / "session.jsonl"
             child.parent.mkdir(parents=True, exist_ok=True)
             child.write_text("\n".join(json.dumps(r) for r in child_rows) + "\n")
             payload["steps"][0]["sessionFile"] = str(child)
