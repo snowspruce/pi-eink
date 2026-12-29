@@ -148,7 +148,8 @@ struct ComposerView: View {
     }
 
     private var showDeliveryModeToggle: Bool {
-        canSteer && (!trimmedText.isEmpty || !attachments.isEmpty || selectedSkill != nil) && !stopMode
+        canSteer && (!trimmedText.isEmpty || !attachments.isEmpty || selectedSkill != nil)
+            && !stopMode && selectedSkill == nil && !trimmedText.hasPrefix("/")
     }
 
     /// Compact mode switch shown only while busy with something typed: follow-up
@@ -204,7 +205,8 @@ struct ComposerView: View {
                 }
                 .foregroundStyle(Color.piAccent)
                 .padding(.leading, DSSpacing.sm)
-                .frame(minHeight: DSHitTarget.minimum)
+                .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum,
+                       alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -596,6 +598,10 @@ struct ComposerView: View {
 
     private func scheduleSuggestions(for value: String) {
         suggestTask?.cancel()
+        guard selectedSkill == nil else {
+            if !suggestions.isEmpty { suggestions = [] }
+            return
+        }
         let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let isSlash = query.hasPrefix("/")
             && !query.contains(" ")
@@ -825,6 +831,10 @@ struct ComposerView: View {
         guard attachments.isEmpty,
               let raw = ProcessInfo.processInfo.environment["PI_E2E_ATTACH_IMAGES"],
               !raw.isEmpty else { return }
+        if selectedSkill != nil {
+            selectedSkill = nil
+            ComposerDraftStore.clearSkill(sessionId: vm.sessionId)
+        }
         let generation = ingestGeneration
         for part in raw.split(separator: ",") {
             guard let data = Data(base64Encoded: String(part)) else { continue }
@@ -873,6 +883,9 @@ struct ComposerView: View {
 
     private func selectSkill(_ skill: SkillOption) {
         selectedSkill = skill
+        steerNext = false
+        suggestions = []
+        suggestTask?.cancel()
         ComposerDraftStore.saveSkill(skill.name, sessionId: vm.sessionId)
         editorFocused = true
     }
@@ -916,7 +929,8 @@ struct ComposerView: View {
             }
             outgoing.append(OutgoingImage(data: item.data.base64EncodedString(), mime: "image/jpeg"))
         }
-        let deliverAs: String? = (steerNext && vm.sessionInfo.busy && vm.sessionInfo.live) ? "steer" : nil
+        let deliverAs: String? = (steerNext && vm.sessionInfo.busy && vm.sessionInfo.live
+            && selectedSkill == nil && !outgoingText.hasPrefix("/")) ? "steer" : nil
         let ok = await vm.send(text: outgoingText, images: outgoing, deliverAs: deliverAs)
         if ok {
             PlatformHaptics.play(.success, tag: "send")

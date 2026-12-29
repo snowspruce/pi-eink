@@ -440,6 +440,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(chip.label.contains("code-reviewer"), "chip label: \(chip.label)")
         let remove = waitForElement(app, "composer.skillChip.remove", timeout: 10)
         XCTAssertTrue(remove.exists, "skill chip remove button missing")
+        XCTAssertGreaterThanOrEqual(remove.frame.width, 44 - 0.01, "chip remove hit target too narrow")
+        XCTAssertGreaterThanOrEqual(remove.frame.height, 44 - 0.01, "chip remove hit target too short")
         let editor = waitForElement(app, "composer.editor", timeout: 10)
         tap(editor, in: app)
         editor.typeText("ship it")
@@ -655,7 +657,7 @@ final class NativeE2ETests: XCTestCase {
         let subagentsJSON = """
         [
           {"id": "old-done", "active": false, "state": "completed", "agent": "old-done", "task": "done task", "lastTool": "", "tokens": 100, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": \(oldDoneEnd - 7300), "endTime": \(oldDoneEnd), "ms": 7300},
-          {"id": "live-run", "active": true, "state": "running", "agent": "reviewer", "task": "long task", "lastTool": "bash ls -la", "tokens": 1500, "cost": 0.42, "turns": 2, "tools": 3, "step": 1, "stepCount": 2, "ms": 7300},
+          {"id": "live-run", "active": true, "state": "running", "agent": "reviewer", "task": "reviewer: long task", "lastTool": "bash ls -la", "tokens": 1500, "cost": 0.42, "turns": 2, "tools": 3, "step": 1, "stepCount": 2, "ms": 7300},
           {"id": "failed-one", "active": false, "state": "failed", "agent": "worker", "task": "failed task", "lastTool": "", "tokens": 50, "cost": 0.002, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": \(failedEnd - 5000), "endTime": \(failedEnd), "ms": 5000},
           {"id": "done-two", "active": false, "state": "completed", "agent": "done-two", "task": "", "lastTool": "", "tokens": 50, "cost": 0.001, "turns": 1, "tools": 1, "step": 1, "stepCount": 1, "startTime": \(doneTwoEnd - 4000), "endTime": \(doneTwoEnd), "ms": 4000},
           {"id": "queued-two", "active": true, "state": "queued", "agent": "queued-two", "task": "queued task", "lastTool": "", "tokens": 0, "cost": 0, "turns": 0, "tools": 0, "step": 1, "stepCount": 1, "ms": 0},
@@ -801,6 +803,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(reveal(app, "subagent.0.dots", timeout: 10).label, "Running")
         let firstMeta = reveal(app, "subagent.0.meta", timeout: 10)
         XCTAssertTrue(firstMeta.label.contains("long task"), "subagent meta task: \(firstMeta.label)")
+        XCTAssertFalse(firstMeta.label.contains("reviewer: long task"),
+                       "subagent meta must not repeat agent prefix: \(firstMeta.label)")
         XCTAssertTrue(firstMeta.label.contains("step 1/2"), "subagent meta step: \(firstMeta.label)")
         XCTAssertTrue(firstMeta.label.contains("1.5kt"), "subagent meta tokens: \(firstMeta.label)")
         XCTAssertTrue(firstMeta.label.contains("$0.42"), "subagent meta cost: \(firstMeta.label)")

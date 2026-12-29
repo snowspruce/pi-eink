@@ -815,6 +815,10 @@ describe("eink bridge", () => {
 			assert.equal(sent[0].opts?.deliverAs, "steer");
 			assert.equal(sent[0].opts?.expandPromptTemplates, undefined);
 			assert.deepEqual(await queued(), [], "steer must not land in the editable queue");
+			const slashSteer = await post("/act/say", "text=" + encodeURIComponent("/skill:demo do it")
+				+ "&deliverAs=steer");
+			assert.equal(slashSteer.status, 400, JSON.stringify(slashSteer.json));
+			assert.equal(sent.length, 1, "slash steer must not reach pi as literal text");
 			// invalid deliverAs is rejected loudly instead of silently queueing
 			const bad = await post("/act/say", "text=hello&deliverAs=teleport");
 			assert.equal(bad.status, 400);

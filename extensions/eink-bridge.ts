@@ -1854,6 +1854,13 @@ export default function einkBridge(pi: ExtensionAPI) {
 				// assistant turn (before the next model call) instead of waiting for the
 				// run to settle like the editable box queue does.
 				if (deliverAs === "steer") {
+					// pi only expands skills/prompt templates on idle sends. Steering a
+					// `/skill:...` (or any slash command) would hand the literal text to the
+					// model while claiming "steered"; reject loudly so it stays in the queue.
+					if (!hasImages && clipped.startsWith("/")) {
+						reply(res, "say", tt(lang, "busy_slash", clipped.split(/\s+/)[0] || "/"), req, 400);
+						return;
+					}
 					const payload = contentFor(hasImages ? clipped : slashMapped(clipped), images);
 					try {
 						await pi.sendUserMessage(payload, { deliverAs: "steer" });

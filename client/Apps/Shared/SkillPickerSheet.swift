@@ -242,6 +242,10 @@ struct SkillPickerSheet: View {
         .accessibilityLabel(skill.description.isEmpty
                             ? skill.name
                             : "\(skill.name), \(skill.description)")
+        .accessibilityValue(selectedSkill?.name == skill.name
+                            ? settings.t("composer.suggestion.current")
+                            : "")
+        .accessibilityAddTraits(selectedSkill?.name == skill.name ? [.isSelected] : [])
         .accessibilityIdentifier("skillPicker.row.\(skill.name)")
     }
 
