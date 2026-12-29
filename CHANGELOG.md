@@ -1,3 +1,6 @@
+- **发布 0.1.8（2026-12-29）**
+  - 范围：首页业务线收敛为单一底部入口（移除顶部聚合行）；主管简报 `disabled` 中性态与入口隐藏；workflow 执行显示修复（父 run 去重/前缀清理、并行串行线条 + `工作流` 标注、串行顺序与 paused/awaiting 状态、head 时长原值、多 phase 换行）；活动卡片上方状态行改为单行固定占位（服务端 `liveText` 裁剪 36 半角单位 + 客户端单行截断，修复长会话/长思考发送后 LazyVStack 空白），活动卡片空 activity/thinking 阶段不再常驻「等待模型响应…」并补上滑淡入；长会话发送后可见性回归用例（`testNativeE2ELongSessionSendStaysVisible` + `testNativeE2EFreshTurnLongLiveTextStaysVisible`）。
+  - 背景：0.1.7 build 10 的空白根因是 liveText 多段落思考文本在 LazyVStack 内撑高，发送后视口落入空白虚拟间隙或多屏思考文本把刚发送消息挤出；旧修复仅覆盖超高静态消息，未覆盖 liveText。当前 main 已由静态栈兜底 + 单行状态 + 服务端裁剪三层覆盖；本次 0.1.8 将修复带到 TestFlight/macOS。
 - **执行过程卡片不再卡在「等待模型响应…」+ 状态/卡片上滑动画（2026-12-29）**
   - 根因：模型流式阶段 JSONL 还没有 assistant 行，`running_activity_info` 返回空，App 卡片固定显示「正在准备 / 等待模型响应…」整个思考期；bridge 新增 `/state.liveTextKind`（text/thinking），viewer 在无持久 activity 时用 liveText 类型（旧 bridge 缺省 thinking）或持久 thinking 回退补 `activityKind=thinking|text`，有真实 liveText 时抑制 activity 重复；`RunningActivityLine` 在空/starting/thinking/text 时不再渲染 detail 行（只保留阶段+点阵+计时）。
   - 其余修复：bridge thinking-only toolCall 在 `message_end` 后保留 liveText/liveTextKind 到下一次 `message_start`/settle/stop（消除落盘窗口占位闪现）；空白 text 不吞 thinking；viewer 占位文案按 `X-Eink-Lang`/`Accept-Language` 选 zh/en；`LiveStatusReveal` 让状态行+活动卡片以 14pt 弹簧上移淡入（阶段切换重播，Reduce Motion 直显）。
