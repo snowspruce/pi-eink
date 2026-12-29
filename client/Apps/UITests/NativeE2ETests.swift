@@ -1600,10 +1600,11 @@ final class NativeE2ETests: XCTestCase {
     /// to one line and the app keeps the status row single-line, so the sent message,
     /// live status and activity card must all stay on screen.
     func testNativeE2EFreshTurnLongLiveTextStaysVisible() throws {
-        if isDeviceFixtureMode {
-            throw XCTSkip("fresh-turn live text probe drives the simulator fixture control plane")
+        if isDeviceFixtureMode && !deviceProbesEnabled {
+            throw XCTSkip("fresh-turn live text probe drives the fixture control plane (set PI_E2E_DEVICE_PROBES=1 on device)")
         }
         resetFixture()
+        addTeardownBlock { self.resetFixture() }
         let paragraphs = (1...30).map { i in
             "Paragraph \(i): " + String(repeating: "thinking content ", count: 20)
         }.joined(separator: "\n\n")
@@ -1654,10 +1655,11 @@ final class NativeE2ETests: XCTestCase {
     }
 
     func testNativeE2ELongSessionSendStaysVisible() throws {
-        if isDeviceFixtureMode {
-            throw XCTSkip("simulator fixture probe")
+        if isDeviceFixtureMode && !deviceProbesEnabled {
+            throw XCTSkip("long-session send probe drives the fixture control plane (set PI_E2E_DEVICE_PROBES=1 on device)")
         }
         resetFixture()
+        addTeardownBlock { self.resetFixture() }
         var rows: [[String: Any]] = []
         let paragraph = String(repeating: "Detailed analysis paragraph for a long real session. ", count: 45)
         let thought = String(repeating: "Reasoning note hidden from transcript. ", count: 18)
@@ -1764,10 +1766,11 @@ final class NativeE2ETests: XCTestCase {
     /// thinking, tool calls and outputs; newly appended child rows show up while the
     /// sheet is open, without waiting for the subagent to finish.
     func testNativeE2ESubagentRunningDetail() throws {
-        if isDeviceFixtureMode {
-            throw XCTSkip("subagent detail drives the simulator fixture control plane")
+        if isDeviceFixtureMode && !deviceProbesEnabled {
+            throw XCTSkip("subagent detail drives the fixture control plane (set PI_E2E_DEVICE_PROBES=1 on device)")
         }
         resetFixture()
+        addTeardownBlock { self.resetFixture() }
         let rid = "run-detail-fixture"
         let now = Int(Date().timeIntervalSince1970 * 1000)
         let rows: [[String: Any]] = [
@@ -3206,6 +3209,16 @@ final class NativeE2ETests: XCTestCase {
         return condition()
     }
 
+    /// Refresh is disabled while the previous brief fetch is still finishing; wait
+    /// for the button to re-enable instead of tapping a disabled control (race seen
+    /// under the full G3 run right after the state view first appeared).
+    private func tapSupervisorRefresh(_ app: XCUIApplication) {
+        let button = waitForElement(app, "supervisor.refresh", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 8) { button.exists && button.isEnabled && button.isHittable },
+                      "supervisor refresh should become enabled")
+        tap(button, in: app)
+    }
+
     /// Supervisor brief state machine + readonly gating (ledger edit / supervisor run).
     func testNativeE2ESupervisorStatesAndReadOnly() throws {
         if isDeviceFixtureMode {
@@ -3234,7 +3247,7 @@ final class NativeE2ETests: XCTestCase {
 
         // Existing valid brief plus newer lastError: ready state shows the warning banner.
         setSupervisorFixture(["state": ["lastError": "report_invalid:probe"]])
-        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.lastError", timeout: 12).exists,
                       "ready brief should surface the latest failed run")
 
@@ -3245,14 +3258,14 @@ final class NativeE2ETests: XCTestCase {
                        "projectCwd": "/tmp/supervisor-cwd"],
             "state": ["lastError": "supervisor_unavailable"],
         ])
-        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.unavailable", timeout: 12).exists)
         setSupervisorFixture(["brief": NSNull(),
                               "state": ["lastError": "report_invalid:probe"]])
-        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.invalid", timeout: 12).exists)
         setSupervisorFixture(["brief": NSNull(), "state": [:]])
-        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.never", timeout: 12).exists)
         XCTAssertTrue(descendant(app, "supervisor.run").exists)
         // disabled config: neutral state, no run button (entry is hidden in ledger).
@@ -3261,7 +3274,7 @@ final class NativeE2ETests: XCTestCase {
             "config": ["enabled": false],
             "state": [:],
         ])
-        tap(waitForElement(app, "supervisor.refresh", timeout: 10), in: app)
+        tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.disabled", timeout: 12).exists)
         XCTAssertFalse(descendant(app, "supervisor.run").exists,
                        "disabled supervisor must not offer manual run")
