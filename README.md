@@ -519,7 +519,7 @@ location with SSE-friendly buffering/timeouts).
   attention / recent, session rename and pin), projects, sessions,
   virtualized transcript with streaming SSE + Markdown/images (thinking/tool details hidden,
   one-line activity + 4×3 dot matrix), approval/ask/queue/todos/bg/subagent/workflow cards,
-  unified pill composer (attach menu + editor + send/stop), compact bottom action/status bar,
+  unified pill composer (attach/skill menu + removable skill chip + editor + send/stop), compact bottom action/status bar,
   settings (theme / zh-en / Dynamic Type scale / roots / devices / push, hidden on servers
   without APNs credentials).
 - `DESIGN.md` + `AGENTS.md` + `client/Apps/Shared/DesignSystem/` — frozen design contract

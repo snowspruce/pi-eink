@@ -53,4 +53,29 @@ final class ComposerDraftStoreTests: XCTestCase {
         XCTAssertEqual(ComposerDraftStore.load(sessionId: "", defaults: defaults), "")
         XCTAssertNil(defaults.string(forKey: "pi.composerDraft."))
     }
+
+    func testSkillDraftRoundTripAndClear() {
+        ComposerDraftStore.saveSkill("brainstorming", sessionId: "s1", defaults: defaults)
+        XCTAssertEqual(ComposerDraftStore.loadSkill(sessionId: "s1", defaults: defaults), "brainstorming")
+        ComposerDraftStore.save("keep text", sessionId: "s1", defaults: defaults)
+        XCTAssertEqual(ComposerDraftStore.loadSkill(sessionId: "s1", defaults: defaults), "brainstorming")
+        ComposerDraftStore.saveSkill("  ", sessionId: "s1", defaults: defaults)
+        XCTAssertEqual(ComposerDraftStore.loadSkill(sessionId: "s1", defaults: defaults), "")
+        XCTAssertEqual(ComposerDraftStore.load(sessionId: "s1", defaults: defaults), "keep text")
+        ComposerDraftStore.saveSkill("code-reviewer", sessionId: "s1", defaults: defaults)
+        ComposerDraftStore.clear(sessionId: "s1", defaults: defaults)
+        XCTAssertEqual(ComposerDraftStore.loadSkill(sessionId: "s1", defaults: defaults), "")
+        XCTAssertEqual(ComposerDraftStore.load(sessionId: "s1", defaults: defaults), "")
+    }
+
+    func testSkillDraftIsClippedAndSessionScoped() {
+        let long = String(repeating: "x", count: ComposerDraftStore.maxSkillLength + 20)
+        ComposerDraftStore.saveSkill(long, sessionId: "s1", defaults: defaults)
+        XCTAssertEqual(ComposerDraftStore.loadSkill(sessionId: "s1", defaults: defaults).count,
+                       ComposerDraftStore.maxSkillLength)
+        ComposerDraftStore.saveSkill("brainstorming", sessionId: "s2", defaults: defaults)
+        XCTAssertEqual(ComposerDraftStore.loadSkill(sessionId: "s2", defaults: defaults), "brainstorming")
+        ComposerDraftStore.clearSkill(sessionId: "s1", defaults: defaults)
+        XCTAssertEqual(ComposerDraftStore.loadSkill(sessionId: "s2", defaults: defaults), "brainstorming")
+    }
 }

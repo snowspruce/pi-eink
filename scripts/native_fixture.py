@@ -552,6 +552,38 @@ class Fixture:
         if path == "/suggest":
             query = (q.get("q") or [""])[0]
             low = query.lower()
+            if low.startswith("/skill"):
+                try:
+                    offset = max(0, int((q.get("offset") or ["0"])[0]))
+                except ValueError:
+                    offset = 0
+                try:
+                    limit = min(50, max(1, int((q.get("limit") or ["20"])[0])))
+                except ValueError:
+                    limit = 20
+                term = low[len("/skill:"):].strip() if low.startswith("/skill:") else ""
+                if low.strip() not in ("/skill", "/skill:") and not low.startswith("/skill:"):
+                    return handler_reply(handler, 200, {"items": [], "total": 0, "offset": offset, "limit": limit, "hasMore": False})
+                catalog = [
+                    ("brainstorming", "Refine a feature idea into an approved design"),
+                    ("code-reviewer", "Review code changes for bugs and risk"),
+                    ("frontend-design", "Shape a distinctive product UI direction"),
+                ]
+                hits = [(name, desc) for name, desc in catalog
+                        if not term or term in name.lower() or term in desc.lower()]
+                total = len(hits)
+                start = min(offset, total)
+                page = hits[start:start + limit]
+                items = [{
+                    "text": "/skill:" + name,
+                    "desc": desc,
+                    "current": False,
+                    "group": "skill",
+                } for name, desc in page]
+                return handler_reply(handler, 200, {
+                    "items": items, "total": total, "offset": start,
+                    "limit": limit, "hasMore": start + len(page) < total,
+                })
             if low.startswith("/model "):
                 try:
                     offset = max(0, int((q.get("offset") or ["0"])[0]))

@@ -1,3 +1,7 @@
+- **App 技能选择器与 Skill Chip（2026-12-29）**
+  - 交互：Composer `+` 菜单顶部新增「技能…」（`composer.skill`）；`SkillPickerSheet` 复用 ModelPicker 的 `DSSheetScaffold` + 固定搜索 + 分组列表模式，分页加载 `/suggest?q=/skill:`（本地按名称/描述过滤、最近使用 5 个、未信任横幅、空态/无结果/加载/错误重试）；选中后 sheet 关闭并在输入 pill 顶部显示可移除 chip（`composer.skillChip` / `composer.skillChip.remove`），点击 chip 可更换、`×` 移除；草稿按 session 记住已选技能。
+  - 发送语义：chip + 文本发送 `/skill:<name> <task>`，空文本允许裸 `/skill:<name>`；发送失败保留 chip 与文本；技能与图片互斥（选中技能时附件菜单禁用，有图片时技能入口禁用，拖入图片提示冲突）；忙时保持 Queue/Steer 原逻辑；原始 `/skill:` 斜杠输入继续有效。
+  - 文档/验证：`DESIGN.md` 增补技能选择器/chip 契约，`ComposerDraftStore` 增加 per-session skill 存取（PiKit 142 tests）；`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-084903`）；G3 新增 `testNativeE2ESkillPickerChipAndSend` passed（44.1s，`/tmp/pi-skill-g3.log`，覆盖搜索选择、chip、带任务发送、最近使用、裸命令发送、移除 chip）；回归 G3 `Flow` + `AccessibilityAudit` + `ComposerDraftSurvivesPageExit` passed（83.1s，`/tmp/pi-skill-reg.log`）。
 - **主管简报未启用状态处理（2026-12-29）**
   - 问题：服务器未配置 `supervisor.json` 时，App 仍显示「主管简报」入口，点进去显示空态与「立即运行主管」，点击后报红色「主管会话尚未启用」。
   - 处理：`GET /supervisor/brief` 在无有效简报且 `enabled=false`/缺 `sessionId` 时返回 `state:"disabled"`（`never` 保留给已启用但未跑过的配置）；台账页隐藏未启用的主管简报入口；简报页 disabled 态显示中性说明且不提供运行按钮（无红色错误）；`ready/unavailable/invalid/never` 行为不变。

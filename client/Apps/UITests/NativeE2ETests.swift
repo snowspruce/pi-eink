@@ -409,6 +409,76 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// Composer skill picker: discover by description, select into a removable chip,
+    /// send `/skill:<name> <task>` (and a bare skill command when text is empty).
+    func testNativeE2ESkillPickerChipAndSend() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("skill picker drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let attach = waitForElement(app, "composer.attach", timeout: 15)
+        tap(attach, in: app)
+        let skillItem = waitForElement(app, "composer.skill", timeout: 10)
+        tap(skillItem, in: app)
+        let search = waitForElement(app, "skillPicker.search", timeout: 15)
+        XCTAssertTrue(search.exists, "skill picker search missing")
+        tap(search, in: app)
+        search.typeText("review")
+        let reviewRow = waitForElement(app, "skillPicker.row.code-reviewer", timeout: 10)
+        XCTAssertTrue(reviewRow.exists, "description search should find code-reviewer")
+        tap(reviewRow, in: app)
+
+        let chip = waitForElement(app, "composer.skillChip", timeout: 10)
+        XCTAssertTrue(chip.exists, "skill chip missing after selection")
+        XCTAssertTrue(chip.label.contains("code-reviewer"), "chip label: \(chip.label)")
+        let remove = waitForElement(app, "composer.skillChip.remove", timeout: 10)
+        XCTAssertTrue(remove.exists, "skill chip remove button missing")
+        let editor = waitForElement(app, "composer.editor", timeout: 10)
+        tap(editor, in: app)
+        editor.typeText("ship it")
+        let send = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { send.isEnabled }, "skill send never enabled")
+        tap(send, in: app)
+        let sayAction = waitForAction(timeout: 10) { $0["action"] as? String == "say" }
+        let sayFields = try XCTUnwrap(sayAction?["fields"] as? [String: Any], "skill say action missing fields")
+        XCTAssertEqual(sayFields["text"] as? String, "/skill:code-reviewer ship it")
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "composer.skillChip").exists },
+                      "chip should clear after send")
+
+        // Reopen: recent section remembers the skill; send a bare skill command.
+        tap(attach, in: app)
+        tap(waitForElement(app, "composer.skill", timeout: 10), in: app)
+        waitForText(app, containing: "Recent", timeout: 10)
+        let recentRow = waitForElement(app, "skillPicker.row.code-reviewer", timeout: 10)
+        tap(recentRow, in: app)
+        let bareChip = waitForElement(app, "composer.skillChip", timeout: 10)
+        XCTAssertTrue(bareChip.exists, "chip missing for bare skill send")
+        let bareSend = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { bareSend.isEnabled }, "bare skill send should be enabled")
+        tap(bareSend, in: app)
+        let bareAction = waitForAction(timeout: 10) { $0["action"] as? String == "say" }
+        let bareFields = try XCTUnwrap(bareAction?["fields"] as? [String: Any], "bare skill say missing fields")
+        XCTAssertEqual(bareFields["text"] as? String, "/skill:code-reviewer")
+
+        // Remove chip restores the normal composer and draft skill is cleared.
+        tap(attach, in: app)
+        tap(waitForElement(app, "composer.skill", timeout: 10), in: app)
+        tap(waitForElement(app, "skillPicker.row.brainstorming", timeout: 10), in: app)
+        let removableChip = waitForElement(app, "composer.skillChip", timeout: 10)
+        XCTAssertTrue(removableChip.label.contains("brainstorming"))
+        tap(waitForElement(app, "composer.skillChip.remove", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 5) { !descendant(app, "composer.skillChip").exists },
+                      "removing chip should restore plain composer")
+        resetFixture()
+    }
+
     /// Deep link launch: `piapp://session/<sid>` routes straight to the session without
     /// any project/session taps, rendering the transcript and composer.
     func testNativeE2EDeepLink() throws {

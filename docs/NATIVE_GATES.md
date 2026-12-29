@@ -629,3 +629,9 @@ scripts/native_device_gate.sh
 - 修复：bridge 监听 `message_start/message_update/message_end` 提取 partial `text` blocks → `/state.liveText`（message_end/agent_settled/session_shutdown 清空）；viewer snapshot 仅在 `busy=true` 且非空时下发 `session.liveText`；PiKit `SessionInfo.liveText`；App 在 `WorkingAgentRow` 和运行中 assistant 的 `RunningActivityLine` 之前渲染 `MarkdownTextView`（`assistant.liveText`），位于活动卡片上方而非卡片内；持久消息落盘后由原 BlocksView 接替，不重复。
 - 补充：`RunningActivityLine` 的 `activityKind == "text"` 不再在卡片内显示被 `_one_line` 截断的回复文字（`detailRow` 返回 EmptyView），完整内容仅由上方 assistant 文本/liveText 渲染；G3 新增 `testNativeE2EActivityCardHidesTextDetail` 防止回归。
 - 验证：bridge **107 tests**、viewer **550 tests**、PiKit **140 tests**、`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-005715`）；G3 `testNativeE2EStreamingTextAboveActivityCard` + `testNativeE2EActivityCardHidesTextDetail` passed（10.9s，`/tmp/pi-livetext-g3b.log`）。
+
+### App 技能选择器与 Skill Chip（2026-12-29）
+
+- 交互：Composer `+` 菜单顶部「技能…」（`composer.skill`）→ `SkillPickerSheet`（`DSSheetScaffold` + `DSInputField` 搜索 + 分组 `List` + `Loading/Error/Empty` 状态 + 未信任 `DSBanner`）；选择后关闭并显示输入 pill 顶部可移除 chip（`composer.skillChip` / `composer.skillChip.remove`）；chip 可点击更换，`×` 移除，草稿按 session 持久化（`ComposerDraftStore.loadSkill/saveSkill/clearSkill`）。
+- 数据/发送：sheet 通过 `suggestPage(q:"/skill:", offset/limit)` 分页加载并按名称/描述本地过滤；技能行 `skillPicker.row.<name>`；最近使用 `pi.skillRecent` 最多 5 个；发送 `/skill:<name> <task>`（空文本允许 `/skill:<name>`）；技能与图片互斥，冲突提示 `composer.skill.imageConflict`；忙时仍走 Queue/Steer。
+- 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-084903`：viewer/ruff/G8/bridge/PiKit **142 tests**/xcodegen/iOS+macOS build）；G3 `testNativeE2ESkillPickerChipAndSend` passed（44.1s，`/tmp/pi-skill-g3.log`）；回归 G3 `Flow`（64.4s）+ `AccessibilityAudit`（5.3s）+ `ComposerDraftSurvivesPageExit`（13.4s）passed（`/tmp/pi-skill-reg.log`）。完整 `--gates` 未在本批重跑。

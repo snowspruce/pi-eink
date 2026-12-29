@@ -31,6 +31,7 @@
 		2C047E8E56F7620D8960FD9C /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63CE64D11C26553444558F3 /* Theme.swift */; };
 		2CD3B49E9DE1262FF1F6C251 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84222AE67E3891EBDF041BBB /* Motion.swift */; };
 		2EC8E13C69CF5D5F4C263701 /* MacUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F79702D6FCB4E47D57891BF /* MacUpdater.swift */; };
+		30709A11252590541AD2E938 /* SkillPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 585A9AAB4704EB40583073F7 /* SkillPickerSheet.swift */; };
 		30B429BD44025CDA3FF78FA2 /* ToastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FACAC9A9FAED19E504393F8 /* ToastView.swift */; };
 		3343D2AF5D0767F74B578970 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 258DF7E280C23190D8CCE3D1 /* PiApp.swift */; };
 		33581B15594FB8404DC2F21A /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C745DEBE1255952B2321785 /* AppSettings.swift */; };
@@ -54,6 +55,7 @@
 		4B61E723FD52578F8C209F5F /* FullscreenImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF295085C94A361266716586 /* FullscreenImageView.swift */; };
 		4B936EC8E3B3AD2399BB188A /* Icon.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB15239CA2A08F935319C47 /* Icon.swift */; };
 		4C025ECE39194461707B5875 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9872A1D06D83198EF547E6CA /* InfoPlist.strings */; };
+		4DDB4519FF7E881B85D4277C /* SkillPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 585A9AAB4704EB40583073F7 /* SkillPickerSheet.swift */; };
 		4E9BA761D3CA95F6CEDD082F /* Card.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA376B2BE87491C052ED18F5 /* Card.swift */; };
 		4FB316066E36450AF39FEBD4 /* Spacing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE016A986447CAA5C2C7615 /* Spacing.swift */; };
 		50E67FE6CEB310FACC977462 /* QueueSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43EC510BEA8D54B05826337 /* QueueSheet.swift */; };
@@ -183,6 +185,7 @@
 		4DE550A2DA8F9AA90524088B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4F79702D6FCB4E47D57891BF /* MacUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdater.swift; sourceTree = "<group>"; };
 		53F5D7E69C2048A80F664390 /* SheetScaffold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetScaffold.swift; sourceTree = "<group>"; };
+		585A9AAB4704EB40583073F7 /* SkillPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillPickerSheet.swift; sourceTree = "<group>"; };
 		5A26F02DAA46A9B42DCB3EB8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5F130D1C6ABEFE89F78E7B64 /* PushNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotifications.swift; sourceTree = "<group>"; };
 		5F46E35F68D33FC219C55501 /* WorkbenchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkbenchView.swift; sourceTree = "<group>"; };
@@ -335,6 +338,7 @@
 				1509F4777C475529CDC0DC3B /* SessionView.swift */,
 				61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */,
 				AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */,
+				585A9AAB4704EB40583073F7 /* SkillPickerSheet.swift */,
 				CB510FE232A020DC71A8A111 /* SupervisorBriefView.swift */,
 				B63CE64D11C26553444558F3 /* Theme.swift */,
 				DEC3EE495771B9F039448D51 /* Toast.swift */,
@@ -602,6 +606,7 @@
 				A665D0EB3235CCD3B25CF699 /* SessionViewModel.swift in Sources */,
 				5AA2C837A0EC66317D22C6FB /* SettingsView.swift in Sources */,
 				82FCEB4D026D393EB7D1E008 /* SheetScaffold.swift in Sources */,
+				30709A11252590541AD2E938 /* SkillPickerSheet.swift in Sources */,
 				C626E26F2CDD8AD4E06ACE5C /* Spacing.swift in Sources */,
 				EE357EF27909A3A21579F9C1 /* StateViews.swift in Sources */,
 				2111995131D0B146B89E0819 /* SupervisorBriefView.swift in Sources */,
@@ -670,6 +675,7 @@
 				C60B832CEDD1A0D33A195AE9 /* SessionViewModel.swift in Sources */,
 				F2136345ECB0BD36A54E3E23 /* SettingsView.swift in Sources */,
 				703EDCAC0F703F023C60AF83 /* SheetScaffold.swift in Sources */,
+				4DDB4519FF7E881B85D4277C /* SkillPickerSheet.swift in Sources */,
 				4FB316066E36450AF39FEBD4 /* Spacing.swift in Sources */,
 				5CFE9510F2EF7BC26667D9B7 /* StateViews.swift in Sources */,
 				514AF76779E4125CE4EEDCD2 /* SupervisorBriefView.swift in Sources */,

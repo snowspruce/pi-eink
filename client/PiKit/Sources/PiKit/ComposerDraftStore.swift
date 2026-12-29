@@ -6,12 +6,39 @@ import Foundation
 /// composer's own limit.
 public enum ComposerDraftStore {
     public static let maxLength = 20_000
+    public static let maxSkillLength = 200
     private static let prefix = "pi.composerDraft."
+    private static let skillPrefix = "pi.composerSkill."
 
     public static func load(sessionId: String, defaults: UserDefaults = .standard) -> String {
         let key = key(sessionId)
         guard !key.isEmpty else { return "" }
         return defaults.string(forKey: key) ?? ""
+    }
+
+    /// Selected skill command (without the `/skill:` prefix) stored with the per-session
+    /// draft so leaving the screen or relaunching does not lose the chosen skill.
+    public static func loadSkill(sessionId: String, defaults: UserDefaults = .standard) -> String {
+        let key = key(sessionId, prefix: skillPrefix)
+        guard !key.isEmpty else { return "" }
+        return defaults.string(forKey: key) ?? ""
+    }
+
+    public static func saveSkill(_ name: String, sessionId: String, defaults: UserDefaults = .standard) {
+        let key = key(sessionId, prefix: skillPrefix)
+        guard !key.isEmpty else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else {
+            defaults.set(String(trimmed.prefix(maxSkillLength)), forKey: key)
+        }
+    }
+
+    public static func clearSkill(sessionId: String, defaults: UserDefaults = .standard) {
+        let key = key(sessionId, prefix: skillPrefix)
+        guard !key.isEmpty else { return }
+        defaults.removeObject(forKey: key)
     }
 
     public static func save(_ text: String, sessionId: String, defaults: UserDefaults = .standard) {
@@ -28,9 +55,10 @@ public enum ComposerDraftStore {
         let key = key(sessionId)
         guard !key.isEmpty else { return }
         defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: self.key(sessionId, prefix: skillPrefix))
     }
 
-    private static func key(_ sessionId: String) -> String {
+    private static func key(_ sessionId: String, prefix: String = prefix) -> String {
         let sid = sessionId.trimmingCharacters(in: .whitespacesAndNewlines)
         return sid.isEmpty ? "" : prefix + sid
     }

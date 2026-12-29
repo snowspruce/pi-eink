@@ -23,6 +23,8 @@ struct ComposerView: View {
     @State private var imageError: String?
     @State private var suggestions: [Suggestion] = []
     @State private var suggestTask: Task<Void, Never>?
+    @State private var selectedSkill: SkillOption?
+    @State private var isSkillPickerPresented = false
     @State private var historyItems: [String] = []
     @State private var isLoadingHistory = false
     @State private var isPhotoPickerPresented = false
@@ -124,6 +126,11 @@ struct ComposerView: View {
         .sheet(isPresented: $isCameraPresented) {
             cameraSheet
         }
+        .sheet(isPresented: $isSkillPickerPresented) {
+            SkillPickerSheet(vm: vm, selectedSkill: selectedSkill) { skill in
+                selectSkill(skill)
+            }
+        }
         .macComposerFocusedCommands(macComposerActions)
     }
 
@@ -141,7 +148,7 @@ struct ComposerView: View {
     }
 
     private var showDeliveryModeToggle: Bool {
-        canSteer && (!trimmedText.isEmpty || !attachments.isEmpty) && !stopMode
+        canSteer && (!trimmedText.isEmpty || !attachments.isEmpty || selectedSkill != nil) && !stopMode
     }
 
     /// Compact mode switch shown only while busy with something typed: follow-up
@@ -168,14 +175,59 @@ struct ComposerView: View {
     }
 
     private var inputRow: some View {
-        HStack(alignment: .bottom, spacing: DSSpacing.xxs) {
-            moreMenu
-            editor
-            sendButton
+        VStack(alignment: .leading, spacing: .zero) {
+            if let skill = selectedSkill {
+                skillChip(skill)
+            }
+            HStack(alignment: .bottom, spacing: DSSpacing.xxs) {
+                moreMenu
+                editor
+                sendButton
+            }
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 3)
         .dsSurface(Color.piSurface, cornerRadius: DSRadius.pill)
+    }
+
+    private func skillChip(_ skill: SkillOption) -> some View {
+        HStack(spacing: .zero) {
+            Button {
+                isSkillPickerPresented = true
+            } label: {
+                HStack(spacing: DSSpacing.xs) {
+                    DSIconView(icon: .sparkle, size: .small)
+                    Text(skill.name)
+                        .font(piFont(12, weight: .semibold, design: .monospaced, scale: scale))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(Color.piAccent)
+                .padding(.leading, DSSpacing.sm)
+                .frame(minHeight: DSHitTarget.minimum)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(settings.t("composer.skill.selected")) \(skill.name)")
+            .accessibilityHint(settings.t("composer.skill.changeHint"))
+            .accessibilityIdentifier("composer.skillChip")
+
+            Button {
+                clearSelectedSkill()
+            } label: {
+                DSIconView(icon: .close, size: .small, weight: .semibold)
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.piTextSecondary)
+            .accessibilityLabel(settings.t("composer.skill.remove"))
+            .accessibilityIdentifier("composer.skillChip.remove")
+        }
+        .padding(.trailing, DSSpacing.xxs)
+        .dsSurface(Color.piElevated, cornerRadius: DSRadius.sm)
+        .padding(.leading, DSSpacing.xs)
+        .padding(.top, DSSpacing.xxs)
     }
 
     /// One compact "+" menu replaces the row of separate history/photo/attach buttons,
@@ -183,11 +235,22 @@ struct ComposerView: View {
     private var moreMenu: some View {
         Menu {
             Button {
+                isSkillPickerPresented = true
+            } label: {
+                DSMenuLabel(title: settings.t("composer.skill"), icon: .sparkle)
+            }
+            .disabled(!canPickSkill)
+            .accessibilityHint(settings.t("composer.skill.hint"))
+            .accessibilityIdentifier("composer.skill")
+
+            Divider()
+
+            Button {
                 isPhotoPickerPresented = true
             } label: {
                 DSMenuLabel(title: settings.t("composer.photo"), icon: .photoOnRectangle)
             }
-            .disabled(isProcessingImage || vm.sending || app.isReadOnly)
+            .disabled(isProcessingImage || vm.sending || app.isReadOnly || selectedSkill != nil)
             .accessibilityIdentifier("composer.photo")
 
             Button {
@@ -195,7 +258,7 @@ struct ComposerView: View {
             } label: {
                 DSMenuLabel(title: settings.t("composer.files"), icon: .folder)
             }
-            .disabled(isProcessingImage || vm.sending || app.isReadOnly)
+            .disabled(isProcessingImage || vm.sending || app.isReadOnly || selectedSkill != nil)
             .accessibilityIdentifier("composer.files")
 
             if cameraAvailable {
@@ -204,7 +267,7 @@ struct ComposerView: View {
                 } label: {
                     DSMenuLabel(title: settings.t("composer.camera"), icon: .camera)
                 }
-                .disabled(isProcessingImage || vm.sending || app.isReadOnly)
+                .disabled(isProcessingImage || vm.sending || app.isReadOnly || selectedSkill != nil)
                 .accessibilityIdentifier("composer.camera")
             }
 
@@ -240,6 +303,11 @@ struct ComposerView: View {
     private var canWriteAttachments: Bool {
         !isProcessingImage && !vm.sending && !app.isReadOnly
             && attachments.count < OutgoingImage.maxCount
+    }
+
+    private var canPickSkill: Bool {
+        app.canWrite && !vm.sending && !isProcessingImage
+            && attachments.isEmpty && vm.sessionInfo.live
     }
 
     private var cameraAvailable: Bool {
@@ -278,8 +346,15 @@ struct ComposerView: View {
         }
     }
 
+    private var editorPlaceholder: String {
+        if let skill = selectedSkill {
+            return String(format: settings.t("composer.placeholder.skill"), skill.name)
+        }
+        return settings.t("composer.placeholder")
+    }
+
     private var editor: some View {
-        TextField(settings.t("composer.placeholder"), text: $text, axis: .vertical)
+        TextField(editorPlaceholder, text: $text, axis: .vertical)
             .font(piFont(15, scale: scale))
             .textFieldStyle(.plain)
             .lineLimit(editorLineLimit)
@@ -305,7 +380,7 @@ struct ComposerView: View {
     private var stopMode: Bool {
         vm.sessionInfo.busy && vm.sessionInfo.live && app.canWrite && !vm.sending
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && attachments.isEmpty && !isProcessingImage
+            && attachments.isEmpty && !isProcessingImage && selectedSkill == nil
     }
 
     private var sendButton: some View {
@@ -483,7 +558,8 @@ struct ComposerView: View {
 
     private var canSend: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return app.canWrite && (!trimmed.isEmpty || !attachments.isEmpty) && !isProcessingImage
+        return app.canWrite && (!trimmed.isEmpty || !attachments.isEmpty || selectedSkill != nil)
+            && !isProcessingImage
     }
 
     /// macOS: publishes the composer's send command to the Session menu (⌘↩). Routed
@@ -556,6 +632,11 @@ struct ComposerView: View {
 
     private func ingestRawImage(_ raw: Data, generation: Int) {
         guard generation == ingestGeneration else { return }
+        guard selectedSkill == nil else {
+            imageError = settings.t("composer.skill.imageConflict")
+            PlatformHaptics.play(.warning, tag: "attach.error")
+            return
+        }
         guard attachments.count < OutgoingImage.maxCount else {
             imageError = settings.t("composer.image.limit")
             PlatformHaptics.play(.warning, tag: "attach.error")
@@ -782,14 +863,43 @@ struct ComposerView: View {
         guard text.isEmpty else { return }
         let saved = ComposerDraftStore.load(sessionId: vm.sessionId)
         if !saved.isEmpty { text = saved }
+        if selectedSkill == nil {
+            let savedSkill = ComposerDraftStore.loadSkill(sessionId: vm.sessionId)
+            if !savedSkill.isEmpty {
+                selectedSkill = SkillOption(name: savedSkill)
+            }
+        }
+    }
+
+    private func selectSkill(_ skill: SkillOption) {
+        selectedSkill = skill
+        ComposerDraftStore.saveSkill(skill.name, sessionId: vm.sessionId)
+        editorFocused = true
+    }
+
+    private func clearSelectedSkill() {
+        selectedSkill = nil
+        ComposerDraftStore.clearSkill(sessionId: vm.sessionId)
+        PlatformHaptics.play(.light, tag: "composer.skill.remove")
     }
 
     private func send() async {
         guard !vm.sending, !isProcessingImage else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasImages = !attachments.isEmpty
-        guard !trimmed.isEmpty || hasImages else { return }
-        guard text.count <= Self.maxTextLength else {
+        guard selectedSkill == nil || !hasImages else {
+            PlatformHaptics.play(.warning, tag: "composer.validation")
+            vm.showToast(settings.t("composer.skill.imageConflict"), style: .error)
+            return
+        }
+        guard !trimmed.isEmpty || hasImages || selectedSkill != nil else { return }
+        let outgoingText: String
+        if let skill = selectedSkill {
+            outgoingText = trimmed.isEmpty ? "/skill:\(skill.name)" : "/skill:\(skill.name) \(trimmed)"
+        } else {
+            outgoingText = trimmed
+        }
+        guard outgoingText.count <= Self.maxTextLength else {
             PlatformHaptics.play(.warning, tag: "composer.validation")
             vm.showToast(settings.t("composer.maxLengthHint"), style: .error)
             return
@@ -807,13 +917,15 @@ struct ComposerView: View {
             outgoing.append(OutgoingImage(data: item.data.base64EncodedString(), mime: "image/jpeg"))
         }
         let deliverAs: String? = (steerNext && vm.sessionInfo.busy && vm.sessionInfo.live) ? "steer" : nil
-        let ok = await vm.send(text: trimmed, images: outgoing, deliverAs: deliverAs)
+        let ok = await vm.send(text: outgoingText, images: outgoing, deliverAs: deliverAs)
         if ok {
             PlatformHaptics.play(.success, tag: "send")
             text = ""
+            selectedSkill = nil
             steerNext = false
             ComposerDraftStore.clear(sessionId: vm.sessionId)
             clearAttachments()
+            imageError = nil
             suggestions = []
             suggestTask?.cancel()
         } else {

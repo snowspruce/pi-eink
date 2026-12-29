@@ -382,7 +382,7 @@ token 不要留在聊天记录与截图里，页面本身就是泄漏面。轮�
 `client/` 是用 SwiftUI Multiplatform 写的 iPhone/iPad 与 Mac 客户端，通过现有 viewer 的 Bearer 鉴权 JSON + SSE API 通信（契约见 `docs/NATIVE_API_V1.md`，方案与状态见 `docs/NATIVE_CLIENT_PLAN.md`）。Web 手机页与 Kindle 墨水屏端保持不变；反向隧道继续服务两端（VPS nginx 已为 `/api/` 增加 SSE 友好的缓冲/超时配置）。
 
 - `client/PiKit`：无第三方依赖 Swift Package——模型/宽松解码、REST + SSE（游标/重连）、深链解析、Keychain/文件 token、`ServerConfigStore`、JSON 会话缓存、5s 档时长、图片迭代压缩、设备 API。测试：`cd client/PiKit && swift test`（135 tests；19 条跨进程集成测试需 `PIKIT_E2E_*` env 才执行）。
-- `client/Apps/Shared`：共享 SwiftUI——配对登录、首页工作台（焦点/需要你/最近、会话重命名与固定）、项目/会话列表（搜索/分页/临时会话）、虚拟化 transcript + SSE 流式增量、Markdown/代码/工具/图片、运行态栏（5s ticker/点阵 busy）、approval/ask/queue/todos/bg/subagent/workflow 卡片、输入区（中文 IME/图片压缩/斜杠候选/历史 ↑）、设置（主题/中英/字号/thinking/项目根目录/设备管理/推送（无 APNs 凭据的服务器自动隐藏）/只读提示）、深链 `piapp://session/<sid>`、消息/代码/图片/会话链接分享、iOS `BGAppRefreshTask` 后台刷新与冷启动离线缓存。
+- `client/Apps/Shared`：共享 SwiftUI——配对登录、首页工作台（焦点/需要你/最近、会话重命名与固定）、项目/会话列表（搜索/分页/临时会话）、虚拟化 transcript + SSE 流式增量、Markdown/代码/工具/图片、运行态栏（5s ticker/点阵 busy）、approval/ask/queue/todos/bg/subagent/workflow 卡片、输入区（中文 IME/图片压缩/技能选择器与 chip/斜杠候选/历史 ↑）、设置（主题/中英/字号/thinking/项目根目录/设备管理/推送（无 APNs 凭据的服务器自动隐藏）/只读提示）、深链 `piapp://session/<sid>`、消息/代码/图片/会话链接分享、iOS `BGAppRefreshTask` 后台刷新与冷启动离线缓存。
 - `client/project.yml`：XcodeGen 配置 `PiApp-iOS`（iOS 17+）与 `PiApp-macOS`（macOS 14+）；签名 team `MT6W7TB9G7`。
 - 后端：`viewer/api.py`（`/api/v1/*`）+ `viewer/server.py` 分派；`viewer/test_api.py` 89 条（属于 510 条 viewer 套件）。
 
