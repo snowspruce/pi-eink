@@ -114,6 +114,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
    - `details`（background）：`status`/`name`/`id`/`outputPath`/`command`/`error`（非空字符串）、`exitCode`（整数，`0` 合法）、`startTime`/`endTime`（毫秒时间戳，正数才下发）、`durationMs`（≥0；源 details 无该字段时由 `endTime-startTime` 派生，负值/缺失省略）。
    - `details`（subagent）：`runs: [{agent, status, durationMs?}]`；`agent` 缺省 `"subagent"`、`status` 缺省 `"completed"`，`durationMs` 为 ≥0 时下发；`runId`/`sessionValue`/`childRuns` 等未声明字段不会透传。
    - `details`（intercom）：`fromName`/`fromCwd`/`messageId`/`bodyText`/`replyCommand` 为非空字符串，`expectsReply`/`replied` 为布尔（`replied` 仅在匹配到回复时为 `true`，否则省略）；`from`/`message` 内 pid/model/attachments 等会话内部字段不会透传。
+   - 发送记录：session 里的 `custom(customType="intercom_sent")` 条目（`data.to`/`data.message.text`/`data.messageId`）转成 `role=note`、`customType=intercom_sent` 的消息下发，`details:{toName,bodyText,messageId?}`（白名单）；App 用专属 Intercom 已发送卡片显示「发送给 <target>」+ 正文。
 ```json
 {"id":"n2","role":"note","timestamp":1700000005000,
  "customType":"subagent-notify","text":"Background task completed: **reviewer**",

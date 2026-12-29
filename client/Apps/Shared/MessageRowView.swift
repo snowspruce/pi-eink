@@ -710,6 +710,8 @@ private struct PluginNoteStyle {
             return PluginNoteStyle(titleKey: "note.plugin.workflow", icon: .flowchart, iconColor: .piAccent)
         case "intercom_message":
             return PluginNoteStyle(titleKey: "note.plugin.intercom", icon: .bubbleLeftRight, iconColor: .piInfo)
+        case "intercom_sent":
+            return PluginNoteStyle(titleKey: "note.plugin.intercomSent", icon: .bubbleLeftRight, iconColor: .piAccent)
         case "scheduled_prompt":
             return PluginNoteStyle(titleKey: "note.plugin.scheduledPrompt", icon: .clock, iconColor: .piAccent)
         case "proposed-plan":
@@ -871,6 +873,57 @@ private struct IntercomMessageNoteCard: View {
     }
 }
 
+/// Normalized outgoing pi-intercom send (`custom/intercom_sent` entry).
+private struct IntercomSentNote: Equatable {
+    let toName: String
+    let bodyText: String
+}
+
+/// Outgoing intercom send card: shows who it was sent to and the full message body,
+/// matching the incoming Intercom card on the sender side.
+private struct IntercomSentNoteCard: View {
+    let note: IntercomSentNote
+    let messageId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+
+    private var toText: String {
+        let to = note.toName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !to.isEmpty else { return "" }
+        return String(format: settings.t("note.intercom.to"), to)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(spacing: DSSpacing.xs) {
+                DSIconView(icon: .bubbleLeftRight, size: .tiny)
+                    .foregroundStyle(Color.piAccent)
+                Text(settings.t("note.plugin.intercomSent"))
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("note.title.\(messageId)")
+                Spacer(minLength: 0)
+            }
+            if !toText.isEmpty {
+                Text(toText)
+                    .font(piFont(13, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("note.intercom.to.\(messageId)")
+            }
+            if !note.bodyText.isEmpty {
+                MarkdownTextView(text: note.bodyText, scale: scale)
+                    .accessibilityIdentifier("note.intercom.body.\(messageId)")
+            }
+        }
+        .padding(DSSpacing.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+    }
+}
+
 struct NoteMessageView: View {
     let message: Message
     let sessionId: String
@@ -888,7 +941,11 @@ struct NoteMessageView: View {
     }
 
     var body: some View {
-        if let note = intercomNote {
+        if let note = intercomSentNote {
+            IntercomSentNoteCard(note: note, messageId: message.id, scale: scale)
+                .padding(.vertical, DSSpacing.xxs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let note = intercomNote {
             IntercomMessageNoteCard(note: note, messageId: message.id, scale: scale)
                 .padding(.vertical, DSSpacing.xxs)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -918,6 +975,21 @@ struct NoteMessageView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
         }
+    }
+
+    private var intercomSentNote: IntercomSentNote? {
+        guard noteType == "intercom_sent" else { return nil }
+        var toName = ""
+        var bodyText = ""
+        if case .intercomSent(let value)? = message.details {
+            toName = (value.toName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            bodyText = (value.bodyText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if bodyText.isEmpty {
+            bodyText = message.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !toName.isEmpty || !bodyText.isEmpty else { return nil }
+        return IntercomSentNote(toName: toName, bodyText: bodyText)
     }
 
     private var intercomNote: IntercomMessageNote? {

@@ -988,6 +988,25 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(server.api._live_activity_kind("", "x", True, ""), "thinking")
         self.assertEqual(server.api._live_activity_kind("tool", "x", False, "thinking"), "tool")
 
+    def test_intercom_sent_custom_entry_becomes_outgoing_note(self):
+        rows = [
+            {"type": "custom", "customType": "intercom_sent", "id": "sent-1",
+             "timestamp": 1700000000000,
+             "data": {"to": "持续优化", "message": {"text": "hello **there**"},
+                      "messageId": "m-1", "timestamp": 1700000000000}},
+            {"type": "custom", "customType": "other_entry", "id": "skip-1",
+             "data": {"to": "nobody"}},
+        ]
+        msgs = server.api._messages_from_rows(server, rows, "sid")
+        self.assertEqual(len(msgs), 1)
+        msg = msgs[0]
+        self.assertEqual(msg["role"], "note")
+        self.assertEqual(msg["customType"], "intercom_sent")
+        self.assertEqual(msg["details"], {"toName": "持续优化",
+                                          "bodyText": "hello **there**",
+                                          "messageId": "m-1"})
+        self.assertEqual(msg["text"], "hello **there**")
+
     def test_live_text_is_clipped_to_one_phone_line(self):
         self.assertEqual(server.api._clip_live_text(server, "a\n\nb  c"), "a b c")
         clipped = server.api._clip_live_text(server, "思考内容" * 40)

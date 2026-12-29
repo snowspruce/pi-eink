@@ -1107,6 +1107,38 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
                 item["details"] = details
             out.append(item)
             continue
+        if kind == "custom":
+            # pi-intercom records outgoing sends as custom/intercom_sent entries (the
+            # toolCall/toolResult rows are hidden in the App transcript). Surface them
+            # as an outgoing Intercom card at the same point in the timeline.
+            if srv.as_text(row.get("customType") or "") != "intercom_sent":
+                continue
+            data = row.get("data")
+            if not isinstance(data, dict):
+                continue
+            to_name = _detail_text(srv, data.get("to"))
+            msg_raw = data.get("message") if isinstance(data.get("message"), dict) else {}
+            body_text = _detail_text(srv, msg_raw.get("text"))
+            msg_id = _detail_text(srv, data.get("messageId"))
+            if not to_name and not body_text:
+                continue
+            text = body_text or to_name
+            item = {
+                "id": entry_id, "role": "note", "timestamp": timestamp,
+                "customType": "intercom_sent", "text": text,
+                "blocks": [{"type": "text", "text": text}] if text else [],
+            }
+            details = {}
+            if to_name:
+                details["toName"] = to_name
+            if body_text:
+                details["bodyText"] = body_text
+            if msg_id:
+                details["messageId"] = msg_id
+            if details:
+                item["details"] = details
+            out.append(item)
+            continue
         if kind != "message":
             continue
         message = row.get("message")

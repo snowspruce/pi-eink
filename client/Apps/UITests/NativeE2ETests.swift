@@ -951,6 +951,7 @@ final class NativeE2ETests: XCTestCase {
           {"id": "note-intercom", "role": "note", "customType": "intercom_message", "text": "**From peer** (/repo/peer)\\n\\n_id 1111 \\u00b7 seq 1\\n\\nOLD_PREVIEW_BODY", "details": {"fromName": "peer", "fromCwd": "/repo/peer", "bodyText": "INTERCOM_BODY_MARKER\\n\\n- Option A\\n- Option B", "expectsReply": true}},
           {"id": "note-intercom-replied", "role": "note", "customType": "intercom_message", "text": "**From peer** (/repo/peer)\\n\\n_id 3333 \\u00b7 seq 1\\n\\nREPLIED_BODY_MARKER", "details": {"fromName": "peer", "fromCwd": "/repo/peer", "messageId": "3333", "bodyText": "REPLIED_BODY_MARKER", "expectsReply": true, "replied": true}},
           {"id": "note-intercom-legacy", "role": "note", "customType": "intercom_message", "text": "**From legacy** (/repo/legacy)\\n\\nTo reply, use the intercom tool: intercom({ action: \\"reply\\", message: \\"...\\" })\\n\\n_id 2222 \\u00b7 seq 1\\n\\nLEGACY_BODY_MARKER\\n\\n- Legacy Option"},
+          {"id": "note-intercom-sent", "role": "note", "customType": "intercom_sent", "text": "OUTGOING_BODY_MARKER", "details": {"toName": "持续优化", "bodyText": "OUTGOING_BODY_MARKER", "messageId": "9999"}},
           {"id": "note-control", "role": "note", "customType": "subagent_control_notice", "text": "Subagent needs attention: worker"}
         ]
         """
@@ -1133,6 +1134,12 @@ final class NativeE2ETests: XCTestCase {
                       "replied intercom body missing")
         XCTAssertFalse(descendant(app, "note.intercom.reply.note-intercom-replied").exists,
                        "replied intercom note must not show the waiting-reply badge")
+        let sentTitle = reveal(app, "note.title.note-intercom-sent", timeout: 10)
+        XCTAssertEqual(sentTitle.label, "Intercom sent", "sent intercom note title: \(sentTitle.label)")
+        let sentTo = reveal(app, "note.intercom.to.note-intercom-sent", timeout: 10)
+        XCTAssertEqual(sentTo.label, "To 持续优化", "sent intercom target: \(sentTo.label)")
+        XCTAssertTrue(revealStaticText(app, label: "OUTGOING_BODY_MARKER", timeout: 10),
+                      "outgoing intercom body missing")
         let legacyTitle = reveal(app, "note.title.note-intercom-legacy", timeout: 10)
         XCTAssertEqual(legacyTitle.label, "Intercom message", "legacy intercom note title: \(legacyTitle.label)")
         let legacySender = reveal(app, "note.intercom.meta.note-intercom-legacy", timeout: 10)

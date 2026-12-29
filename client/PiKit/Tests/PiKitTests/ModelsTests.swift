@@ -77,6 +77,25 @@ final class ModelsTests: XCTestCase {
         XCTAssertNil(cancelObj?["value"])
     }
 
+    func testIntercomSentDetailsDecode() throws {
+        let msg = try decode(Message.self, #"{"id":"sent-1","role":"note","customType":"intercom_sent","text":"hello","blocks":[{"type":"text","text":"hello"}],"details":{"toName":"持续优化","bodyText":"hello","messageId":"m-1"}}"#)
+        XCTAssertEqual(msg.customType, "intercom_sent")
+        if case .intercomSent(let details)? = msg.details {
+            XCTAssertEqual(details.toName, "持续优化")
+            XCTAssertEqual(details.bodyText, "hello")
+            XCTAssertEqual(details.messageId, "m-1")
+        } else {
+            XCTFail("expected intercomSent details, got \(String(describing: msg.details))")
+        }
+        // Incoming intercom details still decode as intercom.
+        let incoming = try decode(Message.self, #"{"id":"in-1","role":"note","customType":"intercom_message","details":{"fromName":"peer","bodyText":"hi"}}"#)
+        if case .intercom(let details)? = incoming.details {
+            XCTAssertEqual(details.fromName, "peer")
+        } else {
+            XCTFail("expected intercom details")
+        }
+    }
+
     func testPortfolioDecodesLinesDefaultsAndHelpers() throws {
         let json = #"{"lines":[{"id":"core","name":"核心业务","summary":"多租户","stage":"上线中","next":"完成上线","blocker":"","metrics":[{"label":"租户","value":"2"}],"projects":[{"path":"/p/demo","name":"demo","shortPath":"/p/demo","live":true,"sessionId":"s1","sessionIds":["s1","s2"]}]},{"name":"缺字段"}]}"#
         let portfolio = try decode(PortfolioResponse.self, json)

@@ -1345,20 +1345,47 @@ public struct IntercomMessageDetails: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-/// Structured note `details`; the server only emits one of the three shapes and clients
+/// Whitelisted `details` of an outgoing `intercom_sent` note (target + body tail).
+public struct IntercomSentDetails: Codable, Sendable, Equatable, Hashable {
+    public var toName: String?
+    public var messageId: String?
+    public var bodyText: String?
+
+    public init(toName: String? = nil, messageId: String? = nil, bodyText: String? = nil) {
+        self.toName = toName
+        self.messageId = messageId
+        self.bodyText = bodyText
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case toName, messageId, bodyText
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.toName = container.optionalString(.toName)
+        self.messageId = container.optionalString(.messageId)
+        self.bodyText = container.optionalString(.bodyText)
+    }
+}
+
+/// Structured note `details`; the server only emits one of the four shapes and clients
 /// must tolerate it being absent (historical session rows).
 public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
     case backgroundTask(BackgroundTaskDetails)
     case subagentNotify(SubagentNotifyDetails)
     case intercom(IntercomMessageDetails)
+    case intercomSent(IntercomSentDetails)
 
     private enum CodingKeys: String, CodingKey {
-        case runs, fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply, replied
+        case runs, fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply, replied, toName
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if container.hasValue(.fromName) || container.hasValue(.fromCwd)
+        if container.hasValue(.toName) {
+            self = .intercomSent(try IntercomSentDetails(from: decoder))
+        } else if container.hasValue(.fromName) || container.hasValue(.fromCwd)
             || container.hasValue(.messageId) || container.hasValue(.bodyText)
             || container.hasValue(.replyCommand) || container.hasValue(.expectsReply)
             || container.hasValue(.replied) {
@@ -1378,6 +1405,8 @@ public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
         case .subagentNotify(let details):
             try container.encode(details)
         case .intercom(let details):
+            try container.encode(details)
+        case .intercomSent(let details):
             try container.encode(details)
         }
     }

@@ -935,6 +935,9 @@
             },
             {
               "$ref": "#/$defs/IntercomMessageDetails"
+            },
+            {
+              "$ref": "#/$defs/IntercomSentDetails"
             }
           ]
         }
@@ -1064,6 +1067,21 @@
         },
         "replied": {
           "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "IntercomSentDetails": {
+      "type": "object",
+      "properties": {
+        "toName": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "bodyText": {
+          "type": "string"
         }
       },
       "additionalProperties": false
