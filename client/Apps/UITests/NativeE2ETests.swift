@@ -3349,19 +3349,25 @@ final class NativeE2ETests: XCTestCase {
                       "ready brief should surface the latest failed run")
 
         // unavailable / invalid / never states (supervisor enabled but no brief yet).
+        // Keep the background watcher from firing a fake trigger during this state
+        // walk: with enabled=true and a fake sessionId it would poll and overwrite
+        // state.json with supervisor_unavailable once its 30s tick lands.
+        let watcherGuard = Int(Date().timeIntervalSince1970 * 1000) + 86_400_000
         setSupervisorFixture([
             "brief": NSNull(),
             "config": ["enabled": true, "sessionId": "sup-1",
                        "projectCwd": "/tmp/supervisor-cwd"],
-            "state": ["lastError": "supervisor_unavailable"],
+            "state": ["lastError": "supervisor_unavailable", "lastTriggerAt": watcherGuard],
         ])
         tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.unavailable", timeout: 12).exists)
         setSupervisorFixture(["brief": NSNull(),
-                              "state": ["lastError": "report_invalid:probe"]])
+                              "state": ["lastError": "report_invalid:probe",
+                                        "lastTriggerAt": watcherGuard]])
         tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.invalid", timeout: 12).exists)
-        setSupervisorFixture(["brief": NSNull(), "state": [:]])
+        setSupervisorFixture(["brief": NSNull(),
+                              "state": ["lastTriggerAt": watcherGuard]])
         tapSupervisorRefresh(app)
         XCTAssertTrue(waitForElement(app, "supervisor.never", timeout: 12).exists)
         XCTAssertTrue(descendant(app, "supervisor.run").exists)
