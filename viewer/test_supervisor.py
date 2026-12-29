@@ -143,19 +143,24 @@ class SupervisorTests(unittest.TestCase):
             conn.executescript(
                 "CREATE TABLE session (id text primary key, slug text, directory text,"
                 " owner_project_path text, title text, time_created integer, time_updated integer,"
-                " time_deleted integer, last_outcome text);"
+                " time_deleted integer, last_outcome text, task_type text);"
                 "CREATE TABLE message (id text primary key, session_id text, data text, sequence integer);"
                 "CREATE TABLE part (id text primary key, message_id text, session_id text, data text, sequence integer);"
             )
             conn.execute(
-                "INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?,?)",
                 ("sess_zcode_1", "s", project_dir, project_dir, "tenant rollout",
-                 1798460000000, 1798461000000, None, "completed"),
+                 1798460000000, 1798461000000, None, "completed", "interactive"),
             )
             conn.execute(
-                "INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?,?)",
                 ("sess_zcode_other", "s", "/p/other", "/p/other", "other project",
-                 1798460000000, 1798461000000, None, ""),
+                 1798460000000, 1798461000000, None, "", "interactive"),
+            )
+            conn.execute(
+                "INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?,?)",
+                ("sess_zcode_child", "s", project_dir, project_dir, "child task",
+                 1798460000000, 1798461200000, None, "completed", "subagent_child"),
             )
             conn.execute("INSERT INTO message VALUES (?,?,?,?)",
                          ("msg_z1", "sess_zcode_1", json.dumps({"role": "assistant"}), 1))
@@ -197,6 +202,9 @@ class SupervisorTests(unittest.TestCase):
         zcode = snap["projects"][0]["zcode"]
         self.assertTrue(zcode["available"])
         self.assertEqual(zcode["sessions"]["total"], 1)
+        self.assertEqual(zcode["sessions"]["childCount"], 1)
+        self.assertEqual([s["id"] for s in zcode["sessions"]["windowSessions"]],
+                         ["sess_zcode_1"])
         recent = zcode["sessions"]["recent"][0]
         self.assertEqual(recent["id"], "sess_zcode_1")
         self.assertEqual(recent["title"], "tenant rollout")
@@ -317,6 +325,37 @@ class SupervisorTests(unittest.TestCase):
                                       port_for=lambda sid: 8001, state_for=lambda port: {"idle": True},
                                       snapshot_builder=builder)
         self.assertEqual(out["reason"], "quiet")
+
+    def test_trigger_switches_supervisor_model_before_prompt(self):
+        cfg = {"enabled": True, "sessionId": "sup-1", "intervalSeconds": 60,
+               "projectCwd": "/p", "model": "sushi/qwen4"}
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        sent = []
+
+        def send(sid, prompt):
+            sent.append(prompt)
+            return {"ok": True}
+
+        out = supervisor.trigger_once(
+            self.srv, now_ms=10, local_hour=12, send=send,
+            port_for=lambda sid: 8001, state_for=lambda port: {"idle": True},
+            snapshot_builder=lambda _srv: snapshot_fixture())
+        self.assertTrue(out["triggered"], out)
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0], "/model sushi/qwen4")
+        self.assertIn("supervisor_prompt_v3", sent[1])
+        # A failed model switch aborts before sending the analysis prompt.
+        cfg["sessionId"] = "sup-1"
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
+        supervisor.write_json(self.srv, "state.json", {"lastTriggerAt": 0})
+        sent.clear()
+        out = supervisor.trigger_once(
+            self.srv, now_ms=20, local_hour=12,
+            send=lambda sid, prompt: {"ok": False, "status": 400},
+            port_for=lambda sid: 8001, state_for=lambda port: {"idle": True},
+            snapshot_builder=lambda _srv: snapshot_fixture())
+        self.assertFalse(out["triggered"])
+        self.assertEqual(out["reason"], "supervisor_unavailable")
 
     def test_validate_report_strict_schema_and_project_scoped_refs(self):
         snap = snapshot_fixture()

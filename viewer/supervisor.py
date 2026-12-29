@@ -18,7 +18,7 @@ from pathlib import Path
 
 import work_ledger
 
-PROMPT_VERSION = "supervisor_prompt_v2"
+PROMPT_VERSION = "supervisor_prompt_v3"
 DEFAULTS = {
     "enabled": False,
     "sessionId": "",
@@ -27,6 +27,7 @@ DEFAULTS = {
     "quietStart": 23,
     "quietEnd": 8,
     "maxReportBytes": 200000,
+    "model": "",
 }
 MAX_PROJECTS = 20
 MAX_SUGGESTIONS_PER_PROJECT = 3
@@ -104,6 +105,7 @@ def load_config(srv):
             cfg[key] = DEFAULTS[key]
     cfg["sessionId"] = str(cfg.get("sessionId") or "").strip()
     cfg["projectCwd"] = str(cfg.get("projectCwd") or DEFAULTS["projectCwd"])
+    cfg["model"] = str(cfg.get("model") or "").strip()
     return cfg
 
 
@@ -197,7 +199,7 @@ def _refs_by_line(snapshot):
                 bucket["session"].add(str(item["id"]))
         zcode = project.get("zcode") if isinstance(project.get("zcode"), dict) else {}
         zsessions = zcode.get("sessions") if isinstance(zcode.get("sessions"), dict) else {}
-        for item in zsessions.get("recent") or []:
+        for item in (zsessions.get("recent") or []) + (zsessions.get("windowSessions") or []):
             if isinstance(item, dict) and item.get("id"):
                 bucket["session"].add(str(item["id"]))
         for item in zcode.get("memories") or []:
@@ -516,7 +518,8 @@ def _zcode_memories(srv, path):
 
 def _zcode_sessions(srv, path, now_ms):
     """Read-only bounded zcode session rows + last assistant text for a project directory."""
-    empty = {"total": 0, "windowCount": 0, "lastActivityAt": "", "recent": []}
+    empty = {"total": 0, "childCount": 0, "windowCount": 0, "lastActivityAt": "",
+             "recent": [], "windowSessions": []}
     db_path = _zcode_dir(srv) / "db" / "db.sqlite"
     try:
         if not db_path.is_file():
@@ -535,19 +538,29 @@ def _zcode_sessions(srv, path, now_ms):
         conn = sqlite3.connect("%s?mode=ro" % db_path.resolve().as_uri(), uri=True, timeout=1.0)
         conn.execute("PRAGMA query_only = ON")
         window_start = int(now_ms) - 24 * 60 * 60 * 1000
+        # Subagent/workflow children and side chats are internal noise; only main
+        # sessions represent real project progress and keep the snapshot small.
         row = conn.execute(
-            "SELECT COUNT(*), SUM(CASE WHEN time_updated >= ? THEN 1 ELSE 0 END), MAX(time_updated)"
+            "SELECT COUNT(*),"
+            " SUM(CASE WHEN task_type NOT IN ('subagent_child','workflow_child','selection_side_chat')"
+            " THEN 1 ELSE 0 END),"
+            " SUM(CASE WHEN task_type NOT IN ('subagent_child','workflow_child','selection_side_chat')"
+            " AND time_updated >= ? THEN 1 ELSE 0 END),"
+            " MAX(CASE WHEN task_type NOT IN ('subagent_child','workflow_child','selection_side_chat')"
+            " THEN time_updated ELSE 0 END)"
             " FROM session WHERE time_deleted IS NULL"
             " AND (directory IN (?, ?) OR owner_project_path IN (?, ?))",
             [window_start] + paths + paths,
         ).fetchone()
-        total = int(row[0] or 0) if row else 0
-        window_count = int(row[1] or 0) if row else 0
-        max_updated = int(row[2] or 0) if row else 0
+        raw_total = int(row[0] or 0) if row else 0
+        total = int(row[1] or 0) if row else 0
+        window_count = int(row[2] or 0) if row else 0
+        max_updated = int(row[3] or 0) if row else 0
         recent = []
         rows = conn.execute(
             "SELECT id, title, time_updated, last_outcome FROM session"
             " WHERE time_deleted IS NULL"
+            " AND task_type NOT IN ('subagent_child','workflow_child','selection_side_chat')"
             " AND (directory IN (?, ?) OR owner_project_path IN (?, ?))"
             " ORDER BY time_updated DESC LIMIT ?",
             paths + paths + [MAX_ZCODE_SESSIONS],
@@ -575,8 +588,29 @@ def _zcode_sessions(srv, path, now_ms):
                 "outcome": str(outcome or "")[:40],
                 "progress": progress,
             })
-        return {"total": total, "windowCount": window_count,
-                "lastActivityAt": _zcode_iso(max_updated), "recent": recent}, True
+        window_sessions = []
+        try:
+            wrows = conn.execute(
+                "SELECT id, title, time_updated, last_outcome FROM session"
+                " WHERE time_deleted IS NULL"
+                " AND task_type NOT IN ('subagent_child','workflow_child','selection_side_chat')"
+                " AND (directory IN (?, ?) OR owner_project_path IN (?, ?))"
+                " AND time_updated >= ? ORDER BY time_updated DESC LIMIT 12",
+                paths + paths + [window_start],
+            ).fetchall()
+            for sid, title, updated, outcome in wrows:
+                window_sessions.append({
+                    "id": str(sid or ""),
+                    "title": str(title or "")[:160],
+                    "updatedAt": _zcode_iso(updated),
+                    "outcome": str(outcome or "")[:40],
+                })
+        except Exception:
+            window_sessions = []
+        return {"total": total, "childCount": max(0, raw_total - total),
+                "windowCount": window_count,
+                "lastActivityAt": _zcode_iso(max_updated),
+                "recent": recent, "windowSessions": window_sessions}, True
     except Exception:
         return empty, False
     finally:
@@ -687,7 +721,8 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "write project code, send messages, fork sessions, or edit portfolio.json.\n"
         "Allowed evidence/change kind values are ONLY: ledger (ref = that project's "
         "lineId), session (ref = a session id from that project's sessions.recent OR "
-        "zcode.sessions.recent), commit (ref = that project's git.lastCommit.sha), "
+        "zcode.sessions.recent OR zcode.sessions.windowSessions), commit (ref = that "
+        "project's git.lastCommit.sha), "
         "file (ref = an entry in that project's files), git (ref = that project's "
         "git.branch), test (only if that project has tests), memory (ref = a memory "
         "name from that project's zcode.memories). Never use kind 'branch' (use 'git'), "
@@ -697,9 +732,10 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "Each project also carries a read-only `zcode` section from the zcode agent "
         "harness (same workspace, both pi and zcode sessions count as project work): "
         "zcode.sessions.recent[] has zcode session id/title/updatedAt/progress (last "
-        "assistant text excerpt) and zcode.memories[] has project memory name/"
-        "description/excerpt; use them together with pi sessions/ledger/git to judge "
-        "real progress.\n"
+        "assistant text excerpt); zcode.sessions.windowSessions[] lists main sessions "
+        "from the last 24h (child/side-chat sessions are already excluded); "
+        "zcode.memories[] has project memory name/description/excerpt; use them "
+        "together with pi sessions/ledger/git to judge real progress.\n"
         "Write exactly one JSON object matching schemaVersion=1 with fields: generatedAt "
         "(integer ms near snapshot.generatedAt), windowStart, windowEnd, summary, "
         "projects[{lineId,name,status,progress,changes[{kind,ref,summary}],risks,"
@@ -826,6 +862,12 @@ def _trigger_once_locked(srv, now_ms=None, local_hour=None, send=None, port_for=
     incoming = incoming_path(srv, prompt_id)
     prompt = build_prompt(str(snapshot_path(srv)), str(incoming),
                           str(brief_path(srv)), prompt_id)
+    model = str(cfg.get("model") or "").strip()
+    if model:
+        model_prompt = "/model " + model
+        switched = send(sid, model_prompt) if send is not None else _default_send(srv, port, model_prompt)
+        if isinstance(switched, dict) and switched.get("ok") is False:
+            return _unavailable(srv, "supervisor_unavailable", "model switch failed: %s" % model)
     if send is not None:
         result = send(sid, prompt)
     else:

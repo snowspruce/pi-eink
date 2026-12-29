@@ -1,3 +1,7 @@
+- **主管简报 zcode 摘要降噪 + 本地 qwen4 执行（2026-12-29）**
+  - zcode 会话量巨大且 60%+ 为 `subagent_child`/`workflow_child`（如 ai-crm 1559 条中 1167 条为子任务）：快照查询排除 `subagent_child`/`workflow_child`/`selection_side_chat`，记录 `childCount`，并新增最近 24h 最多 12 条 `windowSessions`（只含 id/title/updatedAt/outcome，不带正文）覆盖并行主题；`recent` 仍取 5 条主会话的最后 assistant 进展摘录，记忆仍取 8 条 curated memories，整体保持小快照以省 token。
+  - supervisor 配置新增 `model`：非空时每次触发先向主管会话发送 `/model <model>`（失败即中止并记 `supervisor_unavailable`），推荐 `sushi/qwen4` 本地模型做无成本长分析；`PROMPT_VERSION` → `supervisor_prompt_v3`；schema/docs 同步。
+  - 测试：`test_supervisor` 14 项（含子会话过滤/windowSessions/model 切换与失败中止）。
 - **主管每日简报读取 zcode 项目进度与记忆（2026-12-29）**
   - 背景：日常同时使用 pi 与 zcode 两个 harness，原 supervisor brief 快照只收集 pi 会话/ledger/git，看不到 zcode 里的项目进度。
   - 快照：`viewer/supervisor.py` 为每个项目新增只读 `zcode` 字段（`~/.zcode/cli`，`EINK_ZCODE_DIR` 可覆盖）：`db/db.sqlite` 只读（`mode=ro` + `PRAGMA query_only`）按 `directory`/`owner_project_path` 查最近 5 个会话（`id/title/updatedAt/outcome/progress`，last assistant text ≤300 字）及 `total/windowCount/lastActivityAt`；`memories/projects/<name>-<hash>/memory/*.md` 取最近 8 条记忆（frontmatter + excerpt）；DB/目录缺失或查询异常 fail-soft 为空。
