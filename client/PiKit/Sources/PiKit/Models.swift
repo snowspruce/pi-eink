@@ -828,8 +828,10 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var busy: Bool
     public var activity: String
     public var activityKind: String
-    /// Streaming assistant text reported by bridge /state.liveText while busy.
+    /// Single-line status text reported by viewer while busy (observer text or placeholder).
     public var liveText: String?
+    /// True when liveText is a server-selected placeholder rather than model text.
+    public var liveTextPlaceholder: Bool
     public var model: String
     public var thinking: String
     public var context: ContextUsage?
@@ -865,6 +867,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         activity: String = "",
         activityKind: String = "",
         liveText: String? = nil,
+        liveTextPlaceholder: Bool = false,
         model: String = "",
         thinking: String = "",
         context: ContextUsage? = nil,
@@ -890,6 +893,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.activity = activity
         self.activityKind = activityKind
         self.liveText = liveText
+        self.liveTextPlaceholder = liveTextPlaceholder
         self.model = model
         self.thinking = thinking
         self.context = context
@@ -914,7 +918,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, activityKind, liveText, model, thinking, context, queued, pending, waitingForUser, uiDialog, caps, usage, runPhase, trusted, resources, branching, busySinceMs
+        case id, cwd, project, title, live, port, busy, activity, activityKind, liveText, liveTextPlaceholder, model, thinking, context, queued, pending, waitingForUser, uiDialog, caps, usage, runPhase, trusted, resources, branching, busySinceMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -930,6 +934,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.activityKind = container.string(.activityKind)
         let decodedLiveText = container.optionalString(.liveText)
         self.liveText = decodedLiveText?.isEmpty == true ? nil : decodedLiveText
+        self.liveTextPlaceholder = container.bool(.liveTextPlaceholder, default: false)
         self.model = container.string(.model)
         self.thinking = container.string(.thinking)
         self.context = try? container.decode(ContextUsage.self, forKey: .context)

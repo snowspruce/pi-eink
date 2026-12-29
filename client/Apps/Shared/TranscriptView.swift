@@ -132,8 +132,7 @@ struct TranscriptScrollView: View {
         self.onFork = onFork
         _useStaticTranscriptStack = State(
             initialValue: Self.requiresStaticTranscriptStack(
-                vm.messages.filter { $0.hasVisibleContent },
-                liveText: vm.sessionInfo.liveText ?? ""
+                vm.messages.filter { $0.hasVisibleContent }
             )
         )
         if #available(iOS 18.0, macOS 15.0, *) {
@@ -275,9 +274,6 @@ struct TranscriptScrollView: View {
                 .onChange(of: vm.messages) { _, messages in
                     refreshStaticTranscriptStack(messages)
                 }
-                .onChange(of: vm.sessionInfo.liveText) { _, _ in
-                    refreshStaticTranscriptStack(vm.messages)
-                }
                 .onChange(of: vm.messages.last) { _, newLast in
                     // Initial load is anchored by `.defaultScrollAnchor(.bottom)`;
                     // calling scrollTo(bottomID) while LazyVStack heights are still
@@ -367,14 +363,8 @@ struct TranscriptScrollView: View {
     /// virtualized stack (lazy rows/images and lower memory on long sessions).
     /// Cached by `refreshStaticTranscriptStack` on message changes so scroll-frame
     /// body re-evaluations never recompute `plainText` for every loaded row.
-    private static func requiresStaticTranscriptStack(_ visible: [Message],
-                                                     liveText: String = "") -> Bool {
-        // LazyVStack can leave the viewport in a blank virtual gap when the live
-        // working row is taller than the viewport; measure liveText conservatively.
-        if liveText.count > 300 || liveText.split(separator: "\n", omittingEmptySubsequences: false).count > 10 {
-            return true
-        }
-        var total = liveText.count
+    private static func requiresStaticTranscriptStack(_ visible: [Message]) -> Bool {
+        var total = 0
         for message in visible {
             let count = message.plainText.count
             if count > 20_000 { return true }
@@ -386,12 +376,27 @@ struct TranscriptScrollView: View {
 
     private func refreshStaticTranscriptStack(_ messages: [Message]) {
         let next = Self.requiresStaticTranscriptStack(
-            messages.filter { $0.hasVisibleContent },
-            liveText: vm.sessionInfo.liveText ?? ""
+            messages.filter { $0.hasVisibleContent }
         )
         if useStaticTranscriptStack != next {
             useStaticTranscriptStack = next
         }
+    }
+
+    /// One-line status above the activity card: live model text/thinking when
+    /// available, otherwise a stable localized placeholder so the row height never
+    /// jumps. The pick is deterministic per run (run start / last user timestamp).
+    private var liveStatusLine: String {
+        let raw = (vm.sessionInfo.liveText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.isEmpty && !vm.sessionInfo.liveTextPlaceholder {
+            let collapsed = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            return collapsed.count > 80 ? String(collapsed.prefix(79)) + "…" : collapsed
+        }
+        let placeholders = (1...5).map { settings.t("activity.live.placeholder.\($0)") }
+        let seed = vm.busySinceMs
+            ?? vm.messages.last(where: { $0.role == .user })?.timestamp
+            ?? 0
+        return placeholders[abs(seed) % placeholders.count]
     }
 
     @ViewBuilder
@@ -412,7 +417,7 @@ struct TranscriptScrollView: View {
                     runningActivity: message.id == runningAssistantId ? activityText : nil,
                     runningActivityKind: activityKind,
                     runningActivityStartedAt: vm.busySinceMs,
-                    liveText: message.id == runningAssistantId ? (vm.sessionInfo.liveText ?? "") : "",
+                    liveText: message.id == runningAssistantId ? liveStatusLine : "",
                     artifacts: message.role == .assistant
                         ? (artifactsByAssistant[message.id] ?? [])
                         : [],
@@ -444,7 +449,7 @@ struct TranscriptScrollView: View {
                 activity: activityText,
                 activityKind: activityKind,
                 startedAtMs: vm.busySinceMs,
-                liveText: vm.sessionInfo.liveText ?? "",
+                liveText: liveStatusLine,
                 onOpenActivity: onOpenActivity
             )
         }
@@ -1757,8 +1762,12 @@ struct WorkingAgentRow: View {
                 running: true,
                 dotsIdentifier: "activity.dots"
             )
-            if !liveText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                MarkdownTextView(text: liveText, scale: scale)
+            if !liveText.isEmpty {
+                Text(liveText)
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("assistant.liveText")
             }

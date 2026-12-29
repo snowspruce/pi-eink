@@ -413,6 +413,48 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// One-line status above the activity card: shows a fixed placeholder when the
+    /// server has no text yet and swaps to the actual live line without changing height.
+    func testNativeE2EActivityPlaceholderLine() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("activity placeholder drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "ph-u", "timestamp": 1700000001000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Start"] as [String: Any],
+             ]]],
+        ]
+        setFixtureState(["replaceRows": rows, "idle": false, "liveText": ""])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let status = waitForElement(app, "assistant.liveText", timeout: 20)
+        XCTAssertTrue(status.exists, "placeholder status line missing")
+        let placeholders = [
+            "Working through the context…", "Planning the next step…",
+            "Analyzing the problem…", "Organizing the answer…", "Checking the details…",
+        ]
+        XCTAssertTrue(placeholders.contains(status.label), "placeholder label: \(status.label)")
+        let placeholderHeight = status.frame.height
+        let card = waitForElement(app, "activity.card", timeout: 15)
+        XCTAssertLessThanOrEqual(status.frame.maxY, card.frame.minY + 1,
+                                 "status line must sit above the activity card")
+        setFixtureState(["liveText": "ACTUAL_ONE_LINE"])
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            descendant(app, "assistant.liveText").label == "ACTUAL_ONE_LINE"
+        }, "status line did not switch to live text")
+        let actualHeight = descendant(app, "assistant.liveText").frame.height
+        XCTAssertLessThanOrEqual(abs(actualHeight - placeholderHeight), 1.5,
+                                 "status line height jumped: \(placeholderHeight) -> \(actualHeight)")
+        resetFixture()
+    }
+
     /// Thinking-only tool turns (no ordinary text block) use liveText as the streaming
     /// decision text above the card, and the card must not repeat a one-line snippet.
     func testNativeE2EThinkingLiveTextAboveCard() throws {

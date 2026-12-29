@@ -955,13 +955,23 @@ class LiveActions(unittest.TestCase):
         status, data, _h = api_request(
             self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
         snap = json.loads(data)
-        self.assertNotIn("liveText", snap["session"])
+        self.assertIn(snap["session"]["liveText"], server.api._LIVE_PLACEHOLDERS)
+        self.assertIs(snap["session"]["liveTextPlaceholder"], True)
         ApiBridge.routes["/state"]["idle"] = True
         ApiBridge.routes["/state"]["liveText"] = "idle stale text"
         status, data, _h = api_request(
             self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
         snap = json.loads(data)
         self.assertNotIn("liveText", snap["session"])
+        self.assertNotIn("liveTextPlaceholder", snap["session"])
+
+    def test_live_text_is_clipped_to_one_phone_line(self):
+        self.assertEqual(server.api._clip_live_text(server, "a\n\nb  c"), "a b c")
+        clipped = server.api._clip_live_text(server, "思考内容" * 40)
+        self.assertNotIn("\n", clipped)
+        self.assertTrue(clipped.endswith("…"))
+        self.assertLessEqual(len(clipped), 23)
+        self.assertEqual(server.api._clip_live_text(server, "   "), "")
 
     def test_queue_bglog_and_suggest_proxy(self):
         status, data, _h = api_request(

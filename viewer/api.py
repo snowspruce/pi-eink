@@ -1187,17 +1187,39 @@ def _session_meta_fields(srv, sid: str, path):
     return cwd, cwd, title
 
 
-def _clip_live_text(srv, text: str, max_chars: int = 500, max_lines: int = 10) -> str:
-    """Bound liveText for shipped 0.1.7 clients whose LazyVStack blanks out when the
-    working row grows taller than the viewport. Newer clients get this cap lifted."""
-    raw = srv.as_text(text or "").strip()
+_LIVE_PLACEHOLDERS = (
+    "正在梳理上下文…",
+    "正在规划下一步…",
+    "正在分析问题…",
+    "正在组织回答…",
+    "正在检查细节…",
+)
+
+
+def _clip_live_text(srv, text: str, max_units: int = 44) -> str:
+    """One-line clock for both shipped 0.1.7 (no lineLimit) and newer App builds:
+    collapse whitespace/newlines, keep roughly one phone line of display width, and
+    ellipsize the rest so the row never wraps or grows taller than the viewport."""
+    raw = " ".join(srv.as_text(text or "").split())
     if not raw:
         return ""
-    lines = raw.splitlines()
-    if len(raw) <= max_chars and len(lines) <= max_lines:
-        return raw
-    clipped = "\n".join(lines[:max_lines])[:max_chars].rstrip()
-    return clipped + ("…" if clipped else "")
+    width = 0
+    kept = []
+    for ch in raw:
+        unit = 2 if ord(ch) > 0x2E7F else 1
+        if width + unit > max_units:
+            break
+        kept.append(ch)
+        width += unit
+    out = "".join(kept).rstrip()
+    if len(out) < len(raw):
+        return (out[:-1].rstrip() if out else "") + "…"
+    return out
+
+
+def _live_placeholder(sid: str, seed_ms: int) -> str:
+    digest = hashlib.sha256(("%s:%s" % (sid, seed_ms)).encode("utf-8")).digest()
+    return _LIVE_PLACEHOLDERS[digest[0] % len(_LIVE_PLACEHOLDERS)]
 
 
 def _persisted_thinking_live_text(srv, rows: list) -> str:
@@ -1348,12 +1370,25 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
     raw_trusted = (state or {}).get("trusted") if isinstance(state, dict) else None
     trusted = raw_trusted if isinstance(raw_trusted, bool) else None
     live_text = srv.as_text((state or {}).get("liveText") or "").strip() if isinstance(state, dict) else ""
+    live_placeholder = False
     if busy and not live_text:
         live_text = _persisted_thinking_live_text(srv, active_rows)
+    if busy and not live_text:
+        seed_ms = busy_since_ms or 0
+        if not seed_ms:
+            for row in reversed(active_rows or []):
+                if not isinstance(row, dict):
+                    continue
+                mm = row.get("message") if isinstance(row.get("message"), dict) else {}
+                if mm.get("role") == "user":
+                    seed_ms = _timestamp(row.get("timestamp"))
+                    break
+        live_text = _live_placeholder(sid, int(seed_ms or 0))
+        live_placeholder = True
     live_text = _clip_live_text(srv, live_text)
-    if busy and live_text and activity_kind in ("thinking", "text"):
-        # The full decision text is rendered above the card; do not repeat its
-        # one-line snippet inside the card for older clients.
+    if busy and live_text and not live_placeholder and activity_kind in ("thinking", "text"):
+        # The decision text is rendered above the card; do not repeat its one-line
+        # snippet inside the card for older clients.
         activity = ""
     raw_resources = (state or {}).get("resources") if isinstance(state, dict) else None
     resources = None
@@ -1381,6 +1416,8 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
     }
     if busy and live_text:
         session["liveText"] = live_text
+        if live_placeholder:
+            session["liveTextPlaceholder"] = True
     runtime = {
         "busy": busy, "activity": activity, "activityKind": activity_kind,
         "usage": dict(usage),

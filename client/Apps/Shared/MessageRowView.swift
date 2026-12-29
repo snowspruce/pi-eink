@@ -274,8 +274,12 @@ struct AssistantMessageView: View {
                 }
             }
             if let runningActivity {
-                if !liveText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    MarkdownTextView(text: liveText, scale: scale)
+                if !liveText.isEmpty {
+                    Text(liveText)
+                        .font(piFont(13, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("assistant.liveText")
                 }

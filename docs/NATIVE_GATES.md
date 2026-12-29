@@ -663,3 +663,9 @@ scripts/native_device_gate.sh
 - 真机 0.1.7 (10) 截图确认：bridge thinking 回退 + viewer 持久 thinking 回退后，assistant 区块在活动卡片上方显示多行思考文本（`/tmp/pi-device-shots/test-live5.png`），卡片不再重复一行 thinking 片段。
 - 长文本布局：liveText 约 900 字符以上时的 WorkingAgentRow 在 0.1.7 LazyVStack 会空白（fixture 复现）；viewer 对 API 下发 liveText 截断 500 字符/10 行作为 0.1.7 安全护栏，App `TranscriptView` 在 liveText > 300 字符或 > 10 行时切静态栈（新构建生效后解除截断）。
 - 验证：viewer **553 tests**、ruff、bridge **107 tests**、G8 113、`scripts/ci_local.sh`（见日志）；真机截图 `/tmp/pi-device-shots/test-live5.png`。
+
+### 活动卡片上方单行 liveText + 占位文案（2026-12-29）
+
+- viewer：`_clip_live_text` 折叠空白/换行并按显示宽度裁成单行（约 44 个半角宽度，超出 `…`）；无任何文本时从 5 条固定占位中按 `(sid, runStartedAt/最后用户时间)` 稳定选一条，返回 `liveText` + `liveTextPlaceholder=true`；idle 时省略两字段；真实 liveText 时抑制 `activity`/thinking 卡片内重复片段。
+- App：`SessionInfo.liveTextPlaceholder`；`TranscriptView` 计算单行状态（真实文本折叠单行；占位用本地化 5 条按 run 种子稳定选择）；`MessageRow`/`WorkingAgentRow` 使用 `Text` + `lineLimit(1)`；移除 liveText 触发的静态栈切换。
+- 验证：viewer **554 tests**、ruff；PiKit **143 tests（20 skipped）**；`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-105730`）；G3 `ActivityPlaceholderLine` + `StreamingTextAboveActivityCard` + `ActivityCardHidesTextDetail` + `ThinkingLiveTextAboveCard` + `WorkingAgentLiveText` 5 passed（31.0s，`/tmp/pi-oneline-g3.log`）。

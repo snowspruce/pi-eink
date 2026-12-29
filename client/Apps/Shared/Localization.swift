@@ -484,6 +484,11 @@ enum L10n {
         "skillPicker.noMatch": "没有匹配的技能",
         "skillPicker.noMatchHint": "换个关键词，或直接输入 /skill:",
         "skillPicker.untrusted": "项目未信任，项目技能未加载",
+        "activity.live.placeholder.1": "正在梳理上下文…",
+        "activity.live.placeholder.2": "正在规划下一步…",
+        "activity.live.placeholder.3": "正在分析问题…",
+        "activity.live.placeholder.4": "正在组织回答…",
+        "activity.live.placeholder.5": "正在检查细节…",
 
         "bglog.title": "任务日志",
         "bglog.loading": "正在加载日志…",
@@ -1120,6 +1125,11 @@ enum L10n {
         "skillPicker.noMatch": "No matching skills",
         "skillPicker.noMatchHint": "Try another keyword or type /skill:",
         "skillPicker.untrusted": "Project is untrusted; project skills are not loaded",
+        "activity.live.placeholder.1": "Working through the context…",
+        "activity.live.placeholder.2": "Planning the next step…",
+        "activity.live.placeholder.3": "Analyzing the problem…",
+        "activity.live.placeholder.4": "Organizing the answer…",
+        "activity.live.placeholder.5": "Checking the details…",
 
         "bglog.title": "Task log",
         "bglog.loading": "Loading log…",
