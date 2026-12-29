@@ -1,3 +1,9 @@
+- **主管简报降噪：无变化即不报 + 硬配额（2026-12-29）**
+  - 背景：单份 brief 22.9 KB / 6 条线 / 13 条建议（progress 平均 356 字，多为重复背景），一天触发 5 次看不过来。
+  - prompt `supervisor_prompt_v6`：相对 `previousBrief` 无新提交/新会话/新失败且 status、ledger blocker/next 未变的项目 → `status=unchanged`、progress 一行 ≤40 字、changes/risks/suggestions 留空；summary 改为 ≤300 字且先写 ≤3 条必看；硬配额 progress ≤120 / rationale ≤80 / quote ≤60 / 每项目 ≤2 条建议 × ≤2 条证据 / openLoops ≤6 条 × ≤160 字。
+  - 快照 `previousBrief` 从 generatedAt+summary[:1000] 扩为携带上次每项目 `{lineId,status,progress,changeRefs,riskCount,suggestionTitles}` 与 openLoops（≤6），供主管做 diff；validator 同步按配额拒绝超限报告（失败保留上一份有效简报）。
+  - App：新增 `supervisor.status.unchanged` 本地化（无变化 / No change）；`docs/NATIVE_API_V1.md` 同步 v6 契约与 status 枚举。
+  - 测试：viewer 全套 572 tests 通过、ruff 通过、`scripts/eval_supervisor.py` 15/15；`test_supervisor` 新增配额/无变化项目/previousBrief 增量用例。
 - **主管简报 zcode 摘要降噪 + 本地 qwen4 执行（2026-12-29）**
   - zcode 会话量巨大且 60%+ 为 `subagent_child`/`workflow_child`（如 ai-crm 1559 条中 1167 条为子任务）：快照查询排除 `subagent_child`/`workflow_child`/`selection_side_chat`，记录 `childCount`，并新增最近 24h 最多 12 条 `windowSessions`（只含 id/title/updatedAt/outcome，不带正文）覆盖并行主题；`recent` 仍取 5 条主会话的最后 assistant 进展摘录，记忆仍取 8 条 curated memories，整体保持小快照以省 token。
   - supervisor 配置新增 `model`：非空时每次触发先向主管会话发送 `/model <model>`（失败即中止并记 `supervisor_unavailable`），推荐 `sushi/qwen4` 本地模型做无成本长分析；`PROMPT_VERSION` → `supervisor_prompt_v3`；schema/docs 同步。

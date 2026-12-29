@@ -50,8 +50,6 @@ def report_fixture(missing_evidence=False):
         "evidence": [] if missing_evidence else [
             {"kind": "ledger", "ref": "ai-crm", "quote": "ship tenant"},
             {"kind": "session", "ref": "sess-1", "quote": "ship tenant"},
-            {"kind": "session", "ref": "sess_zcode_1", "quote": "second tenant cutover"},
-            {"kind": "memory", "ref": "ship-tenant", "quote": "Tenant 2 cutover pending review"},
         ],
     }
     return {
@@ -344,7 +342,7 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(out["triggered"], out)
         self.assertEqual(len(sent), 2)
         self.assertEqual(sent[0], "/model sushi/qwen4")
-        self.assertIn("supervisor_prompt_v5", sent[1])
+        self.assertIn("supervisor_prompt_v6", sent[1])
         # A failed model switch aborts before sending the analysis prompt.
         cfg["sessionId"] = "sup-1"
         self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
@@ -514,6 +512,132 @@ class SupervisorTests(unittest.TestCase):
         self.srv.SUPERVISOR_CONFIG.write_text(json.dumps({"enabled": False}), encoding="utf-8")
         self.assertEqual(supervisor.request_manual_run(srv, spawn=False)["reason"], "disabled")
 
+
+    def test_collect_snapshot_previous_brief_carries_project_deltas(self):
+        srv = self.srv
+        supervisor.write_json(srv, "brief.json", {
+            "generatedAt": 1798461800000,
+            "summary": "prev summary",
+            "projects": [{
+                "lineId": "ai-crm", "name": "AI CRM", "status": "live",
+                "progress": "shipping tenant 2",
+                "changes": [{"kind": "commit", "ref": "abc1234", "summary": "fix"}],
+                "risks": ["r1", "r2"],
+                "suggestions": [{"id": "s1", "title": "ship", "rationale": "why",
+                                 "nextAction": "do", "evidence": []}],
+            }],
+            "openLoops": ["watch core"],
+        })
+        portfolio = {"lines": [{"id": "ai-crm", "name": "AI CRM", "next": "ship", "blocker": "",
+                                "reviewedAt": 1, "projects": [
+                                    {"path": "/p/ai-crm", "name": "ai-crm",
+                                     "live": True, "sessionIds": ["sess-1"]}]}]}
+        sessions = [{"id": "sess-1", "cwd": "/p/ai-crm", "live": True, "busy": False,
+                     "waiting": "", "updatedAt": "2026-12-28T12:00:00Z"}]
+        def fake_git(path):
+            return {"branch": "main", "dirty": False, "ahead": 0, "behind": 0,
+                    "lastCommit": {"sha": "abc1234", "subject": "fix",
+                                   "at": "2026-12-28T10:00:00Z"}}
+        with mock.patch("api._portfolio", return_value=portfolio), \
+             mock.patch("api._sessions", return_value={"sessions": sessions}), \
+             mock.patch("api._workbench", return_value={"attention": [], "focus": None, "recent": []}):
+            snap = supervisor.collect_snapshot(srv, now_ms=1798461900000, git_summary=fake_git)
+        prev = snap["previousBrief"]
+        self.assertEqual(prev["generatedAt"], 1798461800000)
+        item = prev["projects"][0]
+        self.assertEqual(item["lineId"], "ai-crm")
+        self.assertEqual(item["status"], "live")
+        self.assertEqual(item["changeRefs"], ["abc1234"])
+        self.assertEqual(item["riskCount"], 2)
+        self.assertEqual(prev["openLoops"], ["watch core"])
+        # Snapshot must stay bounded: no raw brief fields leak past the delta shape.
+        self.assertEqual(set(item), {"lineId", "status", "progress", "changeRefs",
+                                     "riskCount", "suggestionTitles"})
+
+
+
+class SupervisorBrevityTest(unittest.TestCase):
+    """Quota + no-change compaction contracts (prompt v6)."""
+
+    def test_validate_report_enforces_length_quotas(self):
+        snap = snapshot_fixture()
+        ok, _ = supervisor.validate_report(report_fixture(), snap)
+        self.assertTrue(ok)
+
+        long_summary = report_fixture()
+        long_summary["summary"] = "x" * (supervisor.MAX_SUMMARY + 1)
+        ok, err = supervisor.validate_report(long_summary, snap)
+        self.assertFalse(ok)
+        self.assertIn("summary", err)
+
+        long_progress = report_fixture()
+        long_progress["projects"][0]["progress"] = "x" * (supervisor.MAX_PROGRESS + 1)
+        ok, err = supervisor.validate_report(long_progress, snap)
+        self.assertFalse(ok)
+        self.assertIn("progress", err)
+
+        long_rationale = report_fixture()
+        long_rationale["projects"][0]["suggestions"][0]["rationale"] = (
+            "x" * (supervisor.MAX_RATIONALE + 1))
+        ok, err = supervisor.validate_report(long_rationale, snap)
+        self.assertFalse(ok)
+        self.assertIn("rationale", err)
+
+        long_quote = report_fixture()
+        long_quote["projects"][0]["suggestions"][0]["evidence"][0]["quote"] = (
+            "x" * (supervisor.MAX_QUOTE + 1))
+        ok, err = supervisor.validate_report(long_quote, snap)
+        self.assertFalse(ok)
+        self.assertIn("quote", err)
+
+    def test_validate_report_caps_suggestions_evidence_and_open_loops(self):
+        snap = snapshot_fixture()
+        base = report_fixture()
+        suggestion = dict(base["projects"][0]["suggestions"][0])
+        too_many = report_fixture()
+        too_many["projects"][0]["suggestions"] = [
+            dict(suggestion, id="s%d" % i)
+            for i in range(supervisor.MAX_SUGGESTIONS_PER_PROJECT + 1)]
+        ok, err = supervisor.validate_report(too_many, snap)
+        self.assertFalse(ok)
+        self.assertIn("suggestions", err)
+
+        third_evidence = report_fixture()
+        ev = third_evidence["projects"][0]["suggestions"][0]["evidence"][0]
+        third_evidence["projects"][0]["suggestions"][0]["evidence"] = [ev, dict(ev), dict(ev)]
+        ok, err = supervisor.validate_report(third_evidence, snap)
+        self.assertFalse(ok)
+        self.assertIn("evidence", err)
+
+        too_many_loops = report_fixture()
+        too_many_loops["openLoops"] = ["x"] * (supervisor.MAX_OPEN_LOOPS + 1)
+        ok, err = supervisor.validate_report(too_many_loops, snap)
+        self.assertFalse(ok)
+        self.assertIn("openLoops", err)
+
+        long_loop = report_fixture()
+        long_loop["openLoops"] = ["x" * (supervisor.MAX_OPEN_LOOP_CHARS + 1)]
+        ok, err = supervisor.validate_report(long_loop, snap)
+        self.assertFalse(ok)
+        self.assertIn("openLoops", err)
+
+    def test_unchanged_project_is_accepted_with_empty_details(self):
+        snap = snapshot_fixture()
+        report = report_fixture()
+        report["projects"][0]["status"] = "unchanged"
+        report["projects"][0]["progress"] = "no change"
+        report["projects"][0]["changes"] = []
+        report["projects"][0]["risks"] = []
+        report["projects"][0]["suggestions"] = []
+        ok, err = supervisor.validate_report(report, snap)
+        self.assertTrue(ok, err)
+
+    def test_snapshot_previous_brief_carries_project_deltas(self):
+        text = supervisor.build_prompt("/s.json", "/i.json", "/b.json", "pid-1")
+        self.assertIn("status='unchanged'", text)
+        self.assertIn("previousBrief", text)
+        self.assertIn("<=" + str(supervisor.MAX_SUMMARY), text.replace("summary MUST be <=", "<=", 1))
+        self.assertIn("summary <=300", text)
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import work_ledger
 
-PROMPT_VERSION = "supervisor_prompt_v5"
+PROMPT_VERSION = "supervisor_prompt_v6"
 DEFAULTS = {
     "enabled": False,
     "sessionId": "",
@@ -30,8 +30,14 @@ DEFAULTS = {
     "model": "",
 }
 MAX_PROJECTS = 20
-MAX_SUGGESTIONS_PER_PROJECT = 3
+MAX_SUGGESTIONS_PER_PROJECT = 2
 MAX_TEXT_FIELD = 800
+MAX_SUMMARY = 300
+MAX_PROGRESS = 120
+MAX_RATIONALE = 80
+MAX_QUOTE = 60
+MAX_OPEN_LOOPS = 6
+MAX_OPEN_LOOP_CHARS = 160
 MAX_ZCODE_SESSIONS = 5
 MAX_ZCODE_MEMORIES = 8
 MAX_ZCODE_TEXT = 300
@@ -267,16 +273,16 @@ def validate_report(report, snapshot):
             value = report.get(key)
             if not _finite_number(value) or value < 0:
                 return False, "%s must be non-negative number" % key
-    if not _valid_text(report.get("summary"), 2000):
-        return False, "summary required"
+    if not _valid_text(report.get("summary"), MAX_SUMMARY):
+        return False, "summary too long or missing (max %d chars)" % MAX_SUMMARY
     if "overallGoal" in report and not _valid_text(report.get("overallGoal"), 600):
         return False, "overallGoal invalid"
     open_loops = report.get("openLoops", [])
-    if not isinstance(open_loops, list) or len(open_loops) > 20:
-        return False, "openLoops must be a list"
+    if not isinstance(open_loops, list) or len(open_loops) > MAX_OPEN_LOOPS:
+        return False, "openLoops must be a list of at most %d items" % MAX_OPEN_LOOPS
     for item in open_loops:
-        if not _valid_text(item, MAX_TEXT_FIELD):
-            return False, "openLoops entries must be non-empty strings"
+        if not _valid_text(item, MAX_OPEN_LOOP_CHARS):
+            return False, "openLoops entries must be 1-%d char strings" % MAX_OPEN_LOOP_CHARS
     projects = report.get("projects")
     if not isinstance(projects, list) or len(projects) > MAX_PROJECTS:
         return False, "projects list required"
@@ -297,8 +303,8 @@ def validate_report(report, snapshot):
             return False, "project name required"
         if not _valid_text(project.get("status"), 50):
             return False, "project status required"
-        if not isinstance(project.get("progress"), str) or len(project.get("progress")) > MAX_TEXT_FIELD:
-            return False, "project progress invalid"
+        if not isinstance(project.get("progress"), str) or len(project.get("progress")) > MAX_PROGRESS:
+            return False, "project progress invalid (max %d chars)" % MAX_PROGRESS
         refs = refs_by_line[line_id]
         changes = project.get("changes")
         if not isinstance(changes, list) or len(changes) > 20:
@@ -325,16 +331,18 @@ def validate_report(report, snapshot):
         for suggestion in suggestions:
             if not _exact_keys(suggestion, SUGGESTION_KEYS):
                 return False, "suggestion fields invalid"
-            for key in ("id", "title", "rationale", "nextAction"):
+            for key in ("id", "title", "nextAction"):
                 if not _valid_text(suggestion.get(key), MAX_TEXT_FIELD):
                     return False, "suggestion %s required" % key
+            if not _valid_text(suggestion.get("rationale"), MAX_RATIONALE):
+                return False, "suggestion rationale required (max %d chars)" % MAX_RATIONALE
             key = (line_id, suggestion.get("id"))
             if key in seen_suggestion_ids:
                 return False, "duplicate suggestion id"
             seen_suggestion_ids.add(key)
             evidence = suggestion.get("evidence")
-            if not isinstance(evidence, list) or not evidence or len(evidence) > 10:
-                return False, "suggestion evidence required"
+            if not isinstance(evidence, list) or not evidence or len(evidence) > 2:
+                return False, "suggestion evidence required (1-2 items)"
             for item in evidence:
                 if not _exact_keys(item, EVIDENCE_KEYS):
                     return False, "evidence fields invalid"
@@ -343,8 +351,8 @@ def validate_report(report, snapshot):
                     return False, "evidence kind invalid: %s" % kind
                 if not _valid_text(ref, 500) or ref not in refs.get(kind, set()):
                     return False, "unknown evidence ref: %s:%s" % (kind, ref)
-                if not _valid_text(item.get("quote"), MAX_TEXT_FIELD):
-                    return False, "evidence quote required"
+                if not _valid_text(item.get("quote"), MAX_QUOTE):
+                    return False, "evidence quote required (max %d chars)" % MAX_QUOTE
     return True, None
 
 
@@ -700,8 +708,26 @@ def collect_snapshot(srv, now_ms=None, git_summary=None):
     prev_brief = _read_json(brief_path(srv))
     previous = None
     if isinstance(prev_brief, dict):
+        prev_projects = []
+        for item in prev_brief.get("projects") or []:
+            if not isinstance(item, dict):
+                continue
+            prev_projects.append({
+                "lineId": str(item.get("lineId") or "")[:200],
+                "status": str(item.get("status") or "")[:50],
+                "progress": str(item.get("progress") or "")[:MAX_PROGRESS],
+                "changeRefs": [str(c.get("ref") or "")[:200]
+                               for c in (item.get("changes") or [])
+                               if isinstance(c, dict)][:8],
+                "riskCount": len(item.get("risks") or []),
+                "suggestionTitles": [str(x.get("title") or "")[:80]
+                                     for x in (item.get("suggestions") or [])
+                                     if isinstance(x, dict)][:4],
+            })
         previous = {"generatedAt": prev_brief.get("generatedAt"),
-                    "summary": str(prev_brief.get("summary") or "")[:1000]}
+                    "summary": str(prev_brief.get("summary") or "")[:600],
+                    "projects": prev_projects,
+                    "openLoops": [str(x)[:160] for x in (prev_brief.get("openLoops") or [])][:6]}
     return {
         "generatedAt": now,
         "windowStart": now - 24 * 60 * 60 * 1000,
@@ -738,19 +764,30 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "from the last 24h (child/side-chat sessions are already excluded); "
         "zcode.memories[] has project memory name/description/excerpt; use them "
         "together with pi sessions/ledger/git to judge real progress.\n"
+        "Brevity rules (hard caps, validated): write ONE line per project unless it "
+        "actually changed. Compare against previousBrief: if a project's status/ledger "
+        "blocker/next are unchanged AND it has no new commit, no new session and no new "
+        "failure in this window, set status='unchanged', progress to one short line "
+        "(<=40 chars, e.g. 'no change'), and leave changes/risks/suggestions empty. "
+        "For changed projects: progress <=120 chars, rationale <=80 chars, evidence quote "
+        "<=60 chars (pick a short substring of the snapshot text, not a paragraph), at "
+        "most 2 suggestions per project with at most 2 evidence items each, and "
+        "openLoops at most 6 entries of <=160 chars. summary <=300 chars: start with the "
+        "<=3 must-see items (new blocker / new failure / shipped), then one clause for "
+        "everything unchanged; do not restate background already in previousBrief. "
         "Write exactly one JSON object matching schemaVersion=1 with fields: generatedAt "
         "(integer ms near snapshot.generatedAt), windowStart, windowEnd, overallGoal, summary, "
         "projects[{lineId,name,status,progress,changes[{kind,ref,summary}],risks,"
         "suggestions[{id,title,rationale,nextAction,evidence[{kind,ref,quote}]}]}], "
         "openLoops (array of strings). "
         "overallGoal MUST be 1-2 plain-language sentences (under 600 chars) stating the "
-        "shared overall goal/current mainline across all projects; summary MUST be concise "
-        "(under 2000 chars) and describe this window's changes and which projects need "
-        "attention next, in human-readable language (do not narrate raw window sessions). "
+        "shared overall goal/current mainline across all projects; summary MUST be <=300 "
+        "chars, lead with what changed and which projects need attention next (do not "
+        "narrate raw window sessions, do not repeat unchanged background). "
         "projects MUST include every project from snapshot.projects (up to 20). "
-        "status MUST be one of: live, active, busy, waiting, blocked, idle, done, completed, failed, paused. "
+        "status MUST be one of: unchanged, live, active, busy, waiting, blocked, idle, done, completed, failed, paused. "
         "Every suggestion needs at least one evidence item "
-        "with a non-empty quote. Maximum 20 projects and 3 suggestions per project. "
+        "with a non-empty quote. Maximum 20 projects and 2 suggestions per project. "
         "Write it to: %s\n"
         "If some data is unavailable, mention the limitation in risks instead of guessing."
     ) % (PROMPT_VERSION, prompt_id, snapshot_path, previous_brief_path, incoming_path)
