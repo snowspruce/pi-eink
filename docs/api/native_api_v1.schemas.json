@@ -1517,7 +1517,7 @@
         },
         "liveText": {
           "type": "string",
-          "description": "In-flight assistant text captured from bridge message_update events while busy; omitted when empty. Render above the running activity card, not inside it."
+          "description": "Streaming assistant text from bridge /state.liveText (ordinary text blocks; falls back to thinking blocks while no text exists yet); present only while busy and non-empty; rendered above the activity card"
         },
         "model": {
           "type": "string"

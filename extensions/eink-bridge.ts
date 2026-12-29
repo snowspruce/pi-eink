@@ -727,19 +727,31 @@ function contentFor(text: string, images: QueuedImage[] = []): any {
 	return parts;
 }
 
-/** Current in-flight assistant text blocks (message_update partial content). */
+/** Current in-flight assistant text blocks (message_update partial content).
+ *  Some providers/models only emit thinking before a tool call; when there is no
+ *  ordinary text yet, surface the thinking text so the App still has the decision
+ *  content to show above the activity card. Once text appears it wins. */
 function assistantTextFromMessage(message: unknown): string {
 	const rec = (message && typeof message === "object" ? message : null) as { content?: unknown } | null;
 	if (!rec) return "";
 	const content = rec.content;
 	if (typeof content === "string") return content.slice(-12000);
 	if (!Array.isArray(content)) return "";
-	const parts: string[] = [];
+	const texts: string[] = [];
+	const thoughts: string[] = [];
 	for (const block of content) {
 		if (!block || typeof block !== "object") continue;
 		const b = block as Record<string, unknown>;
-		if (b.type === "text" && typeof b.text === "string" && b.text) parts.push(b.text);
+		if (b.type === "text" && typeof b.text === "string" && b.text) {
+			texts.push(b.text);
+		} else if (b.type === "thinking") {
+			const thought = typeof b.thinking === "string" && b.thinking
+				? b.thinking
+				: (typeof b.text === "string" ? b.text : "");
+			if (thought) thoughts.push(thought);
+		}
 	}
+	const parts = texts.length > 0 ? texts : thoughts;
 	return parts.join("\n").slice(-12000);
 }
 

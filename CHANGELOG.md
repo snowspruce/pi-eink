@@ -1,3 +1,7 @@
+- **真机复现：tool-use 回合只输出 thinking，liveText 取不到 text（2026-12-29）**
+  - 真机截图确认活动卡片里的「Take screenshot with devicectl target device.」是 `thinking` 片段；抽查当前会话 1497 条 toolUse assistant 消息仅 6 条含普通 `text` block，多数只有 `thinking + toolCall`，因此只提取 `text` 的 `liveText` 在这些回合为空。
+  - 修复：`eink-bridge` 的 `assistantTextFromMessage` 在无普通 `text` block 时回退取 `thinking` block 全文（出现 `text` 后以 `text` 为准），`liveText` 仍 12k 截断并在 `message_end`/settle/stop 清空；`RunningActivityLine` 卡片不再重复显示 `thinking`/`text` 一行片段（完整内容只在上方 `assistant.liveText`/持久消息）；补 bridge 单测与 G3 `testNativeE2EThinkingLiveTextAboveCard`。
+  - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-102352`，bridge 107/PiKit 142/双端构建/G8 113）；G3 4 个 liveText/卡片用例 passed（23.9s，`/tmp/pi-thinking-g3.log`）。已装 App 0.1.7 (10) 的 `assistant.liveText` 代码可直接显示新 `liveText`，需对 pi 会话再 `/reload` 一次；卡片内一行片段隐藏需后续 App 构建。
 - **排查 App 不显示流式 assistant text（2026-12-29）**
   - 结论：App 0.1.7 (10) 二进制已包含 `assistant.liveText`（IPA 校验 `0.1.7/10`），生产 viewer `rev: 2590489` 含 `liveText` 透传；当前 8 个 live 会话中 7 个（含「发新版本」8025、「持续优化」8012）的 bridge `/state` 仍无 `liveText` 字段，说明其 pi 进程加载的是旧版 `eink-bridge.ts`。真实 pi RPC + 当前扩展实测可产生 `liveText`（`1\n2\n3…`）并在 settle 清空；补 G3 `testNativeE2EWorkingAgentLiveText` 验证 fresh-turn WorkingAgentRow 路径（5.9s passed）。
   - 处理：旧 pi 会话空闲时 `/reload`（或 App 会话设置→重载扩展）后即生效；新会话自动加载新扩展。

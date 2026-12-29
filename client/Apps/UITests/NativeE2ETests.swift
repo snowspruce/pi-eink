@@ -413,6 +413,42 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// Thinking-only tool turns (no ordinary text block) use liveText as the streaming
+    /// decision text above the card, and the card must not repeat a one-line snippet.
+    func testNativeE2EThinkingLiveTextAboveCard() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("thinking live text probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let marker = "THINKING_DECISION_LIVE_FULL"
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "think-u", "timestamp": 1700000001000,
+             "message": ["role": "user", "content": [["type": "text", "text": "Check"] as [String: Any]]]],
+            ["type": "message", "id": "think-a", "timestamp": 1700000002000,
+             "message": ["role": "assistant", "stopReason": "toolUse", "content": [
+                ["type": "thinking", "thinking": marker] as [String: Any],
+                ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
+             ]]],
+        ]
+        setFixtureState(["replaceRows": rows, "idle": false, "liveText": marker])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let live = waitForElement(app, "assistant.liveText", timeout: 20)
+        XCTAssertTrue(live.exists, "thinking live text missing")
+        XCTAssertTrue(live.label.contains(marker), "thinking live label: \(live.label)")
+        let card = waitForElement(app, "activity.card", timeout: 15)
+        XCTAssertTrue(card.exists, "activity card missing")
+        XCTAssertFalse(card.label.contains(marker), "card must not repeat thinking text: \(card.label)")
+        XCTAssertLessThanOrEqual(live.frame.maxY, card.frame.minY + 1,
+                                 "thinking text must sit above the activity card")
+        resetFixture()
+    }
+
     /// A busy assistant message whose only content is text must render the full reply
     /// above the activity card; the card must not duplicate/truncate that text.
     func testNativeE2EActivityCardHidesTextDetail() throws {

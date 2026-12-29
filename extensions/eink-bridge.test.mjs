@@ -271,6 +271,11 @@ describe("eink bridge", () => {
 		assert.equal(state.liveText, "");
 		await handlers.message_start({ message: { role: "assistant" } }, ctx);
 		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "thinking", thinking: "工具调用前的决策思考\n第二行" },
+			{ type: "toolCall", name: "bash", arguments: "{}" },
+		] } }, ctx);
+		assert.equal((await readState()).liveText, "工具调用前的决策思考\n第二行");
+		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "thinking", thinking: "hidden" },
 			{ type: "text", text: "决定先检查文件" },
 		] } }, ctx);
