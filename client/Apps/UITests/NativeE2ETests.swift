@@ -751,6 +751,8 @@ final class NativeE2ETests: XCTestCase {
         let parallel = reveal(app, "subagent.workflow.wf-par", timeout: 10)
         XCTAssertTrue(parallel.label.contains("Parallel") && parallel.label.contains("2 subagents"),
                       "parallel group label: \(parallel.label)")
+        XCTAssertTrue(descendant(app, "subagent.workflowLabel.wf-par").exists,
+                      "workflow membership label missing")
         XCTAssertTrue(reveal(app, "subagent.0.name", timeout: 10).label.contains("agent-a"))
         let serial = reveal(app, "subagent.workflow.wf-ser", timeout: 10)
         XCTAssertTrue(serial.label.contains("Serial") && serial.label.contains("2 subagents"),

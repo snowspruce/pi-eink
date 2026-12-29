@@ -4,7 +4,7 @@
   - 客户端：PiKit `SessionInfo.liveTextPlaceholder`；App `TranscriptView` 计算单行状态（真实文本单行折叠，占位用 5 条本地化固定文案按 run 种子稳定选择），`MessageRow`/`WorkingAgentRow` 用单行 `Text` 替代 MarkdownTextView；移除 liveText 静态栈切换（单行高度恒定）。旧 0.1.7 通过服务端单行裁剪 + 占位保持一行不跳动。
   - 验证：viewer **554 tests** + ruff；PiKit **143 tests（20 skipped）**；`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-105730`）；G3 5 个 liveText/占位用例 passed（31.0s，`/tmp/pi-oneline-g3.log`，含 `testNativeE2EActivityPlaceholderLine` 验证占位切换行高不变）。
 - **workflow 关系改用线条表达（2026-12-29）**
-  - 去掉「并行/串行 · N 个子代理」文字分组头与 flowchart 图标，沿用 DesignSystem 流轨语言：串行组用 `DSFlowRow`/`DSFlowRail`（状态 mark 在垂直轨道上串联，运行段 accent 虚线下流，mark 背景遮罩避免线穿 glyph）；并行/混合组用新增 `DSBranchRail`（14pt 竖干 + 每行横向 stub 的 `┌ ├ └` 括号，线与首行标题对齐，active accent / settled `piTableSeparator`，无动画）。子行信息（agent/状态/任务/耗时/tool）保持不变；关系仅保留在 VoiceOver label 中。
+  - 去掉「并行/串行 · N 个子代理」文字分组头，沿用 DesignSystem 流轨语言：串行组用 `DSFlowRow`/`DSFlowRail`（状态 mark 在垂直轨道上串联，运行段 accent 虚线下流，mark 背景遮罩避免线穿 glyph）；并行/混合组用新增 `DSBranchRail`（14pt 竖干 + 每行横向 stub 的 `┌ ├ └` 括号，线与首行标题对齐，active accent / settled `piTableSeparator`，无动画）。每组保留一个 `.flowchart` 图标 + `工作流/Workflow` 标注（`subagent.workflowLabel.<id>`）明确 workflow 身份；子行信息（agent/状态/任务/耗时/tool）保持不变；并行/串行关系仅保留在 VoiceOver label 中。
   - 验证：VLM 亮/暗截图（`/tmp/pi-workflow-rel-shots/workflow_rel_{light,dark}.png`）确认并行括号与串行竖轨直观、无文字标签；G3 `testNativeE2ESubagentWorkflowRelationGroups`、`testNativeE2ECardsMediaParity`；G8 113；iOS/macOS build。
 - **真机验证 liveText 与长文本空白修复（2026-12-29）**
   - 真机 iPhone 15 Pro 0.1.7 (10) 复现：工具调用前只有 `thinking` 的回合无普通 text；补齐 thinking 回退后，viewer 在 bridge liveText 为空时从当前轮持久 thinking 生成回退（工具执行期间持续显示），并对 0.1.7 客户端安全截断为 500 字符/10 行；有 liveText 时 `activity`/`thinking` 不再重复卡片内一行片段。真机 10:53 截图确认「助手」下方显示多行思考文本、活动卡片在其下且无重复。

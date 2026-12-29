@@ -396,7 +396,7 @@ scripts/native_device_gate.sh
 
 ### workflow 关系线条化（2026-12-29）
 
-- iOS 去掉可见「并行/串行」文字分组头：串行组用 `DSFlowRow`/`DSFlowRail` 串联状态 mark（mark 背景 `piSurface` 遮罩避免竖线穿 glyph）；并行/混合组新增 `DSBranchRail`（竖干 + 横向 stub 括号，tick 对齐标题行，active accent / settled `piTableSeparator`）；子行 agent/状态/task/耗时/tool 信息保留，关系保留在 VoiceOver label 与 `subagent.workflow.<id>` identifier。
+- iOS 去掉可见「并行/串行」文字分组头：串行组用 `DSFlowRow`/`DSFlowRail` 串联状态 mark（mark 背景 `piSurface` 遮罩避免竖线穿 glyph）；并行/混合组新增 `DSBranchRail`（竖干 + 横向 stub 括号，tick 对齐标题行，active accent / settled `piTableSeparator`）；每组保留 `.flowchart` + `工作流/Workflow` 标注（`subagent.workflowLabel.<id>`）标明 workflow 身份；子行 agent/状态/task/耗时/tool 信息保留，关系保留在 VoiceOver label 与 `subagent.workflow.<id>` identifier。
 - 验证：VLM 亮/暗截图 `/tmp/pi-workflow-rel-shots/workflow_rel_{light,dark}.png`（括号=并行、竖轨=串行，无文字标签）；G3 `testNativeE2ESubagentWorkflowRelationGroups`、`testNativeE2ECardsMediaParity`；G8 113；iOS/macOS build。
 
 ### workflow 并行/串行关系显示（2026-12-29）

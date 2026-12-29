@@ -1668,6 +1668,17 @@ struct SubagentsCardView: View {
         let groupActive = activeCount > 0
         let rows = group.rows
         VStack(alignment: .leading, spacing: .zero) {
+            HStack(spacing: DSSpacing.xs) {
+                DSIconView(icon: .flowchart, size: .small)
+                    .foregroundStyle(Color.piAccent)
+                    .accessibilityHidden(true)
+                Text(settings.t("cards.workflow"))
+                    .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("subagent.workflowLabel.\(workflowId)")
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, DSSpacing.xxs)
             if isSerial {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { pair in
                     let entry = pair.element
