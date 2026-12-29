@@ -1760,6 +1760,76 @@ final class NativeE2ETests: XCTestCase {
         add(finalShot)
     }
 
+    /// Tapping a running subagent row opens a live read-only detail sheet with its
+    /// thinking, tool calls and outputs; newly appended child rows show up while the
+    /// sheet is open, without waiting for the subagent to finish.
+    func testNativeE2ESubagentRunningDetail() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("subagent detail drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let rid = "run-detail-fixture"
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let rows: [[String: Any]] = [
+            ["type": "message", "id": "sd-u", "timestamp": now - 4000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Inspect the running subagent detail"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "sd-a", "timestamp": now - 3000,
+             "message": ["role": "assistant", "content": [
+                ["type": "thinking", "thinking": "DETAIL_THINKING_MARKER"] as [String: Any],
+                ["type": "text", "text": "DETAIL_ASSISTANT_TEXT"] as [String: Any],
+                ["type": "toolCall", "name": "bash", "arguments": ["command": "pytest -q"]] as [String: Any],
+             ]]],
+            ["type": "message", "id": "sd-t", "timestamp": now - 2000,
+             "message": ["role": "toolResult", "toolName": "bash", "isError": false, "content": [
+                ["type": "text", "text": "DETAIL_TOOL_OUTPUT"] as [String: Any],
+             ]]],
+        ]
+        setSubagentFixture([
+            "runId": rid,
+            "state": "running",
+            "agent": "worker",
+            "label": "Inspect execution",
+            "rows": rows,
+        ])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let row = reveal(app, "subagent.row.0", timeout: 20)
+        XCTAssertTrue(waitUntil(timeout: 5) { row.exists && row.isHittable },
+                      "running subagent row should be tappable")
+        tap(row, in: app)
+        XCTAssertTrue(waitForElement(app, "subagent.detail.sheet", timeout: 10).exists)
+        let agent = reveal(app, "subagent.detail.agent", timeout: 10)
+        XCTAssertTrue(agent.label.contains("worker"), "detail agent: \(agent.label)")
+        waitForText(app, containing: "Inspect the running subagent detail", timeout: 8)
+        waitForText(app, containing: "DETAIL_THINKING_MARKER", timeout: 8)
+        waitForText(app, containing: "DETAIL_ASSISTANT_TEXT", timeout: 8)
+        waitForText(app, containing: "DETAIL_TOOL_OUTPUT", timeout: 8)
+        XCTAssertTrue(descendant(app, "subagent.detail.transcript").exists)
+
+        appendSubagentRows([
+            ["type": "message", "id": "sd-a2", "timestamp": now,
+             "message": ["role": "assistant", "content": [
+                ["type": "text", "text": "DETAIL_LIVE_STEP"] as [String: Any],
+             ]]],
+        ], runId: rid)
+        waitForText(app, containing: "DETAIL_LIVE_STEP", timeout: 8)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "subagent-detail-live"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        tap(waitForElement(app, "subagent.detail.close", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 8) { !descendant(app, "subagent.detail.sheet").exists },
+                      "subagent detail sheet should close")
+    }
+
     func testNativeE2EModelPickerReloadLegacyBridge() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("legacy bridge reload probe drives the simulator fixture control plane")
@@ -3667,6 +3737,20 @@ final class NativeE2ETests: XCTestCase {
     private func setFixtureState(_ state: [String: Any]) {
         let response = controlRequest(method: "POST", path: "/__control/set", json: state)
         XCTAssertEqual(response.status, 200, "fixture set failed")
+    }
+
+    private func setSubagentFixture(_ body: [String: Any]) {
+        let response = controlRequest(method: "POST", path: "/__control/subagent", json: body)
+        XCTAssertEqual(response.status, 200, "fixture subagent update failed")
+    }
+
+    private func appendSubagentRows(_ rows: [[String: Any]], runId: String) {
+        let response = controlRequest(
+            method: "POST",
+            path: "/__control/subagent/append",
+            json: ["runId": runId, "rows": rows]
+        )
+        XCTAssertEqual(response.status, 200, "fixture subagent append failed")
     }
 
     private func setSupervisorFixture(_ body: [String: Any]) {

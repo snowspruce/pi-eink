@@ -599,6 +599,44 @@ public struct SubagentRun: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Detail payload for `GET /sessions/{sid}/subagents/{runId}`: live summary +
+/// normalized child transcript window (user/assistant/tool rows with thinking and
+/// tool calls/results) so a running subagent can be inspected while it works.
+public struct SubagentDetail: Codable, Sendable, Equatable, Hashable {
+    public var run: SubagentRun
+    public var messages: [Message]
+    public var totalMessages: Int
+    public var truncated: Bool
+    public var hasTranscript: Bool
+
+    public init(
+        run: SubagentRun,
+        messages: [Message] = [],
+        totalMessages: Int = 0,
+        truncated: Bool = false,
+        hasTranscript: Bool = false
+    ) {
+        self.run = run
+        self.messages = messages
+        self.totalMessages = totalMessages
+        self.truncated = truncated
+        self.hasTranscript = hasTranscript
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case run, messages, totalMessages, truncated, hasTranscript
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.run = (try? container.decode(SubagentRun.self, forKey: .run)) ?? SubagentRun()
+        self.messages = container.lossyArray(Message.self, forKey: .messages)
+        self.totalMessages = container.int(.totalMessages, default: self.messages.count)
+        self.truncated = container.bool(.truncated, default: false)
+        self.hasTranscript = container.bool(.hasTranscript, default: !self.messages.isEmpty)
+    }
+}
+
 // MARK: - Cards container
 
 public struct Cards: Codable, Sendable, Equatable, Hashable {

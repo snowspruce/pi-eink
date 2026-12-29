@@ -892,6 +892,114 @@ def _messages_for_path(srv, path, rows: list, sid: str) -> list:
     return messages
 
 
+_SUBAGENT_DETAIL_MAX_BLOCK = 4000
+_SUBAGENT_DETAIL_MAX_TOOL_ARGS = 2000
+
+
+def _subagent_child_path(srv, raw: str):
+    """Resolve a subagent child session file under the sessions root only."""
+    raw = srv.as_text(raw or "").strip()
+    if not raw:
+        return None
+    try:
+        target = Path(raw).resolve()
+    except Exception:
+        return None
+    roots = []
+    for candidate in (getattr(srv, "SESSIONS", None), Path.home() / ".pi/agent/sessions"):
+        if not candidate:
+            continue
+        try:
+            roots.append(Path(candidate).resolve())
+        except Exception:
+            pass
+    for root in roots:
+        try:
+            if os.path.commonpath([str(target), str(root)]) != str(root):
+                continue
+            if target.is_file():
+                return target
+        except Exception:
+            continue
+    return None
+
+
+def _subagent_clip_text(text: str, max_chars: int):
+    if len(text) <= max_chars:
+        return text, False
+    return text[:max_chars].rstrip() + "\u2026", True
+
+
+def _subagent_detail_messages(srv, rows: list, sid: str, limit: int):
+    """Normalize child transcript rows into Message payloads for the detail sheet.
+
+    Keeps user/assistant/tool rows with thinking + tool calls + tool result text;
+    image blocks are dropped (the child image route is not exposed), and oversized
+    blocks are clipped so polling stays small even for long-running subagents.
+    """
+    all_messages = _messages_from_rows(srv, rows, sid)
+    filtered = [m for m in all_messages if m.get("role") in ("user", "assistant", "tool")]
+    total = len(filtered)
+    window = filtered[-limit:] if limit > 0 else filtered
+    clipped = len(window) < total
+    out = []
+    for message in window:
+        blocks = []
+        for block in message.get("blocks") or []:
+            if not isinstance(block, dict):
+                continue
+            kind = block.get("type")
+            if kind in ("text", "thinking"):
+                text, was_clipped = _subagent_clip_text(
+                    srv.as_text(block.get("text") or ""), _SUBAGENT_DETAIL_MAX_BLOCK)
+                if was_clipped:
+                    clipped = True
+                if text:
+                    blocks.append({"type": kind, "text": text})
+            elif kind == "tool_call":
+                args, was_clipped = _subagent_clip_text(
+                    srv.as_text(block.get("arguments") or ""), _SUBAGENT_DETAIL_MAX_TOOL_ARGS)
+                if was_clipped:
+                    clipped = True
+                blocks.append({
+                    "type": "tool_call",
+                    "name": srv.as_text(block.get("name") or "tool"),
+                    "arguments": args,
+                })
+        item = dict(message)
+        item["blocks"] = blocks
+        out.append(item)
+    return out, total, clipped
+
+
+def _subagent_detail_payload(srv, sid: str, run_id: str, limit: int):
+    path = _resolve_path(srv, sid)
+    if path is None:
+        return None, 404, "session_not_found"
+    info = srv.subagent_run_detail(path, run_id)
+    if not isinstance(info, dict) or not isinstance(info.get("run"), dict):
+        return None, 404, "subagent_not_found"
+    run = info["run"]
+    child = _subagent_child_path(srv, info.get("sessionFile") or "")
+    messages, total, truncated, has_transcript = [], 0, False, False
+    if child is not None:
+        try:
+            rows, _totals = srv.load_rows(child)
+            active_rows, _branch = _branch_for_path(srv, child, rows)
+            messages, total, truncated = _subagent_detail_messages(
+                srv, active_rows, srv.as_text(run.get("id") or run_id), limit)
+            has_transcript = True
+        except Exception:
+            messages, total, truncated, has_transcript = [], 0, False, False
+    return {
+        "run": run,
+        "messages": messages,
+        "totalMessages": total,
+        "truncated": truncated,
+        "hasTranscript": has_transcript,
+    }, 200, ""
+
+
 def _perf_log(srv, kind: str, **fields) -> None:
     try:
         log_path = getattr(srv, "API_PERF_LOG", None)
@@ -2787,6 +2895,17 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
                 status, raw, _headers = _bridge_request(srv, port, "GET", path, lang=lang)
                 _proxy_json(handler, srv, status, raw, lang, "bglog unavailable")
                 return
+        if len(parts) == 4 and sub == "subagents":
+            if not _session_valid(srv, sid):
+                _error(handler, 404, "session_not_found")
+                return
+            limit = srv.qint(q, "limit", 60, 1, 200)
+            payload, code, err = _subagent_detail_payload(srv, sid, parts[3], limit)
+            if err:
+                _error(handler, code, err)
+            else:
+                _send_json(handler, 200, payload)
+            return
         if len(parts) == 5 and sub == "images":
             if not _session_valid(srv, sid):
                 _error(handler, 404, "session_not_found")

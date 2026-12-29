@@ -2901,3 +2901,158 @@ class WorkLedgerAndSupervisorApi(unittest.TestCase):
             server.api.clear_api_caches()
             server.api._portfolio(srv, "full")
             self.assertEqual(sessions.call_count, 3)
+
+
+class SubagentDetailApi(unittest.TestCase):
+    """GET /api/v1/sessions/{sid}/subagents/{runId}: live child transcript."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.viewer = Viewer()
+        cls.sid = "01a90000-0000-7000-8000-000000000001"
+        cls.other_sid = "01a90000-0000-7000-8000-000000000002"
+        cls.parent = write_session(cls.sid, "/tmp/subagent-parent", [
+            {"type": "session", "id": cls.sid, "cwd": "/tmp/subagent-parent"},
+            {"type": "message", "id": "p-u1", "timestamp": 1700000000000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "parent"}]}},
+        ])
+        cls.other = write_session(cls.other_sid, "/tmp/subagent-other", [
+            {"type": "session", "id": cls.other_sid, "cwd": "/tmp/subagent-other"},
+        ])
+        cls.root = pathlib.Path(tempfile.mkdtemp(prefix="pi-subagent-detail-"))
+        cls.now_ms = int(time.time() * 1000)
+
+    @classmethod
+    def tearDownClass(cls):
+        cleanup_session(cls.parent)
+        cleanup_session(cls.other)
+        shutil.rmtree(cls.root, ignore_errors=True)
+        cls.viewer.close()
+
+    def setUp(self):
+        self.old_cache = dict(server._SUBAGENT_DIRS_CACHE)
+        server._SUBAGENT_DIRS_CACHE.update({"at": 0.0, "key": None, "dirs": []})
+
+    def tearDown(self):
+        server._SUBAGENT_DIRS_CACHE.clear()
+        server._SUBAGENT_DIRS_CACHE.update(self.old_cache)
+
+    def write_run(self, rid, payload, child_rows=None):
+        runs = self.root / "async-subagent-runs" / rid
+        runs.mkdir(parents=True, exist_ok=True)
+        if child_rows is not None:
+            child = self.parent.parent / rid / "run-0" / "session.jsonl"
+            child.parent.mkdir(parents=True, exist_ok=True)
+            child.write_text("\n".join(json.dumps(r) for r in child_rows) + "\n")
+            payload["steps"][0]["sessionFile"] = str(child)
+        (runs / "status.json").write_text(json.dumps(payload))
+        return runs
+
+    def status_payload(self, rid, **overrides):
+        data = {
+            "runId": rid, "sessionId": os.path.realpath(str(self.parent)),
+            "state": "running", "mode": "single",
+            "startedAt": self.now_ms - 12000, "lastUpdate": self.now_ms - 500,
+            "currentStep": 0, "chainStepCount": 1,
+            "steps": [{"agent": "worker", "label": "实现子任务",
+                       "sessionName": "worker: 实现子任务",
+                       "recentTools": [{"tool": "bash", "args": "pytest -q"}]}],
+            "totalTokens": {"total": 1200}, "totalCost": {"costUsd": 0.01},
+            "turnCount": 3, "toolCount": 5,
+        }
+        data.update(overrides)
+        return data
+
+    def test_detail_returns_live_transcript_with_thinking_tools_and_results(self):
+        rid = "run-detail"
+        rows = [
+            {"type": "session", "id": "child-sid", "cwd": "/tmp"},
+            {"type": "message", "id": "c-u1", "timestamp": 1700000001000,
+             "message": {"role": "user", "content": [{"type": "text", "text": "do the task"}]}},
+            {"type": "message", "id": "c-a1", "timestamp": 1700000002000,
+             "message": {"role": "assistant", "content": [
+                 {"type": "thinking", "thinking": "plan step"},
+                 {"type": "text", "text": "running tests"},
+                 {"type": "toolCall", "name": "bash", "arguments": {"command": "pytest -q"}},
+             ]}},
+            {"type": "message", "id": "c-t1", "timestamp": 1700000003000,
+             "message": {"role": "toolResult", "toolName": "bash", "isError": False,
+                         "content": [{"type": "text", "text": "1 passed"}]}},
+        ]
+        self.write_run(rid, self.status_payload(rid), rows)
+        with mock.patch.dict(os.environ, {"PI_SUBAGENTS_TEMP_ROOT": str(self.root)}):
+            status, data, _h = api_request(
+                self.viewer.port,
+                "/api/v1/sessions/%s/subagents/%s" % (self.sid, rid),
+                token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        payload = json.loads(data)
+        self.assertEqual(payload["run"]["id"], rid)
+        self.assertTrue(payload["run"]["active"])
+        self.assertEqual(payload["run"]["state"], "running")
+        self.assertTrue(payload["hasTranscript"])
+        self.assertEqual(payload["totalMessages"], 3)
+        self.assertFalse(payload["truncated"])
+        roles = [m["role"] for m in payload["messages"]]
+        self.assertEqual(roles, ["user", "assistant", "tool"])
+        assistant = payload["messages"][1]
+        kinds = [b["type"] for b in assistant["blocks"]]
+        self.assertEqual(kinds, ["thinking", "text", "tool_call"])
+        tool_call = assistant["blocks"][2]
+        self.assertEqual(tool_call["name"], "bash")
+        self.assertIn("pytest -q", tool_call["arguments"])
+        tool = payload["messages"][2]
+        self.assertEqual(tool["name"], "bash")
+        self.assertEqual(tool["blocks"][0]["text"], "1 passed")
+
+    def test_detail_clips_long_blocks_and_windows_old_messages(self):
+        rid = "run-long"
+        rows = [{"type": "session", "id": "child-long", "cwd": "/tmp"}]
+        for i in range(8):
+            rows.append({
+                "type": "message", "id": "c-long-%d" % i, "timestamp": 1700000000000 + i,
+                "message": {"role": "assistant", "content": [
+                    {"type": "text", "text": "x" * 5000 if i == 7 else "message %d" % i},
+                ]},
+            })
+        self.write_run(rid, self.status_payload(rid), rows)
+        with mock.patch.dict(os.environ, {"PI_SUBAGENTS_TEMP_ROOT": str(self.root)}):
+            status, data, _h = api_request(
+                self.viewer.port,
+                "/api/v1/sessions/%s/subagents/%s?limit=3" % (self.sid, rid),
+                token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        payload = json.loads(data)
+        self.assertTrue(payload["truncated"])
+        self.assertEqual(payload["totalMessages"], 8)
+        self.assertEqual(len(payload["messages"]), 3)
+        last_text = payload["messages"][-1]["blocks"][0]["text"]
+        self.assertEqual(len(last_text), 4001, "block clipped to 4000 chars + ellipsis")
+        self.assertTrue(last_text.endswith("…"))
+
+    def test_detail_rejects_foreign_missing_and_unsafe_paths(self):
+        rid = "run-only-parent"
+        bad = self.status_payload(rid)
+        bad["steps"][0]["sessionFile"] = "/etc/passwd"
+        self.write_run(rid, bad)
+        with mock.patch.dict(os.environ, {"PI_SUBAGENTS_TEMP_ROOT": str(self.root)}):
+            # run belongs to another parent session
+            status, data, _h = api_request(
+                self.viewer.port,
+                "/api/v1/sessions/%s/subagents/%s" % (self.other_sid, rid), token=TOKEN)
+            self.assertEqual(status, 404)
+            self.assertEqual(json.loads(data).get("error"), "subagent_not_found")
+            # unknown run id
+            status, data, _h = api_request(
+                self.viewer.port,
+                "/api/v1/sessions/%s/subagents/nope" % self.sid, token=TOKEN)
+            self.assertEqual(status, 404)
+            self.assertEqual(json.loads(data).get("error"), "subagent_not_found")
+            # child file outside sessions root is not read
+            status, data, _h = api_request(
+                self.viewer.port,
+                "/api/v1/sessions/%s/subagents/%s" % (self.sid, rid), token=TOKEN)
+            self.assertEqual(status, 200)
+            payload = json.loads(data)
+            self.assertFalse(payload["hasTranscript"])
+            self.assertEqual(payload["messages"], [])

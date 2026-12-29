@@ -31,6 +31,7 @@ struct SessionView: View {
     @State private var runningToken = UUID().uuidString
     #endif
     @State private var bgLogTask: PiKit.BackgroundTask?
+    @State private var subagentDetail: SubagentDetailTarget?
     #if DEBUG
     @StateObject private var linkProbe = ExternalLinkProbe.shared
     #endif
@@ -61,6 +62,9 @@ struct SessionView: View {
             vm: vm,
             onOpenBgLog: { task in
                 bgLogTask = task
+            },
+            onOpenSubagent: { run in
+                subagentDetail = SubagentDetailTarget(run: run)
             },
             onOpenActivity: {
                 vm.isExecutionDetailPresented = true
@@ -143,7 +147,8 @@ struct SessionView: View {
                 }
                 #endif
                 if !showExecutionDetail && !vm.isExecutionDetailPresented
-                    && !showQueue && !showSettings && bgLogTask == nil {
+                    && !showQueue && !showSettings && bgLogTask == nil
+                    && subagentDetail == nil {
                     vm.stop()
                 }
             }
@@ -231,6 +236,11 @@ struct SessionView: View {
                 BgLogSheet(sessionId: vm.sessionId, logTask: task, api: vm.api)
                     .environmentObject(settings)
                     .sheetSizing(minWidth: 460, minHeight: 520)
+            }
+            .sheet(item: $subagentDetail) { target in
+                SubagentDetailView(sessionId: vm.sessionId, initialRun: target.run, api: vm.api)
+                    .environmentObject(settings)
+                    .sheetSizing(minWidth: 520, minHeight: 560)
             }
             #if os(iOS)
             .fullScreenCover(isPresented: $showExecutionDetail, onDismiss: {
@@ -948,4 +958,14 @@ struct SessionBottomBar: View {
 private struct ArtifactDocument: Identifiable {
     let id: String
     let entry: FileEntry
+}
+
+
+private struct SubagentDetailTarget: Identifiable {
+    let run: PiKit.SubagentRun
+    var id: String {
+        let rid = (run.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rid.isEmpty { return rid }
+        return "\(run.agent)-\(run.startTime ?? 0)"
+    }
 }

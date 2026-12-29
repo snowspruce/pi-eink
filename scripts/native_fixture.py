@@ -193,6 +193,8 @@ class Fixture:
         self.temp_session_path = self.session_path.parent / (TEMP_SID + ".jsonl")
         self.history_session_path = self.session_path.parent / (HISTORY_SID + ".jsonl")
         self.branched_session_path = self.session_path.parent / (BRANCHED_SID + ".jsonl")
+        self.subagent_root = workdir / "subagents-root"
+        (self.subagent_root / "async-subagent-runs").mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.spawned_bridges = {}
         self.spawned_paths = []
@@ -395,6 +397,9 @@ class Fixture:
             pass
         self.extra_rows = []
         self.replace_rows = None
+        runs_dir = self.subagent_root / "async-subagent-runs"
+        shutil.rmtree(runs_dir, ignore_errors=True)
+        runs_dir.mkdir(parents=True, exist_ok=True)
         self.write_main_session()
         devices_file = self.eink_dir / "devices.json"
         devices_file.write_text(json.dumps({"devices": DEVICE_BASELINE}, ensure_ascii=False, indent=2))
@@ -821,6 +826,77 @@ class Fixture:
             body = read_json(handler)
             self.set_state(body)
             return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/subagent" and handler.command == "POST":
+            body = read_json(handler)
+            if body.get("clear") is True:
+                shutil.rmtree(self.subagent_root / "async-subagent-runs", ignore_errors=True)
+                (self.subagent_root / "async-subagent-runs").mkdir(parents=True, exist_ok=True)
+                return handler_reply(handler, 200, {"ok": True})
+            rid = str(body.get("runId") or "run-subagent-fixture").strip()
+            if not rid or rid != os.path.basename(rid) or rid in (".", ".."):
+                return handler_reply(handler, 400, {"ok": False, "error": "invalid runId"})
+            now_ms = int(time.time() * 1000)
+            child = self.session_path.parent / rid / "run-0" / "session.jsonl"
+            child.parent.mkdir(parents=True, exist_ok=True)
+            rows = body.get("rows")
+            if isinstance(rows, list):
+                rows_out = [{"type": "session", "id": "child-" + rid, "cwd": str(self.project_dir)}] + rows
+                child.write_text(
+                    "\n".join(json.dumps(r, ensure_ascii=False) for r in rows_out) + "\n")
+            elif not child.exists():
+                child.write_text(json.dumps({
+                    "type": "session", "id": "child-" + rid, "cwd": str(self.project_dir),
+                }) + "\n")
+            state = str(body.get("state") or "running")
+            active = state in ("running", "queued", "pending", "starting")
+            run_dir = self.subagent_root / "async-subagent-runs" / rid
+            run_dir.mkdir(parents=True, exist_ok=True)
+            status = {
+                "runId": rid,
+                "sessionId": os.path.realpath(str(self.session_path)),
+                "state": state,
+                "mode": "single",
+                "startedAt": now_ms - 12000,
+                "lastUpdate": now_ms,
+                "currentStep": 0,
+                "chainStepCount": 1,
+                "steps": [{
+                    "agent": str(body.get("agent") or "worker"),
+                    "label": str(body.get("label") or "Fixture subagent task"),
+                    "sessionName": str(body.get("sessionName") or "worker: Fixture subagent task"),
+                    "sessionFile": str(child),
+                    "status": "running" if active else "completed",
+                    "recentTools": [{"tool": "bash", "args": "pytest -q"}],
+                }],
+                "totalTokens": {"total": 1200},
+                "totalCost": {"costUsd": 0.01},
+                "turnCount": 3,
+                "toolCount": 5,
+            }
+            if not active:
+                status["endedAt"] = now_ms
+            (run_dir / "status.json").write_text(json.dumps(status, ensure_ascii=False))
+            return handler_reply(handler, 200, {"ok": True, "runId": rid,
+                                                "sessionFile": str(child)})
+        if path == "/__control/subagent/append" and handler.command == "POST":
+            body = read_json(handler)
+            rid = str(body.get("runId") or "run-subagent-fixture").strip()
+            if not rid or rid != os.path.basename(rid) or rid in (".", ".."):
+                return handler_reply(handler, 400, {"ok": False, "error": "invalid runId"})
+            child = self.session_path.parent / rid / "run-0" / "session.jsonl"
+            rows = body.get("rows")
+            if not isinstance(rows, list) or not rows:
+                return handler_reply(handler, 400, {"ok": False, "error": "rows required"})
+            child.parent.mkdir(parents=True, exist_ok=True)
+            if not child.exists():
+                child.write_text(json.dumps({
+                    "type": "session", "id": "child-" + rid, "cwd": str(self.project_dir),
+                }) + "\n")
+            with child.open("a") as fh:
+                for row in rows:
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            return handler_reply(handler, 200, {"ok": True, "runId": rid,
+                                                "sessionFile": str(child)})
         if path == "/__control/supervisor" and handler.command == "POST":
             body = read_json(handler)
             sup_dir = self.eink_dir / "supervisor"
@@ -943,6 +1019,7 @@ class Fixture:
             "EINK_PORT": str(self.viewer_port),
             "EINK_NO_PIN": "1",
             "EINK_PROJECT_ROOTS": str(self.home / "projects"),
+            "PI_SUBAGENTS_TEMP_ROOT": str(self.subagent_root),
             "PYTHONUNBUFFERED": "1",
         })
         env.pop("EINK_TOTP_FILE", None)

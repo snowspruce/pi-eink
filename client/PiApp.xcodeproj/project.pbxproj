@@ -45,6 +45,7 @@
 		380E2B6BDC525E5E20795363 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23141DCDF2CA9D03308A3C98 /* ComposerView.swift */; };
 		3966ADB939727352080DEDED /* HomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170B78EE13A6CA5203F14554 /* HomeViewModel.swift */; };
 		3B976D96A0D7BFCDF2CF2485 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = F7F455EDCBD8DCD393178014 /* PiKit */; };
+		3BDD84EAD9F18193AEABA038 /* SubagentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8175CA5C717E80C00A50326B /* SubagentDetailView.swift */; };
 		3DC07DFCAA223C5D8F8A6A47 /* Elevation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0E761708C8E599F2C0C16F /* Elevation.swift */; };
 		3E59F5203FB255637CB47C97 /* NativeE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07BD4DF0DFF97C29413DCF15 /* NativeE2ETests.swift */; };
 		40BE8482B8B3A2CED6760047 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1D5DDE03E3972B942BCC975D /* PiKit */; };
@@ -97,6 +98,7 @@
 		93FB2DF5FD1541E8944DABA8 /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1509F4777C475529CDC0DC3B /* SessionView.swift */; };
 		963DDF1F88F77F6055694448 /* WorkbenchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F46E35F68D33FC219C55501 /* WorkbenchView.swift */; };
 		98A2F1C6ECEFD580AD8F7A02 /* PlatformHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E32A82EB36A69962229BA2E /* PlatformHaptics.swift */; };
+		99786AFE9650C089FCC8D329 /* SubagentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8175CA5C717E80C00A50326B /* SubagentDetailView.swift */; };
 		9E08DDA643D6B2A1041B8CF7 /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB6BE37BC8D2D57854F7260 /* ProjectsView.swift */; };
 		9FDC6059F531437EC659F74E /* TranscriptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 705EFB912831D94C7CEBC325 /* TranscriptView.swift */; };
 		A3FFEE43277DF4A245A93817 /* ToastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FACAC9A9FAED19E504393F8 /* ToastView.swift */; };
@@ -198,6 +200,7 @@
 		705EFB912831D94C7CEBC325 /* TranscriptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptView.swift; sourceTree = "<group>"; };
 		7199F8C54F158E5BC0D96CA7 /* CardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardsView.swift; sourceTree = "<group>"; };
 		7C92A8786B28FA26FF2CA2B6 /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
+		8175CA5C717E80C00A50326B /* SubagentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentDetailView.swift; sourceTree = "<group>"; };
 		83660BC8BA142759978E62DC /* InputField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputField.swift; sourceTree = "<group>"; };
 		84222AE67E3891EBDF041BBB /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		873CD80991B77ACF80FD6BE6 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -339,6 +342,7 @@
 				61B4979708FDD27FA2D35F30 /* SessionViewModel.swift */,
 				AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */,
 				585A9AAB4704EB40583073F7 /* SkillPickerSheet.swift */,
+				8175CA5C717E80C00A50326B /* SubagentDetailView.swift */,
 				CB510FE232A020DC71A8A111 /* SupervisorBriefView.swift */,
 				B63CE64D11C26553444558F3 /* Theme.swift */,
 				DEC3EE495771B9F039448D51 /* Toast.swift */,
@@ -609,6 +613,7 @@
 				30709A11252590541AD2E938 /* SkillPickerSheet.swift in Sources */,
 				C626E26F2CDD8AD4E06ACE5C /* Spacing.swift in Sources */,
 				EE357EF27909A3A21579F9C1 /* StateViews.swift in Sources */,
+				99786AFE9650C089FCC8D329 /* SubagentDetailView.swift in Sources */,
 				2111995131D0B146B89E0819 /* SupervisorBriefView.swift in Sources */,
 				2C047E8E56F7620D8960FD9C /* Theme.swift in Sources */,
 				41134C2D974230AF2C0A41E0 /* Toast.swift in Sources */,
@@ -678,6 +683,7 @@
 				4DDB4519FF7E881B85D4277C /* SkillPickerSheet.swift in Sources */,
 				4FB316066E36450AF39FEBD4 /* Spacing.swift in Sources */,
 				5CFE9510F2EF7BC26667D9B7 /* StateViews.swift in Sources */,
+				3BDD84EAD9F18193AEABA038 /* SubagentDetailView.swift in Sources */,
 				514AF76779E4125CE4EEDCD2 /* SupervisorBriefView.swift in Sources */,
 				C770434E6A59C4E41963DAA7 /* Theme.swift in Sources */,
 				00C56A0F4D809B3F337097E4 /* Toast.swift in Sources */,

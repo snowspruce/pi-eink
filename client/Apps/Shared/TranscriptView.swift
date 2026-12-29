@@ -73,6 +73,7 @@ private struct ScrollFollowModifier: ViewModifier {
 struct TranscriptScrollView: View {
     @ObservedObject var vm: SessionViewModel
     let onOpenBgLog: (PiKit.BackgroundTask) -> Void
+    let onOpenSubagent: ((PiKit.SubagentRun) -> Void)?
     let onOpenActivity: () -> Void
     let onOpenFilesSwipe: (() -> Void)?
     let onOpenDocument: ((String) -> Void)?
@@ -119,6 +120,7 @@ struct TranscriptScrollView: View {
     init(
         vm: SessionViewModel,
         onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in },
+        onOpenSubagent: ((PiKit.SubagentRun) -> Void)? = nil,
         onOpenActivity: @escaping () -> Void = {},
         onOpenFilesSwipe: (() -> Void)? = nil,
         onOpenDocument: ((String) -> Void)? = nil,
@@ -126,6 +128,7 @@ struct TranscriptScrollView: View {
     ) {
         self.vm = vm
         self.onOpenBgLog = onOpenBgLog
+        self.onOpenSubagent = onOpenSubagent
         self.onOpenActivity = onOpenActivity
         self.onOpenFilesSwipe = onOpenFilesSwipe
         self.onOpenDocument = onOpenDocument
@@ -454,7 +457,7 @@ struct TranscriptScrollView: View {
             )
         }
         if vm.showsLiveTailState {
-            RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog)
+            RuntimeCardsSection(vm: vm, onOpenBgLog: onOpenBgLog, onOpenSubagent: onOpenSubagent)
             askCardsSection
             approvalCardSection
             uiDialogSection

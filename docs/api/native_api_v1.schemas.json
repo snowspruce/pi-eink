@@ -2051,6 +2051,9 @@
             "serial",
             "mixed"
           ]
+        },
+        "id": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -2933,6 +2936,37 @@
         },
         "error": {
           "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SubagentDetail": {
+      "type": "object",
+      "required": [
+        "run",
+        "messages",
+        "totalMessages",
+        "truncated",
+        "hasTranscript"
+      ],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/SubagentRun"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Message"
+          }
+        },
+        "totalMessages": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "hasTranscript": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

@@ -801,6 +801,7 @@ class RenderPage(unittest.TestCase):
                 items = server.subagent_runs(self.path)
                 by_task = {item["task"]: item for item in items}
                 self.assertEqual(sorted(by_task), ["step-c", "step-d", "task-a", "task-b"])
+                self.assertEqual(by_task["task-a"]["id"], "child-a")
                 self.assertEqual(by_task["task-a"]["workflowId"], "wf-par")
                 self.assertEqual(by_task["task-a"]["workflowRelation"], "parallel")
                 self.assertEqual(by_task["task-b"]["workflowRelation"], "parallel")

@@ -4451,12 +4451,13 @@ def subagent_runs(path: Path | None) -> list:
         wid = str(data.get("runId") or name)
         workflows[wid] = _subagent_workflow_relation(data, now_ms)
     out = []
-    for _name, data in matched:
+    for name, data in matched:
         if str(data.get("mode") or "").strip().lower() == "workflow":
             continue
         item = _subagent_run_item(data, now_ms)
         if not item:
             continue
+        item["id"] = str(data.get("runId") or name).strip()
         parent_id = str(data.get("parentWorkflowRunId") or "").strip()
         if parent_id:
             item["workflowId"] = parent_id
@@ -4466,6 +4467,67 @@ def subagent_runs(path: Path | None) -> list:
         out.append(item)
     out.sort(key=lambda r: (0 if r["active"] else 1, -(r["endTime"] or r["startTime"] or 0)))
     return out
+
+
+def subagent_run_detail(path: Path | None, run_id: str):
+    """Resolve one async subagent run by id for clicking into its live transcript.
+
+    Only runs whose status.json belongs to this parent session are returned; the
+    run id is matched as a single directory name under the temp run roots.
+    """
+    if path is None:
+        return None
+    run_id = str(run_id or "").strip()
+    if not run_id or run_id != os.path.basename(run_id) or run_id in (".", ".."):
+        return None
+    try:
+        target = os.path.realpath(str(path))
+    except Exception:
+        target = str(path)
+    now_ms = int(time.time() * 1000)
+    for root in _subagent_temp_dirs():
+        rd = root / run_id
+        try:
+            if not rd.is_dir():
+                continue
+        except Exception:
+            continue
+        data = _cached_json(rd / "status.json", _SUB_STATUS_CACHE)
+        if not isinstance(data, dict):
+            continue
+        sid = str(data.get("sessionId") or "")
+        if not sid:
+            continue
+        try:
+            if os.path.realpath(sid) != target:
+                continue
+        except Exception:
+            continue
+        item = _subagent_run_item(data, now_ms)
+        if not item:
+            continue
+        item["id"] = str(data.get("runId") or run_id).strip()
+        parent_id = str(data.get("parentWorkflowRunId") or "").strip()
+        if parent_id:
+            item["workflowId"] = parent_id
+            if parent_id == os.path.basename(parent_id) and parent_id not in (".", ".."):
+                wf_data = _cached_json(root / parent_id / "status.json", _SUB_STATUS_CACHE)
+                if isinstance(wf_data, dict):
+                    relation = _subagent_workflow_relation(wf_data, now_ms)
+                    if relation:
+                        item["workflowRelation"] = relation
+        steps = data.get("steps") if isinstance(data.get("steps"), list) else []
+        cur = _num_int(data.get("currentStep"))
+        if cur < 0 or cur >= len(steps):
+            cur = 0
+        step = steps[cur] if steps and isinstance(steps[cur], dict) else {}
+        session_file = str(step.get("sessionFile") or "").strip()
+        if not session_file:
+            session_file = str(step.get("transcriptPath") or "").strip()
+        if not session_file:
+            session_file = str(data.get("sessionFile") or "").strip()
+        return {"run": item, "sessionFile": session_file}
+    return None
 
 
 def subagents_html(runs: list, lang: str = "") -> str:

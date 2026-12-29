@@ -561,10 +561,14 @@ struct InfoCard<Content: View>: View {
 struct RuntimeCardsSection: View {
     @ObservedObject var vm: SessionViewModel
     let onOpenBgLog: (PiKit.BackgroundTask) -> Void
+    let onOpenSubagent: ((PiKit.SubagentRun) -> Void)?
 
-    init(vm: SessionViewModel, onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in }) {
+    init(vm: SessionViewModel,
+         onOpenBgLog: @escaping (PiKit.BackgroundTask) -> Void = { _ in },
+         onOpenSubagent: ((PiKit.SubagentRun) -> Void)? = nil) {
         self.vm = vm
         self.onOpenBgLog = onOpenBgLog
+        self.onOpenSubagent = onOpenSubagent
     }
 
     var body: some View {
@@ -576,7 +580,7 @@ struct RuntimeCardsSection: View {
                 WorkflowsCardView(workflows: vm.cards.workflows)
             }
             if !vm.cards.subagents.isEmpty {
-                SubagentsCardView(subagents: vm.cards.subagents)
+                SubagentsCardView(subagents: vm.cards.subagents, onOpen: onOpenSubagent)
             }
             if !vm.cards.bg.isEmpty {
                 BackgroundCardView(
@@ -1546,6 +1550,12 @@ private struct SubagentWorkflowGroup: Identifiable {
 
 struct SubagentsCardView: View {
     let subagents: [SubagentRun]
+    let onOpen: ((SubagentRun) -> Void)?
+
+    init(subagents: [SubagentRun], onOpen: ((SubagentRun) -> Void)? = nil) {
+        self.subagents = subagents
+        self.onOpen = onOpen
+    }
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -1777,12 +1787,15 @@ struct SubagentsCardView: View {
         .accessibilityIdentifier("subagent.workflow.\(workflowId)")
     }
 
+    @ViewBuilder
     private func subagentRow(_ run: SubagentRun, index: Int, nowMs: Int,
                              showsMark: Bool = true) -> some View {
         let mark = run.active ? CardRowMark.running : CardRowMark.subagent(run.state)
         let meta = SubagentsPresentation.metaBits(run, nowMs: nowMs, settings: settings)
         let agentName = run.agent.isEmpty ? (run.id ?? settings.t("cards.subagents")) : run.agent
-        return VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+        let canOpen = onOpen != nil
+            && !(run.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let row = VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             HStack(spacing: DSSpacing.sm) {
                 if showsMark {
                     CardMarkView(mark: mark, identifier: "subagent.\(index)", scale: scale)
@@ -1799,6 +1812,11 @@ struct SubagentsCardView: View {
                     .accessibilityIdentifier("subagent.\(index).state")
                 }
                 Spacer(minLength: 0)
+                if canOpen {
+                    DSIconView(icon: .chevronRight, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
+                        .accessibilityHidden(true)
+                }
             }
             if !meta.isEmpty {
                 Text(meta.joined(separator: " · "))
@@ -1820,8 +1838,21 @@ struct SubagentsCardView: View {
             }
         }
         .padding(.vertical, DSSpacing.xxs)
+        .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard canOpen, let onOpen else { return }
+            PlatformHaptics.play(.light, tag: "subagent.open")
+            onOpen(run)
+        }
         .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text(settings.t("subagents.detail.open"))) {
+            guard canOpen, let onOpen else { return }
+            onOpen(run)
+        }
+        .accessibilityHint(canOpen ? settings.t("subagents.detail.open") : "")
         .accessibilityIdentifier("subagent.row.\(index)")
+        row
     }
 }
 

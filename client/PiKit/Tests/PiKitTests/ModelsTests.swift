@@ -776,6 +776,38 @@ final class ModelsTests: XCTestCase {
         XCTAssertTrue(cards.subagents[0].active)
     }
 
+    func testSubagentDetailDecodesTranscriptAndDefaults() throws {
+        let detail = try decode(SubagentDetail.self, #"""
+        {
+          "run": {"id": "run-1", "state": "running", "agent": "worker", "task": "check"},
+          "messages": [
+            {"id": "m1", "role": "assistant", "blocks": [
+              {"type": "thinking", "text": "plan"},
+              {"type": "tool_call", "name": "bash", "arguments": "{\"command\":\"ls\"}"}
+            ]},
+            {"id": "m2", "role": "tool", "name": "bash", "blocks": [
+              {"type": "text", "text": "a.txt"}
+            ]}
+          ],
+          "totalMessages": 2,
+          "truncated": false,
+          "hasTranscript": true
+        }
+        """#)
+        XCTAssertEqual(detail.run.id, "run-1")
+        XCTAssertEqual(detail.messages.count, 2)
+        XCTAssertEqual(detail.messages[0].blocks[0], .thinking("plan"))
+        XCTAssertEqual(detail.messages[1].role, .tool)
+        XCTAssertEqual(detail.totalMessages, 2)
+        XCTAssertFalse(detail.truncated)
+        XCTAssertTrue(detail.hasTranscript)
+
+        let minimal = try decode(SubagentDetail.self, #"{"run":{"state":"running"}}"#)
+        XCTAssertTrue(minimal.messages.isEmpty)
+        XCTAssertEqual(minimal.totalMessages, 0)
+        XCTAssertFalse(minimal.hasTranscript)
+    }
+
     func testSubagentActiveDerivedFromState() throws {
         let running = try decode(SubagentRun.self, #"{"state":"running"}"#)
         XCTAssertTrue(running.active)

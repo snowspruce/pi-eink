@@ -351,6 +351,17 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: MessagePage.self)
     }
 
+    /// Live detail for one async subagent run (summary + clipped child transcript).
+    public func subagentDetail(sessionId: String, runId: String, limit: Int = 60) async throws -> SubagentDetail {
+        let request = try makeSessionRequest(
+            method: "GET",
+            sessionId: sessionId,
+            suffix: ["subagents", runId],
+            query: [URLQueryItem(name: "limit", value: String(limit))]
+        )
+        return try await perform(request, as: SubagentDetail.self)
+    }
+
     /// Lightweight index of every human input in the session (no message bodies/images).
     public func inputs(sessionId: String) async throws -> SessionInputsResponse {
         let request = try makeSessionRequest(
