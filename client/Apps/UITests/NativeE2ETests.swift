@@ -1052,6 +1052,10 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(wfTitle.label, "Workflow", "workflow note title: \(wfTitle.label)")
         let intercomTitle = reveal(app, "note.title.note-intercom", timeout: 10)
         XCTAssertEqual(intercomTitle.label, "Intercom message", "intercom note title: \(intercomTitle.label)")
+        let intercomSender = reveal(app, "note.intercom.meta.note-intercom", timeout: 10)
+        XCTAssertEqual(intercomSender.label, "From peer", "intercom sender label: \(intercomSender.label)")
+        let intercomCwd = reveal(app, "note.intercom.fromCwd.note-intercom", timeout: 10)
+        XCTAssertEqual(intercomCwd.label, "/repo/peer", "intercom sender cwd: \(intercomCwd.label)")
         XCTAssertTrue(revealStaticText(app, label: "INTERCOM_BODY_MARKER", timeout: 10),
                       "structured intercom body should render immediately")
         XCTAssertTrue(revealStaticText(app, label: "Option A", timeout: 10),
@@ -1070,6 +1074,8 @@ final class NativeE2ETests: XCTestCase {
                        "replied intercom note must not show the waiting-reply badge")
         let legacyTitle = reveal(app, "note.title.note-intercom-legacy", timeout: 10)
         XCTAssertEqual(legacyTitle.label, "Intercom message", "legacy intercom note title: \(legacyTitle.label)")
+        let legacySender = reveal(app, "note.intercom.meta.note-intercom-legacy", timeout: 10)
+        XCTAssertEqual(legacySender.label, "From legacy", "legacy intercom sender label: \(legacySender.label)")
         XCTAssertTrue(revealStaticText(app, label: "LEGACY_BODY_MARKER", timeout: 10),
                       "legacy intercom envelope should fall back to a clean body")
         XCTAssertTrue(revealStaticText(app, label: "Legacy Option", timeout: 10),

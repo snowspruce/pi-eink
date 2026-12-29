@@ -768,10 +768,10 @@ struct IntercomMessageNote: Equatable {
         var fromCwd = ""
         var replyCommand = ""
         var bodyParts: [String] = []
-        for (index, raw) in chunks.enumerated() {
+        for raw in chunks {
             let chunk = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if chunk.isEmpty { continue }
-            if index == 0, chunk.hasPrefix("**From ") {
+            if fromName.isEmpty, chunk.hasPrefix("**From ") {
                 var rest = String(chunk.dropFirst("**From ".count))
                 if let close = rest.range(of: "**") {
                     fromName = String(rest[..<close.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -815,11 +815,14 @@ private struct IntercomMessageNoteCard: View {
 
     @EnvironmentObject private var settings: AppSettings
 
-    private var metaText: String {
-        [note.fromName, note.fromCwd]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
+    private var senderText: String {
+        let name = note.fromName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return "" }
+        return String(format: settings.t("note.intercom.from"), name)
+    }
+
+    private var cwdText: String {
+        note.fromCwd.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
@@ -838,13 +841,20 @@ private struct IntercomMessageNoteCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            if !metaText.isEmpty {
-                Text(metaText)
-                    .font(piFont(11, scale: scale))
+            if !senderText.isEmpty {
+                Text(senderText)
+                    .font(piFont(13, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("note.intercom.meta.\(messageId)")
+            }
+            if !cwdText.isEmpty {
+                Text(cwdText)
+                    .font(piFont(11, design: .monospaced, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .accessibilityIdentifier("note.intercom.meta.\(messageId)")
+                    .accessibilityIdentifier("note.intercom.fromCwd.\(messageId)")
             }
             if !note.bodyText.isEmpty {
                 MarkdownTextView(text: note.bodyText, scale: scale)
