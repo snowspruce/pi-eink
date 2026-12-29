@@ -3316,6 +3316,30 @@ final class NativeE2ETests: XCTestCase {
         tap(button, in: app)
     }
 
+    /// Wait for a supervisor state view, retrying refresh a few times if a tap landed
+    /// while the simulator was busy with the previous transition (seen under full G3).
+    private func expectSupervisorState(
+        _ app: XCUIApplication,
+        _ identifier: String,
+        timeout: TimeInterval = 15,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let deadline = Date().addingTimeInterval(timeout)
+        var tries = 0
+        while Date() < deadline {
+            if descendant(app, identifier).exists { return }
+            let button = descendant(app, "supervisor.refresh")
+            if tries < 5, button.exists, button.isEnabled, button.isHittable {
+                tap(button, in: app)
+                tries += 1
+            }
+            Thread.sleep(forTimeInterval: 0.35)
+        }
+        if descendant(app, identifier).exists { return }
+        XCTFail("Timed out waiting for state \(identifier)\n\(app.debugDescription)", file: file, line: line)
+    }
+
     /// Supervisor brief state machine + readonly gating (ledger edit / supervisor run).
     func testNativeE2ESupervisorStatesAndReadOnly() throws {
         if isDeviceFixtureMode {
@@ -3345,7 +3369,7 @@ final class NativeE2ETests: XCTestCase {
         // Existing valid brief plus newer lastError: ready state shows the warning banner.
         setSupervisorFixture(["state": ["lastError": "report_invalid:probe"]])
         tapSupervisorRefresh(app)
-        XCTAssertTrue(waitForElement(app, "supervisor.lastError", timeout: 12).exists,
+        XCTAssertTrue(waitForElement(app, "supervisor.lastError", timeout: 15).exists,
                       "ready brief should surface the latest failed run")
 
         // unavailable / invalid / never states (supervisor enabled but no brief yet).
@@ -3359,17 +3383,14 @@ final class NativeE2ETests: XCTestCase {
                        "projectCwd": "/tmp/supervisor-cwd"],
             "state": ["lastError": "supervisor_unavailable", "lastTriggerAt": watcherGuard],
         ])
-        tapSupervisorRefresh(app)
-        XCTAssertTrue(waitForElement(app, "supervisor.unavailable", timeout: 12).exists)
+        expectSupervisorState(app, "supervisor.unavailable")
         setSupervisorFixture(["brief": NSNull(),
                               "state": ["lastError": "report_invalid:probe",
                                         "lastTriggerAt": watcherGuard]])
-        tapSupervisorRefresh(app)
-        XCTAssertTrue(waitForElement(app, "supervisor.invalid", timeout: 12).exists)
+        expectSupervisorState(app, "supervisor.invalid")
         setSupervisorFixture(["brief": NSNull(),
                               "state": ["lastTriggerAt": watcherGuard]])
-        tapSupervisorRefresh(app)
-        XCTAssertTrue(waitForElement(app, "supervisor.never", timeout: 12).exists)
+        expectSupervisorState(app, "supervisor.never")
         XCTAssertTrue(descendant(app, "supervisor.run").exists)
         // disabled config: neutral state, no run button (entry is hidden in ledger).
         setSupervisorFixture([
@@ -3377,8 +3398,7 @@ final class NativeE2ETests: XCTestCase {
             "config": ["enabled": false],
             "state": [:],
         ])
-        tapSupervisorRefresh(app)
-        XCTAssertTrue(waitForElement(app, "supervisor.disabled", timeout: 12).exists)
+        expectSupervisorState(app, "supervisor.disabled")
         XCTAssertFalse(descendant(app, "supervisor.run").exists,
                        "disabled supervisor must not offer manual run")
         app.terminate()
