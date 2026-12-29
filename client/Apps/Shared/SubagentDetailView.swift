@@ -232,7 +232,29 @@ struct SubagentDetailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                transcript(detail)
+                VStack(spacing: .zero) {
+                    HStack(spacing: DSSpacing.xs) {
+                        DSIconView(icon: .terminal, size: .tiny)
+                            .foregroundStyle(Color.piTextSecondary)
+                        Text(settings.t("subagents.detail.process"))
+                            .font(piFont(11, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                        Spacer(minLength: 0)
+                        Text("\(detail.messages.count)")
+                            .font(piFont(11, design: .monospaced, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                    }
+                    .padding(.horizontal, DSSpacing.gutter)
+                    .padding(.vertical, DSSpacing.sm)
+                    .frame(minHeight: DSHitTarget.minimum)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("subagent.detail.process")
+                    Rectangle()
+                        .fill(Color.piSeparator)
+                        .frame(height: 0.5)
+                        .accessibilityHidden(true)
+                    transcript(detail)
+                }
             }
         } else {
             LoadingStateView(text: settings.t("subagents.detail.loading"))
@@ -381,22 +403,19 @@ private struct SubagentDetailMessageRow: View {
         VStack(alignment: .leading, spacing: DSSpacing.sm) {
             switch message.role {
             case .user:
-                DSChatRoleHeader(
-                    role: .user,
-                    name: settings.t("role.user"),
-                    scale: scale
-                )
                 let text = message.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty {
-                    MarkdownTextView(text: message.plainText, scale: scale)
+                    SubagentDetailBlock(
+                        label: settings.t("subagents.detail.task"),
+                        icon: .docText,
+                        text: message.plainText,
+                        monospaced: false,
+                        isError: false,
+                        scale: scale
+                    )
                 }
             case .assistant:
                 if hasAssistantContent {
-                    DSChatRoleHeader(
-                        role: .agent,
-                        name: settings.t("role.assistant"),
-                        scale: scale
-                    )
                     ForEach(Array(message.blocks.enumerated()), id: \.offset) { pair in
                         blockView(pair.element)
                     }

@@ -4526,6 +4526,15 @@ def subagent_run_detail(path: Path | None, run_id: str):
             session_file = str(step.get("transcriptPath") or "").strip()
         if not session_file:
             session_file = str(data.get("sessionFile") or "").strip()
+        if session_file:
+            try:
+                # Never serve the parent/main transcript as a subagent detail: some
+                # older/partial status files may carry the parent session path in
+                # top-level sessionFile. Only the child run transcript is valid here.
+                if os.path.realpath(session_file) == target:
+                    session_file = ""
+            except Exception:
+                session_file = ""
         return {"run": item, "sessionFile": session_file}
     return None
 

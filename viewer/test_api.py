@@ -3010,6 +3010,24 @@ class SubagentDetailApi(unittest.TestCase):
         self.assertEqual(tool["name"], "bash")
         self.assertEqual(tool["blocks"][0]["text"], "1 passed")
 
+    def test_detail_never_returns_parent_session_as_child_transcript(self):
+        rid = "run-parent-file"
+        payload = self.status_payload(rid)
+        # Simulate a status.json whose step has no child file and whose top-level
+        # sessionFile points at the parent/main transcript.
+        payload["sessionFile"] = os.path.realpath(str(self.parent))
+        self.write_run(rid, payload)
+        with mock.patch.dict(os.environ, {"PI_SUBAGENTS_TEMP_ROOT": str(self.root)}):
+            status, data, _h = api_request(
+                self.viewer.port,
+                "/api/v1/sessions/%s/subagents/%s" % (self.sid, rid),
+                token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        body = json.loads(data)
+        self.assertFalse(body["hasTranscript"])
+        self.assertEqual(body["messages"], [])
+        self.assertEqual(body["totalMessages"], 0)
+
     def test_detail_clips_long_blocks_and_windows_old_messages(self):
         rid = "run-long"
         rows = [{"type": "session", "id": "child-long", "cwd": "/tmp"}]

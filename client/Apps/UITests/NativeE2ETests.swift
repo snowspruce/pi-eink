@@ -1905,6 +1905,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "subagent.detail.sheet", timeout: 10).exists)
         let agent = reveal(app, "subagent.detail.agent", timeout: 10)
         XCTAssertTrue(agent.label.contains("worker"), "detail agent: \(agent.label)")
+        XCTAssertTrue(descendant(app, "subagent.detail.process").exists,
+                      "subagent detail should expose an execution-process section")
         waitForText(app, containing: "Inspect the running subagent detail", timeout: 8)
         waitForText(app, containing: "DETAIL_THINKING_MARKER", timeout: 8)
         waitForText(app, containing: "DETAIL_ASSISTANT_TEXT", timeout: 8)
