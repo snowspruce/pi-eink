@@ -22,6 +22,8 @@ final class WorkbenchViewModel: ObservableObject {
 
     static let focusDefaultsKey = "pi.workbench.focusSessionId"
     private var loadGeneration = 0
+    private var ledgerGeneration = 0
+    private var briefGeneration = 0
     private var consecutiveFailures = 0
 
     init(api: APIClient) {
@@ -110,30 +112,42 @@ final class WorkbenchViewModel: ObservableObject {
     /// Ledger and supervisor brief are independent add-ons: each keeps its own error
     /// and last value, so a slow/failed brief never blocks ledger loads or edits.
     func refreshLedger() async {
+        ledgerGeneration += 1
+        let generation = ledgerGeneration
         do {
             let response = try await api.portfolio()
+            guard generation == ledgerGeneration else { return }
             portfolio = response.lines
             portfolioMeta = response.meta
             portfolioError = nil
         } catch {
+            guard generation == ledgerGeneration else { return }
             if !APIErrorMessage.isCancellation(error) {
                 portfolioError = error
             }
         }
-        hasLoadedPortfolio = true
+        if generation == ledgerGeneration {
+            hasLoadedPortfolio = true
+        }
     }
 
     func refreshSupervisorBrief() async {
+        briefGeneration += 1
+        let generation = briefGeneration
         do {
             let brief = try await api.supervisorBrief()
+            guard generation == briefGeneration else { return }
             supervisorBrief = brief
             supervisorBriefError = nil
         } catch {
+            guard generation == briefGeneration else { return }
             if !APIErrorMessage.isCancellation(error) {
                 supervisorBriefError = error
             }
         }
-        hasLoadedSupervisorBrief = true
+        if generation == briefGeneration {
+            hasLoadedSupervisorBrief = true
+        }
     }
 
     func refreshPortfolio() async {
