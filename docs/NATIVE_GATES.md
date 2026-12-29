@@ -382,6 +382,15 @@ scripts/native_device_gate.sh
 - `viewer/push.py` 删除 `bg` 终态触发/延迟聚合/旧 delayed bg 发送；后台任务状态仅由 App 内 bg 卡片/note 展示；approval/ask/intercom 不变；NATIVE_API_V1 同步。
 - 验证：viewer 525 tests + ruff（test_push 15 tests）。服务端重启即生效，无需 App 发版。
 
+### 发布 0.1.11（2026-12-29）
+
+- **范围**：`cb77b09`（简报降噪：previousBrief 项目 diff、无变化即不报 + 硬配额，prompt v6；viewer 新增配额/无变化测试）与 `3fb545e`（`ui-ux-pro-max` readability/progressive disclosure 重排 SupervisorBriefView：目标卡自适应字号、概览 bullet 列表、进展/风险/建议分级、折叠变更依据与建议证据、unchanged 项目单行卡；prompt v7 要求 short goal/2-4 行 summary/正文禁止技术 ref）。版本 0.1.11 (16/115)。
+- **门禁**：干净 worktree `/Users/wangke/Documents/Program/pi-eink-0111-clean` @ `f2f9033`，`scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261229-232100`）：viewer **572 tests**、ruff、G8 **113**、bridge **107**、PiKit **148（20 skip）**、xcodegen、iOS/macOS build；`native_gate`（`/tmp/pi-native-gate-logs/20261229-232212`）→ **ALL GATES GREEN**：G1 **403/403**、G2 **148 tests 0 failures**、G3 **53 tests 0 failures（1028.286s）**、G4 **10/10**、G6 **43/43**、G7 OK、G8 113。
+- **iOS 0.1.11 (build 16)**：`pi-eink-0111-release/build/pi-ios-20261229-0111/export/Pi.ipa`（4,561,077 bytes，SHA-256 `da45c54a745b00eb83d9616e3cfbf2b4eccb5ac8a42e26350c9035623376c7df`）；校验 `0.1.11 (16)`、`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`、profile `PiWork Prod Store`；`altool` `UPLOAD SUCCEEDED`（Delivery UUID `65438fdf-d9ec-4791-99a5-c11ed471c33d`）；ASC API 回读 build 16 `VALID`、`usesNonExemptEncryption=false`、`minOsVersion 17.0`；内部组 `pi work test` 含 build 16；ASC App Store 版本 `0.1.11`（id `fba72560-326c-41ce-900f-1a2337eb9848`，`PREPARE_FOR_SUBMISSION`）绑定 build 16。
+- **macOS 0.1.11 (build 115)**：`PI_BUILD_NUMBER=115 scripts/mac_release.sh --release --upload --version 0.1.11` → `RELEASE OK: 0.1.11 (115)`；notary submission `52429c72-99e3-409f-ac0c-e808767e8a2f` **Accepted** → staple/validate → `spctl accepted / Notarized Developer ID`；`PiApp-0.1.11.dmg` 5,895,559 bytes（SHA-256 `f7f85c036d2cb07bdb12b91db741a76384f934e386ff71a5b96bc31762a82553`）+ appcast 上传；线上 `sparkle:version 115`、DMG HTTP 200、stapler/spctl 通过。
+- **真机验证（iPhone 15 Pro / iOS 27.2.1）**：生产简报页 v7 可读性截图 `/tmp/device-verify-0111/01_brief_readable.png`（整体目标次要色/概览 bullet 列表/unchanged 项目单行卡）；dev-signed Release 0.1.11 (16) 安装并启动生产首页 `02_release_home.png`；生产 viewer rev `f2f9033`、`/healthz=200`、`/supervisor/brief` `ready`（goal 131 / summary 129 字 / 6 项目）。G5a XCUITest 仍受 iOS 27 自动化模式限制，未声称机器通过。
+- 未完成：App Store 审核提交（人工演示服务器/分类/年龄分级/隐私标签/截图）、Sparkle 旧版→0.1.11 实际升级、真机 G5a（关 Wi-Fi/USB 直连后重试）。
+
 ### 发布 0.1.10（2026-12-29）
 
 - **范围（main `7cebaeb`）**：两行高 TUI 滚动活动视口（liveBody/liveToolText，`6ab790b`）；Intercom 已发送 note 卡片（`2dcf2f6`）；iOS 27 发送后空白修复（`.defaultScrollAnchor(.bottom)` + repin 条件收紧 + +200pt 阈值，`7b4e8e4`）；业务线详情按项目拉取真实会话（`65280a4`）；项目有执行中会话时显示「执行中」徽章、`Project.running` 字段覆盖项目列表/项目会话页/业务线详情/Mac 侧栏与 header（`7cebaeb`）；并含 `4f60175`/`86ec07c`。版本 0.1.10 (15/114)。
