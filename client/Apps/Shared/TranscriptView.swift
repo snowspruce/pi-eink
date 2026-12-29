@@ -315,7 +315,10 @@ struct TranscriptScrollView: View {
                     if isFollowing && !userScrolling {
                         if useStaticTranscriptStack {
                             proxy.scrollTo(bottomID, anchor: .bottom)
-                        } else {
+                        } else if needsCardVisibilityRepin {
+                            // LazyVStack follows normal appends via .defaultScrollAnchor(.bottom);
+                            // only repin on message growth when an interactive approval/ask/ui
+                            // card must stay reachable above the keyboard.
                             scheduleRepin(proxy: proxy, delayMs: 30)
                         }
                     } else if !isFollowing, let newLast, newLast.id != lastSeenTailId {
@@ -328,6 +331,10 @@ struct TranscriptScrollView: View {
                 }
                 .onChange(of: scrollViewportHeight) { oldHeight, newHeight in
                     guard oldHeight > 0, newHeight > 0, abs(oldHeight - newHeight) > 0.5 else { return }
+                    // Keyboard/inset shrinks the viewport: keep the tail pinned. A growing
+                    // viewport (keyboard hides, composer shrinks after send) needs no
+                    // scrollTo — that was the iOS 27 blank-after-send trigger.
+                    guard newHeight < oldHeight else { return }
                     scheduleRepin(proxy: proxy, delayMs: 80)
                 }
                 .onPreferenceChange(ScrollBottomPreferenceKey.self) { bottomY in
@@ -1241,7 +1248,7 @@ struct TranscriptScrollView: View {
         if isFollowing && !userScrolling {
             if useStaticTranscriptStack {
                 proxy.scrollTo(bottomID, anchor: .bottom)
-            } else {
+            } else if needsCardVisibilityRepin {
                 scheduleRepin(proxy: proxy, delayMs: 30)
             }
         } else if !isFollowing {
@@ -1249,13 +1256,23 @@ struct TranscriptScrollView: View {
         }
     }
 
+    /// Approval/ask/ui cards are interactive and must stay above the composer/keyboard;
+    /// normal chat appends rely on `.defaultScrollAnchor(.bottom)` instead of an
+    /// explicit scrollTo(bottomID), which on iOS 27 can blank the transcript after send.
+    private var needsCardVisibilityRepin: Bool {
+        vm.cards.approval != nil || !vm.cards.ask.isEmpty || vm.sessionInfo.uiDialog != nil
+    }
+
     /// True when the transcript already fits inside the viewport. A 1pt `bottomID`
     /// anchor is already visible in that case, and an explicit `scrollTo(bottomID)`
     /// on iOS 27 pushes short transcripts completely offscreen (blank page after
     /// opening/sending in a short session).
     private var transcriptFitsViewport: Bool {
+        // Small overflow (<= 200pt) is still treated as "fits": on iOS 27 an explicit
+        // scrollTo(bottomID) near the fit boundary can push the transcript offscreen
+        // (blank page after sending). DefaultScrollAnchor already keeps the tail visible.
         scrollContentHeight > 0 && scrollViewportHeight > 0
-            && scrollContentHeight <= scrollViewportHeight + 1
+            && scrollContentHeight <= scrollViewportHeight + 200
     }
 
     /// Re-pin the live tail after layout-only changes (keyboard/bottom inset/viewport
