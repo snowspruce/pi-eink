@@ -427,6 +427,7 @@ class Fixture:
             "generatedAt": brief_ms,
             "windowStart": brief_ms - 86400000,
             "windowEnd": brief_ms,
+            "overallGoal": "Fixture overall goal: ship every demo line",
             "summary": "Fixture supervisor summary",
             "projects": [{
                 "lineId": "demo-line", "name": "Demo Line", "status": "live",

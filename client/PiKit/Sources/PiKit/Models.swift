@@ -527,27 +527,31 @@ public struct SupervisorProjectReport: Codable, Sendable, Equatable, Hashable, I
 public struct SupervisorReport: Codable, Sendable, Equatable {
     public var schemaVersion: Int
     public var generatedAt: Int?
+    public var overallGoal: String?
     public var summary: String
     public var projects: [SupervisorProjectReport]
     public var openLoops: [String]
 
     public init(schemaVersion: Int = 1, generatedAt: Int? = nil,
-                summary: String = "", projects: [SupervisorProjectReport] = [],
-                openLoops: [String] = []) {
+                overallGoal: String? = nil, summary: String = "",
+                projects: [SupervisorProjectReport] = [], openLoops: [String] = []) {
         self.schemaVersion = schemaVersion
         self.generatedAt = generatedAt
+        self.overallGoal = overallGoal
         self.summary = summary
         self.projects = projects
         self.openLoops = openLoops
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, generatedAt, summary, projects, openLoops
+        case schemaVersion, generatedAt, overallGoal, summary, projects, openLoops
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.schemaVersion = c.int(.schemaVersion, default: 1)
         self.generatedAt = c.optionalInt(.generatedAt)
+        let goal = c.optionalString(.overallGoal)
+        self.overallGoal = goal?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? goal : nil
         self.summary = c.string(.summary)
         self.projects = c.lossyArray(SupervisorProjectReport.self, forKey: .projects)
         self.openLoops = c.stringArray(.openLoops)

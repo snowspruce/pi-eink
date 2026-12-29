@@ -127,6 +127,10 @@ struct PortfolioLineDetailView: View {
             ?? PortfolioLine(id: lineId, name: fallbackName)
     }
 
+    private var briefProject: SupervisorProjectReport? {
+        vm.supervisorBrief?.report?.projects.first { $0.lineId == lineId }
+    }
+
     private var lineSessions: [SessionSummary] {
         var seen = Set<String>()
         var out: [SessionSummary] = []
@@ -180,6 +184,64 @@ struct PortfolioLineDetailView: View {
                     .listRowBackground(Color.piBackground)
                     .listRowSeparator(.hidden)
                     .listRowInsets(cardInsets)
+                }
+
+                if let bp = briefProject {
+                    Section {
+                        DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
+                            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                                HStack(spacing: DSSpacing.sm) {
+                                    let raw = bp.status.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if !raw.isEmpty {
+                                        StatusBadge(
+                                            text: SupervisorBriefFormatting.statusLabel(raw, settings: settings),
+                                            color: SupervisorBriefFormatting.statusColor(raw)
+                                        )
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                if !bp.progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Text(bp.progress)
+                                        .font(piFont(13, weight: .medium, scale: scale))
+                                        .foregroundStyle(Color.piTextPrimary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityIdentifier("portfolio.briefProgress")
+                                }
+                                if let risk = bp.risks.first {
+                                    HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                                        DSIconView(icon: .warning, size: .tiny)
+                                            .foregroundStyle(Color.piWarning)
+                                        Text(risk)
+                                            .font(piFont(13, scale: scale))
+                                            .foregroundStyle(Color.piWarning)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .accessibilityIdentifier("portfolio.briefRisk")
+                                }
+                                let next = SupervisorBriefFormatting.nextAction(for: bp)
+                                if !next.isEmpty {
+                                    HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                                        Text(settings.t("portfolio.next"))
+                                            .font(piFont(10, weight: .semibold, scale: scale))
+                                            .tracking(0.4)
+                                            .foregroundStyle(Color.piTextSecondary)
+                                            .fixedSize()
+                                        Text(next)
+                                            .font(piFont(13, weight: .medium, scale: scale))
+                                            .foregroundStyle(Color.piTextPrimary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .accessibilityIdentifier("portfolio.briefNext")
+                                }
+                            }
+                        }
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(cardInsets)
+                    } header: {
+                        DSSectionHeader(title: settings.t("portfolio.briefSection"))
+                    }
                 }
 
                 Section {
@@ -257,7 +319,7 @@ struct PortfolioLineDetailView: View {
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 280)
         }
-        .task { await vm.refreshLedger() }
+        .task { await vm.refreshPortfolio() }
     }
 
     private var header: some View {
@@ -370,8 +432,24 @@ struct PortfolioListView: View {
         _filter = State(initialValue: initialFilter)
     }
 
+    private func briefProject(for line: PortfolioLine) -> SupervisorProjectReport? {
+        vm.supervisorBrief?.report?.projects.first { $0.lineId == line.id }
+    }
+
+    private func matchesFilter(_ line: PortfolioLine) -> Bool {
+        if line.matchesLedgerFilter(filter) { return true }
+        guard let bp = briefProject(for: line) else { return false }
+        let status = bp.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch filter {
+        case .blocked: return status == "blocked"
+        case .noNext: return SupervisorBriefFormatting.nextAction(for: bp).isEmpty
+        case .needsAction: return status == "blocked"
+        case .all, .stale: return false
+        }
+    }
+
     private var filteredLines: [PortfolioLine] {
-        let matched = vm.portfolio.filter { $0.matchesLedgerFilter(filter) }
+        let matched = vm.portfolio.filter { matchesFilter($0) }
         return matched.enumerated().sorted { lhs, rhs in
             let lp = priority(lhs.element)
             let rp = priority(rhs.element)
@@ -382,7 +460,8 @@ struct PortfolioListView: View {
     private func priority(_ line: PortfolioLine) -> Int {
         let reasons = Set(line.ledgerAttentionReasons)
         if line.derived?.status == "waiting" || reasons.contains("waiting") { return 0 }
-        if reasons.contains("blocker") { return 1 }
+        let briefStatus = briefProject(for: line)?.status.lowercased() ?? ""
+        if briefStatus == "blocked" || reasons.contains("blocker") { return 1 }
         if reasons.contains("no_next") { return 2 }
         if reasons.contains("stale_review") { return 3 }
         return 4
@@ -512,12 +591,10 @@ struct PortfolioListView: View {
                     Button {
                         onOpenBrief()
                     } label: {
-                        DSListRow(
-                            title: settings.t("workLedger.briefEntry"),
-                            subtitle: briefSubtitle,
-                            icon: .sparkle,
-                            iconColor: briefUnread ? .piAccent : .piTextSecondary,
-                            showsChevron: true
+                        BriefOverviewCard(
+                            brief: vm.supervisorBrief,
+                            title: settings.t("supervisor.overallGoal"),
+                            unread: briefUnread
                         )
                     }
                     .buttonStyle(.plain)
@@ -544,13 +621,7 @@ struct PortfolioListView: View {
                         Button {
                             onOpenLine(line)
                         } label: {
-                            DSListRow(
-                                title: line.name,
-                                subtitle: line.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    ? settings.t("workLedger.noNext") : line.next,
-                                showsChevron: true,
-                                trailing: { ledgerTrailing(line) }
-                            )
+                            PortfolioListLineRow(line: line, brief: briefProject(for: line))
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.piBackground)
@@ -586,15 +657,26 @@ struct PortfolioListView: View {
     }
 
     private func ledgerRowLabel(_ line: PortfolioLine) -> String {
+        let bp = briefProject(for: line)
         var parts = [line.name]
-        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
-        parts.append(next.isEmpty ? settings.t("workLedger.noNext") : next)
-        let blocker = line.blocker.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !blocker.isEmpty {
-            parts.append(settings.t("portfolio.blocker") + ": " + blocker)
+        let rawStatus = (bp?.status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                         ? bp?.status : line.derived?.status) ?? ""
+        if !rawStatus.isEmpty {
+            let label = SupervisorBriefFormatting.statusLabel(rawStatus, settings: settings)
+            if !label.isEmpty { parts.append(label) }
         }
-        if let status = line.derived?.status, !status.isEmpty {
-            parts.append(settings.t("workLedger.status.\(status)"))
+        let progress = bp?.progress.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
+        let briefNext = bp.map(SupervisorBriefFormatting.nextAction) ?? ""
+        let effectiveNext = !next.isEmpty ? next : briefNext
+        if !progress.isEmpty && progress != effectiveNext {
+            parts.append(progress)
+        }
+        parts.append(effectiveNext.isEmpty ? settings.t("workLedger.noNext") : effectiveNext)
+        let blocker = line.blocker.trimmingCharacters(in: .whitespacesAndNewlines)
+        let risk = !blocker.isEmpty ? blocker : (bp?.risks.first ?? "")
+        if !risk.isEmpty {
+            parts.append(settings.t("portfolio.blocker") + ": " + risk)
         }
         parts.append(reviewedText(line.reviewedAt))
         return parts.joined(separator: ", ")
@@ -612,62 +694,119 @@ struct PortfolioListView: View {
         return vm.portfolioMeta?.counts.unreadBrief ?? false
     }
 
-    private var briefSubtitle: String {
-        guard let brief = vm.supervisorBrief else { return settings.t("workLedger.brief.never.title") }
-        switch brief.state {
-        case "ready":
-            if briefUnread { return settings.t("workLedger.briefUnread") }
-            if let generated = brief.generatedAt {
-                return AppFormatting.sessionTime(String(generated), language: settings.effectiveLanguage)
-            }
-            return settings.t("common.done")
-        case "unavailable": return settings.t("workLedger.brief.unavailable")
-        case "invalid": return settings.t("workLedger.brief.invalid")
-        default: return settings.t("workLedger.brief.never.title")
-        }
-    }
-
-    @ViewBuilder
-    private func ledgerTrailing(_ line: PortfolioLine) -> some View {
-        VStack(alignment: .trailing, spacing: DSSpacing.xxs) {
-            HStack(spacing: DSSpacing.xs) {
-                if !line.blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    DSIconView(icon: .warning, size: .tiny)
-                        .foregroundStyle(Color.piWarning)
-                        .accessibilityHidden(true)
-                }
-                let status = line.derived?.status ?? ""
-                if !status.isEmpty, status != "no_sessions" {
-                    Text(statusLabel(status))
-                        .font(piFont(11, weight: .semibold, scale: scale))
-                        .foregroundStyle(statusColor(status))
-                        .lineLimit(1)
-                }
-            }
-            Text(reviewedText(line.reviewedAt))
-                .font(piFont(10, design: .monospaced, scale: scale))
-                .foregroundStyle(Color.piTextSecondary)
-                .lineLimit(1)
-        }
-    }
-
-    private func statusLabel(_ status: String) -> String {
-        settings.t("workLedger.status.\(status)")
-    }
-
-    private func statusColor(_ status: String) -> Color {
-        switch status {
-        case "waiting": return .piWarning
-        case "busy": return .piAccent
-        case "live": return .piSuccess
-        default: return .piTextSecondary
-        }
-    }
-
     private func reviewedText(_ reviewedAt: Int?) -> String {
         guard let reviewedAt, reviewedAt > 0 else { return settings.t("workLedger.neverReviewed") }
         let raw = AppFormatting.sessionTime(String(reviewedAt), language: settings.effectiveLanguage)
         return String(format: settings.t("workLedger.reviewed"), raw)
+    }
+}
+
+private struct PortfolioListLineRow: View {
+    let line: PortfolioLine
+    let brief: SupervisorProjectReport?
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    private var rawStatus: String {
+        let briefStatus = brief?.status.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !briefStatus.isEmpty { return briefStatus }
+        return line.derived?.status ?? ""
+    }
+
+    private var progressText: String {
+        let briefProgress = brief?.progress.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !briefProgress.isEmpty { return briefProgress }
+        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
+        return next.isEmpty ? settings.t("workLedger.noNext") : next
+    }
+
+    private var nextText: String {
+        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !next.isEmpty { return next == progressText ? "" : next }
+        return brief.map(SupervisorBriefFormatting.nextAction) ?? ""
+    }
+
+    private var riskText: String {
+        let blocker = line.blocker.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !blocker.isEmpty { return blocker }
+        return brief?.risks.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private var updatedText: String {
+        guard let reviewed = line.reviewedAt, reviewed > 0 else { return "" }
+        return AppFormatting.sessionTime(String(reviewed), language: settings.effectiveLanguage)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                let status = rawStatus.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !status.isEmpty {
+                    StatusBadge(
+                        text: SupervisorBriefFormatting.statusLabel(status, settings: settings),
+                        color: SupervisorBriefFormatting.statusColor(status)
+                    )
+                    .accessibilityIdentifier("portfolioList.line.\(line.id).status")
+                }
+                Text(line.name)
+                    .font(piFont(16, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                DSIconView(icon: .chevronRight, size: .tiny)
+                    .foregroundStyle(Color.piTextSecondary)
+            }
+            Text(progressText)
+                .font(piFont(13, scale: scale))
+                .foregroundStyle(Color.piTextSecondary)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("portfolioList.line.\(line.id).progress")
+            if !nextText.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                    Text(settings.t("portfolio.next"))
+                        .font(piFont(10, weight: .semibold, scale: scale))
+                        .tracking(0.4)
+                        .foregroundStyle(Color.piTextSecondary)
+                        .fixedSize()
+                    Text(nextText)
+                        .font(piFont(12, weight: .medium, scale: scale))
+                        .foregroundStyle(Color.piTextPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityIdentifier("portfolioList.line.\(line.id).next")
+            }
+            if !riskText.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                    DSIconView(icon: .warning, size: .tiny)
+                        .foregroundStyle(Color.piWarning)
+                        .accessibilityHidden(true)
+                    Text(riskText)
+                        .font(piFont(12, scale: scale))
+                        .foregroundStyle(Color.piWarning)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityIdentifier("portfolioList.line.\(line.id).risk")
+            }
+            if !updatedText.isEmpty {
+                Text(String(format: settings.t("workLedger.reviewed"), updatedText))
+                    .font(piFont(10, design: .monospaced, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, DSSpacing.xs)
+        .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -804,6 +943,10 @@ struct PortfolioListSheet: View {
         return lines.first(where: { $0.id == selectedId })
     }
 
+    private func briefProject(for line: PortfolioLine) -> SupervisorProjectReport? {
+        brief?.report?.projects.first { $0.lineId == line.id }
+    }
+
     private var filteredLines: [PortfolioLine] {
         lines.filter { $0.matchesLedgerFilter(filter) }.enumerated().sorted { lhs, rhs in
             let lp = priority(lhs.element)
@@ -846,21 +989,6 @@ struct PortfolioListSheet: View {
         }
         .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .compact))
         .accessibilityIdentifier("portfolioList.back")
-    }
-
-    private var briefSubtitle: String {
-        guard let brief else { return settings.t("workLedger.brief.never.title") }
-        switch brief.state {
-        case "ready":
-            if !brief.read { return settings.t("workLedger.briefUnread") }
-            if let generated = brief.generatedAt {
-                return AppFormatting.sessionTime(String(generated), language: settings.effectiveLanguage)
-            }
-            return settings.t("common.done")
-        case "unavailable": return settings.t("workLedger.brief.unavailable")
-        case "invalid": return settings.t("workLedger.brief.invalid")
-        default: return settings.t("workLedger.brief.never.title")
-        }
     }
 
     @ViewBuilder
@@ -913,13 +1041,10 @@ struct PortfolioListSheet: View {
                             Button {
                                 onOpenBrief()
                             } label: {
-                                DSListRow(
-                                    title: settings.t("workLedger.briefEntry"),
-                                    subtitle: briefSubtitle,
-                                    icon: .sparkle,
-                                    iconColor: (brief?.state == "ready" && brief?.read == false)
-                                        ? .piAccent : .piTextSecondary,
-                                    showsChevron: true
+                                BriefOverviewCard(
+                                    brief: brief,
+                                    title: settings.t("supervisor.overallGoal"),
+                                    unread: brief?.state == "ready" && brief?.read == false
                                 )
                             }
                             .buttonStyle(.plain)
@@ -936,33 +1061,9 @@ struct PortfolioListSheet: View {
                                 Button {
                                     selectedId = line.id
                                 } label: {
-                                    DSListRow(
-                                        title: line.name,
-                                        subtitle: line.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                            ? settings.t("workLedger.noNext") : line.next,
-                                        showsChevron: true,
-                                        trailing: {
-                                            VStack(alignment: .trailing, spacing: DSSpacing.xxs) {
-                                                HStack(spacing: DSSpacing.xs) {
-                                                    if !line.blocker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                                        DSIconView(icon: .warning, size: .tiny)
-                                                            .foregroundStyle(Color.piWarning)
-                                                            .accessibilityHidden(true)
-                                                    }
-                                                    if let status = line.derived?.status,
-                                                       status != "no_sessions" {
-                                                        Text(settings.t("workLedger.status.\(status)"))
-                                                            .font(piFont(11, weight: .semibold, scale: scale))
-                                                            .foregroundStyle(status == "waiting" ? Color.piWarning
-                                                                             : (status == "busy" ? Color.piAccent
-                                                                                : (status == "live" ? Color.piSuccess : Color.piTextSecondary)))
-                                                    }
-                                                }
-                                                Text(reviewedText(line.reviewedAt))
-                                                    .font(piFont(10, design: .monospaced, scale: scale))
-                                                    .foregroundStyle(Color.piTextSecondary)
-                                            }
-                                        }
+                                    PortfolioListLineRow(
+                                        line: line,
+                                        brief: briefProject(for: line)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -991,15 +1092,22 @@ struct PortfolioListSheet: View {
     }
 
     private func macRowLabel(_ line: PortfolioLine) -> String {
+        let bp = briefProject(for: line)
         var parts = [line.name]
-        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
-        parts.append(next.isEmpty ? settings.t("workLedger.noNext") : next)
-        let blocker = line.blocker.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !blocker.isEmpty {
-            parts.append(settings.t("portfolio.blocker") + ": " + blocker)
+        let rawStatus = (bp?.status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                         ? bp?.status : line.derived?.status) ?? ""
+        if !rawStatus.isEmpty {
+            parts.append(SupervisorBriefFormatting.statusLabel(rawStatus, settings: settings))
         }
-        if let status = line.derived?.status, !status.isEmpty {
-            parts.append(settings.t("workLedger.status.\(status)"))
+        let progress = bp?.progress.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !progress.isEmpty { parts.append(progress) }
+        let next = line.next.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveNext = next.isEmpty ? (bp.map(SupervisorBriefFormatting.nextAction) ?? "") : next
+        parts.append(effectiveNext.isEmpty ? settings.t("workLedger.noNext") : effectiveNext)
+        let blocker = line.blocker.trimmingCharacters(in: .whitespacesAndNewlines)
+        let risk = blocker.isEmpty ? (bp?.risks.first ?? "") : blocker
+        if !risk.isEmpty {
+            parts.append(settings.t("portfolio.blocker") + ": " + risk)
         }
         parts.append(reviewedText(line.reviewedAt))
         return parts.joined(separator: ", ")
@@ -1010,6 +1118,55 @@ struct PortfolioListSheet: View {
             VStack(alignment: .leading, spacing: DSSpacing.lg) {
                 DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
                     VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                        if let bp = briefProject(for: line) {
+                            let raw = bp.status.trimmingCharacters(in: .whitespacesAndNewlines)
+                            HStack(spacing: DSSpacing.sm) {
+                                Text(settings.t("portfolio.briefSection"))
+                                    .font(piFont(11, weight: .semibold, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
+                                if !raw.isEmpty {
+                                    StatusBadge(
+                                        text: SupervisorBriefFormatting.statusLabel(raw, settings: settings),
+                                        color: SupervisorBriefFormatting.statusColor(raw)
+                                    )
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            if !bp.progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text(bp.progress)
+                                    .font(piFont(13, weight: .medium, scale: scale))
+                                    .foregroundStyle(Color.piTextPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("portfolio.briefProgress")
+                            }
+                            if let risk = bp.risks.first {
+                                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                                    DSIconView(icon: .warning, size: .tiny)
+                                        .foregroundStyle(Color.piWarning)
+                                    Text(risk)
+                                        .font(piFont(13, scale: scale))
+                                        .foregroundStyle(Color.piWarning)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .accessibilityIdentifier("portfolio.briefRisk")
+                            }
+                            let next = SupervisorBriefFormatting.nextAction(for: bp)
+                            if !next.isEmpty {
+                                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                                    Text(settings.t("portfolio.next"))
+                                        .font(piFont(10, weight: .semibold, scale: scale))
+                                        .tracking(0.4)
+                                        .foregroundStyle(Color.piTextSecondary)
+                                        .fixedSize()
+                                    Text(next)
+                                        .font(piFont(13, weight: .medium, scale: scale))
+                                        .foregroundStyle(Color.piTextPrimary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 0)
+                                }
+                                .accessibilityIdentifier("portfolio.briefNext")
+                            }
+                        }
                         if line.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(settings.t("workLedger.noNext"))
                                 .font(piFont(13, scale: scale))

@@ -804,6 +804,24 @@ private struct MacWorkbenchDetail: View {
                 }
             }
             Spacer(minLength: DSSpacing.sm)
+            if workbenchVM.supervisorBrief?.state != "disabled" {
+                Button {
+                    showSupervisorBrief = true
+                } label: {
+                    HStack(spacing: DSSpacing.xs) {
+                        DSIconView(icon: .sparkle, size: .control)
+                        if briefUnread {
+                            CountBadge(count: 1, tint: .piAccent, onTint: .piOnAccent)
+                        }
+                    }
+                    .frame(minWidth: DSHitTarget.minimum, minHeight: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(briefUnread ? Color.piAccent : Color.piTextPrimary)
+                .accessibilityLabel(settings.t(briefUnread ? "home.briefHeader.unread" : "workLedger.briefEntry"))
+                .accessibilityIdentifier("mac.workbench.brief")
+            }
             DSIconButton(
                 icon: .refresh,
                 label: settings.mt("mac.menu.refresh"),
@@ -852,7 +870,11 @@ private struct MacWorkbenchDetail: View {
                             Button {
                                 showSupervisorBrief = true
                             } label: {
-                                WorkbenchBriefAttentionCard(brief: workbenchVM.supervisorBrief)
+                                BriefOverviewCard(
+                                    brief: workbenchVM.supervisorBrief,
+                                    title: settings.t("home.brief.attention.title"),
+                                    unread: true
+                                )
                             }
                             .buttonStyle(.plain)
                             .contentShape(Rectangle())

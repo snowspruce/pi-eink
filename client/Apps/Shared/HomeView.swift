@@ -156,6 +156,18 @@ struct HomeView: View {
         #endif
     }
 
+    private var briefUnread: Bool {
+        guard app.canWrite else { return false }
+        if let brief = vm.supervisorBrief {
+            return brief.state == "ready" && !brief.read
+        }
+        return vm.portfolioMeta?.counts.unreadBrief ?? false
+    }
+
+    private var briefHeaderVisible: Bool {
+        vm.supervisorBrief?.state != "disabled"
+    }
+
     private var workbenchHeader: some View {
         HStack(spacing: DSSpacing.xs) {
             Text(settings.t("home.workbench"))
@@ -164,6 +176,26 @@ struct HomeView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Spacer(minLength: DSSpacing.sm)
+            if briefHeaderVisible {
+                Button {
+                    path.append(.supervisorBrief)
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        DSIconView(icon: .sparkle, size: .control)
+                            .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                        if briefUnread {
+                            CountBadge(count: 1, tint: .piAccent, onTint: .piOnAccent)
+                                .offset(x: 2, y: 2)
+                        }
+                    }
+                    .frame(width: DSHitTarget.minimum, height: DSHitTarget.minimum)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(briefUnread ? Color.piAccent : Color.piTextPrimary)
+                .accessibilityLabel(settings.t(briefUnread ? "home.briefHeader.unread" : "workLedger.briefEntry"))
+                .accessibilityIdentifier("home.briefHeader")
+            }
             Button {
                 path.append(.projects(openSearch: true))
             } label: {

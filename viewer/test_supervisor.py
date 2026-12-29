@@ -59,6 +59,7 @@ def report_fixture(missing_evidence=False):
         "generatedAt": 1798461900000,
         "windowStart": 1798461800000,
         "windowEnd": 1798461900000,
+        "overallGoal": "Ship AI CRM tenant 2",
         "summary": "AI CRM progressing",
         "projects": [{
             "lineId": "ai-crm", "name": "AI CRM", "status": "live", "progress": "shipping",
@@ -343,7 +344,7 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(out["triggered"], out)
         self.assertEqual(len(sent), 2)
         self.assertEqual(sent[0], "/model sushi/qwen4")
-        self.assertIn("supervisor_prompt_v4", sent[1])
+        self.assertIn("supervisor_prompt_v5", sent[1])
         # A failed model switch aborts before sending the analysis prompt.
         cfg["sessionId"] = "sup-1"
         self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
@@ -407,6 +408,19 @@ class SupervisorTests(unittest.TestCase):
         dup["projects"].append(dict(dup["projects"][0]))
         ok, _err = supervisor.validate_report(dup, snap)
         self.assertFalse(ok)
+
+    def test_validate_report_overall_goal_optional_and_bounded(self):
+        snap = snapshot_fixture()
+        report = report_fixture()
+        ok, err = supervisor.validate_report(report, snap)
+        self.assertTrue(ok, err)
+        report["overallGoal"] = "g" * 700
+        ok, err = supervisor.validate_report(report, snap)
+        self.assertFalse(ok)
+        self.assertIn("overallGoal", err)
+        report["overallGoal"] = "Ship AI CRM tenant 2"
+        ok, err = supervisor.validate_report(report, snap)
+        self.assertTrue(ok, err)
 
     def test_process_incoming_rejects_oversize_stale_and_future_reports(self):
         supervisor.write_json(self.srv, "snapshot.json", snapshot_fixture())

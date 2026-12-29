@@ -2824,6 +2824,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "overallGoal": {
+          "type": "string"
+        },
         "summary": {
           "type": "string"
         },

@@ -214,18 +214,32 @@ struct SupervisorBriefView: View {
                         .accessibilityIdentifier("supervisor.message")
                 }
                 if let report = brief.report {
-                    if !report.summary.isEmpty {
+                    let goal = report.overallGoal?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let summary = report.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !goal.isEmpty || !summary.isEmpty {
                         DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
-                            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                            VStack(alignment: .leading, spacing: DSSpacing.sm) {
                                 Text(settings.t("supervisor.overallGoal"))
                                     .font(piFont(11, weight: .semibold, scale: scale))
                                     .foregroundStyle(Color.piTextSecondary)
                                     .accessibilityIdentifier("supervisor.overallGoal")
-                                Text(report.summary)
-                                    .font(piFont(15, scale: scale))
+                                Text(goal.isEmpty ? summary : goal)
+                                    .font(piFont(17, weight: .semibold, scale: scale))
                                     .foregroundStyle(Color.piTextPrimary)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
+                                    .accessibilityIdentifier("supervisor.overallGoal.text")
+                                if !goal.isEmpty && !summary.isEmpty {
+                                    Text(settings.t("supervisor.windowSummary"))
+                                        .font(piFont(11, weight: .semibold, scale: scale))
+                                        .foregroundStyle(Color.piTextSecondary)
+                                    Text(summary)
+                                        .font(piFont(13, scale: scale))
+                                        .foregroundStyle(Color.piTextSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .accessibilityIdentifier("supervisor.summary")
+                                }
                             }
                         }
                     }
@@ -290,8 +304,10 @@ struct SupervisorBriefView: View {
                         .lineLimit(1)
                         .accessibilityIdentifier("supervisor.project.\(project.id)")
                     if !project.status.isEmpty {
-                        StatusBadge(text: statusLabel(project.status),
-                                    color: statusColor(project.status))
+                        StatusBadge(
+                            text: SupervisorBriefFormatting.statusLabel(project.status, settings: settings),
+                            color: SupervisorBriefFormatting.statusColor(project.status)
+                        )
                     }
                     Spacer(minLength: 0)
                 }
@@ -302,25 +318,33 @@ struct SupervisorBriefView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !project.changes.isEmpty {
-                    VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        Text(settings.t("supervisor.changes"))
+                            .font(piFont(11, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
                         ForEach(Array(project.changes.enumerated()), id: \.offset) { item in
-                            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
-                                Text("\(item.element.kind):\(item.element.ref)")
-                                    .font(piFont(10, design: .monospaced, scale: scale))
-                                    .foregroundStyle(Color.piAccent)
-                                    .lineLimit(1)
+                            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                                 Text(item.element.summary)
                                     .font(piFont(12, scale: scale))
-                                    .foregroundStyle(Color.piTextSecondary)
+                                    .foregroundStyle(Color.piTextPrimary)
                                     .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text("\(item.element.kind):\(item.element.ref)")
+                                    .font(piFont(10, design: .monospaced, scale: scale))
+                                    .foregroundStyle(Color.piTextSecondary)
+                                    .lineLimit(1)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("\(item.element.kind):\(item.element.ref) \(item.element.summary)")
                         }
                     }
                 }
                 if !project.risks.isEmpty {
-                    VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        Text(settings.t("supervisor.risks"))
+                            .font(piFont(11, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
                         ForEach(Array(project.risks.enumerated()), id: \.offset) { item in
                             HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
                                 DSIconView(icon: .warning, size: .tiny)
@@ -336,6 +360,9 @@ struct SupervisorBriefView: View {
                 }
                 if !project.suggestions.isEmpty {
                     VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                        Text(settings.t("supervisor.suggestions"))
+                            .font(piFont(11, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
                         ForEach(Array(project.suggestions.enumerated()), id: \.offset) { item in
                             suggestionRow(item.element)
                         }
@@ -412,21 +439,6 @@ struct SupervisorBriefView: View {
         .padding(.top, DSSpacing.xs)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("supervisor.suggestion.\(suggestion.id)")
-    }
-
-    private func statusLabel(_ raw: String) -> String {
-        let key = "supervisor.status.\(raw.lowercased())"
-        let translated = settings.t(key)
-        return translated == key ? raw : translated
-    }
-
-    private func statusColor(_ status: String) -> Color {
-        switch status.lowercased() {
-        case "blocked", "failed", "paused", "waiting": return .piWarning
-        case "live", "completed", "done": return .piSuccess
-        case "busy", "running": return .piAccent
-        default: return .piInfo
-        }
     }
 
     private func localizedBriefError(_ raw: String) -> String {

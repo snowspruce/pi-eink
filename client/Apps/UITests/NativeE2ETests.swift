@@ -3039,6 +3039,10 @@ final class NativeE2ETests: XCTestCase {
         let demoLine = waitForElement(app, "portfolioList.line.demo-line", timeout: 15)
         XCTAssertTrue(demoLine.exists, "all filter should show demo-line")
         XCTAssertTrue(demoLine.label.contains("完成第二租户上线"), demoLine.label)
+        XCTAssertTrue(demoLine.label.contains("Tenant rollout in progress"),
+                      "business line row should show supervisor progress: \(demoLine.label)")
+        XCTAssertTrue(demoLine.label.lowercased().contains("fixture risk"),
+                      "business line row should show supervisor risk: \(demoLine.label)")
         tap(waitForElement(app, "workLedger.filter.blocked", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "portfolioList.line.alpha-line", timeout: 10).exists)
         XCTAssertFalse(descendant(app, "portfolioList.line.demo-line").exists,
@@ -3065,6 +3069,12 @@ final class NativeE2ETests: XCTestCase {
         tap(waitForElement(app, "portfolioList.line.demo-line", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
                       "business-line detail should open")
+        let briefProgress = waitForElement(app, "portfolio.briefProgress", timeout: 10)
+        XCTAssertTrue(briefProgress.exists)
+        XCTAssertTrue(briefProgress.label.contains("Tenant rollout in progress"),
+                      "line detail should show supervisor progress: \(briefProgress.label)")
+        XCTAssertTrue(waitForElement(app, "portfolio.briefRisk", timeout: 10).exists)
+        XCTAssertTrue(waitForElement(app, "portfolio.briefNext", timeout: 10).exists)
         tap(waitForElement(app, "ledger.edit", timeout: 10), in: app)
         let ledgerInput = waitForElement(app, "ledger.edit.next", timeout: 15)
         XCTAssertTrue(ledgerInput.exists, "ledger edit input missing")
@@ -3359,8 +3369,15 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(briefCard.exists, "unread supervisor brief should appear in Needs you")
         XCTAssertTrue(briefCard.label.lowercased().contains("unread"),
                       "brief attention label should mark unread: \(briefCard.label)")
+        let headerBrief = waitForElement(app, "home.briefHeader", timeout: 15)
+        XCTAssertTrue(headerBrief.exists, "home header should expose the supervisor brief")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            descendant(app, "home.briefHeader").label.lowercased().contains("unread")
+        }, "home header brief indicator should show unread: \(descendant(app, "home.briefHeader").label)")
         tap(briefCard, in: app)
         XCTAssertTrue(waitForElement(app, "supervisor.overallGoal", timeout: 15).exists)
+        waitForText(app, containing: "Fixture overall goal: ship every demo line", timeout: 10)
+        waitForText(app, containing: "Fixture supervisor summary", timeout: 10)
         XCTAssertTrue(waitForElement(app, "supervisor.allProjects", timeout: 15).exists)
         XCTAssertTrue(waitForElement(app, "supervisor.project.demo-line", timeout: 15).exists)
         XCTAssertTrue(waitForElement(app, "supervisor.openLoops.card", timeout: 15).exists)
@@ -3369,11 +3386,22 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "home.attention.brief").exists },
                       "brief attention card should clear after reading")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            !descendant(app, "home.briefHeader").label.lowercased().contains("unread")
+        }, "home header brief indicator should clear unread: \(descendant(app, "home.briefHeader").label)")
         tap(revealPortfolioEntry(app, timeout: 15), in: app)
         let briefEntry = waitForElement(app, "workLedger.briefEntry", timeout: 15)
         XCTAssertTrue(briefEntry.exists)
         XCTAssertFalse(briefEntry.label.lowercased().contains("no supervisor brief yet"),
                        "ledger page must refresh the brief, not show stale empty state: \(briefEntry.label)")
+        XCTAssertTrue(briefEntry.label.contains("Fixture overall goal: ship every demo line"),
+                      "ledger brief overview should show the overall goal: \(briefEntry.label)")
+        tap(waitForElement(app, "workLedger.filter.all", timeout: 10), in: app)
+        let structuredLine = waitForElement(app, "portfolioList.line.demo-line", timeout: 15)
+        XCTAssertTrue(structuredLine.label.contains("Tenant rollout in progress"),
+                      "ledger row should show supervisor progress: \(structuredLine.label)")
+        XCTAssertTrue(structuredLine.label.lowercased().contains("live"),
+                      "ledger row should show supervisor status: \(structuredLine.label)")
 
         // Cold-start directly into the ledger: the brief must be fetched by
         // PortfolioListView itself (previously only refreshLedger ran there).
@@ -3461,6 +3489,10 @@ final class NativeE2ETests: XCTestCase {
         ro.launchEnvironment["PI_E2E_TOKEN"] = Fixture.readonlyToken
         ro.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         ro.launch()
+        let roHeader = waitForElement(ro, "home.briefHeader", timeout: 20)
+        XCTAssertTrue(roHeader.exists, "readonly home should show the brief entry")
+        XCTAssertFalse(roHeader.label.lowercased().contains("unread"),
+                       "readonly must not show an unread brief badge: \(roHeader.label)")
         let roEntry = revealPortfolioEntry(ro, timeout: 20)
         XCTAssertTrue(roEntry.exists)
         // Let /me caps refresh land before opening write-gated surfaces.

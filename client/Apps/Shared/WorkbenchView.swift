@@ -389,7 +389,11 @@ struct WorkbenchHomeView: View {
                 Section {
                     if briefUnread {
                         Button(action: onOpenSupervisorBrief) {
-                            WorkbenchBriefAttentionCard(brief: vm.supervisorBrief)
+                            BriefOverviewCard(
+                                brief: vm.supervisorBrief,
+                                title: settings.t("home.brief.attention.title"),
+                                unread: true
+                            )
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.piBackground)
@@ -581,16 +585,47 @@ struct WorkbenchHomeView: View {
     }
 }
 
-struct WorkbenchBriefAttentionCard: View {
+enum SupervisorBriefFormatting {
+    @MainActor static func statusLabel(_ raw: String, settings: AppSettings) -> String {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return "" }
+        let key = "supervisor.status.\(cleaned.lowercased())"
+        let translated = settings.t(key)
+        return translated == key ? cleaned : translated
+    }
+
+    static func statusColor(_ status: String) -> Color {
+        switch status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "blocked", "failed", "paused", "waiting": return .piWarning
+        case "live", "active", "completed", "done": return .piSuccess
+        case "busy", "running": return .piAccent
+        case "idle", "no_sessions": return .piTextSecondary
+        default: return .piInfo
+        }
+    }
+
+    static func nextAction(for project: SupervisorProjectReport) -> String {
+        project.suggestions.first?.nextAction.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+}
+
+/// Reusable brief overview card used both in Home Needs-you and the ledger page.
+struct BriefOverviewCard: View {
     let brief: SupervisorBrief?
+    let title: String
+    let unread: Bool
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
 
-    private var summaryText: String {
+    private var goalText: String {
+        if let goal = brief?.report?.overallGoal?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !goal.isEmpty {
+            return goal
+        }
         let summary = brief?.report?.summary.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if summary.isEmpty { return settings.t("home.brief.attention.fallback") }
         let collapsed = summary.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        return collapsed.count > 180 ? String(collapsed.prefix(179)) + "…" : collapsed
+        return collapsed.count > 220 ? String(collapsed.prefix(219)) + "…" : collapsed
     }
 
     private var metaText: String? {
@@ -606,6 +641,14 @@ struct WorkbenchBriefAttentionCard: View {
         return AppFormatting.sessionTime(String(generated), language: settings.effectiveLanguage)
     }
 
+    private var accessibilityText: String {
+        var parts = [title]
+        if unread { parts.append(settings.t("workLedger.briefUnread")) }
+        parts.append(goalText)
+        if let metaText { parts.append(metaText) }
+        return parts.joined(separator: ", ")
+    }
+
     var body: some View {
         DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
             VStack(alignment: .leading, spacing: DSSpacing.sm) {
@@ -616,6 +659,12 @@ struct WorkbenchBriefAttentionCard: View {
                         .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
+                    if unread {
+                        Text(settings.t("workLedger.briefUnread"))
+                            .font(piFont(11, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piAccent)
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 0)
                     if let timeText {
                         Text(timeText)
@@ -628,18 +677,15 @@ struct WorkbenchBriefAttentionCard: View {
                     DSIconView(icon: .chevronRight, size: .tiny)
                         .foregroundStyle(Color.piTextSecondary)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.md) {
-                    Text(settings.t("home.brief.attention.title"))
-                        .font(piFont(17, weight: .semibold, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                    Spacer(minLength: 0)
-                }
-                Text(summaryText)
+                Text(title)
+                    .font(piFont(17, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                Text(goalText)
                     .font(piFont(13, scale: scale))
                     .foregroundStyle(Color.piTextSecondary)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 if let metaText {
@@ -653,7 +699,7 @@ struct WorkbenchBriefAttentionCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(settings.t("home.brief.attention.title")), \(summaryText)"))
+        .accessibilityLabel(Text(accessibilityText))
     }
 }
 

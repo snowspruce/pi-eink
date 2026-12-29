@@ -18,7 +18,7 @@ from pathlib import Path
 
 import work_ledger
 
-PROMPT_VERSION = "supervisor_prompt_v4"
+PROMPT_VERSION = "supervisor_prompt_v5"
 DEFAULTS = {
     "enabled": False,
     "sessionId": "",
@@ -40,7 +40,7 @@ _STATE_LOCK = threading.RLock()
 _TRIGGER_LOCK = threading.RLock()
 PENDING_REPORT_TIMEOUT_MS = 10 * 60 * 1000
 REPORT_TOP_KEYS = {"schemaVersion", "generatedAt", "windowStart", "windowEnd",
-                   "summary", "projects", "openLoops"}
+                   "summary", "overallGoal", "projects", "openLoops"}
 PROJECT_KEYS = {"lineId", "name", "status", "progress", "changes", "risks", "suggestions"}
 CHANGE_KEYS = {"kind", "ref", "summary"}
 SUGGESTION_KEYS = {"id", "title", "rationale", "nextAction", "evidence"}
@@ -269,6 +269,8 @@ def validate_report(report, snapshot):
                 return False, "%s must be non-negative number" % key
     if not _valid_text(report.get("summary"), 2000):
         return False, "summary required"
+    if "overallGoal" in report and not _valid_text(report.get("overallGoal"), 600):
+        return False, "overallGoal invalid"
     open_loops = report.get("openLoops", [])
     if not isinstance(open_loops, list) or len(open_loops) > 20:
         return False, "openLoops must be a list"
@@ -737,15 +739,16 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "zcode.memories[] has project memory name/description/excerpt; use them "
         "together with pi sessions/ledger/git to judge real progress.\n"
         "Write exactly one JSON object matching schemaVersion=1 with fields: generatedAt "
-        "(integer ms near snapshot.generatedAt), windowStart, windowEnd, summary, "
+        "(integer ms near snapshot.generatedAt), windowStart, windowEnd, overallGoal, summary, "
         "projects[{lineId,name,status,progress,changes[{kind,ref,summary}],risks,"
         "suggestions[{id,title,rationale,nextAction,evidence[{kind,ref,quote}]}]}], "
         "openLoops (array of strings). "
-        "summary MUST be concise (under 2000 chars): open with 1-2 sentences stating the "
-        "overall goal/current mainline across all projects, then highlight the projects "
-        "that most need attention and their next step; do not narrate raw window sessions. "
+        "overallGoal MUST be 1-2 plain-language sentences (under 600 chars) stating the "
+        "shared overall goal/current mainline across all projects; summary MUST be concise "
+        "(under 2000 chars) and describe this window's changes and which projects need "
+        "attention next, in human-readable language (do not narrate raw window sessions). "
         "projects MUST include every project from snapshot.projects (up to 20). "
-        "status MUST be one of: live, busy, waiting, blocked, idle, done, failed, paused. "
+        "status MUST be one of: live, active, busy, waiting, blocked, idle, done, completed, failed, paused. "
         "Every suggestion needs at least one evidence item "
         "with a non-empty quote. Maximum 20 projects and 3 suggestions per project. "
         "Write it to: %s\n"
