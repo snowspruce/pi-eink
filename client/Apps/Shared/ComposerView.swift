@@ -89,6 +89,16 @@ struct ComposerView: View {
             restoreDraft()
             #if DEBUG
             seedDebugAttachmentsIfNeeded()
+            let env = ProcessInfo.processInfo.environment
+            if env["PI_E2E_OPEN_SHEET"] == "skillPicker" {
+                isSkillPickerPresented = true
+            }
+            if env["PI_E2E_AUTO_SEND"] == "1" {
+                Task {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    await send()
+                }
+            }
             #endif
         }
         .onChange(of: scenePhase) { _, phase in

@@ -23,11 +23,27 @@ struct HomeView: View {
     init(api: APIClient) {
         _vm = StateObject(wrappedValue: WorkbenchViewModel(api: api))
         #if DEBUG
-        let initialQuery = ProcessInfo.processInfo.environment["PI_E2E_HOME_QUERY"] ?? ""
+        let env = ProcessInfo.processInfo.environment
+        let initialQuery = env["PI_E2E_HOME_QUERY"] ?? ""
+        let initialRoute = env["PI_E2E_START_ROUTE"] ?? ""
         #else
         let initialQuery = ""
+        let initialRoute = ""
         #endif
-        _path = State(initialValue: initialQuery.isEmpty ? [] : [.projects(openSearch: true)])
+        if !initialQuery.isEmpty {
+            _path = State(initialValue: [.projects(openSearch: true)])
+        } else {
+            switch initialRoute {
+            case "portfolio":
+                _path = State(initialValue: [.portfolioList(filter: .needsAction)])
+            case "supervisor":
+                _path = State(initialValue: [.supervisorBrief])
+            case "ledgerLine":
+                _path = State(initialValue: [.portfolioLine(id: "demo-line", name: "Demo Line")])
+            default:
+                _path = State(initialValue: [])
+            }
+        }
     }
 
     var body: some View {
@@ -116,6 +132,13 @@ struct HomeView: View {
                 consumePendingSession(newValue)
             }
             .task { consumePendingSession(app.pendingSessionId) }
+            #if DEBUG
+            .task {
+                if !(ProcessInfo.processInfo.environment["PI_E2E_START_ROUTE"] ?? "").isEmpty {
+                    await vm.load()
+                }
+            }
+            #endif
             .task(id: "\(path.count)-\(scenePhase == .active)") {
                 guard path.isEmpty, scenePhase == .active else { return }
                 await vm.load()

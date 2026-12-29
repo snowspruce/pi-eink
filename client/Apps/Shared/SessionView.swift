@@ -172,6 +172,11 @@ struct SessionView: View {
                 switch ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] {
                 case "queue": showQueue = true
                 case "settings": showSettings = true
+                case "files":
+                    Task {
+                        try? await Task.sleep(nanoseconds: 1_200_000_000)
+                        showFiles = true
+                    }
                 default: break
                 }
                 #endif
