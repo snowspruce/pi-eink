@@ -1,3 +1,6 @@
+- **排查 App 不显示流式 assistant text（2026-12-29）**
+  - 结论：App 0.1.7 (10) 二进制已包含 `assistant.liveText`（IPA 校验 `0.1.7/10`），生产 viewer `rev: 2590489` 含 `liveText` 透传；当前 8 个 live 会话中 7 个（含「发新版本」8025、「持续优化」8012）的 bridge `/state` 仍无 `liveText` 字段，说明其 pi 进程加载的是旧版 `eink-bridge.ts`。真实 pi RPC + 当前扩展实测可产生 `liveText`（`1\n2\n3…`）并在 settle 清空；补 G3 `testNativeE2EWorkingAgentLiveText` 验证 fresh-turn WorkingAgentRow 路径（5.9s passed）。
+  - 处理：旧 pi 会话空闲时 `/reload`（或 App 会话设置→重载扩展）后即生效；新会话自动加载新扩展。
 - **子代理/工作流卡片重复显示修复（2026-12-29）**
   - 用户截图发现执行 `workflow` 时「子代理 · 4 运行中 / 4」出现重复行与 `native-ios-ui-engineer: client-ui-review` 式重复前缀：根因是 viewer `subagent_runs` 同时读取 pi-subagents workflow 父 run（`mode=workflow`）与各 child run，父 run 被渲染成第 4 行「步骤 1/3」；且 task 取 `step.sessionName`（已含 `agent: ` 前缀）。
   - 修复：viewer 跳过 `mode=workflow` 父 run，仅保留 child run；`_subagent_task` 优先 lane `label`、其次去掉 `agent:` 前缀的 `sessionName`、最后忽略 `[prompt redacted]` 的 description；iOS `SubagentsPresentation.metaBits` 同样防御性去除 `agent:` 前缀（兼容旧 viewer）。Web `subagents_html` 共享同一数据自动修复。`cards.workflows` 的 flow/phase 布局不变（该卡片来自 pi-extensible-workflows state.json，不是本次的 pi-subagents 异步 run 卡）。

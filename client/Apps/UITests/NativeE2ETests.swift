@@ -380,6 +380,39 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    /// Fresh turn with no assistant row yet: WorkingAgentRow shows streaming liveText
+    /// above the activity card while the next assistant message is still streaming.
+    func testNativeE2EWorkingAgentLiveText() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("working-agent live text probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "fresh-u", "timestamp": 1700000001000,
+             "message": ["role": "user", "content": [["type": "text", "text": "Start fresh turn"] as [String: Any]]]],
+        ]
+        setFixtureState([
+            "replaceRows": rows,
+            "idle": false,
+            "liveText": "FRESH_TURN_LIVE_TEXT",
+        ])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let liveText = waitForElement(app, "assistant.liveText", timeout: 20)
+        XCTAssertTrue(liveText.exists, "fresh-turn live text missing")
+        XCTAssertTrue(liveText.label.contains("FRESH_TURN_LIVE_TEXT"), "live text label: \(liveText.label)")
+        let card = waitForElement(app, "activity.card", timeout: 15)
+        XCTAssertTrue(card.exists, "activity card missing")
+        XCTAssertLessThanOrEqual(liveText.frame.maxY, card.frame.minY + 1,
+                                 "fresh-turn live text must sit above the activity card")
+        resetFixture()
+    }
+
     /// A busy assistant message whose only content is text must render the full reply
     /// above the activity card; the card must not duplicate/truncate that text.
     func testNativeE2EActivityCardHidesTextDetail() throws {
