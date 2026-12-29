@@ -1,3 +1,7 @@
+- **workflow 并行/串行关系显示（2026-12-29）**
+  - viewer `subagent_runs` 从 pi-subagents workflow 父 run 推导关系（`workflow.resource.name=parallel` → `parallel`；步骤时间段重叠 → `parallel`/无重叠 → `serial`/混合 → `mixed`），给 child 附加可选 `workflowId` / `workflowRelation`；父 run 仍不渲染为独立子代理行。
+  - iOS `SubagentsCardView` 按 `workflowId` 分组：分组头显示 `并行/串行/混合 · N 个子代理`（44pt 可达、VoiceOver label 含 relation/count/active），child 行缩进且保持原 `subagent.<index>` 标识；Web `subagents_html` 同分组头；PiKit `SubagentRun` 解码可选字段；schema/NATIVE_API_V1 同步。
+  - 验证：viewer **552 tests**（新增 workflow relation 单测 + HTML group 断言，含 parallel/serial/去重前缀）；G3 新增 `testNativeE2ESubagentWorkflowRelationGroups` 4.9s、`testNativeE2ECardsMediaParity` 55.5s；PiKit **143 tests（20 skip）**；ruff；G8 113；iOS/macOS build。
 - **真机复现：tool-use 回合只输出 thinking，liveText 取不到 text（2026-12-29）**
   - 真机截图确认活动卡片里的「Take screenshot with devicectl target device.」是 `thinking` 片段；抽查当前会话 1497 条 toolUse assistant 消息仅 6 条含普通 `text` block，多数只有 `thinking + toolCall`，因此只提取 `text` 的 `liveText` 在这些回合为空。
   - 修复：`eink-bridge` 的 `assistantTextFromMessage` 在无普通 `text` block 时回退取 `thinking` block 全文（出现 `text` 后以 `text` 为准），`liveText` 仍 12k 截断并在 `message_end`/settle/stop 清空；`RunningActivityLine` 卡片不再重复显示 `thinking`/`text` 一行片段（完整内容只在上方 `assistant.liveText`/持久消息）；补 bridge 单测与 G3 `testNativeE2EThinkingLiveTextAboveCard`。

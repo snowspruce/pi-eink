@@ -685,6 +685,37 @@ final class NativeE2ETests: XCTestCase {
         if !isDeviceFixtureMode { resetFixture() }
     }
 
+    func testNativeE2ESubagentWorkflowRelationGroups() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("simulator fixture test")
+        }
+        resetFixture()
+        let subagentsJSON = """
+        [
+          {"id": "p1", "active": true, "state": "running", "agent": "agent-a", "task": "task-a", "workflowId": "wf-par", "workflowRelation": "parallel", "tokens": 100, "step": 1, "stepCount": 1, "ms": 3000},
+          {"id": "p2", "active": true, "state": "running", "agent": "agent-b", "task": "task-b", "workflowId": "wf-par", "workflowRelation": "parallel", "tokens": 200, "step": 1, "stepCount": 1, "ms": 3000},
+          {"id": "s1", "active": false, "state": "completed", "agent": "agent-c", "task": "step-1", "workflowId": "wf-ser", "workflowRelation": "serial", "tokens": 50, "step": 1, "stepCount": 1, "ms": 5000},
+          {"id": "s2", "active": false, "state": "completed", "agent": "agent-d", "task": "step-2", "workflowId": "wf-ser", "workflowRelation": "serial", "tokens": 60, "step": 1, "stepCount": 1, "ms": 5000}
+        ]
+        """
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchEnvironment["PI_E2E_SUBAGENTS_JSON"] = subagentsJSON
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(reveal(app, "cards.subagents.header", timeout: 20).label.contains("2 running / 4"))
+        let parallel = reveal(app, "subagent.workflow.wf-par", timeout: 10)
+        XCTAssertTrue(parallel.label.contains("Parallel") && parallel.label.contains("2 subagents"),
+                      "parallel group label: \(parallel.label)")
+        XCTAssertTrue(reveal(app, "subagent.0.name", timeout: 10).label.contains("agent-a"))
+        let serial = reveal(app, "subagent.workflow.wf-ser", timeout: 10)
+        XCTAssertTrue(serial.label.contains("Serial") && serial.label.contains("2 subagents"),
+                      "serial group label: \(serial.label)")
+        XCTAssertTrue(reveal(app, "subagent.2.name", timeout: 10).label.contains("agent-c"))
+    }
+
     func testNativeE2ENewSessionCreatesFreshSession() throws {
         let app = XCUIApplication()
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL

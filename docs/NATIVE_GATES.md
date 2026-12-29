@@ -394,6 +394,11 @@ scripts/native_device_gate.sh
 - 服务器无 `supervisor.json`/未启用时 `GET /supervisor/brief` 返回 `state:"disabled"`（schema enum 增加 disabled）；App 台账页隐藏 `workLedger.briefEntry`，disabled 简报页中性说明且无 `supervisor.run`；`never` 仅用于已启用未运行。
 - 验证：`python3 -m unittest` viewer **551 tests**（新增 disabled/never API 单测与 contract 样本）+ ruff；G3 `testNativeE2ESupervisorStatesAndReadOnly` 44.4s（disabled 无运行按钮）；G8 113；iOS/macOS build。下一步需重建 App 版本才在手机生效。
 
+### workflow 并行/串行关系显示（2026-12-29）
+
+- viewer 从 pi-subagents workflow 父 run（resource/trace/步骤时间段）推导 `parallel|serial|mixed`，将 `workflowId`/`workflowRelation` 附到 child `SubagentRun`；父 run 不作为独立行。iOS `SubagentsCardView` 按 workflow 分组，组头显示 `并行/串行/混合 · N 个子代理`（含 VoiceOver label，child 缩进并保留全局 index identifier）；Web `subagents_html` 同组头；`cards.workflows` 的 phase flow strip 继续用 `→` 显示阶段串行。
+- 验证：viewer **552 tests**（`test_subagent_workflow_relation_groups` 覆盖父 run 过滤、parallel/serial 推导与 HTML 组头；`test_subagents_panel...` 保持）；ruff；G3 新增 `testNativeE2ESubagentWorkflowRelationGroups` 4.9s + `testNativeE2ECardsMediaParity` 55.5s；PiKit **143 tests（20 skip）**；G8 113；iOS/macOS build。
+
 ### 子代理/工作流卡片重复显示修复（2026-12-29）
 
 - 修复 viewer `subagent_runs` 将 pi-subagents workflow 父 run 当作 subagent 造成的重复「步骤 1/3」行；`_subagent_task` 使用 lane `label` 并剥离 `agent: ` 前缀；iOS `SubagentsPresentation` 兜底剥离旧数据前缀；Web `subagents_html` 共享修复。`cards.workflows`（pi-extensible-workflows）的 flow/rail 卡片不受影响。

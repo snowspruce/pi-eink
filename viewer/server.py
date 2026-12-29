@@ -138,6 +138,11 @@ STRINGS = {
     "todo_heading": ("\u4efb\u52a1\u6e05\u5355 (%s/%s)", "Todos (%s/%s)"),
     "subagents_role": ("subagents", "subagents"),
     "subagents_head": ("\u5b50\u4ee3\u7406 \u00b7 %s \u8fd0\u884c\u4e2d / %s", "subagents \u00b7 %s running / %s"),
+    "subagents_relation_parallel": ("\u5e76\u884c", "parallel"),
+    "subagents_relation_serial": ("\u4e32\u884c", "serial"),
+    "subagents_relation_mixed": ("\u6df7\u5408", "mixed"),
+    "subagents_relation_unknown": ("\u5de5\u4f5c\u6d41", "workflow"),
+    "subagents_group": ("%s \u00b7 %d \u4e2a\u5b50\u4ee3\u7406", "%s \u00b7 %d subagents"),
     "allow": ("\u5141\u8bb8", "Allow"),
     "deny": ("\u62d2\u7edd", "Deny"),
     "say_placeholder": ("\u8f93\u5165\u6307\u4ee4\uff0c\u56de\u8f66\u53d1\u9001", "Type a command, Enter to send"),
@@ -4309,6 +4314,51 @@ def _subagent_task(step: dict, agent: str) -> str:
     return ""
 
 
+def _subagent_workflow_relation(data: dict, now_ms: int) -> str:
+    """Infer a workflow's branch relation from its resource/trace/step intervals."""
+    wf = data.get("workflow") if isinstance(data.get("workflow"), dict) else {}
+    resource = wf.get("resource") if isinstance(wf.get("resource"), dict) else {}
+    name = str(resource.get("name") or "").strip().lower()
+    if name == "parallel":
+        return "parallel"
+    if name in ("serial", "chain"):
+        return "serial"
+    steps = data.get("steps") if isinstance(data.get("steps"), list) else []
+    intervals = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        started = _num_int(step.get("startedAt"))
+        if started <= 0:
+            continue
+        duration = _num_int(step.get("durationMs"))
+        if duration > 0:
+            end = started + duration
+        else:
+            status = str(step.get("status") or step.get("state") or "").lower()
+            end = now_ms if status in ("running", "queued", "pending", "started", "") else started
+        intervals.append((started, max(started, end)))
+    if len(intervals) <= 1:
+        return ""
+    intervals.sort()
+    groups = []
+    current_end = intervals[0][1]
+    current_size = 1
+    for started, end in intervals[1:]:
+        if started < current_end:
+            current_size += 1
+            current_end = max(current_end, end)
+        else:
+            groups.append(current_size)
+            current_size = 1
+            current_end = end
+    groups.append(current_size)
+    has_parallel = any(size > 1 for size in groups)
+    if not has_parallel:
+        return "serial"
+    return "mixed" if len(groups) > 1 else "parallel"
+
+
 def _subagent_run_item(data: dict, now_ms: int):
     try:
         state = str(data.get("state") or "").strip()
@@ -4362,8 +4412,9 @@ def subagent_runs(path: Path | None) -> list:
 
     pi-subagents mirrors background/async children into
     $TMPDIR/pi-subagents-<scope>/async-subagent-runs/<runId>/status.json with
-    `sessionId` = the parent session JSONL path. Read them like workflow state files:
-    display only, unreadable files skipped.
+    `sessionId` = the parent session JSONL path. Workflow parents are not rendered as
+    rows themselves; their relation (parallel/serial/mixed) is attached to child rows
+    so one workflow gets one group header and its children stay deduplicated.
     """
     if path is None:
         return []
@@ -4372,7 +4423,7 @@ def subagent_runs(path: Path | None) -> list:
     except Exception:
         target = str(path)
     now_ms = int(time.time() * 1000)
-    out = []
+    matched = []
     for root in _subagent_temp_dirs():
         try:
             run_dirs = list(root.iterdir())
@@ -4392,14 +4443,27 @@ def subagent_runs(path: Path | None) -> list:
                     continue
             except Exception:
                 continue
-            # A pi-subagents workflow parent mirrors the same session as its child
-            # runs; render the child runs only (the parent would duplicate a lane and
-            # report a synthetic "step 1/N" row).
-            if str(data.get("mode") or "").strip().lower() == "workflow":
-                continue
-            item = _subagent_run_item(data, now_ms)
-            if item:
-                out.append(item)
+            matched.append((rd.name, data))
+    workflows = {}
+    for name, data in matched:
+        if str(data.get("mode") or "").strip().lower() != "workflow":
+            continue
+        wid = str(data.get("runId") or name)
+        workflows[wid] = _subagent_workflow_relation(data, now_ms)
+    out = []
+    for _name, data in matched:
+        if str(data.get("mode") or "").strip().lower() == "workflow":
+            continue
+        item = _subagent_run_item(data, now_ms)
+        if not item:
+            continue
+        parent_id = str(data.get("parentWorkflowRunId") or "").strip()
+        if parent_id:
+            item["workflowId"] = parent_id
+            relation = workflows.get(parent_id, "")
+            if relation:
+                item["workflowRelation"] = relation
+        out.append(item)
     out.sort(key=lambda r: (0 if r["active"] else 1, -(r["endTime"] or r["startTime"] or 0)))
     return out
 
@@ -4409,8 +4473,22 @@ def subagents_html(runs: list, lang: str = "") -> str:
         return ""
     shown, hidden = runs[:6], max(0, len(runs) - 6)
     active_n = sum(1 for r in runs if r["active"])
-    rows = []
+    groups = []
+    by_workflow = {}
     for r in shown:
+        wid = str(r.get("workflowId") or "").strip()
+        if wid:
+            if wid in by_workflow:
+                groups[by_workflow[wid]]["runs"].append(r)
+            else:
+                by_workflow[wid] = len(groups)
+                groups.append({"workflowId": wid,
+                               "relation": str(r.get("workflowRelation") or ""),
+                               "runs": [r]})
+        else:
+            groups.append({"workflowId": "", "relation": "", "runs": [r]})
+
+    def run_row(r):
         glyph, cls_stat = _subagent_state_style(r["state"])
         mark = '<span class="wf-dots"></span>' if r["active"] else glyph
         cls = "bgtask run" if r["active"] else ("bgtask " + (cls_stat or "run"))
@@ -4429,8 +4507,20 @@ def subagents_html(runs: list, lang: str = "") -> str:
             bits.append("turns %d/ tools %d" % (r["turns"], r["tools"]))
         line2 = ('<div class="bg-row dim">%s</div>' % esc(" \u00b7 ".join(bits))) if bits else ""
         tool = ('<div class="bg-row dim">\u21b3 %s</div>' % esc(r["lastTool"])) if r["lastTool"] else ""
-        rows.append('<div class="%s"><div class="bgline">%s <b>%s</b> <span class="dim">%s</span></div>%s%s</div>'
-                    % (cls, mark, esc(r["agent"]), esc(r["state"]), line2, tool))
+        return ('<div class="%s"><div class="bgline">%s <b>%s</b> <span class="dim">%s</span></div>%s%s</div>'
+                % (cls, mark, esc(r["agent"]), esc(r["state"]), line2, tool))
+
+    rows = []
+    for group in groups:
+        if group["workflowId"]:
+            rel = group["relation"].lower()
+            if rel not in ("parallel", "serial", "mixed"):
+                rel = "unknown"
+            label = tr("subagents_relation_" + rel, lang)
+            rows.append('<div class="bg-row dim"><b>%s</b></div>'
+                        % esc(tr("subagents_group", lang, label, len(group["runs"]))))
+        for r in group["runs"]:
+            rows.append(run_row(r))
     if hidden > 0:
         rows.append('<div class="bgtask"><div class="bgline dim">%s</div></div>'
                     % esc(tr("more_bg", lang, hidden)))

@@ -744,6 +744,81 @@ class RenderPage(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_subagent_workflow_relation_groups(self):
+        import tempfile as _tf
+        root = pathlib.Path(_tf.mkdtemp(prefix="subagent-workflow-test-"))
+        runs = root / "async-subagent-runs"
+        now_ms = int(time.time() * 1000)
+        target = os.path.realpath(str(self.path))
+
+        def write_run(rid, payload):
+            d = runs / rid
+            d.mkdir(parents=True)
+            (d / "status.json").write_text(json.dumps(payload))
+
+        try:
+            write_run("wf-par", {
+                "runId": "wf-par", "sessionId": target, "state": "running",
+                "mode": "workflow", "startedAt": now_ms - 12000, "lastUpdate": now_ms,
+                "workflow": {"resource": {"kind": "workflow", "name": "parallel"}},
+                "steps": [
+                    {"agent": "worker-a", "label": "task-a", "status": "running",
+                     "startedAt": now_ms - 12000, "durationMs": 10000},
+                    {"agent": "worker-b", "label": "task-b", "status": "running",
+                     "startedAt": now_ms - 12000, "durationMs": 10000},
+                ],
+            })
+            for key, agent, label in (("a", "worker-a", "task-a"), ("b", "worker-b", "task-b")):
+                write_run("child-" + key, {
+                    "runId": "child-" + key, "sessionId": target, "state": "running",
+                    "mode": "single", "parentWorkflowRunId": "wf-par",
+                    "startedAt": now_ms - 12000, "lastUpdate": now_ms,
+                    "currentStep": 0, "chainStepCount": 1,
+                    "steps": [{"agent": agent, "label": label,
+                               "sessionName": agent + ": " + label}],
+                })
+            write_run("wf-ser", {
+                "runId": "wf-ser", "sessionId": target, "state": "complete",
+                "mode": "workflow", "startedAt": now_ms - 30000, "lastUpdate": now_ms - 15000,
+                "steps": [
+                    {"agent": "worker-c", "label": "step-c", "status": "completed",
+                     "startedAt": now_ms - 30000, "durationMs": 5000},
+                    {"agent": "worker-d", "label": "step-d", "status": "completed",
+                     "startedAt": now_ms - 20000, "durationMs": 5000},
+                ],
+            })
+            for key, agent, label, started in (("c", "worker-c", "step-c", now_ms - 30000),
+                                               ("d", "worker-d", "step-d", now_ms - 20000)):
+                write_run("child-" + key, {
+                    "runId": "child-" + key, "sessionId": target, "state": "complete",
+                    "mode": "single", "parentWorkflowRunId": "wf-ser",
+                    "startedAt": started, "endedAt": started + 5000, "lastUpdate": started + 5000,
+                    "currentStep": 0, "chainStepCount": 1,
+                    "steps": [{"agent": agent, "label": label,
+                               "sessionName": agent + ": " + label}],
+                })
+            with mock.patch.dict(os.environ, {"PI_SUBAGENTS_TEMP_ROOT": str(root)}):
+                items = server.subagent_runs(self.path)
+                by_task = {item["task"]: item for item in items}
+                self.assertEqual(sorted(by_task), ["step-c", "step-d", "task-a", "task-b"])
+                self.assertEqual(by_task["task-a"]["workflowId"], "wf-par")
+                self.assertEqual(by_task["task-a"]["workflowRelation"], "parallel")
+                self.assertEqual(by_task["task-b"]["workflowRelation"], "parallel")
+                self.assertEqual(by_task["step-c"]["workflowId"], "wf-ser")
+                self.assertEqual(by_task["step-c"]["workflowRelation"], "serial")
+                self.assertNotIn("wf-par", [item.get("task") for item in items])
+                html_zh = server.subagents_html(items, "zh")
+                self.assertIn("并行", html_zh)
+                self.assertIn("2 个子代理", html_zh)
+                self.assertIn("串行", html_zh)
+                self.assertNotIn("worker-a: task-a", html_zh)
+                html_en = server.subagents_html(items, "en")
+                self.assertIn("parallel", html_en)
+                self.assertIn("2 subagents", html_en)
+                self.assertIn("serial", html_en)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
     def test_subagent_notify_renders_structured_on_phone_and_one_line_on_e_ink(self):
         path = write_session("--render-sub-notify--", "s.jsonl", [
             {"type": "session", "id": SID, "cwd": "/tmp/demo"},

@@ -266,6 +266,16 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(cards.subagents[1].agent, "reviewer")
     }
 
+    func testSubagentWorkflowRelationDecoding() throws {
+        let run = try decode(SubagentRun.self,
+                             #"{"state":"running","active":true,"agent":"worker","task":"review","workflowId":"wf-1","workflowRelation":"parallel"}"#)
+        XCTAssertEqual(run.workflowId, "wf-1")
+        XCTAssertEqual(run.workflowRelation, "parallel")
+        let plain = try decode(SubagentRun.self, #"{"state":"running"}"#)
+        XCTAssertNil(plain.workflowId)
+        XCTAssertNil(plain.workflowRelation)
+    }
+
     func testToolCallArgumentsObjectSerializedToString() throws {
         let block = try decode(MessageBlock.self, #"{"type":"tool_call","name":"x","arguments":{"b":2,"a":"hi"}}"#)
         XCTAssertEqual(block, .toolCall(name: "x", arguments: #"{"a":"hi","b":2}"#))

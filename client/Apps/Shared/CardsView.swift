@@ -1514,6 +1514,19 @@ struct SubagentsPresentation {
     }
 }
 
+private struct SubagentRowEntry: Identifiable {
+    let id: String
+    let index: Int
+    let run: SubagentRun
+}
+
+private struct SubagentWorkflowGroup: Identifiable {
+    let id: String
+    let workflowId: String?
+    let relation: String
+    var rows: [SubagentRowEntry]
+}
+
 struct SubagentsCardView: View {
     let subagents: [SubagentRun]
 
@@ -1566,8 +1579,16 @@ struct SubagentsCardView: View {
             cardID: "card.subagents"
         ) {
             VStack(alignment: .leading, spacing: DSSpacing.md) {
-                ForEach(Array(presentation.shown.enumerated()), id: \.offset) { item in
-                    subagentRow(item.element, index: item.offset, nowMs: nowMs)
+                ForEach(workflowGroups(presentation.shown)) { group in
+                    VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                        if group.workflowId != nil {
+                            workflowGroupHeader(group)
+                        }
+                        ForEach(group.rows) { entry in
+                            subagentRow(entry.run, index: entry.index, nowMs: nowMs)
+                                .padding(.leading, group.workflowId == nil ? 0 : DSSpacing.md)
+                        }
+                    }
                 }
                 if presentation.hidden > 0 {
                     Text(String(format: settings.t("cards.more"), presentation.hidden))
@@ -1578,6 +1599,78 @@ struct SubagentsCardView: View {
             }
             .environment(\.workflowScanPhase, phase)
         }
+    }
+
+    /// Group workflow children under one header while preserving the existing
+    /// active-first order and the `subagent.<index>` identifiers of the flat list.
+    private func workflowGroups(_ shown: [SubagentRun]) -> [SubagentWorkflowGroup] {
+        var groups: [SubagentWorkflowGroup] = []
+        var byWorkflow: [String: Int] = [:]
+        for (index, run) in shown.enumerated() {
+            let entry = SubagentRowEntry(
+                id: "\(index)-\(run.id ?? "")",
+                index: index,
+                run: run
+            )
+            let workflowId = (run.workflowId ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !workflowId.isEmpty {
+                if let groupIndex = byWorkflow[workflowId] {
+                    groups[groupIndex].rows.append(entry)
+                } else {
+                    byWorkflow[workflowId] = groups.count
+                    groups.append(SubagentWorkflowGroup(
+                        id: "wf-\(workflowId)",
+                        workflowId: workflowId,
+                        relation: run.workflowRelation ?? "",
+                        rows: [entry]
+                    ))
+                }
+            } else {
+                groups.append(SubagentWorkflowGroup(
+                    id: "run-\(index)-\(run.id ?? "")",
+                    workflowId: nil,
+                    relation: "",
+                    rows: [entry]
+                ))
+            }
+        }
+        return groups
+    }
+
+    private func relationLabel(_ relation: String) -> String {
+        let raw = relation.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let key: String
+        switch raw {
+        case "parallel": key = "cards.subagents.relation.parallel"
+        case "serial": key = "cards.subagents.relation.serial"
+        case "mixed": key = "cards.subagents.relation.mixed"
+        default: key = "cards.subagents.relation.unknown"
+        }
+        return settings.t(key)
+    }
+
+    private func workflowGroupHeader(_ group: SubagentWorkflowGroup) -> some View {
+        let relation = relationLabel(group.relation)
+        let active = group.rows.filter { $0.run.active }.count
+        let header = String(format: settings.t("cards.subagents.workflowHeader"),
+                            relation, group.rows.count)
+        let a11y = String(format: settings.t("cards.subagents.workflowAccessibility"),
+                          relation, group.rows.count, active)
+        return HStack(spacing: DSSpacing.xs) {
+            DSIconView(icon: .flowchart, size: .small)
+                .foregroundStyle(Color.piAccent)
+                .accessibilityHidden(true)
+            Text(header)
+                .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, DSSpacing.xxs)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(a11y))
+        .accessibilityIdentifier("subagent.workflow.\(group.workflowId ?? "")")
     }
 
     private func subagentRow(_ run: SubagentRun, index: Int, nowMs: Int) -> some View {

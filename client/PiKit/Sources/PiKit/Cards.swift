@@ -515,6 +515,10 @@ public struct SubagentRun: Codable, Sendable, Equatable, Hashable {
     public var startTime: Int?
     public var endTime: Int?
     public var ms: Int
+    /// Parent workflow run id and derived relation (`parallel|serial|mixed`) for
+    /// pi-subagents workflow children; nil for standalone runs.
+    public var workflowId: String?
+    public var workflowRelation: String?
 
     public init(
         id: String? = nil,
@@ -531,7 +535,9 @@ public struct SubagentRun: Codable, Sendable, Equatable, Hashable {
         stepCount: Int = 1,
         startTime: Int? = nil,
         endTime: Int? = nil,
-        ms: Int = 0
+        ms: Int = 0,
+        workflowId: String? = nil,
+        workflowRelation: String? = nil
     ) {
         self.id = id
         self.active = active
@@ -548,10 +554,12 @@ public struct SubagentRun: Codable, Sendable, Equatable, Hashable {
         self.startTime = startTime
         self.endTime = endTime
         self.ms = ms
+        self.workflowId = workflowId
+        self.workflowRelation = workflowRelation
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, active, state, agent, task, lastTool, tokens, cost, turns, tools, step, stepCount, startTime, endTime, ms
+        case id, active, state, agent, task, lastTool, tokens, cost, turns, tools, step, stepCount, startTime, endTime, ms, workflowId, workflowRelation
     }
 
     private static let activeStates: Set<String> = ["queued", "running", "starting", "pending", "blocked"]
@@ -584,6 +592,10 @@ public struct SubagentRun: Codable, Sendable, Equatable, Hashable {
         self.startTime = container.optionalInt(.startTime)
         self.endTime = container.optionalInt(.endTime)
         self.ms = container.int(.ms, default: 0)
+        let wid = container.optionalString(.workflowId)
+        self.workflowId = wid?.isEmpty == true ? nil : wid
+        let rel = container.optionalString(.workflowRelation)
+        self.workflowRelation = rel?.isEmpty == true ? nil : rel
     }
 }
 

@@ -2036,6 +2036,17 @@
         },
         "ms": {
           "type": "integer"
+        },
+        "workflowId": {
+          "type": "string"
+        },
+        "workflowRelation": {
+          "type": "string",
+          "enum": [
+            "parallel",
+            "serial",
+            "mixed"
+          ]
         }
       },
       "additionalProperties": false
