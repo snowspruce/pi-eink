@@ -16,7 +16,7 @@
 - **派生状态服务端算**：`derived: {liveCount, busyCount, waitingCount, lastActivityAt, status, attentionReasons}` 由 viewer 根据 live bridge/workbench/session 数据生成；客户端不重复计算。
 - **主管只读**：只读快照/台账/会话/文件/git 状态，输出报告；不写业务代码、不 `say`、不自动 `fork`、不修改 `portfolio.json`。建议由用户在 App/台账中采纳或编辑 next/blocker。
 - **主管会话**：`cwd = ~/Documents/Program/heiyunshan`，pi session 历史自然归属该项目；配置 `~/.pi/eink/supervisor.json` 指定 `sessionId`、`enabled`、`intervalSeconds`、`quietHours`、`projectCwd`。不自动创建新 pi 进程；会话不在线时状态为 `unavailable` 并保留上次报告。
-- **Home 不变量**：不渲染任何完整业务线卡片（包括异常）；只保留底部一行 `home.portfolioEntry`（标题 `业务线`，副标题 `N 条 · M 待处理`，有未读简报加小圆点/`未读`）；若 `需要你` 中需要聚合，最多一条紧凑行 `home.workLedgerAttention`（`业务线待处理 · M`），点击进入已过滤的二级页。
+- **Home 不变量（2026-12-29 收敛）**：不渲染任何完整业务线卡片（包括异常），也不在 `需要你` 放聚合行；只保留底部一行 `home.portfolioEntry`（标题 `业务线`，副标题 `N 条 · M 待处理`，有未读简报加 `简报未读`），点击进入二级台账（默认需处理过滤）。
 - **不做（本期）**：不做外部网页抓取/商业情报、不自动执行建议、不做多用户权限、不做独立数据库、不做业务线手动 stage/metrics 仪表盘、不做后台任务通知。
 - **写权限**：只允许 `caps=full` 设备调用编辑/手动触发/标记已读；readonly 403；任何状态写文件用 `tmp 带 os.getpid()` + `flush/fsync` + `os.replace` + `chmod 0600`（沿用仓库原子写约定）。
 
@@ -143,7 +143,7 @@
 
 ### 2.4 App UI 契约（不新增 feature-local 样式；复用 DS 或先入 DesignSystem）
 
-- Home（iOS/macOS）：不渲染 `home.portfolio.<id>` 完整卡片；底部保留一行 `home.portfolioEntry`（`DSListRow`，副标题 `N 条 · M 待处理`，未读简报显示 `未读`）；`需要你` 区最多一条 `home.workLedgerAttention` 聚合行（当 `meta.counts.attention > 0`，点击 route 到 ledger 的 `需处理` 过滤且带 badge，不重复列出各业务线卡片）。
+- Home（iOS/macOS，2026-12-29 收敛）：不渲染 `home.portfolio.<id>` 完整卡片，也不在 `需要你` 放聚合行；只保留底部一行 `home.portfolioEntry`（`DSListRow`，副标题 `N 条 · M 待处理`，未读简报显示 `未读`），点击进入台账 `需处理` 过滤。
 - 二级页 `WorkLedgerView`（替代现有 `PortfolioListView`，保留 `portfolioList.back` 兼容/或新增 `workLedger.back` 并同步测试）：顶部过滤条（`全部 / 需处理 / 有阻塞 / 无下一步 / 长期未更新`，默认需处理；若新增 `DSFilterBar` 入 DesignSystem + DESIGN.md + G8）；紧凑 `DSListRow` 行：line name、单行 next 或 `未填写下一步`、blocker `LiveBadge(.piWarning)`、derived status、相对 reviewedAt；空状态 `没有需要处理的业务线` / `无匹配业务线`。
 - 行点击进入 detail（既有 `PortfolioLineDetailView` 演进）：只读展示 next/blocker/reviewedAt + derived 状态；主操作 `编辑下一步/阻塞` 打开 `WorkLedgerEditSheet`（`DSInputField` next 单行、blocker 选填、`保存` 行内 spinner/错误，保存成功刷新并更新 `reviewedAt`；readonly 隐藏/禁用）；项目/会话区保留但不再把 stage/metrics 当主信息。
 - `SupervisorBriefView`（二级页内入口 tab 或同页顶部按钮，不单独占 Home section）：`state=never/unavailable/invalid` 明确状态与重试；`ready` 显示 summary + 项目卡（changes/risks/suggestions + evidence）+ `已读`；suggestion 操作为 `打开对应会话`（若 ref session id 可解析）/`复制建议`，不自动执行；进入页面调用 read 接口并刷新 Home badge；打开简报不阻塞台账加载。

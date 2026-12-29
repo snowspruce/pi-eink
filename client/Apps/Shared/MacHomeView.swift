@@ -664,7 +664,6 @@ private struct MacWorkbenchDetail: View {
     @State private var openBriefAfterPortfolio = false
     @State private var hoveredSessionId: String?
     @State private var hoveredPortfolioEntry = false
-    @State private var hoveredAttentionEntry = false
 
     private let contentMaxWidth: CGFloat = 760
 
@@ -693,9 +692,6 @@ private struct MacWorkbenchDetail: View {
         return text
     }
 
-    private var portfolioAttentionSummary: String {
-        String(format: settings.t("workLedger.attentionSummary"), portfolioExceptions.count)
-    }
 
     private var summaryText: String {
         var ids = Set<String>()
@@ -846,39 +842,9 @@ private struct MacWorkbenchDetail: View {
                     )
                 }
 
-                if !visibleAttention.isEmpty || !portfolioExceptions.isEmpty {
+                if !visibleAttention.isEmpty {
                     VStack(alignment: .leading, spacing: DSSpacing.lg) {
-                        sectionHeader("home.workbench.attention",
-                                      count: visibleAttention.count + (portfolioExceptions.isEmpty ? 0 : 1))
-                        if !portfolioExceptions.isEmpty {
-                            Button {
-                                portfolioInitialLineId = nil
-                                portfolioInitialFilter = .needsAction
-                                portfolioSheetToken = UUID()
-                                showPortfolioSheet = true
-                            } label: {
-                                DSListRow(
-                                    title: settings.t("workLedger.attention"),
-                                    subtitle: portfolioAttentionSummary,
-                                    icon: .warning,
-                                    iconColor: .piWarning,
-                                    showsChevron: true
-                                )
-                                .padding(.horizontal, DSSpacing.md)
-                                .padding(.vertical, DSSpacing.md)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(hoveredAttentionEntry ? Color.piSurface : Color.clear)
-                                .clipShape(RoundedRectangle(cornerRadius: DSRadius.field,
-                                                            style: .continuous))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .onHover { hovering in
-                                hoveredAttentionEntry = hovering
-                            }
-                            .help(settings.t("home.workbench.open"))
-                            .accessibilityIdentifier("home.workLedgerAttention")
-                        }
+                        sectionHeader("home.workbench.attention", count: visibleAttention.count)
                         let shown = expandedAttention
                             ? visibleAttention
                             : Array(visibleAttention.prefix(3))
@@ -1009,7 +975,7 @@ private struct MacWorkbenchDetail: View {
                     .accessibilityIdentifier("home.portfolioEntry")
                 }
 
-                if visibleAttention.isEmpty && portfolioExceptions.isEmpty
+                if visibleAttention.isEmpty
                     && workbenchVM.focus == nil && workbenchVM.recent.isEmpty {
                     EmptyStateView(
                         icon: .bubbleLeftRight,

@@ -2420,14 +2420,16 @@ final class NativeE2ETests: XCTestCase {
             homeList.swipeDown()
         }
 
-        // Home renders no business-line cards at all: only one aggregate attention row
-        // when a line needs action + a quiet bottom entry.
+        // Home renders no business-line cards and only one quiet bottom entry (no
+        // duplicate aggregate row in Needs you).
         XCTAssertFalse(descendant(app, "home.portfolio.demo-line").exists)
         XCTAssertFalse(descendant(app, "home.portfolio.alpha-line").exists)
-        let ledgerAttention = waitForElement(app, "home.workLedgerAttention", timeout: 15)
-        XCTAssertTrue(ledgerAttention.exists && ledgerAttention.isHittable,
-                      "blocked/no-next business line should surface as one aggregate row")
-        tap(ledgerAttention, in: app)
+        XCTAssertFalse(descendant(app, "home.workLedgerAttention").exists,
+                       "business lines must appear only once on Home")
+        let ledgerEntry = revealPortfolioEntry(app, timeout: 15)
+        XCTAssertTrue(ledgerEntry.exists && ledgerEntry.isHittable,
+                      "quiet business-lines entry missing on workbench home")
+        tap(ledgerEntry, in: app)
         XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
         let alphaRow = waitForElement(app, "portfolioList.line.alpha-line", timeout: 15)
         XCTAssertTrue(alphaRow.exists, "needs-action filter should show alpha-line")
@@ -2494,11 +2496,7 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "home.focus", timeout: 15).exists)
 
         // Quiet bottom entry also opens the ledger (all lines available via filter).
-        let portfolioEntry = descendant(app, "home.portfolioEntry")
-        for _ in 0..<8 where !(portfolioEntry.exists && portfolioEntry.isHittable) {
-            if homeList.exists { homeList.swipeUp() }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
+        let portfolioEntry = revealPortfolioEntry(app, timeout: 15)
         XCTAssertTrue(waitUntil(timeout: 5) { portfolioEntry.exists && portfolioEntry.isHittable },
                       "quiet business-lines entry missing on workbench home")
         XCTAssertFalse(portfolioEntry.label.lowercased().contains("brief unread"),
@@ -2585,6 +2583,19 @@ final class NativeE2ETests: XCTestCase {
     /// Business-line cards make the workbench list longer than one screen, so the
     /// all-projects entry can sit below the fold (and out of the lazy List's tree).
     /// Scroll the list until it is rendered before addressing it.
+    private func revealPortfolioEntry(_ app: XCUIApplication, timeout: TimeInterval = 15) -> XCUIElement {
+        let element = descendant(app, "home.portfolioEntry")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists && element.isHittable { return element }
+            let list = app.collectionViews.firstMatch
+            if list.exists { list.swipeUp() } else { app.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        if element.exists { return element }
+        return waitForElement(app, "home.portfolioEntry", timeout: 2)
+    }
+
     private func revealProjectsEntry(_ app: XCUIApplication, timeout: TimeInterval = 15) -> XCUIElement {
         let element = descendant(app, "home.projects")
         let deadline = Date().addingTimeInterval(timeout)
@@ -2708,9 +2719,9 @@ final class NativeE2ETests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let attention = waitForElement(app, "home.workLedgerAttention", timeout: 20)
-        XCTAssertTrue(attention.exists, "aggregate attention row missing")
-        tap(attention, in: app)
+        let ledgerEntry = revealPortfolioEntry(app, timeout: 20)
+        XCTAssertTrue(ledgerEntry.exists, "quiet business-lines entry missing")
+        tap(ledgerEntry, in: app)
         XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
         tap(waitForElement(app, "workLedger.briefEntry", timeout: 10), in: app)
         XCTAssertTrue(waitForElement(app, "supervisor.project.demo-line", timeout: 15).exists)
@@ -2750,11 +2761,11 @@ final class NativeE2ETests: XCTestCase {
         ro.launchEnvironment["PI_E2E_TOKEN"] = Fixture.readonlyToken
         ro.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         ro.launch()
-        let roAttention = waitForElement(ro, "home.workLedgerAttention", timeout: 20)
-        XCTAssertTrue(roAttention.exists)
+        let roEntry = revealPortfolioEntry(ro, timeout: 20)
+        XCTAssertTrue(roEntry.exists)
         // Let /me caps refresh land before opening write-gated surfaces.
         Thread.sleep(forTimeInterval: 0.8)
-        tap(roAttention, in: ro)
+        tap(roEntry, in: ro)
         XCTAssertTrue(waitForElement(ro, "portfolioList.back", timeout: 15).exists)
         tap(waitForElement(ro, "workLedger.filter.all", timeout: 10), in: ro)
         let demo = waitForElement(ro, "portfolioList.line.demo-line", timeout: 15)

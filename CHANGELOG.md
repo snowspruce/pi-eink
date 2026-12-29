@@ -1,3 +1,6 @@
+- **首页业务线收敛为单一入口（2026-12-29）**
+  - 用户反馈首页同时出现顶部「业务线待处理」聚合行与底部「业务线」入口；收敛为仅保留底部安静入口 `home.portfolioEntry`（副标题继续显示总条数/待处理数/简报未读），`需要你` 只显示 live 等待会话；iOS 与 macOS Workbench 同步移除 `home.workLedgerAttention` 聚合行与 `workLedger.attention/attentionSummary` 文案。
+  - 测试：G3 `testNativeE2EWorkbench` 91.0s / `testNativeE2ESupervisorStatesAndReadOnly` 42.1s 通过（断言首页无 `home.workLedgerAttention`，从底部入口进入台账）；iOS/macOS build 与 G8 113 复验。
 - **发布 0.1.7（2026-12-29）**
   - 范围：可编辑工作台账 + 只读主管会话简报（PiKit/API/Home 聚合行与安静入口/紧凑台账过滤与编辑/主管 brief 状态机与只读门控）+ 三路独立审查 P1/P2 修复 + 键盘/视口收缩与 LazyVStack 实时尾部重钉修复；并合入并行会话在发版期间提交的实时助手文本流（activity 卡上方）、整条消息/整页文本复制、桌面原生队列提示、Pair 帮助点击区修复。
   - 门禁（最终 release HEAD `eac2602`，干净 worktree `pi-eink-017-clean2`）：`PI_GATE_SIM='iPhone 17' scripts/ci_local.sh --gates` → **CI LOCAL OK**（`/tmp/pi-ci-local/20261229-012518`）：viewer **550 tests**、ruff、G8 **113**、npm bridge **107**、PiKit **140 tests（20 skip）**、xcodegen、iOS+macOS build；native gate（`/tmp/pi-native-gate-logs/20261229-012556`）→ **ALL GATES GREEN**（G1 **398/398**、G2 140、G3 **41 tests 0 failures 834.1s**、G4 10/10、G6 **43/43**、G7 OK、G8 113）。首次 0.1.7 构建（build 9/108）后主分支合入并行会话提交，故按最终 HEAD 重建为 build 10/109（build 9 已在 TestFlight 但以 build 10 为准）。

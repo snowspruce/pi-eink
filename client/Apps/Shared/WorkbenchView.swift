@@ -227,9 +227,6 @@ struct WorkbenchHomeView: View {
         return text
     }
 
-    private var portfolioAttentionSummary: String {
-        String(format: settings.t("workLedger.attentionSummary"), portfolioExceptions.count)
-    }
 
     var body: some View {
         content
@@ -369,27 +366,8 @@ struct WorkbenchHomeView: View {
                                           bottom: DSSpacing.xs, trailing: DSSpacing.gutter))
             }
 
-            if !visibleAttention.isEmpty || !portfolioExceptions.isEmpty {
+            if !visibleAttention.isEmpty {
                 Section {
-                    if !portfolioExceptions.isEmpty {
-                        Button {
-                            onOpenPortfolioList(.needsAction)
-                        } label: {
-                            DSListRow(
-                                title: settings.t("workLedger.attention"),
-                                subtitle: portfolioAttentionSummary,
-                                icon: .warning,
-                                iconColor: .piWarning,
-                                showsChevron: true
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(cardInsets)
-                        .accessibilityHint(settings.t("home.workbench.open"))
-                        .accessibilityIdentifier("home.workLedgerAttention")
-                    }
                     let shownAttention = expandedAttention
                         ? visibleAttention
                         : Array(visibleAttention.prefix(3))
@@ -441,8 +419,7 @@ struct WorkbenchHomeView: View {
                         .accessibilityIdentifier("home.attention.more")
                     }
                 } header: {
-                    sectionHeader("home.workbench.attention",
-                                  count: visibleAttention.count + (portfolioExceptions.isEmpty ? 0 : 1))
+                    sectionHeader("home.workbench.attention", count: visibleAttention.count)
                 }
             }
 
@@ -513,8 +490,7 @@ struct WorkbenchHomeView: View {
                 }
             }
 
-            if visibleAttention.isEmpty && portfolioExceptions.isEmpty
-                && vm.focus == nil && vm.recent.isEmpty {
+            if visibleAttention.isEmpty && vm.focus == nil && vm.recent.isEmpty {
                 Section {
                     EmptyStateView(
                         icon: .bubbleLeftRight,
