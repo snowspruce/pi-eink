@@ -836,7 +836,8 @@ final class ModelsTests: XCTestCase {
     func testSessionInfoDecodesRunPhaseTrustResourcesBranching() throws {
         let info = try decode(SessionInfo.self, """
         {"id":"s1","cwd":"/p","project":"p","title":"t","live":true,"busy":true,
-         "activity":"bash","activityKind":"tool","liveText":"决定先检查文件","liveTextPlaceholder":true,"model":"m","thinking":"high",
+         "activity":"bash","activityKind":"tool","liveText":"决定先检查文件","liveTextPlaceholder":true,
+         "liveBody":"第一行\\n第二行","liveToolText":"out 1\\nout 2","model":"m","thinking":"high",
          "queued":0,"pending":false,"caps":"full","usage":{"input":1,"output":2},
          "runPhase":"compacting","busySinceMs":1700000000123,"trusted":false,
          "resources":{"tools":3,"toolsAvailable":4,"commands":6,"skills":1,"prompts":2},
@@ -848,6 +849,8 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(info.trusted, false)
         XCTAssertEqual(info.liveText, "决定先检查文件")
         XCTAssertTrue(info.liveTextPlaceholder)
+        XCTAssertEqual(info.liveBody, "第一行\n第二行")
+        XCTAssertEqual(info.liveToolText, "out 1\nout 2")
         XCTAssertEqual(info.resources, SessionResources(tools: 3, toolsAvailable: 4, commands: 6, skills: 1, prompts: 2))
         XCTAssertEqual(info.branching, SessionBranching(count: 2, points: ["a1"], summaries: 1))
 
@@ -862,6 +865,8 @@ final class ModelsTests: XCTestCase {
         XCTAssertNil(legacy.trusted)
         XCTAssertNil(legacy.liveText)
         XCTAssertFalse(legacy.liveTextPlaceholder)
+        XCTAssertNil(legacy.liveBody)
+        XCTAssertNil(legacy.liveToolText)
         XCTAssertNil(legacy.resources)
         XCTAssertNil(legacy.branching)
         XCTAssertEqual(legacy.effectiveRunPhase, "running")

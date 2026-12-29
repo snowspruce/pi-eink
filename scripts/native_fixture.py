@@ -215,7 +215,8 @@ class Fixture:
 
     def baseline_state(self):
         return {
-            "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0, "liveText": "",
+            "idle": True, "ask": [], "bg": [], "pending": False, "queued": 0,
+            "liveText": "", "liveTextKind": "", "toolText": "",
             "spawn": True, "image": True, "armed": 0, "uiPrompt": None, "uiDialog": None,
             "protocol": 2,
             "features": ["reload", "suggestPaging", "uiPrompt", "uiAnswer", "uiAnswerLive", "forkAt", "spawn", "image", "multiImage", "queue", "phase", "steer", "trust", "title", "runStartedAt"],
@@ -479,7 +480,8 @@ class Fixture:
 
     def set_state(self, patch: dict):
         with self.lock:
-            for key in ("idle", "pending", "queued", "liveText", "model", "thinking", "spawn", "image",
+            for key in ("idle", "pending", "queued", "liveText", "liveTextKind", "toolText",
+                        "model", "thinking", "spawn", "image",
                         "armed", "context", "legacySuggest", "legacyBridge",
                         "phase", "runStartedAt", "compactError", "trusted", "resources"):
                 if key in patch:

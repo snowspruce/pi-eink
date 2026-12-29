@@ -728,9 +728,10 @@ function contentFor(text: string, images: QueuedImage[] = []): any {
 }
 
 /** Current in-flight assistant text blocks (message_update partial content).
- *  Some providers/models only emit thinking before a tool call; when there is no
- *  ordinary text yet, surface the thinking text so the App still has the decision
- *  content to show above the activity card. Once text appears it wins. */
+ *  Only ordinary `text` blocks are streamed: the App shows a fixed placeholder
+ *  when there is no text yet and never displays thinking content. `kind` still
+ *  reports `thinking` so the viewer/App can label the phase without leaking the
+ *  thinking body. */
 function assistantTextInfo(message: unknown): { text: string; kind: string } {
 	const rec = (message && typeof message === "object" ? message : null) as { content?: unknown } | null;
 	if (!rec) return { text: "", kind: "" };
@@ -740,22 +741,47 @@ function assistantTextInfo(message: unknown): { text: string; kind: string } {
 	}
 	if (!Array.isArray(content)) return { text: "", kind: "" };
 	const texts: string[] = [];
-	const thoughts: string[] = [];
+	let hasThinking = false;
 	for (const block of content) {
 		if (!block || typeof block !== "object") continue;
 		const b = block as Record<string, unknown>;
 		if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
 			texts.push(b.text);
 		} else if (b.type === "thinking") {
-			const thought = typeof b.thinking === "string" && b.thinking
-				? b.thinking
-				: (typeof b.text === "string" ? b.text : "");
-			if (thought) thoughts.push(thought);
+			hasThinking = true;
 		}
 	}
 	if (texts.length > 0) return { text: texts.join("\n").slice(-12000), kind: "text" };
-	if (thoughts.length > 0) return { text: thoughts.join("\n").slice(-12000), kind: "thinking" };
-	return { text: "", kind: "" };
+	return { text: "", kind: hasThinking ? "thinking" : "" };
+}
+
+/** Text tail from a tool_execution_update partialResult (bash streams stdout/stderr
+ *  as a text content block; other tools may send a string or content array). */
+function toolPartialText(value: unknown): string {
+	if (typeof value === "string") return value;
+	if (Array.isArray(value)) {
+		const parts: string[] = [];
+		for (const item of value) {
+			const text = toolPartialText(item);
+			if (text) parts.push(text);
+		}
+		return parts.join("\n");
+	}
+	if (!value || typeof value !== "object") return "";
+	const rec = value as Record<string, unknown>;
+	const content = rec.content;
+	if (typeof content === "string") return content;
+	if (Array.isArray(content)) {
+		const parts: string[] = [];
+		for (const block of content) {
+			if (!block || typeof block !== "object") continue;
+			const b = block as Record<string, unknown>;
+			if (b.type === "text" && typeof b.text === "string" && b.text) parts.push(b.text);
+		}
+		return parts.join("\n");
+	}
+	if (typeof rec.text === "string") return rec.text;
+	return "";
 }
 
 function langOf(req: IncomingMessage): Lang {
@@ -1104,9 +1130,13 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// complete message (the JSONL has no partial assistant rows).
 	let liveText = "";
 	let liveTextKind = "";
+	let toolText = "";
+	let toolTextId = "";
 	const clearLiveText = () => {
 		liveText = "";
 		liveTextKind = "";
+		toolText = "";
+		toolTextId = "";
 	};
 	// Resource counts for the visible "what does this session have loaded" summary;
 	// refreshed lazily (tools/commands can change after /reload) with a short TTL so
@@ -2078,6 +2108,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 						&& !inAgentRun && !runStarted && ctx && ctx.isIdle()) ? "idle" : runPhase,
 					liveText,
 					liveTextKind,
+					toolText,
 					runStartedAt,
 					compactError: lastCompactError,
 					trusted: (() => {
@@ -2480,19 +2511,33 @@ export default function einkBridge(pi: ExtensionAPI) {
 	pi.on("message_end", async (event) => {
 		const message = (event as { message?: { role?: unknown; content?: unknown } } | null)?.message;
 		if (!message || message.role !== "assistant") return;
-		const content = Array.isArray(message.content) ? message.content : [];
-		let hasText = false;
-		let hasToolCall = false;
-		for (const block of content) {
-			if (!block || typeof block !== "object") continue;
-			const b = block as Record<string, unknown>;
-			if (b.type === "text" && typeof b.text === "string" && b.text.trim()) hasText = true;
-			if (b.type === "toolCall") hasToolCall = true;
+		// Finalized text/toolCall blocks live in the transcript; drop the streaming tail.
+		clearLiveText();
+	});
+	// Bash streams partial stdout/stderr through tool_execution_update. Expose only
+	// the tail so the App card can roll real tool output bottom-up like the TUI.
+	pi.on("tool_execution_start", async (event) => {
+		const rec = (event && typeof event === "object" ? event : {}) as { toolCallId?: unknown };
+		toolTextId = typeof rec.toolCallId === "string" ? rec.toolCallId : "";
+		toolText = "";
+	});
+	pi.on("tool_execution_update", async (event) => {
+		const rec = (event && typeof event === "object" ? event : {}) as {
+			toolCallId?: unknown;
+			partialResult?: unknown;
+		};
+		const text = toolPartialText(rec.partialResult);
+		if (!text) return;
+		if (typeof rec.toolCallId === "string" && rec.toolCallId) toolTextId = rec.toolCallId;
+		toolText = text.slice(-8000);
+	});
+	pi.on("tool_execution_end", async (event) => {
+		const rec = (event && typeof event === "object" ? event : {}) as { toolCallId?: unknown };
+		const id = typeof rec.toolCallId === "string" ? rec.toolCallId : "";
+		if (!id || id === toolTextId) {
+			toolText = "";
+			toolTextId = "";
 		}
-		// A thinking-only tool call keeps its decision preview through the tool
-		// execution (until the next message_start / settle / stop); persisted
-		// messages with visible text replace the preview immediately.
-		if (!(hasToolCall && !hasText)) clearLiveText();
 	});
 
 	// The queue's delivery point: one message per settled run. `aborted` is ignored on

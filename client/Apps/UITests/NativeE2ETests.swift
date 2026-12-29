@@ -369,8 +369,8 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
-    /// Streaming assistant text from bridge `/state.liveText` is rendered above the
-    /// running activity card (outside the card), before message_end persists it.
+    /// Streaming assistant text from bridge `/state.liveText` is rendered inside the
+    /// running activity card's two-line rolling viewport, before message_end persists it.
     func testNativeE2EStreamingTextAboveActivityCard() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("streaming text probe drives the simulator fixture control plane")
@@ -382,13 +382,14 @@ final class NativeE2ETests: XCTestCase {
              "message": ["role": "user", "content": [["type": "text", "text": "Run check"] as [String: Any]]]],
             ["type": "message", "id": "stream-a", "timestamp": 1700000002000,
              "message": ["role": "assistant", "stopReason": "toolUse", "content": [
-                ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
+                ["type": "thinking", "thinking": "hidden reasoning"] as [String: Any],
              ]]],
         ]
         setFixtureState([
             "replaceRows": rows,
             "idle": false,
             "liveText": "STREAM_DECISION_TEXT",
+            "liveTextKind": "text",
         ])
         let app = XCUIApplication()
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
@@ -401,13 +402,14 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(liveText.label.contains("STREAM_DECISION_TEXT"), "streaming text label: \(liveText.label)")
         let card = waitForElement(app, "activity.card", timeout: 15)
         XCTAssertTrue(card.exists, "activity card missing")
-        XCTAssertLessThanOrEqual(liveText.frame.maxY, card.frame.minY + 1,
-                                 "streaming text must sit above the activity card")
+        XCTAssertTrue(liveText.frame.minY >= card.frame.minY - 1
+                      && liveText.frame.maxY <= card.frame.maxY + 1,
+                      "streaming text must render inside the activity card")
         resetFixture()
     }
 
     /// Fresh turn with no assistant row yet: WorkingAgentRow shows streaming liveText
-    /// above the activity card while the next assistant message is still streaming.
+    /// inside the activity card while the next assistant message is still streaming.
     func testNativeE2EWorkingAgentLiveText() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("working-agent live text probe drives the simulator fixture control plane")
@@ -434,13 +436,14 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(liveText.label.contains("FRESH_TURN_LIVE_TEXT"), "live text label: \(liveText.label)")
         let card = waitForElement(app, "activity.card", timeout: 15)
         XCTAssertTrue(card.exists, "activity card missing")
-        XCTAssertLessThanOrEqual(liveText.frame.maxY, card.frame.minY + 1,
-                                 "fresh-turn live text must sit above the activity card")
+        XCTAssertTrue(liveText.frame.minY >= card.frame.minY - 1
+                      && liveText.frame.maxY <= card.frame.maxY + 1,
+                      "fresh-turn live text must render inside the activity card")
         resetFixture()
     }
 
-    /// One-line status above the activity card: shows a fixed placeholder when the
-    /// server has no text yet and swaps to the actual live line without changing height.
+    /// Two-line viewport inside the activity card: shows a fixed placeholder when the
+    /// server has no text yet and swaps to the actual text without changing height.
     func testNativeE2EActivityPlaceholderLine() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("activity placeholder drives the simulator fixture control plane")
@@ -461,7 +464,7 @@ final class NativeE2ETests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let status = waitForElement(app, "assistant.liveText", timeout: 20)
-        XCTAssertTrue(status.exists, "placeholder status line missing")
+        XCTAssertTrue(status.exists, "placeholder rolling viewport missing")
         let placeholders = [
             "Working through the context…", "Planning the next step…",
             "Analyzing the problem…", "Organizing the answer…", "Checking the details…",
@@ -469,15 +472,19 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(placeholders.contains(status.label), "placeholder label: \(status.label)")
         let placeholderHeight = status.frame.height
         let card = waitForElement(app, "activity.card", timeout: 15)
-        XCTAssertLessThanOrEqual(status.frame.maxY, card.frame.minY + 1,
-                                 "status line must sit above the activity card")
+        XCTAssertTrue(status.frame.minY >= card.frame.minY - 1
+                      && status.frame.maxY <= card.frame.maxY + 1,
+                      "placeholder must render inside the activity card")
+        let cardHeight = card.frame.height
         setFixtureState(["liveText": "ACTUAL_ONE_LINE"])
         XCTAssertTrue(waitUntil(timeout: 10) {
             descendant(app, "assistant.liveText").label == "ACTUAL_ONE_LINE"
         }, "status line did not switch to live text")
         let actualHeight = descendant(app, "assistant.liveText").frame.height
         XCTAssertLessThanOrEqual(abs(actualHeight - placeholderHeight), 1.5,
-                                 "status line height jumped: \(placeholderHeight) -> \(actualHeight)")
+                                 "rolling viewport height jumped: \(placeholderHeight) -> \(actualHeight)")
+        XCTAssertLessThanOrEqual(abs(descendant(app, "activity.card").frame.height - cardHeight), 1.5,
+                                 "activity card height must stay fixed across content updates")
         resetFixture()
     }
 
@@ -499,21 +506,75 @@ final class NativeE2ETests: XCTestCase {
                 ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
              ]]],
         ]
-        setFixtureState(["replaceRows": rows, "idle": false, "liveText": marker])
+        setFixtureState(["replaceRows": rows, "idle": false,
+                         "liveText": marker, "liveTextKind": "thinking"])
         let app = XCUIApplication()
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
         app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
         app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let live = waitForElement(app, "assistant.liveText", timeout: 20)
-        XCTAssertTrue(live.exists, "thinking live text missing")
-        XCTAssertTrue(live.label.contains(marker), "thinking live label: \(live.label)")
+        let card = waitForElement(app, "activity.card", timeout: 20)
+        XCTAssertTrue(card.exists, "activity card missing")
+        // Thinking content is never displayed; only the phase label + fixed placeholder.
+        XCTAssertFalse(card.label.contains(marker), "card must not show thinking text: \(card.label)")
+        XCTAssertFalse(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", marker)).firstMatch.exists,
+                       "thinking content leaked into the transcript")
+        let viewport = descendant(app, "assistant.liveText")
+        XCTAssertTrue(viewport.exists, "rolling viewport missing")
+        XCTAssertTrue(viewport.frame.minY >= card.frame.minY - 1
+                      && viewport.frame.maxY <= card.frame.maxY + 1,
+                      "rolling viewport must sit inside the activity card")
+        resetFixture()
+    }
+
+    /// Tool execution streams its output tail into the same fixed two-line viewport
+    /// inside the activity card (bottom-up like the TUI); the card height stays put.
+    func testNativeE2EToolOutputRollsInsideCard() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("tool output viewport probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "tool-u", "timestamp": 1700000001000,
+             "message": ["role": "user", "content": [["type": "text", "text": "Run tool"] as [String: Any]]]],
+            ["type": "message", "id": "tool-a", "timestamp": 1700000002000,
+             "message": ["role": "assistant", "stopReason": "toolUse", "content": [
+                ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
+             ]]],
+        ]
+        setFixtureState([
+            "replaceRows": rows,
+            "idle": false,
+            "liveText": "",
+            "liveTextKind": "thinking",
+            "toolText": "tool out 1\ntool out 2\ntool out 3",
+            "runStartedAt": Int(Date().timeIntervalSince1970 * 1000) - 2000,
+        ])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let viewport = waitForElement(app, "assistant.liveText", timeout: 20)
+        XCTAssertTrue(viewport.exists, "tool output viewport missing")
+        XCTAssertTrue(viewport.label.contains("tool out 2") && viewport.label.contains("tool out 3"),
+                      "tool viewport should show the newest two lines: \(viewport.label)")
         let card = waitForElement(app, "activity.card", timeout: 15)
         XCTAssertTrue(card.exists, "activity card missing")
-        XCTAssertFalse(card.label.contains(marker), "card must not repeat thinking text: \(card.label)")
-        XCTAssertLessThanOrEqual(live.frame.maxY, card.frame.minY + 1,
-                                 "thinking text must sit above the activity card")
+        XCTAssertTrue(viewport.frame.minY >= card.frame.minY - 1
+                      && viewport.frame.maxY <= card.frame.maxY + 1,
+                      "tool viewport must sit inside the activity card")
+        let cardHeight = card.frame.height
+        setFixtureState(["toolText": "tool out 4\ntool out 5"])
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            descendant(app, "assistant.liveText").label.contains("tool out 5")
+        }, "tool viewport did not roll to the newest output")
+        XCTAssertLessThanOrEqual(abs(descendant(app, "activity.card").frame.height - cardHeight), 1.5,
+                                 "activity card height must not grow with tool output")
         resetFixture()
     }
 
@@ -1623,7 +1684,6 @@ final class NativeE2ETests: XCTestCase {
             ["type": "message", "id": "fresh-long-a", "timestamp": 1700000002000,
              "message": ["role": "assistant", "stopReason": "toolUse", "content": [
                 ["type": "thinking", "thinking": "THINKING_DECISION_LIVE_FULL"] as [String: Any],
-                ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
              ]]],
         ]
         setFixtureState([
@@ -1648,8 +1708,8 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 10) {
             live.exists && live.isHittable && live.frame.intersects(window)
         }, "live status should be visible instead of a blank transcript")
-        XCTAssertLessThanOrEqual(live.label.count, 80,
-                                 "long live text must be clipped to one line: \(live.label.count)")
+        XCTAssertTrue(live.label.contains("Paragraph 30"),
+                      "rolling viewport should show the newest tail: \(live.label)")
         XCTAssertTrue(card.exists && card.isHittable && card.frame.intersects(window),
                       "activity card should be visible instead of a blank transcript")
         XCTAssertTrue(sent.exists && sent.isHittable && sent.frame.intersects(window),
@@ -1839,9 +1899,13 @@ final class NativeE2ETests: XCTestCase {
         ])
         let liveText = waitForElement(app, "assistant.liveText", timeout: 12)
         XCTAssertTrue(liveText.exists && liveText.isHittable,
-                      "one-line live status should stay on screen while busy")
-        XCTAssertLessThanOrEqual(liveText.label.count, 80,
-                                 "live status must be clipped before rendering")
+                      "two-line rolling viewport should stay on screen while busy")
+        XCTAssertTrue(liveText.label.contains("live streaming text"),
+                      "rolling viewport should show the newest text tail: \(liveText.label)")
+        let cardNow = descendant(app, "activity.card")
+        XCTAssertTrue(cardNow.exists, "activity card missing while busy")
+        XCTAssertLessThanOrEqual(liveText.frame.maxY, cardNow.frame.maxY + 1,
+                                 "rolling viewport must stay inside the activity card")
         XCTAssertTrue(waitUntil(timeout: 8) {
             sent.exists && sent.isHittable && sent.frame.intersects(window)
         }, "sent message must stay visible while live stream grows")

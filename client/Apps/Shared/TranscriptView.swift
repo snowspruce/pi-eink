@@ -430,9 +430,26 @@ struct TranscriptScrollView: View {
         }
     }
 
-    /// One-line status above the activity card: live model text/thinking when
-    /// available, otherwise a stable localized placeholder so the row height never
-    /// jumps. The pick is deterministic per run (run start / last user timestamp).
+    /// Two-line rolling viewport body: multi-line tail of streamed assistant text
+    /// (never thinking) when the server provides it.
+    private var liveBodyText: String? {
+        guard let body = vm.sessionInfo.liveBody?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !body.isEmpty else { return nil }
+        return body
+    }
+
+    /// Two-line rolling viewport body while a tool executes: tail of streamed tool
+    /// output from the bridge (bash/tool_execution_update).
+    private var liveToolTextValue: String? {
+        guard let body = vm.sessionInfo.liveToolText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !body.isEmpty else { return nil }
+        return body
+    }
+
+    /// One-line fallback / fixed placeholder for the activity card viewport: live
+    /// model text when available (older servers without liveBody), otherwise a stable
+    /// localized placeholder so the row height never jumps. The pick is deterministic
+    /// per run (run start / last user timestamp).
     private var liveStatusLine: String {
         let raw = (vm.sessionInfo.liveText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !raw.isEmpty && !vm.sessionInfo.liveTextPlaceholder {
@@ -466,6 +483,8 @@ struct TranscriptScrollView: View {
                     runningActivityKind: activityKind,
                     runningActivityStartedAt: vm.busySinceMs,
                     liveText: message.id == runningAssistantId ? liveStatusLine : "",
+                    liveBody: message.id == runningAssistantId ? liveBodyText : nil,
+                    liveToolText: message.id == runningAssistantId ? liveToolTextValue : nil,
                     artifacts: message.role == .assistant
                         ? (artifactsByAssistant[message.id] ?? [])
                         : [],
@@ -499,6 +518,8 @@ struct TranscriptScrollView: View {
                 activityKind: activityKind,
                 startedAtMs: vm.busySinceMs,
                 liveText: liveStatusLine,
+                liveBody: liveBodyText,
+                liveToolText: liveToolTextValue,
                 onOpenActivity: onOpenActivity
             )
         }
@@ -1631,13 +1652,18 @@ private struct ActivityTapModifier: ViewModifier {
     }
 }
 
-/// Live “what is the agent doing now” strip under the assistant message/header.
-/// Shows a phase (thinking / executing a tool / responding), animated pulse dots,
-/// wall-clock elapsed time, and a one-line detail. Reduce Motion freezes the dots.
+/// Live “what is the agent doing now” card under the assistant message/header.
+/// Phase label + pulse dots + elapsed on the fixed header row; below it a fixed
+/// two-line viewport rolls streamed content bottom-up like the TUI (only the text
+/// moves — the card itself keeps its size). Thinking content is never shown: the
+/// viewport renders assistant text only, or the fixed placeholder when no text exists.
 struct RunningActivityLine: View {
     let activity: String
     var kind: String = ""
     var startedAtMs: Int? = nil
+    var liveText: String = ""
+    var liveBody: String? = nil
+    var liveToolText: String? = nil
     var onTap: (() -> Void)? = nil
 
     @EnvironmentObject private var settings: AppSettings
@@ -1687,6 +1713,28 @@ struct RunningActivityLine: View {
         return resolvedKind == "tool" ? toolParts.detail : normalized
     }
 
+    /// Streamed content shown in the two-line viewport:
+    /// - tool phase: streamed tool output tail, else tool name + args summary;
+    /// - thinking/text/starting: assistant text tail only (never thinking), else the
+    ///   fixed placeholder passed via `liveText`.
+    private var rollingText: String {
+        if resolvedKind == "tool" {
+            if let output = liveToolText?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !output.isEmpty {
+                return output
+            }
+            if !toolName.isEmpty {
+                return detailText.isEmpty ? toolName : "\(toolName) \(detailText)"
+            }
+            return normalized.isEmpty ? settings.t("activity.waiting") : normalized
+        }
+        if let body = liveBody?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
+            return body
+        }
+        let one = liveText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return one.isEmpty ? settings.t("activity.waiting") : one
+    }
+
     var body: some View {
         activityContent
             .modifier(ActivityTapModifier(
@@ -1696,71 +1744,31 @@ struct RunningActivityLine: View {
     }
 
     private var activityContent: some View {
-        HStack(alignment: .top, spacing: DSSpacing.md) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: DSSpacing.sm) {
-                    Text(phaseTitle)
-                        .font(piFont(12, weight: .semibold, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .lineLimit(1)
-                    WorkingPulseDots(scale: scale)
-                    Spacer(minLength: 0)
-                    elapsedView
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            HStack(alignment: .center, spacing: DSSpacing.sm) {
+                Text(phaseTitle)
+                    .font(piFont(12, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(1)
+                WorkingPulseDots(scale: scale)
+                Spacer(minLength: 0)
+                elapsedView
+                if onTap != nil {
+                    DSIconView(icon: .chevronRight, size: .tiny)
+                        .foregroundStyle(Color.piTextSecondary)
                 }
-                detailRow
             }
-            if onTap != nil {
-                DSIconView(icon: .chevronRight, size: .tiny)
-                    .foregroundStyle(Color.piTextSecondary)
-                    .padding(.top, DSSpacing.xxs)
-            }
+            ActivityRollingText(
+                text: rollingText,
+                monospaced: resolvedKind == "tool",
+                scale: scale,
+                identifier: "assistant.liveText"
+            )
         }
         .padding(.horizontal, DSSpacing.lg)
         .padding(.vertical, DSSpacing.sm)
         .frame(maxWidth: .infinity, minHeight: DSHitTarget.minimum, alignment: .leading)
         .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
-    }
-
-    @ViewBuilder
-    private var detailRow: some View {
-        if normalized.isEmpty || resolvedKind == "text" || resolvedKind == "thinking" {
-            // The one-line status above the card (liveText/placeholder) or the
-            // persisted reply renders this content; never repeat it inside the card.
-            // While waiting for the first model chunk there is no detail row (the
-            // status line carries the placeholder), so the card never sticks on a
-            // "waiting for model response" line.
-            EmptyView()
-        } else if resolvedKind == "tool", !toolName.isEmpty {
-            HStack(spacing: DSSpacing.xs) {
-                Text(toolName)
-                    .font(piFont(11, weight: .semibold, design: .monospaced, scale: scale))
-                    .foregroundStyle(Color.piAccent)
-                    .lineLimit(1)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Color.piElevated)
-                    .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
-                if !detailText.isEmpty {
-                    Text(detailText)
-                        .font(piFont(11.5, design: .monospaced, scale: scale))
-                        .foregroundStyle(Color.piTextSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(detailText.isEmpty ? toolName : "\(toolName) \(detailText)")
-        } else {
-            Text(detailText)
-                .font(resolvedKind == "thinking"
-                      ? piFont(11.5, scale: scale)
-                      : piFont(11.5, design: .monospaced, scale: scale))
-                .foregroundStyle(Color.piTextSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 
     @ViewBuilder
@@ -1774,6 +1782,60 @@ struct RunningActivityLine: View {
                     .foregroundStyle(Color.piTextSecondary)
             }
         }
+    }
+}
+
+/// Fixed two-line viewport inside the activity card. New content enters from the
+/// bottom while the previous content exits upward (clipped, card stays put); Reduce
+/// Motion swaps instantly. The newest tail is displayed (head truncation for long
+/// lines), so streaming text/tool output always reads like a TUI's bottom line.
+private struct ActivityRollingText: View {
+    let text: String
+    let monospaced: Bool
+    let scale: CGFloat
+    let identifier: String
+    @Environment(\.piReduceMotion) private var reduceMotion
+
+    private var fontSize: CGFloat {
+        PiFontMetrics.fontSize(base: 12, scale: scale, design: monospaced ? .monospaced : .default)
+    }
+
+    private var viewportHeight: CGFloat {
+        (fontSize * 1.36).rounded(.up) * 2
+    }
+
+    /// Keep at most the last two explicit lines; SwiftUI head-truncates an
+    /// over-long line so the newest tail stays visible inside the same box.
+    private var displayText: String {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
+            lines.removeLast()
+        }
+        if lines.count > 2 {
+            return lines.suffix(2).joined(separator: "\n")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Text(displayText)
+                .font(piFont(12, design: monospaced ? .monospaced : .default, scale: scale))
+                .foregroundStyle(Color.piTextPrimary)
+                .lineLimit(2)
+                .truncationMode(.head)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: viewportHeight, maxHeight: viewportHeight, alignment: .bottomLeading)
+                .id(text)
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .move(edge: .bottom).combined(with: .opacity),
+                    removal: .move(edge: .top).combined(with: .opacity)
+                ))
+        }
+        .frame(maxWidth: .infinity, minHeight: viewportHeight, maxHeight: viewportHeight, alignment: .bottomLeading)
+        .clipped()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: text)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1839,6 +1901,8 @@ struct WorkingAgentRow: View {
     var activityKind: String = ""
     var startedAtMs: Int? = nil
     var liveText: String = ""
+    var liveBody: String? = nil
+    var liveToolText: String? = nil
     var onOpenActivity: (() -> Void)? = nil
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -1859,23 +1923,15 @@ struct WorkingAgentRow: View {
                 dotsIdentifier: "activity.dots"
             )
             LiveStatusReveal(stage: liveStage) {
-                VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                    if !liveText.isEmpty {
-                        Text(liveText)
-                            .font(piFont(13, scale: scale))
-                            .foregroundStyle(Color.piTextPrimary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("assistant.liveText")
-                    }
-                    RunningActivityLine(
-                        activity: activity,
-                        kind: activityKind,
-                        startedAtMs: startedAtMs,
-                        onTap: onOpenActivity
-                    )
-                }
+                RunningActivityLine(
+                    activity: activity,
+                    kind: activityKind,
+                    startedAtMs: startedAtMs,
+                    liveText: liveText,
+                    liveBody: liveBody,
+                    liveToolText: liveToolText,
+                    onTap: onOpenActivity
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

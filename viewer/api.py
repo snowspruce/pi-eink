@@ -1334,6 +1334,22 @@ def _clip_live_text(srv, text: str, max_units: int = 36) -> str:
     return out
 
 
+def _live_body(srv, text: str, max_chars: int = 1200) -> str:
+    """Multi-line tail for the App's two-line rolling viewport. Keeps real newlines
+    (TUI-like), bounds payload size by keeping the newest characters and dropping a
+    partial leading line so the tail starts cleanly."""
+    raw = srv.as_text(text or "").replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+    if not raw:
+        return ""
+    if len(raw) <= max_chars:
+        return raw
+    tail = raw[-max_chars:]
+    cut = tail.find("\n")
+    if cut >= 0 and cut + 1 < len(tail):
+        tail = tail[cut + 1:]
+    return tail.strip("\n")
+
+
 def _live_placeholder(sid: str, seed_ms: int, lang: str = "zh") -> str:
     pool = _LIVE_PLACEHOLDERS_EN if lang == "en" else _LIVE_PLACEHOLDERS
     digest = hashlib.sha256(("%s:%s" % (sid, seed_ms)).encode("utf-8")).digest()
@@ -1357,10 +1373,14 @@ def _live_activity_text(activity: str, kind: str, live_text: str, placeholder: b
 
 def _live_activity_kind(kind: str, live_text: str, placeholder: bool,
                         live_text_kind: str) -> str:
-    """While the model is still streaming, nothing is persisted yet so
-    running_activity_info is empty; use the streaming text type (thinking while
-    only a placeholder exists) to keep the card from sitting on 'waiting for
-    model response' for the whole thinking phase."""
+    """Phase label for the App card. An active tool always wins; streaming ordinary
+    text upgrades a stale persisted thinking phase to `text`; otherwise keep the
+    persisted activity kind and fall back to thinking while only a placeholder
+    exists (no text yet)."""
+    if kind == "tool":
+        return kind
+    if live_text and not placeholder and live_text_kind == "text":
+        return "text"
     if kind:
         return kind
     if not live_text:
@@ -1368,48 +1388,6 @@ def _live_activity_kind(kind: str, live_text: str, placeholder: bool,
     if placeholder:
         return "thinking"
     return live_text_kind if live_text_kind in ("thinking", "text") else "thinking"
-
-
-def _persisted_thinking_live_text(srv, rows: list) -> str:
-    """Full decision text for the current busy turn when the live bridge has no
-    streaming text: thinking-only tool-use assistant messages are persisted at
-    message_end (before the tool runs) but hidden in the transcript, so surface their
-    thinking above the activity card until the next assistant message starts."""
-    for row in reversed(rows or []):
-        if not isinstance(row, dict):
-            continue
-        if row.get("type") in ("compaction", "branch_summary"):
-            return ""
-        if row.get("type") != "message":
-            continue
-        mm = row.get("message")
-        if not isinstance(mm, dict):
-            continue
-        role = mm.get("role")
-        if role == "user":
-            return ""
-        if role != "assistant":
-            continue
-        content = mm.get("content")
-        blocks = content if isinstance(content, list) else []
-        texts = []
-        thoughts = []
-        for block in blocks:
-            if not isinstance(block, dict):
-                continue
-            kind = block.get("type")
-            if kind == "text":
-                value = srv.as_text(block.get("text") or "").strip()
-                if value:
-                    texts.append(value)
-            elif kind == "thinking":
-                value = srv.as_text(block.get("thinking") or block.get("text") or "").strip()
-                if value:
-                    thoughts.append(value)
-        if texts:
-            return ""
-        return "\n".join(thoughts).strip()[-12000:]
-    return ""
 
 
 def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None, lang: str = "zh") -> dict:
@@ -1519,11 +1497,15 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None, lan
     trusted = raw_trusted if isinstance(raw_trusted, bool) else None
     live_text = srv.as_text((state or {}).get("liveText") or "").strip() if isinstance(state, dict) else ""
     live_text_kind = srv.as_text((state or {}).get("liveTextKind") or "").strip().lower() if isinstance(state, dict) else ""
+    # Only ordinary assistant text is streamed into the card viewport; thinking is
+    # never displayed as content.
+    if live_text_kind == "thinking":
+        live_text = ""
+    live_body = _live_body(srv, live_text) if busy else ""
+    live_tool_text = ""
+    if busy and isinstance(state, dict):
+        live_tool_text = _live_body(srv, state.get("toolText") or "")
     live_placeholder = False
-    if busy and not live_text:
-        live_text = _persisted_thinking_live_text(srv, active_rows)
-        if live_text:
-            live_text_kind = "thinking"
     if busy and not live_text:
         seed_ms = busy_since_ms or 0
         if not seed_ms:
@@ -1569,6 +1551,10 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None, lan
         session["liveText"] = live_text
         if live_placeholder:
             session["liveTextPlaceholder"] = True
+    if busy and live_body:
+        session["liveBody"] = live_body
+    if busy and live_tool_text:
+        session["liveToolText"] = live_tool_text
     runtime = {
         "busy": busy, "activity": activity, "activityKind": activity_kind,
         "usage": dict(usage),

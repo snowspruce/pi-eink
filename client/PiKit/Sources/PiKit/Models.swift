@@ -850,6 +850,11 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     public var liveText: String?
     /// True when liveText is a server-selected placeholder rather than model text.
     public var liveTextPlaceholder: Bool
+    /// Multi-line tail of streamed assistant `text` (thinking excluded) for the
+    /// activity card's two-line rolling viewport.
+    public var liveBody: String?
+    /// Multi-line tail of the running tool's streamed output for the same viewport.
+    public var liveToolText: String?
     public var model: String
     public var thinking: String
     public var context: ContextUsage?
@@ -886,6 +891,8 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         activityKind: String = "",
         liveText: String? = nil,
         liveTextPlaceholder: Bool = false,
+        liveBody: String? = nil,
+        liveToolText: String? = nil,
         model: String = "",
         thinking: String = "",
         context: ContextUsage? = nil,
@@ -912,6 +919,8 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.activityKind = activityKind
         self.liveText = liveText
         self.liveTextPlaceholder = liveTextPlaceholder
+        self.liveBody = liveBody
+        self.liveToolText = liveToolText
         self.model = model
         self.thinking = thinking
         self.context = context
@@ -936,7 +945,7 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, project, title, live, port, busy, activity, activityKind, liveText, liveTextPlaceholder, model, thinking, context, queued, pending, waitingForUser, uiDialog, caps, usage, runPhase, trusted, resources, branching, busySinceMs
+        case id, cwd, project, title, live, port, busy, activity, activityKind, liveText, liveTextPlaceholder, liveBody, liveToolText, model, thinking, context, queued, pending, waitingForUser, uiDialog, caps, usage, runPhase, trusted, resources, branching, busySinceMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -953,6 +962,10 @@ public struct SessionInfo: Codable, Sendable, Equatable, Hashable, Identifiable 
         let decodedLiveText = container.optionalString(.liveText)
         self.liveText = decodedLiveText?.isEmpty == true ? nil : decodedLiveText
         self.liveTextPlaceholder = container.bool(.liveTextPlaceholder, default: false)
+        let decodedLiveBody = container.optionalString(.liveBody)
+        self.liveBody = decodedLiveBody?.isEmpty == true ? nil : decodedLiveBody
+        let decodedLiveToolText = container.optionalString(.liveToolText)
+        self.liveToolText = decodedLiveToolText?.isEmpty == true ? nil : decodedLiveToolText
         self.model = container.string(.model)
         self.thinking = container.string(.thinking)
         self.context = try? container.decode(ContextUsage.self, forKey: .context)

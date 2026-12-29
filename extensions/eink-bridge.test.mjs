@@ -274,13 +274,14 @@ describe("eink bridge", () => {
 			{ type: "thinking", thinking: "工具调用前的决策思考\n第二行" },
 			{ type: "toolCall", name: "bash", arguments: "{}" },
 		] } }, ctx);
-		assert.equal((await readState()).liveText, "工具调用前的决策思考\n第二行");
+		// Thinking content is never streamed to the App (only the phase label).
+		assert.equal((await readState()).liveText, "");
 		assert.equal((await readState()).liveTextKind, "thinking");
 		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "thinking", thinking: "空白 text 不能吞掉 thinking" },
 			{ type: "text", text: "   " },
 		] } }, ctx);
-		assert.equal((await readState()).liveText, "空白 text 不能吞掉 thinking");
+		assert.equal((await readState()).liveText, "");
 		assert.equal((await readState()).liveTextKind, "thinking");
 		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "thinking", thinking: "hidden" },
@@ -295,7 +296,7 @@ describe("eink bridge", () => {
 		assert.equal((await readState()).liveText, "决定先检查文件");
 		await handlers.message_end({ message: { role: "assistant" } }, ctx);
 		assert.equal((await readState()).liveText, "");
-		// A thinking-only tool call keeps the preview during tool execution (no placeholder flash).
+		// A thinking-only tool call streams no content; tool output is captured separately.
 		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "thinking", thinking: "工具执行期间保留" },
 			{ type: "toolCall", name: "bash", arguments: "{}" },
@@ -304,8 +305,15 @@ describe("eink bridge", () => {
 			{ type: "thinking", thinking: "工具执行期间保留" },
 			{ type: "toolCall", name: "bash", arguments: "{}" },
 		] } }, ctx);
-		assert.equal((await readState()).liveText, "工具执行期间保留");
-		assert.equal((await readState()).liveTextKind, "thinking");
+		assert.equal((await readState()).liveText, "");
+		await handlers.tool_execution_start({ toolCallId: "tc-1", toolName: "bash" }, ctx);
+		await handlers.tool_execution_update({
+			toolCallId: "tc-1", toolName: "bash",
+			partialResult: { content: [{ type: "text", text: "line one\nline two" }] },
+		}, ctx);
+		assert.equal((await readState()).toolText, "line one\nline two");
+		await handlers.tool_execution_end({ toolCallId: "tc-1", toolName: "bash" }, ctx);
+		assert.equal((await readState()).toolText, "");
 		await handlers.message_start({ message: { role: "assistant" } }, ctx);
 		assert.equal((await readState()).liveText, "");
 		// A new message_start clears any stale live preview (e.g. after an interrupted turn).

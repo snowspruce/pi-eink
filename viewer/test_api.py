@@ -913,36 +913,38 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(snap["cards"]["bg"][0]["id"], "b1")
         self.assertEqual(snap["cards"]["queue"][0]["text"], "queued")
 
-    def test_persisted_thinking_live_text_fallback_for_tool_turns(self):
-        rows = [
-            {"type": "message", "message": {"role": "user", "content": [
-                {"type": "text", "text": "check"}]}},
-            {"type": "message", "message": {"role": "assistant", "content": [
-                {"type": "thinking", "thinking": "先检查文件\n再运行工具"},
-                {"type": "toolCall", "name": "bash", "arguments": {"command": "ls"}}]}},
-        ]
-        self.assertEqual(server.api._persisted_thinking_live_text(server, rows),
-                         "先检查文件\n再运行工具")
-        # Ordinary text blocks are persisted and rendered as the message row, so do not
-        # duplicate them as liveText.
-        rows[1]["message"]["content"].insert(0, {"type": "text", "text": "答复"})
-        self.assertEqual(server.api._persisted_thinking_live_text(server, rows), "")
-        # A new user turn clears the fallback.
-        rows_text = [
-            {"type": "message", "message": {"role": "assistant", "content": [
-                {"type": "thinking", "thinking": "旧思考"}]}},
-            {"type": "message", "message": {"role": "user", "content": [
-                {"type": "text", "text": "next"}]}},
-        ]
-        self.assertEqual(server.api._persisted_thinking_live_text(server, rows_text), "")
-        self.assertEqual(server.api._persisted_thinking_live_text(server, []), "")
-        self.assertEqual(server.api._persisted_thinking_live_text(server, [
-            {"type": "message", "message": {"role": "assistant", "content": [
-                {"type": "thinking", "thinking": "x" * 13000}]}}]), "x" * 12000)
+    def test_live_body_and_tool_text_tails_text_only(self):
+        # Multi-line streaming text: liveBody keeps the full tail incl. newlines while
+        # legacy liveText stays single-line clipped.
+        long_tail = "第一行\n第二行\n第三行需要保留很长很长很长很长很长很长很长的一段文字"
+        ApiBridge.routes["/state"]["liveText"] = long_tail
+        ApiBridge.routes["/state"]["liveTextKind"] = "text"
+        ApiBridge.routes["/state"]["toolText"] = "tool out 1\ntool out 2"
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        self.assertEqual(status, 200, data[:300])
+        session = json.loads(data)["session"]
+        self.assertEqual(session.get("liveBody"), long_tail)
+        self.assertEqual(session.get("liveToolText"), "tool out 1\ntool out 2")
+        self.assertNotIn("\n", session.get("liveText", ""))
+        self.assertTrue(session["liveText"].endswith("…"))
+        # Thinking content (kind=thinking) is never exposed, even if a legacy bridge
+        # put it in liveText; persisted thinking rows are not used as a fallback.
+        ApiBridge.routes["/state"]["liveText"] = "秘密思考不该出现"
+        ApiBridge.routes["/state"]["liveTextKind"] = "thinking"
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        session = json.loads(data)["session"]
+        self.assertNotIn("liveBody", session)
+        self.assertNotIn("秘密思考不该出现", data.decode("utf-8"))
+        self.assertIs(session.get("liveTextPlaceholder"), True)
+        self.assertIn(session["liveText"], server.api._LIVE_PLACEHOLDERS)
+        ApiBridge.routes["/state"]["liveTextKind"] = ""
         clipped = server.api._clip_live_text(server, "line\n" * 20 + "x" * 1000)
         self.assertNotIn("\n", clipped)
         self.assertLessEqual(len(clipped), 37)
         self.assertTrue(clipped.endswith("…"))
+        self.assertEqual(server.api._live_body(server, "a\n" * 2000), "a\n" * 599 + "a")
 
     def test_snapshot_exposes_live_streaming_text_only_while_busy(self):
         ApiBridge.routes["/state"]["liveText"] = "决定先检查文件"
@@ -951,6 +953,7 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(status, 200, data[:300])
         snap = json.loads(data)
         self.assertEqual(snap["session"]["liveText"], "决定先检查文件")
+        self.assertEqual(snap["session"].get("liveBody"), "决定先检查文件")
         ApiBridge.routes["/state"]["liveText"] = "   "
         status, data, _h = api_request(
             self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)

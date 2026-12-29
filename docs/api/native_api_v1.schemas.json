@@ -1523,11 +1523,19 @@
         },
         "liveText": {
           "type": "string",
-          "description": "Single-line status text above the activity card while busy: streaming assistant text (ordinary text, else thinking fallback / persisted thinking fallback), clipped to one phone line; when no text exists the viewer supplies a fixed placeholder and sets liveTextPlaceholder"
+          "description": "Legacy single-line status text while busy: streaming assistant ordinary text only (thinking is never included), clipped to one phone line; when no text exists the viewer supplies a fixed placeholder and sets liveTextPlaceholder"
         },
         "liveTextPlaceholder": {
           "type": "boolean",
           "description": "True when liveText is a server-chosen fixed placeholder rather than model text"
+        },
+        "liveBody": {
+          "type": "string",
+          "description": "Multi-line tail of streamed assistant ordinary text (thinking excluded) for the activity card's two-line rolling viewport; omitted when no real text is streaming"
+        },
+        "liveToolText": {
+          "type": "string",
+          "description": "Multi-line tail of the running tool's streamed output (tool_execution_update partialResult) for the two-line rolling viewport; omitted when the tool produced no updates yet"
         },
         "model": {
           "type": "string"

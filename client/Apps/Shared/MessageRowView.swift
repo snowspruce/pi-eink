@@ -55,6 +55,8 @@ struct MessageRow: View, Equatable {
     let runningActivityKind: String
     let runningActivityStartedAt: Int?
     let liveText: String
+    let liveBody: String?
+    let liveToolText: String?
     let artifacts: [TurnArtifact]
     let onOpenActivity: (() -> Void)?
     let onOpenDocument: ((String) -> Void)?
@@ -70,6 +72,8 @@ struct MessageRow: View, Equatable {
         runningActivityKind: String = "",
         runningActivityStartedAt: Int? = nil,
         liveText: String = "",
+        liveBody: String? = nil,
+        liveToolText: String? = nil,
         artifacts: [TurnArtifact] = [],
         onOpenActivity: (() -> Void)? = nil,
         onOpenDocument: ((String) -> Void)? = nil,
@@ -84,6 +88,8 @@ struct MessageRow: View, Equatable {
         self.runningActivityKind = runningActivityKind
         self.runningActivityStartedAt = runningActivityStartedAt
         self.liveText = liveText
+        self.liveBody = liveBody
+        self.liveToolText = liveToolText
         self.artifacts = artifacts
         self.onOpenActivity = onOpenActivity
         self.onOpenDocument = onOpenDocument
@@ -100,6 +106,8 @@ struct MessageRow: View, Equatable {
             && lhs.runningActivityKind == rhs.runningActivityKind
             && lhs.runningActivityStartedAt == rhs.runningActivityStartedAt
             && lhs.liveText == rhs.liveText
+            && lhs.liveBody == rhs.liveBody
+            && lhs.liveToolText == rhs.liveToolText
             && lhs.artifacts == rhs.artifacts
             && lhs.forkDisabled == rhs.forkDisabled
             && lhs.showsFork == rhs.showsFork
@@ -119,6 +127,8 @@ struct MessageRow: View, Equatable {
                     runningActivityKind: runningActivityKind,
                     runningActivityStartedAt: runningActivityStartedAt,
                     liveText: liveText,
+                    liveBody: liveBody,
+                    liveToolText: liveToolText,
                     artifacts: artifacts,
                     onOpenActivity: onOpenActivity,
                     onOpenDocument: onOpenDocument,
@@ -219,6 +229,8 @@ struct AssistantMessageView: View {
     var runningActivityKind: String = ""
     var runningActivityStartedAt: Int? = nil
     var liveText: String = ""
+    var liveBody: String? = nil
+    var liveToolText: String? = nil
     var artifacts: [TurnArtifact] = []
     var onOpenActivity: (() -> Void)? = nil
     var onOpenDocument: ((String) -> Void)? = nil
@@ -288,23 +300,15 @@ struct AssistantMessageView: View {
             }
             if let runningActivity {
                 LiveStatusReveal(stage: liveStage) {
-                    VStack(alignment: .leading, spacing: DSSpacing.md) {
-                        if !liveText.isEmpty {
-                            Text(liveText)
-                                .font(piFont(13, scale: scale))
-                                .foregroundStyle(Color.piTextPrimary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityIdentifier("assistant.liveText")
-                        }
-                        RunningActivityLine(
-                            activity: runningActivity,
-                            kind: runningActivityKind,
-                            startedAtMs: runningActivityStartedAt,
-                            onTap: onOpenActivity
-                        )
-                    }
+                    RunningActivityLine(
+                        activity: runningActivity,
+                        kind: runningActivityKind,
+                        startedAtMs: runningActivityStartedAt,
+                        liveText: liveText,
+                        liveBody: liveBody,
+                        liveToolText: liveToolText,
+                        onTap: onOpenActivity
+                    )
                 }
             }
         }
