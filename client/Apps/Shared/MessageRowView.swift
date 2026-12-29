@@ -248,15 +248,6 @@ struct AssistantMessageView: View {
                 MessageCopyButton(text: message.copyableText, messageId: message.id, scale: scale)
             }
             BlocksView(message: message, sessionId: sessionId, scale: scale)
-            if !artifacts.isEmpty {
-                TurnArtifactsView(
-                    artifacts: artifacts,
-                    messageId: message.id,
-                    sessionId: sessionId,
-                    scale: scale,
-                    onOpenDocument: onOpenDocument
-                )
-            }
             if showsFork || (message.elapsedMs ?? -1) >= 0 {
                 HStack(alignment: .center, spacing: DSSpacing.md) {
                     if let elapsedMs = message.elapsedMs, elapsedMs >= 0 {
@@ -285,6 +276,15 @@ struct AssistantMessageView: View {
                         .accessibilityIdentifier("fork.\(message.id)")
                     }
                 }
+            }
+            if !artifacts.isEmpty {
+                TurnArtifactsView(
+                    artifacts: artifacts,
+                    messageId: message.id,
+                    sessionId: sessionId,
+                    scale: scale,
+                    onOpenDocument: onOpenDocument
+                )
             }
             if let runningActivity {
                 LiveStatusReveal(stage: liveStage) {
