@@ -428,12 +428,14 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
         projects.reduce(0) { $0 + $1.sessionIds.count }
     }
 
-    /// True when `cwd` belongs to one of the line's project directories.
+    /// True when `cwd` belongs to one of the line's project directories (root or subdirectory).
     public func contains(cwd: String) -> Bool {
         guard !cwd.isEmpty else { return false }
         let target = URL(fileURLWithPath: cwd).resolvingSymlinksInPath().path
         return projects.contains { project in
-            URL(fileURLWithPath: project.path).resolvingSymlinksInPath().path == target
+            let root = URL(fileURLWithPath: project.path).resolvingSymlinksInPath().path
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            return target == root || target.hasPrefix(prefix)
         }
     }
 

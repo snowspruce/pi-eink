@@ -118,9 +118,13 @@ struct PortfolioLineDetailView: View {
     let onOpenProject: (Project) -> Void
 
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var app: AppModel
     @Environment(\.appScale) private var scale
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
+    @State private var fetchedSessions: [SessionSummary] = []
+    @State private var sessionsLoading = false
+    @State private var sessionsError: Error?
 
     private var line: PortfolioLine {
         vm.portfolio.first(where: { $0.id == lineId })
@@ -134,12 +138,41 @@ struct PortfolioLineDetailView: View {
     private var lineSessions: [SessionSummary] {
         var seen = Set<String>()
         var out: [SessionSummary] = []
-        let ordered = [vm.focus].compactMap { $0 } + vm.attention + vm.recent
+        let ordered = [vm.focus].compactMap { $0 } + vm.attention + vm.recent + fetchedSessions
         for session in ordered where line.contains(cwd: session.cwd) {
             guard seen.insert(session.id).inserted else { continue }
             out.append(session)
         }
-        return Array(out.prefix(5))
+        return Array(out.sorted { lhs, rhs in
+            if lhs.live != rhs.live { return lhs.live }
+            return lhs.updatedAt > rhs.updatedAt
+        }.prefix(20))
+    }
+
+    private func loadLineSessions() async {
+        let projects = line.projects
+        guard !projects.isEmpty else {
+            fetchedSessions = []
+            sessionsLoading = false
+            sessionsError = nil
+            return
+        }
+        sessionsLoading = true
+        sessionsError = nil
+        var rows: [SessionSummary] = []
+        var lastError: Error?
+        for project in projects {
+            do {
+                rows.append(contentsOf: try await app.api.sessions(project: project.path))
+            } catch {
+                if APIErrorMessage.isCancellation(error) { continue }
+                lastError = error
+            }
+        }
+        if Task.isCancelled { return }
+        fetchedSessions = rows
+        sessionsError = lastError
+        sessionsLoading = false
     }
 
     private let cardInsets = EdgeInsets(
@@ -276,7 +309,12 @@ struct PortfolioLineDetailView: View {
                 }
 
                 Section {
-                    if lineSessions.isEmpty {
+                    if sessionsLoading && lineSessions.isEmpty {
+                        emptyRow(settings.t("common.loading"),
+                                 identifier: "portfolio.sessions.loading")
+                    } else if let sessionsError, lineSessions.isEmpty {
+                        sessionsErrorRow(sessionsError)
+                    } else if lineSessions.isEmpty {
                         emptyRow(settings.t("portfolio.sessions.empty"),
                                  identifier: "portfolio.sessions.empty")
                     } else {
@@ -319,7 +357,29 @@ struct PortfolioLineDetailView: View {
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 280)
         }
-        .task { await vm.refreshPortfolio() }
+        .task {
+            await vm.refreshPortfolio()
+            await loadLineSessions()
+        }
+    }
+
+    private func sessionsErrorRow(_ error: Error) -> some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            Text(APIErrorMessage.describe(error, settings: settings))
+                .font(piFont(13, scale: scale))
+                .foregroundStyle(Color.piWarning)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("portfolio.sessions.error")
+            Button(settings.t("common.retry")) {
+                Task { await loadLineSessions() }
+            }
+            .buttonStyle(DSQuietButtonStyle(tint: .piAccent, scale: scale, size: .inline))
+            .accessibilityIdentifier("portfolio.sessions.retry")
+        }
+        .listRowBackground(Color.piBackground)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: DSSpacing.md, leading: DSSpacing.gutter,
+                                  bottom: DSSpacing.md, trailing: DSSpacing.gutter))
     }
 
     private var header: some View {

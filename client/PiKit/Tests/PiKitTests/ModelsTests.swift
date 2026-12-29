@@ -895,4 +895,15 @@ final class ModelsTests: XCTestCase {
         let legacy = try decode(Suggestion.self, #"{"text":"/compact","desc":"compact","current":false}"#)
         XCTAssertNil(legacy.group)
     }
+    func testPortfolioLineContainsSubdirectory() {
+        let line = PortfolioLine(
+            id: "core", name: "Core",
+            projects: [Project(path: "/tmp/project-a", name: "A")]
+        )
+        XCTAssertTrue(line.contains(cwd: "/tmp/project-a"))
+        XCTAssertTrue(line.contains(cwd: "/tmp/project-a/sub/dir"))
+        XCTAssertFalse(line.contains(cwd: "/tmp/project-ab"))
+        XCTAssertFalse(line.contains(cwd: ""))
+    }
+
 }

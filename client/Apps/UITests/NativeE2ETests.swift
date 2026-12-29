@@ -3075,6 +3075,8 @@ final class NativeE2ETests: XCTestCase {
                       "line detail should show supervisor progress: \(briefProgress.label)")
         XCTAssertTrue(waitForElement(app, "portfolio.briefRisk", timeout: 10).exists)
         XCTAssertTrue(waitForElement(app, "portfolio.briefNext", timeout: 10).exists)
+        XCTAssertTrue(waitForElement(app, "portfolio.session.\(Fixture.sessionId)", timeout: 15).exists,
+                      "line detail should fetch project sessions even when workbench has no matching row")
         tap(waitForElement(app, "ledger.edit", timeout: 10), in: app)
         let ledgerInput = waitForElement(app, "ledger.edit.next", timeout: 15)
         XCTAssertTrue(ledgerInput.exists, "ledger edit input missing")
