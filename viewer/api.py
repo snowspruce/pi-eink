@@ -1187,6 +1187,61 @@ def _session_meta_fields(srv, sid: str, path):
     return cwd, cwd, title
 
 
+def _clip_live_text(srv, text: str, max_chars: int = 500, max_lines: int = 10) -> str:
+    """Bound liveText for shipped 0.1.7 clients whose LazyVStack blanks out when the
+    working row grows taller than the viewport. Newer clients get this cap lifted."""
+    raw = srv.as_text(text or "").strip()
+    if not raw:
+        return ""
+    lines = raw.splitlines()
+    if len(raw) <= max_chars and len(lines) <= max_lines:
+        return raw
+    clipped = "\n".join(lines[:max_lines])[:max_chars].rstrip()
+    return clipped + ("…" if clipped else "")
+
+
+def _persisted_thinking_live_text(srv, rows: list) -> str:
+    """Full decision text for the current busy turn when the live bridge has no
+    streaming text: thinking-only tool-use assistant messages are persisted at
+    message_end (before the tool runs) but hidden in the transcript, so surface their
+    thinking above the activity card until the next assistant message starts."""
+    for row in reversed(rows or []):
+        if not isinstance(row, dict):
+            continue
+        if row.get("type") in ("compaction", "branch_summary"):
+            return ""
+        if row.get("type") != "message":
+            continue
+        mm = row.get("message")
+        if not isinstance(mm, dict):
+            continue
+        role = mm.get("role")
+        if role == "user":
+            return ""
+        if role != "assistant":
+            continue
+        content = mm.get("content")
+        blocks = content if isinstance(content, list) else []
+        texts = []
+        thoughts = []
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            kind = block.get("type")
+            if kind == "text":
+                value = srv.as_text(block.get("text") or "").strip()
+                if value:
+                    texts.append(value)
+            elif kind == "thinking":
+                value = srv.as_text(block.get("thinking") or block.get("text") or "").strip()
+                if value:
+                    thoughts.append(value)
+        if texts:
+            return ""
+        return "\n".join(thoughts).strip()[-12000:]
+    return ""
+
+
 def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> dict:
     pf = prefetched if isinstance(prefetched, dict) else {}
     path = pf["path"] if "path" in pf else _resolve_path(srv, sid)
@@ -1293,6 +1348,13 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None) -> 
     raw_trusted = (state or {}).get("trusted") if isinstance(state, dict) else None
     trusted = raw_trusted if isinstance(raw_trusted, bool) else None
     live_text = srv.as_text((state or {}).get("liveText") or "").strip() if isinstance(state, dict) else ""
+    if busy and not live_text:
+        live_text = _persisted_thinking_live_text(srv, active_rows)
+    live_text = _clip_live_text(srv, live_text)
+    if busy and live_text and activity_kind in ("thinking", "text"):
+        # The full decision text is rendered above the card; do not repeat its
+        # one-line snippet inside the card for older clients.
+        activity = ""
     raw_resources = (state or {}).get("resources") if isinstance(state, dict) else None
     resources = None
     if isinstance(raw_resources, dict):

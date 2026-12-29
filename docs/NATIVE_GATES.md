@@ -652,3 +652,9 @@ scripts/native_device_gate.sh
 - 真机截图（iPhone 15 Pro，0.1.7 build 10）：活动卡片「正在思考」下一行 `Take screenshot with devicectl target device.` 来自 `thinking` block；当前会话 toolUse assistant 消息 1497 条中仅 6 条带普通 `text` block，绝大多数只有 `thinking + toolCall`，因此仅收集 `text` 的 `liveText` 为空。
 - 修复：bridge `assistantTextFromMessage` 在无 `text` 时回退收集 `thinking` block（有 `text` 时仍以 `text` 为准）；App `RunningActivityLine.detailRow` 对 `text` 和 `thinking` 都不再显示卡片内一行片段，完整内容只显示在卡片上方 `assistant.liveText`/持久消息；bridge 单测新增 thinking-only / text 覆盖断言；G3 新增 `testNativeE2EThinkingLiveTextAboveCard`。
 - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-102352`）；G3 `testNativeE2EThinkingLiveTextAboveCard` + `testNativeE2EStreamingTextAboveActivityCard` + `testNativeE2EActivityCardHidesTextDetail` + `testNativeE2EWorkingAgentLiveText` passed（23.9s，`/tmp/pi-thinking-g3.log`）。完整 `--gates` 未重跑。
+
+### 真机验证 liveText 与长文本布局（2026-12-29）
+
+- 真机 0.1.7 (10) 截图确认：bridge thinking 回退 + viewer 持久 thinking 回退后，assistant 区块在活动卡片上方显示多行思考文本（`/tmp/pi-device-shots/test-live5.png`），卡片不再重复一行 thinking 片段。
+- 长文本布局：liveText 约 900 字符以上时的 WorkingAgentRow 在 0.1.7 LazyVStack 会空白（fixture 复现）；viewer 对 API 下发 liveText 截断 500 字符/10 行作为 0.1.7 安全护栏，App `TranscriptView` 在 liveText > 300 字符或 > 10 行时切静态栈（新构建生效后解除截断）。
+- 验证：viewer **553 tests**、ruff、bridge **107 tests**、G8 113、`scripts/ci_local.sh`（见日志）；真机截图 `/tmp/pi-device-shots/test-live5.png`。

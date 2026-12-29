@@ -132,7 +132,8 @@ struct TranscriptScrollView: View {
         self.onFork = onFork
         _useStaticTranscriptStack = State(
             initialValue: Self.requiresStaticTranscriptStack(
-                vm.messages.filter { $0.hasVisibleContent }
+                vm.messages.filter { $0.hasVisibleContent },
+                liveText: vm.sessionInfo.liveText ?? ""
             )
         )
         if #available(iOS 18.0, macOS 15.0, *) {
@@ -274,6 +275,9 @@ struct TranscriptScrollView: View {
                 .onChange(of: vm.messages) { _, messages in
                     refreshStaticTranscriptStack(messages)
                 }
+                .onChange(of: vm.sessionInfo.liveText) { _, _ in
+                    refreshStaticTranscriptStack(vm.messages)
+                }
                 .onChange(of: vm.messages.last) { _, newLast in
                     // Initial load is anchored by `.defaultScrollAnchor(.bottom)`;
                     // calling scrollTo(bottomID) while LazyVStack heights are still
@@ -363,8 +367,14 @@ struct TranscriptScrollView: View {
     /// virtualized stack (lazy rows/images and lower memory on long sessions).
     /// Cached by `refreshStaticTranscriptStack` on message changes so scroll-frame
     /// body re-evaluations never recompute `plainText` for every loaded row.
-    private static func requiresStaticTranscriptStack(_ visible: [Message]) -> Bool {
-        var total = 0
+    private static func requiresStaticTranscriptStack(_ visible: [Message],
+                                                     liveText: String = "") -> Bool {
+        // LazyVStack can leave the viewport in a blank virtual gap when the live
+        // working row is taller than the viewport; measure liveText conservatively.
+        if liveText.count > 300 || liveText.split(separator: "\n", omittingEmptySubsequences: false).count > 10 {
+            return true
+        }
+        var total = liveText.count
         for message in visible {
             let count = message.plainText.count
             if count > 20_000 { return true }
@@ -376,7 +386,8 @@ struct TranscriptScrollView: View {
 
     private func refreshStaticTranscriptStack(_ messages: [Message]) {
         let next = Self.requiresStaticTranscriptStack(
-            messages.filter { $0.hasVisibleContent }
+            messages.filter { $0.hasVisibleContent },
+            liveText: vm.sessionInfo.liveText ?? ""
         )
         if useStaticTranscriptStack != next {
             useStaticTranscriptStack = next

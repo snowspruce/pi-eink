@@ -1,3 +1,7 @@
+- **真机验证 liveText 与长文本空白修复（2026-12-29）**
+  - 真机 iPhone 15 Pro 0.1.7 (10) 复现：工具调用前只有 `thinking` 的回合无普通 text；补齐 thinking 回退后，viewer 在 bridge liveText 为空时从当前轮持久 thinking 生成回退（工具执行期间持续显示），并对 0.1.7 客户端安全截断为 500 字符/10 行；有 liveText 时 `activity`/`thinking` 不再重复卡片内一行片段。真机 10:53 截图确认「助手」下方显示多行思考文本、活动卡片在其下且无重复。
+  - 发现并修复 App 布局回归：liveText 超过约 900 字符会让 0.1.7 的 LazyVStack 空白；新代码在 `TranscriptView` 用 `liveText > 300 chars 或 > 10 行` 切到静态测量栈（下一次 App 构建生效，验证后在下一版解除 viewer 截断）。
+  - 验证：viewer **553 tests** + ruff；`npm test` bridge 107；G8 113；`scripts/ci_local.sh` 见日志；真机 screenshot `/tmp/pi-device-shots/test-live5.png`。
 - **workflow 并行/串行关系显示（2026-12-29）**
   - viewer `subagent_runs` 从 pi-subagents workflow 父 run 推导关系（`workflow.resource.name=parallel` → `parallel`；步骤时间段重叠 → `parallel`/无重叠 → `serial`/混合 → `mixed`），给 child 附加可选 `workflowId` / `workflowRelation`；父 run 仍不渲染为独立子代理行。
   - iOS `SubagentsCardView` 按 `workflowId` 分组：分组头显示 `并行/串行/混合 · N 个子代理`（44pt 可达、VoiceOver label 含 relation/count/active），child 行缩进且保持原 `subagent.<index>` 标识；Web `subagents_html` 同分组头；PiKit `SubagentRun` 解码可选字段；schema/NATIVE_API_V1 同步。
