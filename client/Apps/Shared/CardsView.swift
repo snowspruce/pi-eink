@@ -1490,7 +1490,13 @@ struct SubagentsPresentation {
 
     @MainActor static func metaBits(_ run: SubagentRun, nowMs: Int, settings: AppSettings) -> [String] {
         var parts: [String] = []
-        let task = run.task.trimmingCharacters(in: .whitespacesAndNewlines)
+        var task = run.task.trimmingCharacters(in: .whitespacesAndNewlines)
+        let agent = run.agent.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !agent.isEmpty, task.lowercased().hasPrefix(agent.lowercased() + ":") {
+            task = String(task.dropFirst(agent.count + 1))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if task == agent { task = "" }
         if !task.isEmpty {
             parts.append(task.count > 80 ? String(task.prefix(80)) : task)
         }

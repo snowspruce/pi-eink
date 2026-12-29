@@ -1,3 +1,7 @@
+- **子代理/工作流卡片重复显示修复（2026-12-29）**
+  - 用户截图发现执行 `workflow` 时「子代理 · 4 运行中 / 4」出现重复行与 `native-ios-ui-engineer: client-ui-review` 式重复前缀：根因是 viewer `subagent_runs` 同时读取 pi-subagents workflow 父 run（`mode=workflow`）与各 child run，父 run 被渲染成第 4 行「步骤 1/3」；且 task 取 `step.sessionName`（已含 `agent: ` 前缀）。
+  - 修复：viewer 跳过 `mode=workflow` 父 run，仅保留 child run；`_subagent_task` 优先 lane `label`、其次去掉 `agent:` 前缀的 `sessionName`、最后忽略 `[prompt redacted]` 的 description；iOS `SubagentsPresentation.metaBits` 同样防御性去除 `agent:` 前缀（兼容旧 viewer）。Web `subagents_html` 共享同一数据自动修复。`cards.workflows` 的 flow/phase 布局不变（该卡片来自 pi-extensible-workflows state.json，不是本次的 pi-subagents 异步 run 卡）。
+  - 验证：viewer **551 tests**（新增 workflow parent 过滤与 task 前缀测试）+ ruff；G3 `testNativeE2ECardsMediaParity` 49.8s（任务前缀不再重复）；iOS/macOS build；G8 113。
 - **App 技能选择器与 Skill Chip（2026-12-29）**
   - 交互：Composer `+` 菜单顶部新增「技能…」（`composer.skill`）；`SkillPickerSheet` 复用 ModelPicker 的 `DSSheetScaffold` + 固定搜索 + 分组列表模式，分页加载 `/suggest?q=/skill:`（本地按名称/描述过滤、最近使用 5 个、未信任横幅、空态/无结果/加载/错误重试）；选中后 sheet 关闭并在输入 pill 顶部显示可移除 chip（`composer.skillChip` / `composer.skillChip.remove`），点击 chip 可更换、`×` 移除；草稿按 session 记住已选技能。
   - 发送语义：chip + 文本发送 `/skill:<name> <task>`，空文本允许裸 `/skill:<name>`；发送失败保留 chip 与文本；技能与图片互斥（选中技能时附件菜单禁用，有图片时技能入口禁用，拖入图片提示冲突）；忙时保持 Queue/Steer 原逻辑；原始 `/skill:` 斜杠输入继续有效。

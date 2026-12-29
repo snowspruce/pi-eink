@@ -4291,6 +4291,24 @@ def _subagent_state_style(state: str) -> tuple:
     return glyph, cls
 
 
+def _subagent_task(step: dict, agent: str) -> str:
+    """Lane/task label without repeating the agent name shown on the row title."""
+    label = str(step.get("label") or "").strip()
+    if label:
+        return label
+    session_name = str(step.get("sessionName") or "").strip()
+    if session_name:
+        prefix = agent + ":"
+        if agent and session_name.lower().startswith(prefix.lower()):
+            session_name = session_name[len(prefix):].strip()
+        if session_name and session_name != agent:
+            return session_name
+    description = str(step.get("description") or "").strip()
+    if description and description != "[prompt redacted]":
+        return description
+    return ""
+
+
 def _subagent_run_item(data: dict, now_ms: int):
     try:
         state = str(data.get("state") or "").strip()
@@ -4313,7 +4331,7 @@ def _subagent_run_item(data: dict, now_ms: int):
             cur = 0
         step = steps[cur] if steps and isinstance(steps[cur], dict) else {}
         agent = str(step.get("agent") or data.get("agent") or data.get("mode") or "subagent")
-        task = str(step.get("sessionName") or step.get("description") or "").strip()
+        task = _subagent_task(step, agent)
         last_tool = ""
         tools = step.get("recentTools")
         if isinstance(tools, list) and tools and isinstance(tools[-1], dict):
@@ -4373,6 +4391,11 @@ def subagent_runs(path: Path | None) -> list:
                 if os.path.realpath(sid) != target:
                     continue
             except Exception:
+                continue
+            # A pi-subagents workflow parent mirrors the same session as its child
+            # runs; render the child runs only (the parent would duplicate a lane and
+            # report a synthetic "step 1/N" row).
+            if str(data.get("mode") or "").strip().lower() == "workflow":
                 continue
             item = _subagent_run_item(data, now_ms)
             if item:

@@ -687,10 +687,21 @@ class RenderPage(unittest.TestCase):
                 "runId": "run-running", "sessionId": target, "state": "running",
                 "mode": "single", "startedAt": now_ms - 12000, "lastUpdate": now_ms - 1000,
                 "currentStep": 0, "chainStepCount": 1,
-                "steps": [{"agent": "worker", "sessionName": "实现 <x>",
+                "steps": [{"agent": "worker", "label": "实现 <x>",
+                           "sessionName": "worker: 实现 <x>",
                            "recentTools": [{"tool": "read", "args": "src/a<b>.ts"}]}],
                 "totalTokens": {"total": 18000}, "totalCost": {"costUsd": 0.12},
                 "turnCount": 5, "toolCount": 12,
+            })
+            # A pi-subagents workflow parent is not a subagent row of its own; its
+            # child runs are the rows to show.
+            write_run("run-workflow-parent", {
+                "runId": "run-workflow-parent", "sessionId": target, "state": "running",
+                "mode": "workflow", "startedAt": now_ms - 12000, "lastUpdate": now_ms - 1000,
+                "currentStep": 0, "chainStepCount": 3,
+                "steps": [{"agent": "worker", "label": "实现 <x>",
+                           "sessionName": "worker: 实现 <x>", "status": "running"}],
+                "turnCount": 9, "toolCount": 20,
             })
             write_run("run-old", {
                 "runId": "run-old", "sessionId": target, "state": "complete",
@@ -715,6 +726,8 @@ class RenderPage(unittest.TestCase):
                 self.assertIn("1 运行中 / 2", phone)
                 self.assertIn("worker", phone)
                 self.assertIn("实现 &lt;x&gt;", phone)
+                self.assertNotIn("worker: 实现 &lt;x&gt;", phone)
+                self.assertNotIn("run-workflow-parent", phone)
                 self.assertIn("read src/a&lt;b&gt;.ts", phone)
                 self.assertIn("18kt", phone)
                 self.assertIn("$0.12", phone)
