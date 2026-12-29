@@ -1,3 +1,6 @@
+- **审查修复：liveText 单行宽度与边界（2026-12-29）**
+  - P1：`_clip_live_text` 宽度预算 44→36 半角单位（0.1.7 的 MarkdownTextView 正文 17pt、iPhone SE 343pt 正文宽度），并补 CJK 宽度/无换行断言，避免中文 thinking 在旧版折两行导致占位↔文本行高跳动。
+  - P2：bridge 忽略仅含空白 `text` block（不吞 thinking 回退）；ExecutionDetailView 在 `activity` 被 liveText 抑制为空时用 `liveText` 兜底；测试更新旧 500 字符/10 行断言并补占位同 run 稳定性；同步注释/API 文档（约 36 半角宽度、activity 可空而 activityKind 保留）。
 - **活动卡片上方 text 改为单行 + 占位文案（2026-12-29）**
   - 需求：只显示一行，不全部展开；无 text 时显示几条固定文案中随机选一条，避免行高变化导致页面跳动。
   - 服务端：viewer `_clip_live_text` 将 liveText 折成单行（约 44 个半角宽度，超出 `…`），继续使用 bridge text/thinking 回退与持久 thinking 回退；无文本时从 5 条固定占位中按 `(sessionId, runStartedAt/最后用户时间)` 稳定选一条，下发 `liveText` + `liveTextPlaceholder: true`（idle 时两字段省略）。

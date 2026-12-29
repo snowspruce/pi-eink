@@ -423,8 +423,11 @@ struct ExecutionDetailView: View {
                 Text(settings.t("execution.running"))
                     .font(piFont(12, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
-                if !vm.sessionInfo.activity.isEmpty {
-                    Text(vm.sessionInfo.activity)
+                let runningDetail = vm.sessionInfo.activity.isEmpty
+                    ? (vm.sessionInfo.liveText ?? "")
+                    : vm.sessionInfo.activity
+                if !runningDetail.isEmpty {
+                    Text(runningDetail)
                         .font(piFont(12, design: .monospaced, scale: scale))
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(2)

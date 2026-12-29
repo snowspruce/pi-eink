@@ -276,6 +276,11 @@ describe("eink bridge", () => {
 		] } }, ctx);
 		assert.equal((await readState()).liveText, "工具调用前的决策思考\n第二行");
 		await handlers.message_update({ message: { role: "assistant", content: [
+			{ type: "thinking", thinking: "空白 text 不能吞掉 thinking" },
+			{ type: "text", text: "   " },
+		] } }, ctx);
+		assert.equal((await readState()).liveText, "空白 text 不能吞掉 thinking");
+		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "thinking", thinking: "hidden" },
 			{ type: "text", text: "决定先检查文件" },
 		] } }, ctx);

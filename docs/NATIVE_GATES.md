@@ -669,3 +669,9 @@ scripts/native_device_gate.sh
 - viewer：`_clip_live_text` 折叠空白/换行并按显示宽度裁成单行（约 44 个半角宽度，超出 `…`）；无任何文本时从 5 条固定占位中按 `(sid, runStartedAt/最后用户时间)` 稳定选一条，返回 `liveText` + `liveTextPlaceholder=true`；idle 时省略两字段；真实 liveText 时抑制 `activity`/thinking 卡片内重复片段。
 - App：`SessionInfo.liveTextPlaceholder`；`TranscriptView` 计算单行状态（真实文本折叠单行；占位用本地化 5 条按 run 种子稳定选择）；`MessageRow`/`WorkingAgentRow` 使用 `Text` + `lineLimit(1)`；移除 liveText 触发的静态栈切换。
 - 验证：viewer **554 tests**、ruff；PiKit **143 tests（20 skipped）**；`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-105730`）；G3 `ActivityPlaceholderLine` + `StreamingTextAboveActivityCard` + `ActivityCardHidesTextDetail` + `ThinkingLiveTextAboveCard` + `WorkingAgentLiveText` 5 passed（31.0s，`/tmp/pi-oneline-g3.log`）。
+
+### 审查修复：liveText 单行宽度与边界（2026-12-29）
+
+- P1：`_clip_live_text` `max_units` 44→36（0.1.7 17pt 正文 / 343pt 最小正文宽度），测试补无换行 + CJK 宽度上界（`len*17 <= 343`），避免旧版中文 thinking 折两行造成占位↔文本跳动。
+- P2：bridge `text` block 用 `trim()` 判非空；ExecutionDetailView 在 `activity` 为空时回退 `liveText`；测试更新旧 500 字符/10 行断言并补占位同 run 稳定性；同步注释与 NATIVE_API_V1。
+- 验证：viewer 定向 3 tests + bridge 107 + G8 113；`scripts/ci_local.sh` 日志见本批最终输出；完整 `--gates` 未重跑。

@@ -1665,9 +1665,8 @@ struct RunningActivityLine: View {
     @ViewBuilder
     private var detailRow: some View {
         if resolvedKind == "text" || resolvedKind == "thinking" {
-            // The assistant's reply/decision content is rendered as full Markdown
-            // above the activity card (liveText while streaming or the persisted row),
-            // never as a truncated one-line detail inside the card.
+            // The one-line status above the card (liveText/placeholder) or the
+            // persisted reply renders this content; never repeat it inside the card.
             EmptyView()
         } else if resolvedKind == "tool", !toolName.isEmpty {
             HStack(spacing: DSSpacing.xs) {

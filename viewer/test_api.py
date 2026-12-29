@@ -940,8 +940,8 @@ class LiveActions(unittest.TestCase):
             {"type": "message", "message": {"role": "assistant", "content": [
                 {"type": "thinking", "thinking": "x" * 13000}]}}]), "x" * 12000)
         clipped = server.api._clip_live_text(server, "line\n" * 20 + "x" * 1000)
-        self.assertLessEqual(len(clipped), 501)
-        self.assertLessEqual(clipped.count("\n"), 10)
+        self.assertNotIn("\n", clipped)
+        self.assertLessEqual(len(clipped), 37)
         self.assertTrue(clipped.endswith("…"))
 
     def test_snapshot_exposes_live_streaming_text_only_while_busy(self):
@@ -957,6 +957,12 @@ class LiveActions(unittest.TestCase):
         snap = json.loads(data)
         self.assertIn(snap["session"]["liveText"], server.api._LIVE_PLACEHOLDERS)
         self.assertIs(snap["session"]["liveTextPlaceholder"], True)
+        status, data, _h = api_request(
+            self.viewer.port, "/api/v1/sessions/%s/snapshot" % self.SID, token=TOKEN)
+        snap2 = json.loads(data)
+        self.assertEqual(snap2["session"]["liveText"], snap["session"]["liveText"],
+                         "placeholder must stay stable within one run")
+        self.assertIs(snap2["session"]["liveTextPlaceholder"], True)
         ApiBridge.routes["/state"]["idle"] = True
         ApiBridge.routes["/state"]["liveText"] = "idle stale text"
         status, data, _h = api_request(
@@ -970,7 +976,9 @@ class LiveActions(unittest.TestCase):
         clipped = server.api._clip_live_text(server, "思考内容" * 40)
         self.assertNotIn("\n", clipped)
         self.assertTrue(clipped.endswith("…"))
-        self.assertLessEqual(len(clipped), 23)
+        self.assertLessEqual(len(clipped), 19)
+        # 17pt CJK glyphs must fit a 343pt iPhone SE content width including ellipsis.
+        self.assertLessEqual(len(clipped) * 17, 343)
         self.assertEqual(server.api._clip_live_text(server, "   "), "")
 
     def test_queue_bglog_and_suggest_proxy(self):

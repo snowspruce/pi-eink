@@ -742,7 +742,7 @@ function assistantTextFromMessage(message: unknown): string {
 	for (const block of content) {
 		if (!block || typeof block !== "object") continue;
 		const b = block as Record<string, unknown>;
-		if (b.type === "text" && typeof b.text === "string" && b.text) {
+		if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
 			texts.push(b.text);
 		} else if (b.type === "thinking") {
 			const thought = typeof b.thinking === "string" && b.thinking

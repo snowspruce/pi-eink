@@ -1196,7 +1196,7 @@ _LIVE_PLACEHOLDERS = (
 )
 
 
-def _clip_live_text(srv, text: str, max_units: int = 44) -> str:
+def _clip_live_text(srv, text: str, max_units: int = 36) -> str:
     """One-line clock for both shipped 0.1.7 (no lineLimit) and newer App builds:
     collapse whitespace/newlines, keep roughly one phone line of display width, and
     ellipsize the rest so the row never wraps or grows taller than the viewport."""
