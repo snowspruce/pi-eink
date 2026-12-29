@@ -1654,6 +1654,46 @@ final class NativeE2ETests: XCTestCase {
         add(shot)
     }
 
+    /// A short transcript (content fits the viewport) must render on open. On iOS 27
+    /// an explicit scrollTo(bottomID) in a short transcript pushed all rows offscreen
+    /// (blank page); the viewport-fit guard in TranscriptScrollView prevents that.
+    func testNativeE2EShortSessionStaysVisible() throws {
+        if isDeviceFixtureMode && !deviceProbesEnabled {
+            throw XCTSkip("short-session probe drives the fixture control plane (set PI_E2E_DEVICE_PROBES=1 on device)")
+        }
+        resetFixture()
+        addTeardownBlock { self.resetFixture() }
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "short-u", "timestamp": now - 5000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Short session question"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "short-a", "timestamp": now - 4000,
+             "message": ["role": "assistant", "content": [
+                ["type": "text", "text": "Short session answer"] as [String: Any],
+             ]]],
+        ]
+        setFixtureState(["replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let question = app.staticTexts.matching(NSPredicate(format: "label == %@", "Short session question")).firstMatch
+        let answer = app.staticTexts.matching(NSPredicate(format: "label == %@", "Short session answer")).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            question.exists && question.isHittable && answer.exists && answer.isHittable
+        }, "short transcript must render instead of a blank page")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "short-session-visible"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testNativeE2ELongSessionSendStaysVisible() throws {
         if isDeviceFixtureMode && !deviceProbesEnabled {
             throw XCTSkip("long-session send probe drives the fixture control plane (set PI_E2E_DEVICE_PROBES=1 on device)")

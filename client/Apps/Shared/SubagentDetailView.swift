@@ -1,6 +1,20 @@
 import SwiftUI
 import PiKit
 
+private struct SubagentDetailContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct SubagentDetailViewportHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 /// Read-only live view of one async subagent run. Polls the detail endpoint while
 /// the run is active so tool calls, thinking and outputs appear as the child writes
 /// them; once terminal it stops polling and stays open for review.
@@ -17,6 +31,8 @@ struct SubagentDetailView: View {
     @State private var isLoading = false
     @State private var followTail = true
     @State private var followTask: Task<Void, Never>?
+    @State private var transcriptContentHeight: CGFloat = 0
+    @State private var transcriptViewportHeight: CGFloat = 0
 
     private let bottomID = "subagent.detail.bottom"
 
@@ -239,8 +255,32 @@ struct SubagentDetailView: View {
                     .padding(.horizontal, DSSpacing.gutter)
                     .padding(.vertical, DSSpacing.lg)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: SubagentDetailContentHeightKey.self,
+                                value: geo.size.height
+                            )
+                        }
+                    )
                 }
                 .defaultScrollAnchor(.bottom)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: SubagentDetailViewportHeightKey.self,
+                            value: geo.size.height
+                        )
+                    }
+                )
+                .onPreferenceChange(SubagentDetailContentHeightKey.self) { height in
+                    guard height.isFinite, abs(transcriptContentHeight - height) > 0.5 else { return }
+                    transcriptContentHeight = height
+                }
+                .onPreferenceChange(SubagentDetailViewportHeightKey.self) { height in
+                    guard height.isFinite, abs(transcriptViewportHeight - height) > 0.5 else { return }
+                    transcriptViewportHeight = height
+                }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 10)
                         .onChanged { _ in
@@ -276,14 +316,22 @@ struct SubagentDetailView: View {
         }
     }
 
+    /// Short transcripts already fit in the viewport; an explicit scrollTo(bottomID)
+    /// on iOS 27 pushes them offscreen (blank sheet after a live append). Match the
+    /// main transcript: only repin when the content can actually scroll.
+    private var transcriptFitsViewport: Bool {
+        transcriptContentHeight > 0 && transcriptViewportHeight > 0
+            && transcriptContentHeight <= transcriptViewportHeight + 1
+    }
+
     private func scheduleFollow(proxy: ScrollViewProxy, delayMs: UInt64 = 30) {
-        guard followTail else { return }
+        guard followTail, !transcriptFitsViewport else { return }
         followTask?.cancel()
         followTask = Task { @MainActor in
             if delayMs > 0 {
                 try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
             }
-            guard !Task.isCancelled, followTail else { return }
+            guard !Task.isCancelled, followTail, !transcriptFitsViewport else { return }
             proxy.scrollTo(bottomID, anchor: .bottom)
         }
     }

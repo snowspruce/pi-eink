@@ -124,10 +124,25 @@ struct SessionView: View {
             .task {
                 await vm.start()
                 #if DEBUG
-                if ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] == "execution" {
+                switch ProcessInfo.processInfo.environment["PI_E2E_OPEN_SHEET"] {
+                case "execution":
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
                     vm.isExecutionDetailPresented = true
                     showExecutionDetail = true
+                case "subagent":
+                    // Device/simulator probe hook: wait for the first subagent card
+                    // with a run id, then open its live detail sheet automatically.
+                    for _ in 0..<25 {
+                        if let run = vm.cards.subagents.first(where: {
+                            !($0.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        }) {
+                            subagentDetail = SubagentDetailTarget(run: run)
+                            break
+                        }
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                    }
+                default:
+                    break
                 }
                 #endif
             }

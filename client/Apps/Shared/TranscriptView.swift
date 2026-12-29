@@ -17,6 +17,14 @@ private struct ScrollTopPreferenceKey: PreferenceKey {
     }
 }
 
+private struct TranscriptContentHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private struct MessageViewportPreferenceKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
 
@@ -113,6 +121,7 @@ struct TranscriptScrollView: View {
     @State private var useStaticTranscriptStack = false
     @State private var repinTask: Task<Void, Never>?
     @State private var scrollViewportHeight: CGFloat = 0
+    @State private var scrollContentHeight: CGFloat = 0
 
     private let bottomID = "pi.transcript.bottom"
     private static let transcriptStackSpacing: CGFloat = 32
@@ -182,10 +191,15 @@ struct TranscriptScrollView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .background(
                         GeometryReader { geo in
-                            Color.clear.preference(
-                                key: ScrollTopPreferenceKey.self,
-                                value: geo.frame(in: .named("pi.transcript")).minY
-                            )
+                            Color.clear
+                                .preference(
+                                    key: ScrollTopPreferenceKey.self,
+                                    value: geo.frame(in: .named("pi.transcript")).minY
+                                )
+                                .preference(
+                                    key: TranscriptContentHeightPreferenceKey.self,
+                                    value: geo.size.height
+                                )
                         }
                     )
                 }
@@ -214,6 +228,12 @@ struct TranscriptScrollView: View {
                 )
                 .onChange(of: distanceFromBottom) { _, newValue in
                     handleDistance(newValue, proxy: proxy)
+                }
+                .onPreferenceChange(TranscriptContentHeightPreferenceKey.self) { height in
+                    guard height.isFinite else { return }
+                    if abs(scrollContentHeight - height) > 0.5 {
+                        scrollContentHeight = height
+                    }
                 }
                 .onPreferenceChange(ScrollTopPreferenceKey.self) { topY in
                     guard topY.isFinite else { return }
@@ -1182,11 +1202,21 @@ struct TranscriptScrollView: View {
         }
     }
 
+    /// True when the transcript already fits inside the viewport. A 1pt `bottomID`
+    /// anchor is already visible in that case, and an explicit `scrollTo(bottomID)`
+    /// on iOS 27 pushes short transcripts completely offscreen (blank page after
+    /// opening/sending in a short session).
+    private var transcriptFitsViewport: Bool {
+        scrollContentHeight > 0 && scrollViewportHeight > 0
+            && scrollContentHeight <= scrollViewportHeight + 1
+    }
+
     /// Re-pin the live tail after layout-only changes (keyboard/bottom inset/viewport
     /// shrink) or LazyVStack append; unlike the scroll-geometry observer this runs
     /// outside layout, avoiding scrollTo oscillation and keeping pending cards hit-testable.
     private func scheduleRepin(proxy: ScrollViewProxy, delayMs: UInt64) {
         guard isFollowing, !userScrolling, !vm.isDetachedWindow else { return }
+        if transcriptFitsViewport { return }
         repinTask?.cancel()
         repinTask = Task { @MainActor in
             if delayMs > 0 {
@@ -1195,7 +1225,7 @@ struct TranscriptScrollView: View {
                 await Task.yield()
             }
             guard !Task.isCancelled, isFollowing, !userScrolling,
-                  !vm.isDetachedWindow else { return }
+                  !vm.isDetachedWindow, !transcriptFitsViewport else { return }
             proxy.scrollTo(bottomID, anchor: .bottom)
         }
     }
