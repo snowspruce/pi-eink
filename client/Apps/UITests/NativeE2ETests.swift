@@ -1595,6 +1595,171 @@ final class NativeE2ETests: XCTestCase {
                        "following the tail must not show the jump-to-bottom control")
     }
 
+    /// Fresh turn right after send: a tall multi-paragraph liveText used to park the
+    /// LazyVStack in a blank virtual gap (0.1.7 build 10). The server clips live text
+    /// to one line and the app keeps the status row single-line, so the sent message,
+    /// live status and activity card must all stay on screen.
+    func testNativeE2EFreshTurnLongLiveTextStaysVisible() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("fresh-turn live text probe drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let paragraphs = (1...30).map { i in
+            "Paragraph \(i): " + String(repeating: "thinking content ", count: 20)
+        }.joined(separator: "\n\n")
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "fresh-long-u", "timestamp": 1700000001000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Just sent this message"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "fresh-long-a", "timestamp": 1700000002000,
+             "message": ["role": "assistant", "stopReason": "toolUse", "content": [
+                ["type": "thinking", "thinking": "THINKING_DECISION_LIVE_FULL"] as [String: Any],
+                ["type": "toolCall", "name": "bash", "arguments": ["command": "ls"]] as [String: Any],
+             ]]],
+        ]
+        setFixtureState([
+            "replaceRows": rows,
+            "idle": false,
+            "runStartedAt": Int(Date().timeIntervalSince1970 * 1000) - 3000,
+            "liveText": paragraphs,
+        ])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let live = waitForElement(app, "assistant.liveText", timeout: 20)
+        let card = waitForElement(app, "activity.card", timeout: 20)
+        let sent = app.staticTexts.matching(
+            NSPredicate(format: "label == %@", "Just sent this message")
+        ).firstMatch
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            live.exists && live.isHittable && live.frame.intersects(window)
+        }, "live status should be visible instead of a blank transcript")
+        XCTAssertLessThanOrEqual(live.label.count, 80,
+                                 "long live text must be clipped to one line: \(live.label.count)")
+        XCTAssertTrue(card.exists && card.isHittable && card.frame.intersects(window),
+                      "activity card should be visible instead of a blank transcript")
+        XCTAssertTrue(sent.exists && sent.isHittable && sent.frame.intersects(window),
+                      "sent message should stay visible under the live status")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "fresh-long-live"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testNativeE2ELongSessionSendStaysVisible() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("simulator fixture probe")
+        }
+        resetFixture()
+        var rows: [[String: Any]] = []
+        let paragraph = String(repeating: "Detailed analysis paragraph for a long real session. ", count: 45)
+        let thought = String(repeating: "Reasoning note hidden from transcript. ", count: 18)
+        for i in 1...40 {
+            rows.append([
+                "type": "message", "id": "long-u\(i)", "timestamp": 1700000600000 + i * 2000,
+                "message": ["role": "user", "content": [
+                    ["type": "text", "text": "Question \(i) about the long session"] as [String: Any],
+                ] as [Any]],
+            ])
+            rows.append([
+                "type": "message", "id": "long-a\(i)", "timestamp": 1700000601000 + i * 2000,
+                "message": ["role": "assistant", "content": [
+                    ["type": "thinking", "thinking": thought] as [String: Any],
+                    ["type": "text", "text": "\(i): \(paragraph)"] as [String: Any],
+                ] as [Any]],
+            ])
+            rows.append([
+                "type": "message", "id": "long-t\(i)", "timestamp": 1700000601500 + i * 2000,
+                "message": ["role": "toolResult", "toolName": "bash", "isError": false, "content": [
+                    ["type": "text", "text": "tool output \(i)"] as [String: Any],
+                ] as [Any]],
+            ])
+        }
+        rows.append([
+            "type": "message", "id": "long-tail-u", "timestamp": 1700000700000,
+            "message": ["role": "user", "content": [
+                ["type": "text", "text": "Tail sentinel question"] as [String: Any],
+            ] as [Any]],
+        ])
+        rows.append([
+            "type": "message", "id": "long-tail-a", "timestamp": 1700000701000,
+            "message": ["role": "assistant", "content": [
+                ["type": "text", "text": "Short answer at tail sentinel."] as [String: Any],
+            ] as [Any]],
+        ])
+        setFixtureState(["sessionRows": [], "replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        let tail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Short answer at tail sentinel.")).firstMatch
+        XCTAssertTrue(tail.waitForExistence(timeout: 10) && tail.isHittable,
+                      "initial tail should render")
+        let initialShot = XCTAttachment(screenshot: app.screenshot())
+        initialShot.name = "long-initial"
+        initialShot.lifetime = .keepAlways
+        add(initialShot)
+
+        let editor = waitForElement(app, "composer.editor", timeout: 15)
+        tap(editor, in: app)
+        editor.typeText("long-send-probe")
+        let sendButton = waitForElement(app, "composer.send", timeout: 10)
+        XCTAssertTrue(waitUntil(timeout: 5) { sendButton.isEnabled })
+        tap(sendButton, in: app)
+        XCTAssertNotNil(waitForAction(timeout: 10) { $0["action"] as? String == "say" })
+        let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", "long-send-probe")).firstMatch
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(waitUntil(timeout: 8) {
+            sent.exists && sent.isHittable && sent.frame.intersects(window)
+        }, "newly sent message should remain visible after append")
+        let afterShot = XCTAttachment(screenshot: app.screenshot())
+        afterShot.name = "long-after-send"
+        afterShot.lifetime = .keepAlways
+        add(afterShot)
+
+        // Busy stream with a long liveText: old builds used MarkdownTextView here
+        // and could blank the whole LazyVStack; current build must stay visible.
+        setFixtureState([
+            "idle": false,
+            "runStartedAt": Int(Date().timeIntervalSince1970 * 1000) - 5000,
+            "liveText": String(repeating: "live streaming text ", count: 80),
+        ])
+        let liveText = waitForElement(app, "assistant.liveText", timeout: 12)
+        XCTAssertTrue(liveText.exists && liveText.isHittable,
+                      "one-line live status should stay on screen while busy")
+        XCTAssertLessThanOrEqual(liveText.label.count, 80,
+                                 "live status must be clipped before rendering")
+        XCTAssertTrue(waitUntil(timeout: 8) {
+            sent.exists && sent.isHittable && sent.frame.intersects(window)
+        }, "sent message must stay visible while live stream grows")
+        let busyShot = XCTAttachment(screenshot: app.screenshot())
+        busyShot.name = "long-busy"
+        busyShot.lifetime = .keepAlways
+        add(busyShot)
+
+        appendMessage(role: "assistant", text: "Final answer after long send sentinel.")
+        setFixtureState(["idle": true])
+        let finalAnswer = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Final answer after long send sentinel.")
+        ).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 10) { finalAnswer.exists && finalAnswer.isHittable },
+                      "final assistant reply should stay visible after send")
+        let finalShot = XCTAttachment(screenshot: app.screenshot())
+        finalShot.name = "long-final"
+        finalShot.lifetime = .keepAlways
+        add(finalShot)
+    }
+
     func testNativeE2EModelPickerReloadLegacyBridge() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("legacy bridge reload probe drives the simulator fixture control plane")
