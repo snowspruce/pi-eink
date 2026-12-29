@@ -323,9 +323,9 @@ def validate_report(report, snapshot):
                     return False, "evidence fields invalid"
                 kind, ref = item.get("kind"), item.get("ref")
                 if kind not in ALLOWED_EVIDENCE_KINDS:
-                    return False, "evidence kind invalid"
+                    return False, "evidence kind invalid: %s" % kind
                 if not _valid_text(ref, 500) or ref not in refs.get(kind, set()):
-                    return False, "unknown evidence ref"
+                    return False, "unknown evidence ref: %s:%s" % (kind, ref)
                 if not _valid_text(item.get("quote"), MAX_TEXT_FIELD):
                     return False, "evidence quote required"
     return True, None
@@ -498,6 +498,14 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "lineIds/session ids/commit shas/files/branches present in the snapshot. Do not "
         "invent facts or modify files other than the report below. Do not run tools that "
         "write project code, send messages, fork sessions, or edit portfolio.json.\n"
+        "Allowed evidence/change kind values are ONLY: ledger (ref = that project's "
+        "lineId), session (ref = a session id from that project's sessions.recent), "
+        "commit (ref = that project's git.lastCommit.sha), file (ref = an entry in that "
+        "project's files), git (ref = that project's git.branch), test (only if that "
+        "project has tests). Never use kind 'branch' (use 'git'), never use field names "
+        "such as 'ledger.next' as a ref, and never cite a ref that is not literally "
+        "present in the snapshot for that same project. Verify each kind/ref pair against "
+        "the snapshot before writing.\n"
         "Write exactly one JSON object matching schemaVersion=1 with fields: generatedAt "
         "(integer ms near snapshot.generatedAt), windowStart, windowEnd, summary, "
         "projects[{lineId,name,status,progress,changes[{kind,ref,summary}],risks,"
