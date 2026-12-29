@@ -8,6 +8,8 @@ validates before publishing to `~/.pi/eink/supervisor/brief.json`.
 import json
 import math
 import os
+import re
+import sqlite3
 import subprocess
 import threading
 import time
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import work_ledger
 
-PROMPT_VERSION = "supervisor_prompt_v1"
+PROMPT_VERSION = "supervisor_prompt_v2"
 DEFAULTS = {
     "enabled": False,
     "sessionId": "",
@@ -29,7 +31,10 @@ DEFAULTS = {
 MAX_PROJECTS = 20
 MAX_SUGGESTIONS_PER_PROJECT = 3
 MAX_TEXT_FIELD = 800
-ALLOWED_EVIDENCE_KINDS = ("ledger", "session", "commit", "file", "test", "git")
+MAX_ZCODE_SESSIONS = 5
+MAX_ZCODE_MEMORIES = 8
+MAX_ZCODE_TEXT = 300
+ALLOWED_EVIDENCE_KINDS = ("ledger", "session", "commit", "file", "test", "git", "memory")
 _STATE_LOCK = threading.RLock()
 _TRIGGER_LOCK = threading.RLock()
 PENDING_REPORT_TIMEOUT_MS = 10 * 60 * 1000
@@ -190,6 +195,14 @@ def _refs_by_line(snapshot):
         for item in sessions.get("recent") or []:
             if isinstance(item, dict) and item.get("id"):
                 bucket["session"].add(str(item["id"]))
+        zcode = project.get("zcode") if isinstance(project.get("zcode"), dict) else {}
+        zsessions = zcode.get("sessions") if isinstance(zcode.get("sessions"), dict) else {}
+        for item in zsessions.get("recent") or []:
+            if isinstance(item, dict) and item.get("id"):
+                bucket["session"].add(str(item["id"]))
+        for item in zcode.get("memories") or []:
+            if isinstance(item, dict) and item.get("name"):
+                bucket["memory"].add(str(item["name"]))
         for item in project.get("files") or []:
             if isinstance(item, str) and item:
                 bucket["file"].add(item)
@@ -409,6 +422,171 @@ def _normal_path(value):
         return raw
 
 
+def _zcode_dir(srv):
+    override = getattr(srv, "ZCODE_DIR", None)
+    if override:
+        return Path(override)
+    env = os.environ.get("EINK_ZCODE_DIR")
+    return Path(env) if env else Path.home() / ".zcode" / "cli"
+
+
+def _zcode_iso(ms):
+    try:
+        value = int(ms)
+    except Exception:
+        return ""
+    if value <= 0:
+        return ""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(value / 1000.0))
+
+
+def _zcode_clean(value, limit=MAX_ZCODE_TEXT):
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _parse_memory_md(raw):
+    """Parse a zcode memory markdown file: YAML-ish frontmatter + body."""
+    meta = {}
+    body = raw
+    if raw.startswith("---"):
+        parts = raw.split("---", 2)
+        if len(parts) == 3:
+            for line in parts[1].splitlines():
+                if ":" not in line:
+                    continue
+                key, _sep, value = line.partition(":")
+                key = key.strip().lower()
+                if key in ("name", "description", "type", "updated"):
+                    meta[key] = value.strip().strip('"').strip("'")
+            body = parts[2]
+    body = re.sub(r"\[(?:Current Memory|Memory History)\]", " ", body)
+    return meta, body
+
+
+def _zcode_memories(srv, path):
+    """Read-only bounded zcode project memories (markdown files under memories/projects)."""
+    base = Path(str(path)).name
+    if not base:
+        return [], False
+    root = _zcode_dir(srv) / "memories" / "projects"
+    try:
+        dirs = [d for d in root.iterdir()
+                if d.is_dir() and re.fullmatch(re.escape(base) + r"-[0-9a-f]{8,32}", d.name)]
+    except OSError:
+        return [], False
+    if not dirs:
+        return [], False
+    try:
+        dirs.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+    except OSError:
+        pass
+    out = []
+    for project_dir in dirs[:1]:
+        mem_dir = project_dir / "memory"
+        if not mem_dir.is_dir():
+            continue
+        files = []
+        try:
+            for item in mem_dir.iterdir():
+                if item.is_file() and item.suffix.lower() == ".md" and item.name != "MEMORY.md":
+                    files.append(item)
+        except OSError:
+            continue
+        if not files:
+            continue
+        try:
+            files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        except OSError:
+            pass
+        for item in files[:MAX_ZCODE_MEMORIES]:
+            try:
+                raw = item.read_text(encoding="utf-8", errors="ignore")[:4000]
+            except OSError:
+                continue
+            meta, body = _parse_memory_md(raw)
+            out.append({
+                "name": _zcode_clean(meta.get("name") or item.stem, 120),
+                "description": _zcode_clean(meta.get("description"), 240),
+                "type": _zcode_clean(meta.get("type"), 40),
+                "updated": _zcode_clean(meta.get("updated"), 40),
+                "excerpt": _zcode_clean(body, MAX_ZCODE_TEXT),
+            })
+    return out, True
+
+
+def _zcode_sessions(srv, path, now_ms):
+    """Read-only bounded zcode session rows + last assistant text for a project directory."""
+    empty = {"total": 0, "windowCount": 0, "lastActivityAt": "", "recent": []}
+    db_path = _zcode_dir(srv) / "db" / "db.sqlite"
+    try:
+        if not db_path.is_file():
+            return empty, False
+    except OSError:
+        return empty, False
+    variants = []
+    for value in (str(path), _normal_path(path)):
+        if value and value not in variants:
+            variants.append(value)
+    if not variants:
+        return empty, False
+    paths = [variants[0], variants[-1]]
+    conn = None
+    try:
+        conn = sqlite3.connect("%s?mode=ro" % db_path.resolve().as_uri(), uri=True, timeout=1.0)
+        conn.execute("PRAGMA query_only = ON")
+        window_start = int(now_ms) - 24 * 60 * 60 * 1000
+        row = conn.execute(
+            "SELECT COUNT(*), SUM(CASE WHEN time_updated >= ? THEN 1 ELSE 0 END), MAX(time_updated)"
+            " FROM session WHERE time_deleted IS NULL"
+            " AND (directory IN (?, ?) OR owner_project_path IN (?, ?))",
+            [window_start] + paths + paths,
+        ).fetchone()
+        total = int(row[0] or 0) if row else 0
+        window_count = int(row[1] or 0) if row else 0
+        max_updated = int(row[2] or 0) if row else 0
+        recent = []
+        rows = conn.execute(
+            "SELECT id, title, time_updated, last_outcome FROM session"
+            " WHERE time_deleted IS NULL"
+            " AND (directory IN (?, ?) OR owner_project_path IN (?, ?))"
+            " ORDER BY time_updated DESC LIMIT ?",
+            paths + paths + [MAX_ZCODE_SESSIONS],
+        ).fetchall()
+        for sid, title, updated, outcome in rows:
+            progress = ""
+            try:
+                part = conn.execute(
+                    "SELECT json_extract(p.data, '$.text') FROM part p"
+                    " JOIN message m ON m.id = p.message_id"
+                    " WHERE p.session_id = ? AND json_extract(m.data, '$.role') = 'assistant'"
+                    " AND json_extract(p.data, '$.type') = 'text'"
+                    " AND length(trim(coalesce(json_extract(p.data, '$.text'), ''))) > 0"
+                    " ORDER BY m.sequence DESC, p.sequence DESC LIMIT 1",
+                    (sid,),
+                ).fetchone()
+                if part and part[0]:
+                    progress = _zcode_clean(part[0], MAX_ZCODE_TEXT)
+            except Exception:
+                progress = ""
+            recent.append({
+                "id": str(sid or ""),
+                "title": str(title or "")[:160],
+                "updatedAt": _zcode_iso(updated),
+                "outcome": str(outcome or "")[:40],
+                "progress": progress,
+            })
+        return {"total": total, "windowCount": window_count,
+                "lastActivityAt": _zcode_iso(max_updated), "recent": recent}, True
+    except Exception:
+        return empty, False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def collect_snapshot(srv, now_ms=None, git_summary=None):
     """Collect the bounded read-only snapshot used by the supervisor prompt."""
     import api
@@ -454,11 +632,20 @@ def collect_snapshot(srv, now_ms=None, git_summary=None):
                 if isinstance(todos, list):
                     item["todos"] = todos[:12]
                 recent.append(item)
+            zcode_sessions, zcode_db = _zcode_sessions(srv, path, now)
+            zcode_memories, zcode_mem = _zcode_memories(srv, path)
             projects.append({
                 "path": path,
                 "name": str(project.get("name") or Path(path).name),
                 "lineId": line_id,
                 "git": summary,
+                "zcode": {
+                    "available": bool(zcode_db or zcode_mem),
+                    "dbAvailable": zcode_db,
+                    "memoriesAvailable": zcode_mem,
+                    "sessions": zcode_sessions,
+                    "memories": zcode_memories,
+                },
                 "sessions": {
                     "live": len(live),
                     "busy": sum(1 for s in live if s.get("busy")),
@@ -499,13 +686,20 @@ def build_prompt(snapshot_path, incoming_path, previous_brief_path, prompt_id):
         "invent facts or modify files other than the report below. Do not run tools that "
         "write project code, send messages, fork sessions, or edit portfolio.json.\n"
         "Allowed evidence/change kind values are ONLY: ledger (ref = that project's "
-        "lineId), session (ref = a session id from that project's sessions.recent), "
-        "commit (ref = that project's git.lastCommit.sha), file (ref = an entry in that "
-        "project's files), git (ref = that project's git.branch), test (only if that "
-        "project has tests). Never use kind 'branch' (use 'git'), never use field names "
-        "such as 'ledger.next' as a ref, and never cite a ref that is not literally "
-        "present in the snapshot for that same project. Verify each kind/ref pair against "
-        "the snapshot before writing.\n"
+        "lineId), session (ref = a session id from that project's sessions.recent OR "
+        "zcode.sessions.recent), commit (ref = that project's git.lastCommit.sha), "
+        "file (ref = an entry in that project's files), git (ref = that project's "
+        "git.branch), test (only if that project has tests), memory (ref = a memory "
+        "name from that project's zcode.memories). Never use kind 'branch' (use 'git'), "
+        "never use field names such as 'ledger.next' as a ref, and never cite a ref that "
+        "is not literally present in the snapshot for that same project. Verify each "
+        "kind/ref pair against the snapshot before writing.\n"
+        "Each project also carries a read-only `zcode` section from the zcode agent "
+        "harness (same workspace, both pi and zcode sessions count as project work): "
+        "zcode.sessions.recent[] has zcode session id/title/updatedAt/progress (last "
+        "assistant text excerpt) and zcode.memories[] has project memory name/"
+        "description/excerpt; use them together with pi sessions/ledger/git to judge "
+        "real progress.\n"
         "Write exactly one JSON object matching schemaVersion=1 with fields: generatedAt "
         "(integer ms near snapshot.generatedAt), windowStart, windowEnd, summary, "
         "projects[{lineId,name,status,progress,changes[{kind,ref,summary}],risks,"

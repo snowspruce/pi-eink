@@ -2693,7 +2693,8 @@
             "commit",
             "file",
             "test",
-            "git"
+            "git",
+            "memory"
           ]
         },
         "ref": {

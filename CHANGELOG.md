@@ -1,3 +1,8 @@
+- **主管每日简报读取 zcode 项目进度与记忆（2026-12-29）**
+  - 背景：日常同时使用 pi 与 zcode 两个 harness，原 supervisor brief 快照只收集 pi 会话/ledger/git，看不到 zcode 里的项目进度。
+  - 快照：`viewer/supervisor.py` 为每个项目新增只读 `zcode` 字段（`~/.zcode/cli`，`EINK_ZCODE_DIR` 可覆盖）：`db/db.sqlite` 只读（`mode=ro` + `PRAGMA query_only`）按 `directory`/`owner_project_path` 查最近 5 个会话（`id/title/updatedAt/outcome/progress`，last assistant text ≤300 字）及 `total/windowCount/lastActivityAt`；`memories/projects/<name>-<hash>/memory/*.md` 取最近 8 条记忆（frontmatter + excerpt）；DB/目录缺失或查询异常 fail-soft 为空。
+  - 校验/提示：`PROMPT_VERSION` → `supervisor_prompt_v2`，prompt 说明 zcode 字段与两种 harness 的进展；证据 kind 新增 `memory`，`session` 同时允许 zcode session id，仍按项目 allowlist 隔离；schema/docs 同步。
+  - 测试：`test_supervisor` 新增 fake zcode sqlite+memory 快照采集/缺省降级/跨项目 memory 引用拒绝用例；全套通过。
 - **子代理运行中可点击查看实时执行内容（2026-12-29）**
   - 后端：`cards.subagents` 暴露 `id`（runId）；新增 `GET /api/v1/sessions/{sid}/subagents/{runId}?limit=60`（`SubagentDetail`：run + 归一化子会话消息窗口 + totalMessages/truncated/hasTranscript）。只接受属于当前父会话的 status.json、child sessionFile 必须位于 sessions 根目录内；保留 user/assistant/tool、thinking、tool calls、tool result 文本，单块 4000 字/工具参数 2000 字裁剪，图片块省略，默认最近 60 条；404 `subagent_not_found`/`session_not_found`。schemas/OpenAPI/NATIVE_API_V1/contracts 同步。
   - App：`SubagentsCardView` 行带 id 时可点击（≥44pt、尾部 chevron、VoiceOver action、保留原 `subagent.*` 标识）打开 `SubagentDetailView` sheet；运行中每 1s 轮询并默认跟随最新输出（拖动手动浏览后显示回到底部按钮），渲染任务头（agent/状态/elapsed/tokens/lastTool）、用户/助手文本、思考/工具调用/工具结果卡片、加载/错误/空态与只读安全；present 期间保持父会话 SSE。desktop/iOS 共用。

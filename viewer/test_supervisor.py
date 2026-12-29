@@ -1,6 +1,7 @@
 """Tests for the read-only supervisor collector/report/trigger (viewer/supervisor.py)."""
 import json
 import pathlib
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,17 @@ def snapshot_fixture(now_ms=1798461900000):
                          "recent": [{"id": "sess-1", "title": "ship tenant", "updatedAt": "2026-12-28T12:00:00Z"}]},
             "ledger": {"next": "ship tenant", "blocker": "", "reviewedAt": now_ms - 3600000},
             "files": ["README.md"],
+            "zcode": {
+                "available": True, "dbAvailable": True, "memoriesAvailable": True,
+                "sessions": {"total": 2, "windowCount": 1,
+                             "lastActivityAt": "2026-12-28T11:30:00Z",
+                             "recent": [{"id": "sess_zcode_1", "title": "tenant rollout",
+                                         "updatedAt": "2026-12-28T11:30:00Z",
+                                         "outcome": "", "progress": "second tenant cutover"}]},
+                "memories": [{"name": "ship-tenant", "description": "tenant rollout",
+                              "type": "project", "updated": "2026-12-28",
+                              "excerpt": "Tenant 2 cutover pending review"}],
+            },
         }],
     }
 
@@ -38,6 +50,8 @@ def report_fixture(missing_evidence=False):
         "evidence": [] if missing_evidence else [
             {"kind": "ledger", "ref": "ai-crm", "quote": "ship tenant"},
             {"kind": "session", "ref": "sess-1", "quote": "ship tenant"},
+            {"kind": "session", "ref": "sess_zcode_1", "quote": "second tenant cutover"},
+            {"kind": "memory", "ref": "ship-tenant", "quote": "Tenant 2 cutover pending review"},
         ],
     }
     return {
@@ -63,6 +77,7 @@ class SupervisorTests(unittest.TestCase):
             SUPERVISOR_DIR=self.root / "supervisor",
             SUPERVISOR_CONFIG=self.root / "supervisor.json",
             PORTFOLIO_FILE=self.root / "portfolio.json",
+            ZCODE_DIR=self.root / "no-zcode",
         )
         self.srv.PORTFOLIO_FILE.write_text(json.dumps({"lines": [{"id": "ai-crm", "name": "AI CRM"}]}))
 
@@ -119,6 +134,112 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(project["ledger"]["next"], "ship")
         self.assertEqual(project["sessions"]["recent"][0]["id"], "sess-1")
         self.assertNotIn("token", json.dumps(snap).lower())
+
+    def _write_fake_zcode(self, root, project_dir="/p/ai-crm", name="ai-crm"):
+        cli = root / "zcode"
+        (cli / "db").mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(cli / "db" / "db.sqlite")
+        try:
+            conn.executescript(
+                "CREATE TABLE session (id text primary key, slug text, directory text,"
+                " owner_project_path text, title text, time_created integer, time_updated integer,"
+                " time_deleted integer, last_outcome text);"
+                "CREATE TABLE message (id text primary key, session_id text, data text, sequence integer);"
+                "CREATE TABLE part (id text primary key, message_id text, session_id text, data text, sequence integer);"
+            )
+            conn.execute(
+                "INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?)",
+                ("sess_zcode_1", "s", project_dir, project_dir, "tenant rollout",
+                 1798460000000, 1798461000000, None, "completed"),
+            )
+            conn.execute(
+                "INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?)",
+                ("sess_zcode_other", "s", "/p/other", "/p/other", "other project",
+                 1798460000000, 1798461000000, None, ""),
+            )
+            conn.execute("INSERT INTO message VALUES (?,?,?,?)",
+                         ("msg_z1", "sess_zcode_1", json.dumps({"role": "assistant"}), 1))
+            conn.execute("INSERT INTO part VALUES (?,?,?,?,?)",
+                         ("part_z1", "msg_z1", "sess_zcode_1",
+                          json.dumps({"type": "text", "text": "second tenant cutover ready"}),
+                          1))
+            conn.commit()
+        finally:
+            conn.close()
+        memory_dir = cli / "memories" / "projects" / (name + "-1234567890abcdef") / "memory"
+        memory_dir.mkdir(parents=True, exist_ok=True)
+        (memory_dir / "MEMORY.md").write_text("index\n", encoding="utf-8")
+        (memory_dir / "ship-tenant.md").write_text(
+            "---\nname: ship-tenant\ndescription: tenant rollout\ntype: project\nupdated: 2026-12-28\n---\n"
+            "[Current Memory]\nTenant 2 cutover pending review.\n",
+            encoding="utf-8",
+        )
+        return cli
+
+    def test_collect_snapshot_reads_zcode_sessions_and_memories(self):
+        srv = self.srv
+        srv.ZCODE_DIR = self._write_fake_zcode(self.root)
+        portfolio = {"lines": [{"id": "ai-crm", "name": "AI CRM", "next": "ship", "blocker": "",
+                                "reviewedAt": 1, "derived": {"liveCount": 0, "busyCount": 0,
+                                "waitingCount": 0, "lastActivityAt": "", "status": "idle",
+                                "attentionReasons": []},
+                                "projects": [{"path": "/p/ai-crm", "name": "ai-crm",
+                                              "live": False, "sessionIds": []}]}]}
+
+        def fake_git(path):
+            return {"branch": "main", "dirty": False, "ahead": 0, "behind": 0,
+                    "lastCommit": {"sha": "abc1234", "subject": "fix", "at": "2026-12-28T10:00:00Z"}}
+
+        with mock.patch("api._portfolio", return_value=portfolio), \
+             mock.patch("api._sessions", return_value={"sessions": []}), \
+             mock.patch("api._workbench", return_value={"attention": [], "focus": None, "recent": []}):
+            snap = supervisor.collect_snapshot(srv, now_ms=1798461900000, git_summary=fake_git)
+        zcode = snap["projects"][0]["zcode"]
+        self.assertTrue(zcode["available"])
+        self.assertEqual(zcode["sessions"]["total"], 1)
+        recent = zcode["sessions"]["recent"][0]
+        self.assertEqual(recent["id"], "sess_zcode_1")
+        self.assertEqual(recent["title"], "tenant rollout")
+        self.assertIn("second tenant cutover ready", recent["progress"])
+        memory = zcode["memories"][0]
+        self.assertEqual(memory["name"], "ship-tenant")
+        self.assertIn("Tenant 2 cutover pending review", memory["excerpt"])
+        refs = supervisor._refs_by_line(snap)["ai-crm"]
+        self.assertIn("sess_zcode_1", refs["session"])
+        self.assertIn("ship-tenant", refs["memory"])
+        # Without a zcode install the project still snapshots cleanly.
+        srv.ZCODE_DIR = self.root / "missing-zcode"
+        with mock.patch("api._portfolio", return_value=portfolio), \
+             mock.patch("api._sessions", return_value={"sessions": []}), \
+             mock.patch("api._workbench", return_value={"attention": [], "focus": None, "recent": []}):
+            snap_missing = supervisor.collect_snapshot(srv, now_ms=1798461900000, git_summary=fake_git)
+        zcode_missing = snap_missing["projects"][0]["zcode"]
+        self.assertFalse(zcode_missing["available"])
+        self.assertEqual(zcode_missing["sessions"]["recent"], [])
+        self.assertEqual(zcode_missing["memories"], [])
+
+    def test_validate_report_rejects_cross_project_zcode_refs(self):
+        snap = snapshot_fixture()
+        snap["watchlist"].append({"lineId": "ai-shop", "name": "AI Shop", "dirs": []})
+        snap["projects"].append({
+            "path": "/p/shop", "name": "shop", "lineId": "ai-shop",
+            "git": {"branch": "dev", "lastCommit": {"sha": "def5678"}},
+            "sessions": {"recent": []}, "ledger": {"next": ""}, "files": ["README.md"],
+            "zcode": {"available": False, "dbAvailable": False, "memoriesAvailable": False,
+                      "sessions": {"recent": []}, "memories": []},
+        })
+        bad = report_fixture()
+        project = bad["projects"][0]
+        project["lineId"] = "ai-shop"
+        project["name"] = "AI Shop"
+        project["changes"] = [{"kind": "commit", "ref": "def5678", "summary": "x"}]
+        project["suggestions"] = [{
+            "id": "s1", "title": "t", "rationale": "r", "nextAction": "n",
+            "evidence": [{"kind": "memory", "ref": "ship-tenant", "quote": "q"}],
+        }]
+        ok, err = supervisor.validate_report(bad, snap)
+        self.assertFalse(ok)
+        self.assertIn("unknown evidence ref", err)
 
     def test_process_report_rejects_invalid_and_keeps_last_valid(self):
         # No snapshot -> incoming report invalid.
@@ -251,10 +372,10 @@ class SupervisorTests(unittest.TestCase):
     def test_process_incoming_rejects_oversize_stale_and_future_reports(self):
         supervisor.write_json(self.srv, "snapshot.json", snapshot_fixture())
         incoming = supervisor.incoming_path(self.srv, "p1")
-        cfg = {"enabled": False, "maxReportBytes": 1024}
+        cfg = {"enabled": False, "maxReportBytes": 2048}
         self.srv.SUPERVISOR_CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
         big = report_fixture()
-        big["summary"] = "x" * 1500
+        big["summary"] = "x" * 2500
         supervisor.write_json_path(incoming, big)
         self.assertFalse(supervisor.process_incoming(self.srv, "p1"))
         self.assertIn("report_invalid", supervisor.brief_payload(self.srv)["error"])
