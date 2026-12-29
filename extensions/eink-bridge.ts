@@ -731,12 +731,14 @@ function contentFor(text: string, images: QueuedImage[] = []): any {
  *  Some providers/models only emit thinking before a tool call; when there is no
  *  ordinary text yet, surface the thinking text so the App still has the decision
  *  content to show above the activity card. Once text appears it wins. */
-function assistantTextFromMessage(message: unknown): string {
+function assistantTextInfo(message: unknown): { text: string; kind: string } {
 	const rec = (message && typeof message === "object" ? message : null) as { content?: unknown } | null;
-	if (!rec) return "";
+	if (!rec) return { text: "", kind: "" };
 	const content = rec.content;
-	if (typeof content === "string") return content.slice(-12000);
-	if (!Array.isArray(content)) return "";
+	if (typeof content === "string") {
+		return { text: content.slice(-12000), kind: content.trim() ? "text" : "" };
+	}
+	if (!Array.isArray(content)) return { text: "", kind: "" };
 	const texts: string[] = [];
 	const thoughts: string[] = [];
 	for (const block of content) {
@@ -751,8 +753,9 @@ function assistantTextFromMessage(message: unknown): string {
 			if (thought) thoughts.push(thought);
 		}
 	}
-	const parts = texts.length > 0 ? texts : thoughts;
-	return parts.join("\n").slice(-12000);
+	if (texts.length > 0) return { text: texts.join("\n").slice(-12000), kind: "text" };
+	if (thoughts.length > 0) return { text: thoughts.join("\n").slice(-12000), kind: "thinking" };
+	return { text: "", kind: "" };
 }
 
 function langOf(req: IncomingMessage): Lang {
@@ -1100,6 +1103,11 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// the viewer/App above the running activity card until message_end persists the
 	// complete message (the JSONL has no partial assistant rows).
 	let liveText = "";
+	let liveTextKind = "";
+	const clearLiveText = () => {
+		liveText = "";
+		liveTextKind = "";
+	};
 	// Resource counts for the visible "what does this session have loaded" summary;
 	// refreshed lazily (tools/commands can change after /reload) with a short TTL so
 	// the 1–3 s /state polling never rebuilds the command table needlessly.
@@ -1601,7 +1609,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 				inAgentRun = false;
 				runStarted = false;
 				runStartedAt = null;
-				liveText = "";
+				clearLiveText();
 				ctx.abort();
 				reply(res, "stop", tt(lang, wasBusy ? "aborted" : "nothing_running")
 					+ (dropped > 0 ? tt(lang, "queue_dropped", dropped) : ""), req);
@@ -2069,6 +2077,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 					phase: ((runPhase === "compacting" || runPhase === "retrying")
 						&& !inAgentRun && !runStarted && ctx && ctx.isIdle()) ? "idle" : runPhase,
 					liveText,
+					liveTextKind,
 					runStartedAt,
 					compactError: lastCompactError,
 					trusted: (() => {
@@ -2417,7 +2426,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		armed = event?.reason === "reload";
 		failedQueueIds.clear();
 		runPhase = "idle";
-		liveText = "";
+		clearLiveText();
 		runStartedAt = null;
 		inAgentRun = false;
 		lastCompactError = null;
@@ -2459,12 +2468,14 @@ export default function einkBridge(pi: ExtensionAPI) {
 	// can render the decision text above the activity card while the run is live.
 	pi.on("message_start", async (event) => {
 		const role = (event as { message?: { role?: unknown } } | null)?.message?.role;
-		if (role === "user" || role === "assistant") liveText = "";
+		if (role === "user" || role === "assistant") clearLiveText();
 	});
 	pi.on("message_update", async (event) => {
 		const message = (event as { message?: { role?: unknown } } | null)?.message;
 		if (!message || message.role !== "assistant") return;
-		liveText = assistantTextFromMessage(message);
+		const info = assistantTextInfo(message);
+		liveText = info.text;
+		liveTextKind = info.kind;
 	});
 	pi.on("message_end", async (event) => {
 		const message = (event as { message?: { role?: unknown; content?: unknown } } | null)?.message;
@@ -2481,7 +2492,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		// A thinking-only tool call keeps its decision preview through the tool
 		// execution (until the next message_start / settle / stop); persisted
 		// messages with visible text replace the preview immediately.
-		if (!(hasToolCall && !hasText)) liveText = "";
+		if (!(hasToolCall && !hasText)) clearLiveText();
 	});
 
 	// The queue's delivery point: one message per settled run. `aborted` is ignored on
@@ -2491,7 +2502,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		runStarted = true;
 		inAgentRun = true;
 		runPhase = "running";
-		liveText = "";
+		clearLiveText();
 		runStartedAt = Date.now();
 	});
 
@@ -2531,7 +2542,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		runStarted = false;
 		inAgentRun = false;
 		runPhase = "idle";
-		liveText = "";
+		clearLiveText();
 		runStartedAt = null;
 		uiPrompt = null;
 		await deliverNext();
@@ -2549,7 +2560,7 @@ export default function einkBridge(pi: ExtensionAPI) {
 		// the queue file is written on every mutation; this only flushes the last state
 		saveQueue();
 		ctx = null;
-		liveText = "";
+		clearLiveText();
 		uiPrompt = null;
 		uiDialog = null;
 		uiDialogAnswer = null;

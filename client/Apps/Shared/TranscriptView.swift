@@ -1664,9 +1664,12 @@ struct RunningActivityLine: View {
 
     @ViewBuilder
     private var detailRow: some View {
-        if resolvedKind == "text" || resolvedKind == "thinking" {
+        if normalized.isEmpty || resolvedKind == "text" || resolvedKind == "thinking" {
             // The one-line status above the card (liveText/placeholder) or the
             // persisted reply renders this content; never repeat it inside the card.
+            // While waiting for the first model chunk there is no detail row (the
+            // status line carries the placeholder), so the card never sticks on a
+            // "waiting for model response" line.
             EmptyView()
         } else if resolvedKind == "tool", !toolName.isEmpty {
             HStack(spacing: DSSpacing.xs) {

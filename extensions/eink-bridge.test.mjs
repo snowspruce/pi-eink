@@ -275,16 +275,19 @@ describe("eink bridge", () => {
 			{ type: "toolCall", name: "bash", arguments: "{}" },
 		] } }, ctx);
 		assert.equal((await readState()).liveText, "工具调用前的决策思考\n第二行");
+		assert.equal((await readState()).liveTextKind, "thinking");
 		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "thinking", thinking: "空白 text 不能吞掉 thinking" },
 			{ type: "text", text: "   " },
 		] } }, ctx);
 		assert.equal((await readState()).liveText, "空白 text 不能吞掉 thinking");
+		assert.equal((await readState()).liveTextKind, "thinking");
 		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "thinking", thinking: "hidden" },
 			{ type: "text", text: "决定先检查文件" },
 		] } }, ctx);
 		assert.equal((await readState()).liveText, "决定先检查文件");
+		assert.equal((await readState()).liveTextKind, "text");
 		await handlers.message_update({ message: { role: "assistant", content: [
 			{ type: "text", text: "决定先检查文件" },
 			{ type: "toolCall", name: "bash", arguments: "{}" },
@@ -302,6 +305,7 @@ describe("eink bridge", () => {
 			{ type: "toolCall", name: "bash", arguments: "{}" },
 		] } }, ctx);
 		assert.equal((await readState()).liveText, "工具执行期间保留");
+		assert.equal((await readState()).liveTextKind, "thinking");
 		await handlers.message_start({ message: { role: "assistant" } }, ctx);
 		assert.equal((await readState()).liveText, "");
 		// A new message_start clears any stale live preview (e.g. after an interrupted turn).

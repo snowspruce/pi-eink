@@ -681,3 +681,9 @@ scripts/native_device_gate.sh
 - 动画：新增 `LiveStatusReveal`（TranscriptView.swift）：把 liveText 单行状态 + 活动卡片成组，从 opacity 0 / offset y=14pt 以 spring(response 0.34, damping 0.86) 上移显现；阶段变化（thinking↔tool，tool 名变化）重放，占位↔真实文本同阶段不重播；`piReduceMotion` 下无动画无位移直接显示。MessageRowView 与 WorkingAgentRow 共用。
 - P2：bridge `message_end` 对 thinking-only toolCall 保留 liveText 到下一次 message_start/settle/stop（消除 message_end→JSONL 落盘窗口的占位闪现，并保留工具执行期间单行决策文本）；空白 `text` 不吞 thinking；viewer `_lang` 支持 Accept-Language，占位文案 zh/en 双池（按请求头选）；`_live_activity_text` 抽出以便测试；补语言/占位稳定性/activity 抑制单测。
 - 验证：viewer **554 tests** + ruff；bridge **107 tests**；PiKit **143 tests（20 skipped）**；G8 113；`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-113403`）；G3 6 个 liveText/占位/Reduce Motion 用例 passed（48.3s，`/tmp/pi-anim-g3.log`，含 `testNativeE2EDynamicTypeAndMotion`）。
+
+### 执行过程卡片「等待模型响应…」修复 + 上滑动画（2026-12-29）
+
+- 根因：流式期间 JSONL 尚无 assistant 行，activity/activityKind 为空 → App 卡片固定显示「正在准备 / 等待模型响应…」；bridge 增 `/state.liveTextKind`，viewer 在 activityKind 为空且有真实 liveText 时补 thinking/text（旧 bridge 缺省 thinking），`RunningActivityLine` 空/starting/thinking/text 不渲染 detail 行；有 liveText 时 `activity` 抑制重复片段。
+- 边界：thinking-only toolCall `message_end` 保留 liveText/liveTextKind 到下一次 message_start/settle/stop；空白 text 不吞 thinking；占位文案支持 zh/en（Accept-Language）；`LiveStatusReveal` 从下 14pt 弹簧淡入，阶段变化重播，Reduce Motion 直显。
+- 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-113816`）；G3 `ActivityPlaceholderLine` + `StreamingTextAboveActivityCard` + `ActivityCardHidesTextDetail` + `ThinkingLiveTextAboveCard` + `WorkingAgentLiveText` + `DynamicTypeAndMotion` 6 passed（46.7s，`/tmp/pi-card-g3.log`）。

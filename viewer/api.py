@@ -1240,6 +1240,18 @@ def _live_activity_text(activity: str, kind: str, live_text: str, placeholder: b
     return activity
 
 
+def _live_activity_kind(kind: str, live_text: str, placeholder: bool,
+                        live_text_kind: str) -> str:
+    """While the model is still streaming, nothing is persisted yet so
+    running_activity_info is empty; use the streaming text type to keep the card
+    from sitting on 'waiting for model response' for the whole thinking phase."""
+    if kind:
+        return kind
+    if not live_text or placeholder:
+        return ""
+    return live_text_kind if live_text_kind in ("thinking", "text") else "thinking"
+
+
 def _persisted_thinking_live_text(srv, rows: list) -> str:
     """Full decision text for the current busy turn when the live bridge has no
     streaming text: thinking-only tool-use assistant messages are persisted at
@@ -1388,9 +1400,12 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None, lan
     raw_trusted = (state or {}).get("trusted") if isinstance(state, dict) else None
     trusted = raw_trusted if isinstance(raw_trusted, bool) else None
     live_text = srv.as_text((state or {}).get("liveText") or "").strip() if isinstance(state, dict) else ""
+    live_text_kind = srv.as_text((state or {}).get("liveTextKind") or "").strip().lower() if isinstance(state, dict) else ""
     live_placeholder = False
     if busy and not live_text:
         live_text = _persisted_thinking_live_text(srv, active_rows)
+        if live_text:
+            live_text_kind = "thinking"
     if busy and not live_text:
         seed_ms = busy_since_ms or 0
         if not seed_ms:
@@ -1403,8 +1418,10 @@ def _snapshot_content(srv, sid: str, limit: int, caps: str, prefetched=None, lan
                     break
         live_text = _live_placeholder(sid, int(seed_ms or 0), lang)
         live_placeholder = True
+        live_text_kind = ""
     live_text = _clip_live_text(srv, live_text)
     if busy:
+        activity_kind = _live_activity_kind(activity_kind, live_text, live_placeholder, live_text_kind)
         activity = _live_activity_text(activity, activity_kind, live_text, live_placeholder)
     raw_resources = (state or {}).get("resources") if isinstance(state, dict) else None
     resources = None

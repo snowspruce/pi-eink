@@ -1,3 +1,7 @@
+- **执行过程卡片不再卡在「等待模型响应…」+ 状态/卡片上滑动画（2026-12-29）**
+  - 根因：模型流式阶段 JSONL 还没有 assistant 行，`running_activity_info` 返回空，App 卡片固定显示「正在准备 / 等待模型响应…」整个思考期；bridge 新增 `/state.liveTextKind`（text/thinking），viewer 在无持久 activity 时用 liveText 类型（旧 bridge 缺省 thinking）或持久 thinking 回退补 `activityKind=thinking|text`，有真实 liveText 时抑制 activity 重复；`RunningActivityLine` 在空/starting/thinking/text 时不再渲染 detail 行（只保留阶段+点阵+计时）。
+  - 其余修复：bridge thinking-only toolCall 在 `message_end` 后保留 liveText/liveTextKind 到下一次 `message_start`/settle/stop（消除落盘窗口占位闪现）；空白 text 不吞 thinking；viewer 占位文案按 `X-Eink-Lang`/`Accept-Language` 选 zh/en；`LiveStatusReveal` 让状态行+活动卡片以 14pt 弹簧上移淡入（阶段切换重播，Reduce Motion 直显）。
+  - 验证：`scripts/ci_local.sh` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261229-113816`，viewer/ruff/G8 113/bridge 107/PiKit 143/双端构建）；G3 6 个 liveText/占位/Reduce Motion 用例 passed（46.7s，`/tmp/pi-card-g3.log`）。
 - **workflow 执行显示审查修复（2026-12-29）**
   - 串行子代理顺序：API 按 active-first/结束时间倒序返回，`SubagentsCardView` 分组后按 `startTime` 升序（未启动/queued 排最后，缺失时保持原序）重排组内行并重排 `subagent.<index>`，避免串行轨道把 step 2 显示在 step 1 前；未知/缺省 `workflowRelation` 不再画成并行括号，改为普通分组行。
   - workflow 富卡：head 时长改用 API `usage.durationMs` 原值（对齐 Web `_wf_elapsed`，不再把 running 7.5s 取桶成 00:05；仅 running agent 行保留 5s 桶）；`paused`/`pausing` 与 `awaiting_input` 显示 warning 暂停/待确认标记与进度条 warning tint（新增 `cards.workflow.awaitingInput`），不再误标「待运行」；agent 活跃态 `waiting_for_child`/`retrying` 归 running，paused phase 用 pause 标记；`DSPhaseFlowStrip` 改为自动换行布局，多轮 6+ phase 不截断且不引入嵌套滚动。

@@ -978,6 +978,11 @@ class LiveActions(unittest.TestCase):
         self.assertEqual(server.api._live_activity_text("▸ text", "text", "x", False), "")
         self.assertEqual(server.api._live_activity_text("▸ bash ls", "tool", "x", False), "▸ bash ls")
         self.assertEqual(server.api._live_activity_text("▸ think", "thinking", "x", True), "▸ think")
+        self.assertEqual(server.api._live_activity_kind("", "x", False, "thinking"), "thinking")
+        self.assertEqual(server.api._live_activity_kind("", "x", False, "text"), "text")
+        self.assertEqual(server.api._live_activity_kind("", "x", False, ""), "thinking")
+        self.assertEqual(server.api._live_activity_kind("", "x", True, ""), "")
+        self.assertEqual(server.api._live_activity_kind("tool", "x", False, "thinking"), "tool")
 
     def test_live_text_is_clipped_to_one_phone_line(self):
         self.assertEqual(server.api._clip_live_text(server, "a\n\nb  c"), "a b c")
