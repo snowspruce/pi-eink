@@ -992,7 +992,7 @@ private struct MacWorkbenchDetail: View {
                         showPortfolioSheet = true
                     } label: {
                         WorkbenchDirectoryCard(
-                            icon: .checklist,
+                            icon: .flowchart,
                             title: settings.t("home.portfolio"),
                             subtitle: portfolioEntrySummary,
                             showsAttention: !portfolioExceptions.isEmpty,

@@ -558,7 +558,7 @@ struct WorkbenchHomeView: View {
                             onOpenPortfolioList(.needsAction)
                         } label: {
                             WorkbenchDirectoryCard(
-                                icon: .checklist,
+                                icon: .flowchart,
                                 title: settings.t("home.portfolio"),
                                 subtitle: portfolioEntrySummary,
                                 showsAttention: !portfolioExceptions.isEmpty
@@ -900,8 +900,8 @@ struct WorkbenchDirectoryCard: View {
     @Environment(\.appScale) private var scale
 
     private var iconColor: Color {
-        if showsAttention { return .piWarning }
-        return isHighlighted ? .piAccent : .piTextSecondary
+        if isHighlighted { return .piAccent }
+        return showsAttention ? .piWarning : .piTextSecondary
     }
 
     var body: some View {
@@ -927,7 +927,8 @@ struct WorkbenchDirectoryCard: View {
                                 .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
                                 .monospacedDigit()
                                 .foregroundStyle(Color.piTextSecondary)
-                                .lineLimit(1)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
                         }
                     }
                 }
