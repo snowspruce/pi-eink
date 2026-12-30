@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""G4: machine checks through the production reverse tunnel / TLS edge."""
+"""Optional legacy G4: machine checks through a self-hosted HTTPS edge.
+
+Not part of `scripts/native_gate.sh` since 2026-12-30 (the public SSH reverse
+tunnel was removed; E2EE pairing is the supported remote path). To run it against
+your own HTTPS/TLS edge set PI_GATE_TUNNEL_HOST (and optionally
+PI_GATE_TUNNEL_TOKEN; otherwise ~/.pi/eink/token is used)."""
 
 import base64
 import hashlib
@@ -16,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "gates"))
 from e2ee_client import E2EEGateClient  # noqa: E402
 
-BASE_HOST = os.environ.get("PI_GATE_TUNNEL_HOST", "eink.blueberry.cafe")
+BASE_HOST = os.environ.get("PI_GATE_TUNNEL_HOST", "").strip()
 CHECKS = []
 
 
@@ -60,6 +65,9 @@ def request(path, token=None, method="GET", timeout=20):
 
 
 def main():
+    if not BASE_HOST:
+        print("G4 SKIP: PI_GATE_TUNNEL_HOST is not set (legacy optional gate; not part of native_gate.sh)")
+        return 0
     token_file = Path.home() / ".pi/eink/token"
     token = os.environ.get("PI_GATE_TUNNEL_TOKEN")
     if token is None:

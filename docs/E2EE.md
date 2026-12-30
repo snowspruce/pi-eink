@@ -57,7 +57,7 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
 ```
 
 - 全部参数位于 **URL fragment**（`#` 之后）；fragment 不随 HTTP 请求发送，浏览器/中继/网页服务器都看不到。
-- `server` 示例：`https://eink.blueberry.cafe`（解码后）；App 必须用 `ServerURLPolicy` 校验（公网仅 HTTPS）。
+- `server` 示例：`https://pi.example.com`（解码后；局域网可用 `http://<局域网IP>:8000`）；App 必须用 `ServerURLPolicy` 校验（公网仅 HTTPS）。
 - `pub` 为 32 字节 raw 公钥的 base64url（43 字符）。
 - 生成工具：`pi-eink-pair [--server URL] [--fingerprint] [--qr|--no-qr]`（`install.sh` 安装到 `~/.local/bin`，等价 `python3 viewer/pairing.py`）。默认 server 优先级 `--server` > `EINK_PAIR_SERVER` > `~/.pi/eink/pair-server`（`install.sh` 写入局域网地址）> `http://127.0.0.1:8000`。默认输出 fingerprint 与配对码；交互终端有 `qrencode` 时自动显示二维码，`--qr`/`--no-qr` 可强制/关闭。
 - App 解析后计算并显示指纹；用户可与 `pi-eink-pair --fingerprint` 的输出核对。
@@ -173,7 +173,7 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
   - 密钥文件 0600、原子写、重启不覆盖、日志与响应不含私钥/token。
 - `viewer/test_contract.py` + `docs/api/*.json` + `docs/NATIVE_API_V1.md` 同步更新。
 - Swift（阶段 2）：`PiKitTests` 用同一官方向量、握手/帧/SSE/pin 不匹配/无明文回退/配对码解析测试；`xcodegen generate` 后跑 `swift test` 与双端构建。
-- G1/G4 门禁（阶段 3 整合）：G1 加 E2EE 流程断言；G4 加 `/e2ee/info` 断言；`mutate_check.py` 加改坏 E2EE 校验必须变红的突变。
+- G1 门禁（阶段 3 整合）：G1 加 E2EE 流程断言；`mutate_check.py` 加改坏 E2EE 校验必须变红的突变。原 G4 公网隧道门禁随 SSH 反向隧道于 2026-12-30 退役（脚本保留为可选自托管边缘检查）。
 
 ## 8. 客户端实现状态（阶段 2b）
 
@@ -184,5 +184,5 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
   - pin 存储：`ResilientPinStore`（Keychain `pi-eink`/`e2ee-pinned-key` + `PiPaths.defaultDirectory()/e2ee-pin` 0600 文件 fallback）；pin 保存失败清理刚保存的 device token 并报 `storage`；`logout()` 同时删除 pin。
   - 错误映射（`describePairError`）：`enabled:false`/404/503 →「服务器未启用端到端加密，请先升级 pi-eink」；`pin_mismatch` →「服务器公钥与配对码不一致（可能被中间人替换），已拒绝连接」；`handshake_failed`/`transport` → 网络/握手失败；`e2ee_required`/426 → 需要新配对码；`too_many_attempts`/`invalid_token` 保持原映射。
   - DEBUG fixture：仅 `PI_E2E_*` 分支在未设 `PI_E2E_E2EE_PIN` 时保留明文供 UI/门禁使用；设 `PI_E2E_E2EE_PIN` 则走 E2EE；生产分支无回退。
-- **门禁（阶段 3，已补齐）**：`scripts/gates/e2ee_client.py` + G1 新增 E2EE 断言（info 契约/公钥指纹、握手、重放 rid、过期 ts、RPC `/me`、密文不回显 token/path、rid 重放/tamper/未知会话拒绝、只读 caps 403、无 token 401、旧明文窗口保留；G1 423/423）；G4 新增公网 `/e2ee/info`、指纹、握手与加密 `/me`（G4 14/14）；`mutate_check.py` 新增 E2EE 突变（禁用 rid 重放检查 → `test_e2ee` 必红）。
+- **门禁（阶段 3，已补齐）**：`scripts/gates/e2ee_client.py` + G1 新增 E2EE 断言（info 契约/公钥指纹、握手、重放 rid、过期 ts、RPC `/me`、密文不回显 token/path、rid 重放/tamper/未知会话拒绝、只读 caps 403、无 token 401、旧明文窗口保留；G1 423/423）；`mutate_check.py` 新增 E2EE 突变（禁用 rid 重放检查 → `test_e2ee` 必红）；G4 公网门禁曾覆盖 `/e2ee/info`/握手/加密 `/me`（14/14），随 SSH 反向隧道 2026-12-30 退役，默认 `native_gate.sh` 不再运行 G4（脚本保留为 `PI_GATE_TUNNEL_HOST` 可选）。
 - **剩余**：App 单元测试 target（AppModel/PairView 目前仅双端构建 + G8 验证，无 App 单测）；App Store 出口合规问卷口径需人工确认（见 `docs/SECURITY_REVIEW.md`）；完整 `native_gate.sh` 需待 G3 执行卡片回归修复后重跑取单份全绿日志。

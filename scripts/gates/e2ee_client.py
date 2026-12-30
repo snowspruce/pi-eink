@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Gate-side client for `/api/v1` E2EE (Noise NK initiator over HTTP/1.1).
 
-Used by G1 (fixture viewer) and G4 (production tunnel) to prove the public wire
-contract from outside the viewer process. Mirrors docs/E2EE.md §4; the protocol
+Used by G1 (fixture viewer) to prove the public wire contract from outside the
+viewer process (also importable by the optional legacy G4 edge gate). Mirrors docs/E2EE.md §4; the protocol
 crypto module is `viewer/e2ee.py` (same implementation the server uses) and the
 standard Noise NK vector is covered separately by viewer/test_e2ee.py and
 PiKitTests.NoiseNKTests.
