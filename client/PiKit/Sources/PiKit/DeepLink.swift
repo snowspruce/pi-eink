@@ -1,13 +1,18 @@
 import Foundation
 
-/// Incoming app deep links. Only `piapp://session/<sessionId>` (also tolerating the
-/// `piapp:///session/<sessionId>` form) is recognized; anything else is ignored.
+/// Incoming app deep links. `piapp://session/<sessionId>` (also tolerating the
+/// `piapp:///session/<sessionId>` form) and `piapp://pair#...` pairing codes are
+/// recognized; anything else is ignored.
 public enum DeepLink: Equatable, Sendable {
     case session(id: String)
+    case pair(PairingPayload)
 
     public static let scheme = "piapp"
 
     public static func parse(_ url: URL) -> DeepLink? {
+        if let payload = PairingCode.parse(url) {
+            return .pair(payload)
+        }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return nil
         }

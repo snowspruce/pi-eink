@@ -43,10 +43,109 @@ final class ResilientTokenStore: TokenStore, @unchecked Sendable {
     }
 }
 
+/// File-backed pin store mirroring `FileTokenStore` (0600, atomic write) for
+/// environments where Keychain access is unavailable (unsigned local macOS builds).
+final class FilePinStore: E2EEPinStore, @unchecked Sendable {
+    let fileURL: URL
+    private let lock = NSLock()
+
+    init(fileURL: URL = FilePinStore.defaultFileURL()) {
+        self.fileURL = fileURL
+    }
+
+    static func defaultFileURL() -> URL {
+        FileTokenStore.defaultFileURL()
+            .deletingLastPathComponent()
+            .appendingPathComponent("e2ee-pin", isDirectory: false)
+    }
+
+    func loadPin() throws -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        let data = try Data(contentsOf: fileURL)
+        guard let pin = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !pin.isEmpty
+        else {
+            return nil
+        }
+        return pin
+    }
+
+    func savePin(_ pin: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        let directory = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(pin.utf8).write(to: fileURL, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    }
+
+    func deletePin() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            try FileManager.default.removeItem(at: fileURL)
+        }
+    }
+}
+
+/// Keychain-backed E2EE server public key pin with a file fallback; mirrors
+/// `ResilientTokenStore`. The pin is not secret (it is the server's public key) but its
+/// integrity is critical: a swapped pin makes the Noise NK handshake fail closed.
+final class ResilientPinStore: E2EEPinStore, @unchecked Sendable {
+    private let keychain: KeychainPinStore
+    private let fallback: FilePinStore
+
+    init(
+        service: String = "pi-eink",
+        account: String = "e2ee-pinned-key",
+        fallback: FilePinStore = FilePinStore()
+    ) {
+        self.keychain = KeychainPinStore(service: service, account: account)
+        self.fallback = fallback
+    }
+
+    private func isValidPin(_ pin: String) -> Bool {
+        guard let raw = Data(base64Encoded: pin.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return false
+        }
+        return raw.count == 32
+    }
+
+    func loadPin() throws -> String? {
+        if let pin = try? keychain.loadPin(), isValidPin(pin) {
+            return pin
+        }
+        if let pin = try? fallback.loadPin(), isValidPin(pin) {
+            return pin
+        }
+        return nil
+    }
+
+    func savePin(_ pin: String) throws {
+        do {
+            try keychain.savePin(pin)
+            try? fallback.deletePin()
+        } catch {
+            try fallback.savePin(pin)
+        }
+    }
+
+    func deletePin() throws {
+        try? keychain.deletePin()
+        try fallback.deletePin()
+    }
+}
+
 enum PairError: Error {
     case invalidServer
     case emptyToken
     case emptyResponse
+    case invalidPairingCode
+    case e2eeUnavailable
+    case e2ee(E2EEError)
     case server(APIError)
     case storage(String)
 }
@@ -63,6 +162,9 @@ final class AppModel: ObservableObject {
     static weak var current: AppModel?
 
     @Published private(set) var isPaired: Bool
+    /// A device token exists but no valid E2EE pin (old install upgraded without
+    /// re-pairing): pair again, never fall back to plaintext.
+    @Published private(set) var needsRepairForE2EE: Bool
     @Published private(set) var serverURL: URL
     @Published private(set) var deviceName: String
     @Published private(set) var deviceId: String?
@@ -71,10 +173,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastServerString: String
     @Published private(set) var sessionGeneration = 0
     @Published var pendingSessionId: String?
+    /// Raw `piapp://pair#...` code from a deep link, consumed by PairView prefill.
+    @Published var pendingPairingCode: String?
     @Published private(set) var lastSessionId: String?
 
     let settings: AppSettings
     let tokenStore: TokenStore
+    let pinStore: E2EEPinStore
     let configStore: ServerConfigStore
     let cache: SessionCache
     private(set) var api: APIClient
@@ -93,6 +198,7 @@ final class AppModel: ObservableObject {
     init(
         settings: AppSettings,
         tokenStore: TokenStore? = nil,
+        pinStore: E2EEPinStore? = nil,
         configStore: ServerConfigStore? = nil,
         cache: SessionCache? = nil
     ) {
@@ -102,17 +208,20 @@ final class AppModel: ObservableObject {
         let e2eBase = (env["PI_E2E_BASE_URL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let e2eToken = (env["PI_E2E_TOKEN"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let e2eDeepLink = (env["PI_E2E_DEEPLINK"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let e2ePin = (env["PI_E2E_E2EE_PIN"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !e2eBase.isEmpty, !e2eToken.isEmpty, let e2eURL = AppModel.normalizeServerURL(e2eBase) {
             // Fixture runs reuse constant session/image URLs while the served image can
             // change; drop URLSession's persistent HTTP cache so screenshots/tests see
             // the current fixture bytes instead of a prior run's response.
             URLCache.shared.removeAllCachedResponses()
             let resolvedTokenStore: TokenStore = tokenStore ?? MemoryTokenStore(token: e2eToken)
+            let e2eConfig = AppModel.e2eeConfiguration(fromPin: e2ePin)
             let e2eCache = cache ?? SessionCache(
                 directory: FileManager.default.temporaryDirectory
                     .appendingPathComponent("pi-e2e-cache-\(UUID().uuidString)", isDirectory: true)
             )
             self.tokenStore = resolvedTokenStore
+            self.pinStore = pinStore ?? MemoryPinStore(pin: e2eConfig?.pinString)
             self.configStore = configStore ?? ServerConfigStore.defaultStore()
             self.cache = e2eCache
             self.serverURL = e2eURL
@@ -120,14 +229,36 @@ final class AppModel: ObservableObject {
             self.deviceName = AppModel.defaultDeviceName
             self.deviceId = "e2e"
             self.caps = "full"
-            self.isPaired = env["PI_E2E_FORCE_PAIR"] != "1"
+            self.needsRepairForE2EE = false
+            self.pendingPairingCode = nil
             self.pendingSessionId = nil
+            let forceUnpaired = env["PI_E2E_FORCE_PAIR"] == "1"
+            // DEBUG fixture branch only: E2EE is used whenever PI_E2E_E2EE_PIN is set;
+            // the plaintext client is kept solely so existing UI/gate fixtures keep
+            // working without a pin. Production initializers never fall back to plaintext.
+            if let e2eConfig {
+                self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore, e2ee: e2eConfig)
+                self.isPaired = !forceUnpaired
+            } else if e2ePin.isEmpty {
+                self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore)
+                self.isPaired = !forceUnpaired
+            } else {
+                // Malformed PI_E2E_E2EE_PIN fails closed instead of silently using plaintext.
+                self.api = AppModel.unpairedClient(baseURL: e2eURL)
+                self.isPaired = false
+            }
             if !e2eDeepLink.isEmpty, let deepLinkURL = URL(string: e2eDeepLink),
-               case .session(let id)? = DeepLink.parse(deepLinkURL) {
-                self.pendingSessionId = id
+               let link = DeepLink.parse(deepLinkURL) {
+                switch link {
+                case .session(let id):
+                    self.pendingSessionId = id
+                case .pair:
+                    self.pendingPairingCode = deepLinkURL.absoluteString
+                @unknown default:
+                    break
+                }
             }
             self.lastSessionId = nil
-            self.api = APIClient(baseURL: e2eURL, tokenStore: resolvedTokenStore)
             AppModel.current = self
             #if os(iOS)
             PushNotifications.registerCategories(settings: settings)
@@ -136,9 +267,11 @@ final class AppModel: ObservableObject {
         }
         #endif
         let resolvedTokenStore = tokenStore ?? ResilientTokenStore()
+        let resolvedPinStore = pinStore ?? ResilientPinStore()
         let resolvedConfigStore = configStore ?? ServerConfigStore.defaultStore()
         let resolvedCache = cache ?? SessionCache()
         self.tokenStore = resolvedTokenStore
+        self.pinStore = resolvedPinStore
         self.configStore = resolvedConfigStore
         self.cache = resolvedCache
 
@@ -148,7 +281,9 @@ final class AppModel: ObservableObject {
             ?? AppModel.normalizeServerURL(persistedServerString)
             ?? Self.unpairedServerURL
         let token = (try? resolvedTokenStore.loadToken()) ?? nil
-        let paired = !(token ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasToken = !(token ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let pinRaw = (try? resolvedPinStore.loadPin()) ?? nil
+        let e2eeConfig = AppModel.e2eeConfiguration(fromPin: pinRaw)
 
         self.serverURL = resolvedURL
         self.lastServerString = persistedServerString.isEmpty
@@ -157,12 +292,21 @@ final class AppModel: ObservableObject {
         self.deviceName = storedConfig?.deviceName ?? AppModel.defaultDeviceName
         self.deviceId = storedConfig?.deviceId
         self.caps = nil
-        self.isPaired = paired
+        // Paired requires both the device token and a valid 32-byte pinned server key.
+        self.isPaired = hasToken && e2eeConfig != nil
+        self.needsRepairForE2EE = hasToken && e2eeConfig == nil
+        self.pendingPairingCode = nil
         self.pendingSessionId = nil
         let storedLastSession = UserDefaults.standard.string(forKey: Self.lastSessionKey) ?? ""
         let trimmedLastSession = storedLastSession.trimmingCharacters(in: .whitespacesAndNewlines)
         self.lastSessionId = trimmedLastSession.isEmpty ? nil : trimmedLastSession
-        self.api = APIClient(baseURL: resolvedURL, tokenStore: resolvedTokenStore)
+        // Paired devices always talk to the server through E2EE; unpaired/repair states
+        // get a token-less plaintext client for unpaired UI only (health / e2ee info).
+        if let e2eeConfig {
+            self.api = APIClient(baseURL: resolvedURL, tokenStore: resolvedTokenStore, e2ee: e2eeConfig)
+        } else {
+            self.api = AppModel.unpairedClient(baseURL: resolvedURL)
+        }
         AppModel.current = self
         #if os(iOS)
         PushNotifications.registerCategories(settings: settings)
@@ -171,11 +315,19 @@ final class AppModel: ObservableObject {
 
     // MARK: - Deep links
 
-    /// Routes `piapp://session/<id>` (and `piapp:///session/<id>`) into `pendingSessionId`;
-    /// unknown or malformed URLs are ignored.
+    /// Routes `piapp://session/<id>` (and `piapp:///session/<id>`) into `pendingSessionId`
+    /// and `piapp://pair#...` into `pendingPairingCode` for PairView prefill; unknown or
+    /// malformed URLs are ignored.
     func handleIncomingURL(_ url: URL) {
-        guard case .session(let id)? = DeepLink.parse(url) else { return }
-        pendingSessionId = id
+        guard let link = DeepLink.parse(url) else { return }
+        switch link {
+        case .session(let id):
+            pendingSessionId = id
+        case .pair:
+            pendingPairingCode = url.absoluteString
+        @unknown default:
+            break
+        }
     }
 
     // MARK: - Background refresh / last session
@@ -267,39 +419,181 @@ final class AppModel: ObservableObject {
         return components.url
     }
 
-    func pair(serverInput: String, masterToken: String, deviceName rawName: String) async throws {
-        guard let url = AppModel.normalizeServerURL(serverInput) else {
+    /// Standard base64 of a 32-byte raw server public key; nil when missing/invalid.
+    nonisolated static func e2eeConfiguration(fromPin raw: String?) -> E2EEConfiguration? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return try? E2EEConfiguration(pinString: trimmed)
+    }
+
+    /// `normalizeServerURL` plus an explicit `ServerURLPolicy` re-check on the result.
+    nonisolated static func validatedServerURL(_ raw: String) -> URL? {
+        guard let url = normalizeServerURL(raw) else { return nil }
+        guard let scheme = url.scheme?.lowercased(), let host = url.host,
+              ServerURLPolicy.isAllowed(scheme: scheme, host: host) else {
+            return nil
+        }
+        return url
+    }
+
+    /// Plaintext client for unpaired UI only: the empty token store guarantees no stored
+    /// device token is ever attached to a business request before E2EE pairing completes.
+    private static func unpairedClient(baseURL: URL) -> APIClient {
+        APIClient(baseURL: baseURL, tokenStore: MemoryTokenStore(), e2ee: nil)
+    }
+
+    /// Fetches `/api/v1/e2ee/info` over plaintext (the only pre-pair endpoint allowed in
+    /// clear) and validates `enabled`, the 32-byte public key and its fingerprint.
+    func fetchServerE2EEInfo(serverInput: String) async throws -> E2EEInfo {
+        guard let url = AppModel.validatedServerURL(serverInput) else {
             throw PairError.invalidServer
         }
+        let client = APIClient(baseURL: url, tokenStore: MemoryTokenStore(), e2ee: nil)
+        let info: E2EEInfo
+        do {
+            info = try await client.e2eeInfo()
+        } catch let error as APIError {
+            if error.statusCode == 404 || error.statusCode == 503 || error.code == "e2ee_unavailable" {
+                throw PairError.e2eeUnavailable
+            }
+            throw PairError.server(error)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as E2EEError {
+            throw PairError.e2ee(error)
+        } catch {
+            throw PairError.server(APIError(kind: .transport, message: error.localizedDescription))
+        }
+        guard info.enabled else { throw PairError.e2eeUnavailable }
+        guard let keyData = info.publicKeyData else {
+            throw PairError.e2ee(E2EEError(
+                code: E2EEError.Code.invalidConfiguration,
+                message: "server public key is not a 32-byte standard base64 key"
+            ))
+        }
+        guard info.fingerprint == makeFingerprint(publicKey: keyData) else {
+            throw PairError.e2ee(E2EEError(
+                code: E2EEError.Code.pinMismatch,
+                message: "server fingerprint does not match its public key"
+            ))
+        }
+        return info
+    }
+
+    /// Pairs with a `piapp://pair#...` code: the code carries the out-of-band pinned
+    /// server public key, so the `/pair` RPC is encrypted from the first byte.
+    func pair(pairingCode raw: String, deviceName: String?) async throws {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let payload = PairingCode.parse(trimmed) else {
+            throw PairError.invalidPairingCode
+        }
+        guard let url = AppModel.validatedServerURL(payload.server.absoluteString) else {
+            throw PairError.invalidServer
+        }
+        let requested = (deviceName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let existing = self.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = requested.isEmpty
+            ? (existing.isEmpty ? AppModel.defaultDeviceName : existing)
+            : requested
+        try await completePairing(
+            serverURL: url,
+            masterToken: payload.token,
+            deviceName: finalName,
+            pinnedPublicKey: payload.publicKey,
+            persistedServerString: url.absoluteString
+        )
+    }
+
+    /// Manual pairing: accepts only the public key whose fingerprint the user already
+    /// confirmed in PairView (`fetchServerE2EEInfo` → fingerprint comparison).
+    func pair(
+        serverInput: String,
+        masterToken: String,
+        deviceName: String,
+        confirmedPublicKey: Data
+    ) async throws {
+        guard let url = AppModel.validatedServerURL(serverInput) else {
+            throw PairError.invalidServer
+        }
+        try await completePairing(
+            serverURL: url,
+            masterToken: masterToken,
+            deviceName: deviceName,
+            pinnedPublicKey: confirmedPublicKey,
+            persistedServerString: serverInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+    }
+
+    /// Shared pairing core: E2EE-only `/pair` RPC, then persist pin/config/state.
+    /// `isPaired` flips true only after every step succeeds; a pin save failure removes
+    /// the device token that `APIClient.pair` just stored.
+    private func completePairing(
+        serverURL url: URL,
+        masterToken: String,
+        deviceName rawName: String,
+        pinnedPublicKey: Data,
+        persistedServerString: String
+    ) async throws {
         let master = masterToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !master.isEmpty else { throw PairError.emptyToken }
         let trimmedName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = trimmedName.isEmpty ? AppModel.defaultDeviceName : trimmedName
 
-        let client = APIClient(baseURL: url, tokenStore: tokenStore)
+        let e2ee: E2EEConfiguration
+        do {
+            e2ee = try E2EEConfiguration(pinnedPublicKey: pinnedPublicKey)
+        } catch let error as E2EEError {
+            throw PairError.e2ee(error)
+        } catch {
+            throw PairError.e2ee(E2EEError(
+                code: E2EEError.Code.invalidConfiguration,
+                message: error.localizedDescription
+            ))
+        }
+
+        // Always encrypted: the pairing client pins the out-of-band/confirmed key.
+        let client = APIClient(baseURL: url, tokenStore: tokenStore, e2ee: e2ee)
         let response: PairResponse
         do {
             response = try await client.pair(token: master, name: finalName)
         } catch let error as APIError {
             throw PairError.server(error)
+        } catch let error as E2EEError {
+            throw PairError.e2ee(error)
+        } catch let error as TokenStoreError {
+            throw PairError.storage(error.localizedDescription)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             throw PairError.server(APIError(kind: .transport, message: error.localizedDescription))
         }
         guard !response.deviceToken.isEmpty else { throw PairError.emptyResponse }
+
+        let pinString = e2ee.pinString
+        do {
+            try pinStore.savePin(pinString)
+        } catch {
+            // `client.pair` already stored the device token; undo it so an install never
+            // keeps a device token without a pinned key.
+            try? tokenStore.deleteToken()
+            throw PairError.storage(error.localizedDescription)
+        }
         do {
             try configStore.save(ServerConfig(baseURL: url, deviceName: finalName, deviceId: response.deviceId))
         } catch {
+            try? pinStore.deletePin()
+            try? tokenStore.deleteToken()
             throw PairError.storage(error.localizedDescription)
         }
-        UserDefaults.standard.set(serverInput.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Self.lastServerKey)
-        lastServerString = serverInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(persistedServerString, forKey: Self.lastServerKey)
+        lastServerString = persistedServerString
         api = client
         serverURL = url
         deviceName = finalName
         deviceId = response.deviceId
         caps = response.caps.isEmpty ? "full" : response.caps
+        needsRepairForE2EE = false
         isPaired = true
         sessionGeneration += 1
     }
@@ -328,9 +622,21 @@ final class AppModel: ObservableObject {
                 return settings.t("pair.error.emptyToken")
             case .emptyResponse:
                 return settings.t("pair.error.emptyResponse")
+            case .invalidPairingCode:
+                return settings.t("pair.error.invalidPairingCode")
+            case .e2eeUnavailable:
+                return settings.t("pair.error.e2eeUnavailable")
+            case .e2ee(let e2eeError):
+                return describeE2EEError(e2eeError)
             case .storage(let message):
                 return "\(settings.t("pair.error.storage")): \(message)"
             case .server(let apiError):
+                if apiError.code == "e2ee_required" || apiError.statusCode == 426 {
+                    return settings.t("pair.error.e2eeRequired")
+                }
+                if apiError.code == "e2ee_unavailable" || apiError.statusCode == 503 {
+                    return settings.t("pair.error.e2eeUnavailable")
+                }
                 if apiError.statusCode == 429 || apiError.code == "too_many_attempts" {
                     return settings.t("pair.error.tooMany")
                 }
@@ -349,21 +655,39 @@ final class AppModel: ObservableObject {
                 return "HTTP \(apiError.statusCode ?? 0): \(apiError.message)"
             }
         }
+        if let e2eeError = error as? E2EEError {
+            return describeE2EEError(e2eeError)
+        }
         if error is CancellationError { return settings.t("error.cancelled") }
         return error.localizedDescription
+    }
+
+    private func describeE2EEError(_ error: E2EEError) -> String {
+        if error.code == E2EEError.Code.pinMismatch {
+            return settings.t("pair.error.e2eeMismatch")
+        }
+        if error.code == E2EEError.Code.notEnabled {
+            return settings.t("pair.error.e2eeUnavailable")
+        }
+        // handshake_failed / transport / session/invalid-envelope errors: network or
+        // handshake failure; never silently degrade to plaintext.
+        return settings.t("pair.error.e2eeFailed")
     }
 
     func logout() {
         let previous = serverURL.absoluteString
         try? tokenStore.deleteToken()
+        try? pinStore.deletePin()
         try? configStore.clear()
         UserDefaults.standard.set(previous, forKey: Self.lastServerKey)
         UserDefaults.standard.removeObject(forKey: WorkbenchViewModel.focusDefaultsKey)
         lastServerString = previous
+        needsRepairForE2EE = false
+        pendingPairingCode = nil
         deviceId = nil
         caps = nil
         serverSupportsPush = false
-        api = APIClient(baseURL: serverURL, tokenStore: tokenStore)
+        api = AppModel.unpairedClient(baseURL: serverURL)
         isPaired = false
         sessionGeneration += 1
         #if os(iOS)

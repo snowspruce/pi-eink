@@ -174,3 +174,14 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
 - `viewer/test_contract.py` + `docs/api/*.json` + `docs/NATIVE_API_V1.md` 同步更新。
 - Swift（阶段 2）：`PiKitTests` 用同一官方向量、握手/帧/SSE/pin 不匹配/无明文回退/配对码解析测试；`xcodegen generate` 后跑 `swift test` 与双端构建。
 - G1/G4 门禁（阶段 3 整合）：G1 加 E2EE 流程断言；G4 加 `/e2ee/info` 断言；`mutate_check.py` 加改坏 E2EE 校验必须变红的突变。
+
+## 8. 客户端实现状态（阶段 2b）
+
+- **PiKit**（已提交）：`E2EE.swift`（`E2EEConfiguration`/`E2EEChannel`/Noise NK 握手 + 帧流）、`PairingCode.swift`（配对码解析/指纹）、`E2EEPinStore.swift`（`KeychainPinStore`/`MemoryPinStore`）、`APIClient` 的 `e2ee:` 初始化器（除 `health()`/`e2eeInfo()` 外全部业务请求强制走 `/api/v1/e2ee/rpc`，无明文回退）、`DeepLink.parse` 新增 `.pair(PairingPayload)`。
+- **App**（`client/Apps/Shared`）：
+  - 配对入口（`PairView`）：**推荐**粘贴配对码 `piapp://pair#…`（`AppModel.pair(pairingCode:deviceName:)`，公钥直接来自配对码，`/pair` 即走加密 RPC）；手动路径（服务器地址 + 主令牌）先 `fetchServerE2EEInfo` 展示 `sha256:…` 指纹并与电脑上 `python3 viewer/pairing.py --fingerprint` 核对，用户确认后才调 `pair(serverInput:masterToken:deviceName:confirmedPublicKey:)`，未确认不发起配对。深链接 `piapp://pair#…` 预填配对码。
+  - 强制 E2EE：`isPaired` 仅在设备 token 与有效 pin（32 字节标准 base64 公钥）同时存在时为 true；已配对 `api` 必为带 `e2ee:` 的 `APIClient`；旧版升级（token 在但缺 pin/无效）→ `isPaired=false` + `needsRepairForE2EE` 提示重新配对，不回落明文；未配对/退出登录的 `api` 为无 token 客户端（仅未配对 UI 使用）。
+  - pin 存储：`ResilientPinStore`（Keychain `pi-eink`/`e2ee-pinned-key` + `PiPaths.defaultDirectory()/e2ee-pin` 0600 文件 fallback）；pin 保存失败清理刚保存的 device token 并报 `storage`；`logout()` 同时删除 pin。
+  - 错误映射（`describePairError`）：`enabled:false`/404/503 →「服务器未启用端到端加密，请先升级 pi-eink」；`pin_mismatch` →「服务器公钥与配对码不一致（可能被中间人替换），已拒绝连接」；`handshake_failed`/`transport` → 网络/握手失败；`e2ee_required`/426 → 需要新配对码；`too_many_attempts`/`invalid_token` 保持原映射。
+  - DEBUG fixture：仅 `PI_E2E_*` 分支在未设 `PI_E2E_E2EE_PIN` 时保留明文供 UI/门禁使用；设 `PI_E2E_E2EE_PIN` 则走 E2EE；生产分支无回退。
+- **未做/后续**：App 单元测试 target（当前仅 PiKit/UITests）；G1/G4 门禁 E2EE 断言与 `mutate_check.py` 突变（阶段 3）。
