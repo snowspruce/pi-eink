@@ -1,7 +1,7 @@
 # App Store 元数据（pi work，iOS）
 
 > 机器事实源：`docs/appstore/metadata.json`（zh-Hans / en-US 文案，长度见下）；App Store Connect App ID `6852346010`，Bundle ID `com.wangke.pi.app`，SKU `pi-work-ios`，主语言 `zh-Hans`。
-> 当前 ASC 状态：TestFlight 最新 `0.1.12 (17)`（`VALID`，Delivery UUID `c01ef2c5-f613-4423-a477-234078b81de6`，`usesNonExemptEncryption=false`，`minOsVersion 17.0`，内部组 `pi work test` internal `hasAccessToAllBuilds=true`）；App Store 版本仍为 **`0.1.11`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，未提交 App Review；`0.1.12` 目前仅 TestFlight 测试）。
+> 当前 ASC 状态：TestFlight 最新 `0.1.12 (18)`（`VALID`，Delivery UUID `7228637b-050a-4ba1-9b50-64dfd37a9a9d`，`usesNonExemptEncryption=false`，`minOsVersion 17.0`，内部组 `pi work test` internal `hasAccessToAllBuilds=true`）；App Store 版本仍为 **`0.1.11`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，未提交 App Review；`0.1.12` 目前仅 TestFlight 测试，build 17 为中间构建，build 18 为当前）。
 
 ## 基本信息
 | 字段 | zh-Hans | en-US |
@@ -85,4 +85,5 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - [ ] ASC 网页：主要分类 Developer Tools / 次要 Productivity；年龄分级问卷（建议 4+，Messaging and Chat=Yes，Unrestricted Web Access=No）；App 隐私标签「Data Not Collected」；价格 Free、无 IAP；可用地区；发布方式（手动/自动）
 - [ ] ASC 截图上传：`build/appstore/screenshots/iphone69/{zh,en}`（≥3 张，1320×2868）+ `ipad13/{zh,en}`（≥3 张，2064×2752）
 - [x] 版本对齐（2026-12-29）：ASC App Store 版本已改为 `0.1.11`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.11 (16)` `VALID` build（Delivery UUID `65438fdf-d9ec-4791-99a5-c11ed471c33d`）；此前 0.1.10 (15) 为上一版
+- [x] TestFlight 重新构建（2026-12-30）：`0.1.12 (18)` `VALID`（Delivery UUID `7228637b-050a-4ba1-9b50-64dfd37a9a9d`，`usesNonExemptEncryption=false`，`minOsVersion 17.0`，内部组 `pi work test` 含 build 18）；版本号保持 0.1.12；build 17 为中间构建；App Store 版本仍 0.1.11
 - [ ] 提交审核（App Review 备注粘贴上方文案）
