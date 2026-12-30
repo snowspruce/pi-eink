@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Machine-provable gates for the native client MVP (G0-G3, G6-G8).
-# G4 (public reverse-tunnel edge) was retired on 2026-12-30 when the SSH
-# reverse tunnel was removed in favor of E2EE pairing; scripts/gates/g4_tunnel.py
-# remains an optional self-hosted edge check via PI_GATE_TUNNEL_HOST.
+# Machine-provable gates for the native client MVP (G0-G4).
 # G5 (manual device/IME/accessibility/store) is intentionally not claimed here.
 set -euo pipefail
 
@@ -141,6 +138,10 @@ run_logged g3_ui xcodebuild test -project client/PiApp.xcodeproj -scheme PiApp-i
   -derivedDataPath /tmp/pi-native-gate-dd-ui \
   -only-testing:PiAppUITests CODE_SIGNING_ALLOWED=NO
 grep -E "Test Suite '.*' (passed|failed)|Executed [0-9]+ tests" "$LOGDIR/g3_ui.log" | tail -4
+
+step "G4: production reverse tunnel / TLS edge"
+run_logged g4_tunnel python3 scripts/gates/g4_tunnel.py
+grep -E "G4 OK" "$LOGDIR/g4_tunnel.log"
 
 step "G6: real pi process + real eink-bridge extension end-to-end"
 run_logged g6_real_bridge python3 scripts/gates/g6_real_bridge.py

@@ -214,6 +214,12 @@ def main():
         fixture = None
         results.append(("G3-contrast", "code syntax palette contrast washed out", rc != 0, rc, out))
 
+        # --- G4: wrong bearer token -> production tunnel gate must fail
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g4_tunnel.py")],
+                      env={"PI_GATE_TUNNEL_TOKEN": "wrong-token-gate-mutation"},
+                      timeout=120)
+        results.append(("G4", "wrong tunnel bearer token", rc != 0, rc, out))
+
         # --- G8: palette drift from DESIGN.md -> design-system guard must fail
         mutated = originals["color"].decode().replace(
             "static let background = PiColorPair(light: 0xFFFFFF, dark: 0x161616)",
