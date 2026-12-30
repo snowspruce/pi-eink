@@ -75,6 +75,15 @@ footer p { margin: 6px 0; }
 <section id="zh" lang="zh-Hans">
   <h2>中文</h2>
 
+  <h3>安全与端到端加密</h3>
+  <ul>
+    <li><strong>中继不可信，内容端到端加密</strong>：原生 App 与你电脑上的 viewer 之间使用 Noise NK（X25519 + ChaCha20-Poly1305）。数据仍会经过 VPS / 隧道 / Tailscale 等中继，但中继只能看到 IP、时间、大小、域名与统一路径 <code>/api/v1/e2ee/rpc</code> 等元数据，看不到消息、图片、会话、审批内容与令牌，也不能篡改或冒充服务器（公钥在配对时固定）。</li>
+    <li><strong>配对信息不经过中继</strong>：<code>pi-eink-pair</code> 在本机生成配对码，<code>piapp://pair#…</code> 的服务器地址、公钥与 15 分钟一次性令牌都在 URL fragment（不发送给网页服务器）；令牌只存哈希、配对一次即失效；配对握手与 <code>/pair</code> 请求也在加密通道内。</li>
+    <li><strong>默认严格 E2EE</strong>：明文 <code>/api/v1</code>（含 <code>/pair</code>）一律返回 <code>426 e2ee_required</code>；App 没有明文回退；重放/乱序会被拒绝。</li>
+    <li><strong>范围</strong>：以上保护覆盖原生 App 的 <code>/api/v1</code> 流量（消息、图片、会话、SSE、审批、队列）。浏览器 / 墨水屏页面经公网 VPS 访问时不在此 E2EE 范围内；若把 VPS 视为不可信，请只在可信局域网或 Tailscale 下使用网页。</li>
+    <li><strong>其它</strong>：不要把 viewer 的 <code>8000</code> 端口直接暴露公网；公网入口请用 HTTPS，并在 viewer 服务环境设置 <code>EINK_NO_PIN=1</code>（只用令牌）。</li>
+  </ul>
+
   <h3>获取测试版</h3>
   <p>pi work 尚未上架 App Store，iOS 测试版通过 <strong>TestFlight</strong> 分发：</p>
   <ol>
@@ -136,6 +145,15 @@ footer p { margin: 6px 0; }
 
 <section id="en" lang="en">
   <h2>English</h2>
+
+  <h3>Security &amp; end-to-end encryption</h3>
+  <ul>
+    <li><strong>Untrusted relay, encrypted content</strong>: the native app and the viewer on your computer use Noise NK (X25519 + ChaCha20-Poly1305). Traffic still traverses your VPS / tunnel / Tailscale relay, but the relay only sees metadata such as IP, timing, sizes, domain and the uniform <code>/api/v1/e2ee/rpc</code> path — never messages, images, sessions, approvals or tokens, and it cannot modify traffic or impersonate the server (the public key is pinned at pairing).</li>
+    <li><strong>Pairing stays out of band</strong>: <code>pi-eink-pair</code> generates the code locally; the server URL, public key and 15-minute single-use token live in the URL fragment of <code>piapp://pair#…</code> (never sent to the web server). The token is stored hash-only and consumed on first pair; the handshake and <code>/pair</code> request also run inside the encrypted channel.</li>
+    <li><strong>Strict E2EE by default</strong>: plaintext <code>/api/v1</code> (including <code>/pair</code>) returns <code>426 e2ee_required</code>; the app has no plaintext fallback; replays and reordering are rejected.</li>
+    <li><strong>Scope</strong>: this protection covers the native app's <code>/api/v1</code> traffic (messages, images, sessions, SSE, approvals, queues). Browser / e-ink pages reached through a public VPS tunnel are outside E2EE — if the VPS is untrusted, use those pages only over a trusted LAN or Tailscale.</li>
+    <li><strong>Other</strong>: never expose viewer port <code>8000</code> directly to the Internet; use HTTPS for public entry and set <code>EINK_NO_PIN=1</code> in the viewer service environment (token only).</li>
+  </ul>
 
   <h3>Get the beta</h3>
   <p>pi work is not on the App Store yet; iOS beta builds are distributed through <strong>TestFlight</strong>:</p>

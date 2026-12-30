@@ -369,6 +369,15 @@ so their wording is not tied to the reader's locale.
 
 Two questions, answered separately: who you are, and what you may do here.
 
+### End-to-end encryption (native app)
+
+The iOS / macOS app never hands `/api/v1` content to the server edge in clear. Pairing and every API request are end-to-end encrypted between the app and the viewer on your computer (**Noise NK: X25519 + ChaCha20-Poly1305**, checked against the official Noise test vectors):
+
+- **Traffic still traverses the relay / VPS** (that is the transport path), but it is ciphertext. The relay / TLS edge only sees metadata: IP, timing, sizes, domain/SNI, the uniform `/api/v1/e2ee/rpc` path and a random session id. It cannot decrypt, modify (AEAD fails) or impersonate the viewer (its public key is pinned in the pairing code).
+- **Pairing stays out of band**: `pi-eink-pair` prints a `piapp://pair#...` code whose URL fragment carries the server URL, the viewer public key and a **single-use 15-minute pairing token** (hash-only on disk, consumed on first pair; the master token never enters the code). Fragments are not sent over HTTP; the handshake and `/pair` request also run inside the encrypted channel.
+- **Strict by default**: plaintext `/api/v1` (including `/pair`) returns `426 e2ee_required`; the app has no plaintext fallback; handshake/session/request replays and frame reordering are rejected.
+- **Scope**: E2EE covers the native app's `/api/v1` traffic (messages, images, sessions, SSE, approvals, queue). The browser / e-ink page reached through a public VPS tunnel is not E2EE — if the TLS edge is untrusted, use that page only over a trusted LAN or Tailscale.
+
 Identity:
 
 1. User-Agent matches a `uas` entry. Spoofable, so it is only a speed bump
@@ -542,12 +551,16 @@ xcodebuild -project PiApp.xcodeproj -scheme PiApp-iOS \
   -derivedDataPath /tmp/pi-app-dd CODE_SIGNING_ALLOWED=NO build
 ```
 
-Pair from the app with the server URL (default `https://eink.blueberry.cafe` or
-`http://127.0.0.1:8000` on the simulator) and the master token from
-`~/.pi/eink/token`; the app stores the returned device token in Keychain and lists
-projects/sessions, streams the selected session over SSE, and sends text/images/actions
-through `/api/v1`. Device tokens live in `~/.pi/eink/devices.json` and can be revoked by
-deleting the entry/file.
+Pair from the app with a pairing code generated on the computer: run `pi-eink-pair`
+(add `--server https://<your-server>` for remote pairing) and paste the
+`piapp://pair#…` code into the app. The code carries a single-use 15-minute token;
+pairing and all `/api/v1` traffic (text/images/actions/SSE) run inside the Noise NK
+end-to-end encrypted channel with the public key pinned at pairing time (see
+[End-to-end encryption](#end-to-end-encryption-native-app)). The app stores the returned
+device token and pin in Keychain, lists projects/sessions, and streams the selected
+session over SSE. Device tokens live in `~/.pi/eink/devices.json` and can be revoked by
+deleting the entry/file. iOS beta builds are distributed via TestFlight (see
+`docs/SUPPORT.md`); App Store submission is still pending.
 
 Phase 2 adds device management/revocation & readonly caps (Settings → Devices),
 queue-item editing, pair rate limiting, and a macOS menu-bar shell (Pi menu /

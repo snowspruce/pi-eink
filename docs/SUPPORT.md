@@ -4,6 +4,14 @@ pi work 是 iOS / macOS 上的 pi 会话第二屏客户端。它连接**你自�
 
 ## 中文
 
+### 安全与端到端加密
+
+- **中继不可信，内容端到端加密**：原生 App 与你电脑上的 viewer 之间使用 Noise NK（X25519 + ChaCha20-Poly1305）。数据仍会经过 VPS / 隧道 / Tailscale 等中继，但中继只能看到 IP、时间、大小、域名与统一路径 `/api/v1/e2ee/rpc` 等元数据，看不到消息、图片、会话、审批内容与令牌，也不能篡改或冒充服务器（公钥在配对时固定）。
+- **配对信息不经过中继**：`pi-eink-pair` 在本机生成配对码，`piapp://pair#…` 的服务器地址、公钥与 15 分钟一次性令牌都在 URL fragment（不发送给网页服务器）；令牌只存哈希、配对一次即失效；配对握手与 `/pair` 请求也在加密通道内。
+- **默认严格 E2EE**：明文 `/api/v1`（含 `/pair`）一律返回 `426 e2ee_required`；App 没有明文回退；重放/乱序会被拒绝。
+- **范围**：以上保护覆盖原生 App 的 `/api/v1` 流量（消息、图片、会话、SSE、审批、队列）。浏览器 / 墨水屏页面经公网 VPS 访问时不在此 E2EE 范围内；若把 VPS 视为不可信，请只在可信局域网或 Tailscale 下使用网页。
+- **其它**：不要把 viewer 的 `8000` 端口直接暴露公网；公网入口请用 HTTPS，并在 viewer 服务环境设置 `EINK_NO_PIN=1`（只用令牌）。
+
 ### 获取测试版
 
 pi work 尚未上架 App Store，iOS 测试版通过 **TestFlight** 分发：
@@ -53,6 +61,14 @@ macOS 版本也尚未上架 Mac App Store，目前以公证 DMG 分发并支持 
 - **不能发送或审批**：该设备可能是只读权限；在 App 设置 → 设备中切换权限。
 
 ## English
+
+### Security & end-to-end encryption
+
+- **Untrusted relay, encrypted content**: the native app and the viewer on your computer use Noise NK (X25519 + ChaCha20-Poly1305). Traffic still traverses your VPS / tunnel / Tailscale relay, but the relay only sees metadata such as IP, timing, sizes, domain and the uniform `/api/v1/e2ee/rpc` path — never messages, images, sessions, approvals or tokens, and it cannot modify traffic or impersonate the server (the public key is pinned at pairing).
+- **Pairing stays out of band**: `pi-eink-pair` generates the code locally; the server URL, public key and 15-minute single-use token live in the URL fragment of `piapp://pair#…` (never sent to the web server). The token is stored hash-only and consumed on first pair; the handshake and `/pair` request also run inside the encrypted channel.
+- **Strict E2EE by default**: plaintext `/api/v1` (including `/pair`) returns `426 e2ee_required`; the app has no plaintext fallback; replays and reordering are rejected.
+- **Scope**: this protection covers the native app's `/api/v1` traffic (messages, images, sessions, SSE, approvals, queues). Browser / e-ink pages reached through a public VPS tunnel are outside E2EE — if the VPS is untrusted, use those pages only over a trusted LAN or Tailscale.
+- **Other**: never expose viewer port `8000` directly to the Internet; use HTTPS for public entry and set `EINK_NO_PIN=1` in the viewer service environment (token only).
 
 ### Get the beta
 

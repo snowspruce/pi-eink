@@ -289,6 +289,15 @@ EINK_LANG=en python3 ~/pi-eink/viewer/server.py    # 前台
 
 两个问题分开答：你是谁，以及你在这里能做什么。
 
+### 端到端加密（原生 App）
+
+iOS / macOS App 不会把 `/api/v1` 内容明文交给服务器边缘。配对与所有 API 请求在 App 与你电脑上的 viewer 之间端到端加密（**Noise NK：X25519 + ChaCha20-Poly1305**，官方 Noise 测试向量校验）：
+
+- **数据仍会经过中继 / VPS**（这是传输路径），但内容是密文。中继 / TLS 边缘只能看到元数据：IP、时间、大小、域名/SNI、统一路径 `/api/v1/e2ee/rpc` 与随机 session id；它不能解密、不能篡改（AEAD 校验失败）、不能冒充 viewer（公钥已在配对码里固定）。
+- **配对信息不经过中继**：`pi-eink-pair` 在本机生成的 `piapp://pair#...` 把服务器地址、viewer 公钥与 **15 分钟一次性配对令牌**放在 URL fragment（不随 HTTP 发送）；令牌只在服务端存哈希、配对成功即消费，master token 不进入配对码。配对握手与 `/pair` 请求同样在加密通道内。
+- **默认严格 E2EE**：明文 `/api/v1`（含 `/pair`）直接 `426 e2ee_required`，App 无明文回退；握手/会话/请求重放与帧乱序均被拒绝。
+- **范围**：E2EE 覆盖原生 App 的 `/api/v1` 流量（消息、图片、会话、SSE、审批、队列）。浏览器 / 墨水屏页面经公网 VPS 访问时不在 E2EE 范围内——若把 TLS 边缘视为不可信，请只在可信局域网或 Tailscale 下使用该页面。
+
 身份：
 
 1. User-Agent 命中 `uas` 里的一条。可伪造，所以只是一道减速带
@@ -397,7 +406,7 @@ xcodebuild -project PiApp.xcodeproj -scheme PiApp-iOS \
   -derivedDataPath /tmp/pi-app-dd CODE_SIGNING_ALLOWED=NO build
 ```
 
-App 配对：填服务器地址（默认 `https://eink.blueberry.cafe`，模拟器可用 `http://127.0.0.1:8000`）和 `~/.pi/eink/token` 主令牌；App 将返回的设备 token 存入 Keychain，列出项目/会话，通过 SSE 流式显示选中会话，并通过 `/api/v1` 发送文本/图片/动作。设备 token 存 `~/.pi/eink/devices.json`，可在 Settings → 设备中查看/切换只读/撤销（或在文件里删除）。
+App 配对：在电脑上运行 `pi-eink-pair`（远程配对加 `--server https://<服务器地址>`），把输出的 `piapp://pair#…` 粘贴到 App 配对页；配对码内含 15 分钟一次性令牌，配对握手与全部 `/api/v1` 流量（文本/图片/动作/SSE）都在 Noise NK 端到端加密通道内，公钥在配对时固定（详见[端到端加密](#端到端加密原生-app)）。App 将返回的设备 token 与 pin 存入 Keychain，列出项目/会话，通过 SSE 流式显示选中会话。设备 token 存 `~/.pi/eink/devices.json`，可在 Settings → 设备中查看/切换只读/撤销（或在文件里删除）。iOS 当前通过 TestFlight 内测分发（获取方式见 `docs/SUPPORT.md`），App Store 提交尚未完成。
 
 已完成并有机器门禁（2026-12-28）：真机配对与 Keychain 免登录、项目/会话、首页工作台（焦点/需要你/最近、会话重命名与固定）、SSE transcript、输入/图片/斜杠/历史、队列编辑、ask/approval、APNs 推送（按服务端 `pushEnabled` 能力开关）、设备 caps 与只读 UI 门禁、深链 `piapp://session/<sid>`、消息/代码/图片/会话 ShareLink、后台刷新与离线缓存、macOS 菜单/MenuBarExtra/Settings 基础；macOS Sparkle 2 自动更新已接入（Info.plist `SUFeedURL`/`SUPublicEDKey` + app 菜单「检查更新…」，发版脚本 `scripts/mac_release.sh`：默认 Debug 校验，`--release` 归档/公证 DMG/生成 appcast，`--upload` 才上传 VPS；0.1.2/0.1.3 已实跑发版）。已发布：iOS 0.1.3 (4) TestFlight（内部组）、macOS 0.1.3 (103) 公证 DMG + appcast。门禁：viewer 510、PiKit 135（19 集成）、G1 365/365、G3 30 个 XCUITest、真机 G5a 24 tests（13 skipped）、G6 29/29、G8 113；详见 `docs/NATIVE_GATES.md`。
 
