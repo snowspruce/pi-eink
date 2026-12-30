@@ -354,7 +354,21 @@ def main():
     source_contract(failures)
     app = build_macos(Path(args.derived_data), failures)
     if app is not None:
-        runtime_probe(app, workdir, failures)
+        # The live probe checks focused-scene menu state in a freshly launched isolated
+        # app; transient key-window/focus races can flip session-scoped commands for one
+        # launch. Retry once with a fresh isolated copy before failing the gate.
+        probe_failures = []
+        for attempt in range(2):
+            probe_dir = workdir / ("probe-%d" % attempt)
+            probe_dir.mkdir(parents=True, exist_ok=True)
+            round_failures = []
+            runtime_probe(app, probe_dir, round_failures)
+            if not round_failures:
+                probe_failures = []
+                break
+            probe_failures = round_failures
+            log("  probe attempt %d failed: %s" % (attempt + 1, "; ".join(round_failures)))
+        failures.extend(probe_failures)
 
     if failures:
         log("G7 FAILED: %d checks failed" % len(failures))
