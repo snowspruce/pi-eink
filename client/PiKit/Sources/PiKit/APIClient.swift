@@ -51,17 +51,47 @@ public final class APIClient: @unchecked Sendable {
     public let tokenStore: TokenStore
     public let urlSession: URLSession
     public let retryPolicy: SSERetryPolicy
+    /// E2EE 配置；非 nil 时除 `health()` / `e2eeInfo()` 外所有业务请求强制经
+    /// `POST /api/v1/e2ee/rpc` 加密信封（绝不回退明文）。
+    ///
+    /// `init(baseURL:tokenStore:urlSession:retryPolicy:)` 保留明文行为仅供既有测试/旧行为；
+    /// App 生产路径必须使用带 `e2ee:` 的初始化器（阶段 2b 接入）。
+    public let e2ee: E2EEConfiguration?
+    private let e2eeChannel: E2EEChannel?
 
-    public init(
+    /// 明文客户端（不启用 E2EE）：保留旧行为供既有测试/旧行为使用。
+    /// App 生产路径必须使用带 `e2ee:` 的初始化器（阶段 2b 接入），不得回退明文。
+    public convenience init(
         baseURL: URL,
         tokenStore: TokenStore,
         urlSession: URLSession = .shared,
         retryPolicy: SSERetryPolicy = .default
     ) {
+        self.init(
+            baseURL: baseURL,
+            tokenStore: tokenStore,
+            urlSession: urlSession,
+            retryPolicy: retryPolicy,
+            e2ee: nil
+        )
+    }
+
+    /// 传非 nil `e2ee` 即强制 E2EE；`nil` 等价于明文旧行为。
+    public init(
+        baseURL: URL,
+        tokenStore: TokenStore,
+        urlSession: URLSession = .shared,
+        retryPolicy: SSERetryPolicy = .default,
+        e2ee: E2EEConfiguration?
+    ) {
         self.baseURL = baseURL
         self.tokenStore = tokenStore
         self.urlSession = urlSession
         self.retryPolicy = retryPolicy
+        self.e2ee = e2ee
+        self.e2eeChannel = e2ee.map {
+            E2EEChannel(baseURL: baseURL, configuration: $0, urlSession: urlSession)
+        }
     }
 
     public convenience init(
@@ -78,11 +108,34 @@ public final class APIClient: @unchecked Sendable {
         )
     }
 
+    public convenience init(
+        config: ServerConfig,
+        tokenStore: TokenStore,
+        urlSession: URLSession = .shared,
+        retryPolicy: SSERetryPolicy = .default,
+        e2ee: E2EEConfiguration?
+    ) {
+        self.init(
+            baseURL: config.baseURL,
+            tokenStore: tokenStore,
+            urlSession: urlSession,
+            retryPolicy: retryPolicy,
+            e2ee: e2ee
+        )
+    }
+
     // MARK: - Auth / health
 
+    /// 始终明文 `GET /api/v1/health`（即使客户端启用了 E2EE）。
     public func health() async throws -> HealthResponse {
         let request = try makeRequest(method: "GET", path: "health", requiresAuth: false)
-        return try await perform(request, as: HealthResponse.self)
+        return try await performPlain(request, as: HealthResponse.self)
+    }
+
+    /// 始终明文 `GET /api/v1/e2ee/info`：用于配对前获取/核对服务端公钥与指纹。
+    public func e2eeInfo() async throws -> E2EEInfo {
+        let request = try makeRequest(method: "GET", path: "e2ee/info", requiresAuth: false)
+        return try await performPlain(request, as: E2EEInfo.self)
     }
 
     public func versionInfo() async throws -> VersionInfo {
@@ -547,6 +600,7 @@ public final class APIClient: @unchecked Sendable {
         let urlSession = self.urlSession
         let tokenStore = self.tokenStore
         let retryPolicy = self.retryPolicy
+        let e2eeChannel = self.e2eeChannel
         return AsyncThrowingStream<SessionEvent, Error> { continuation in
             let task = Task {
                 await Self.runEventStream(
@@ -554,6 +608,7 @@ public final class APIClient: @unchecked Sendable {
                     urlSession: urlSession,
                     tokenStore: tokenStore,
                     retryPolicy: retryPolicy,
+                    e2eeChannel: e2eeChannel,
                     sessionId: sessionId,
                     initialLastEventId: lastEventId,
                     limit: limit,
@@ -695,7 +750,8 @@ public final class APIClient: @unchecked Sendable {
         return url
     }
 
-    private static func normalizeBaseURL(_ url: URL) -> URL {
+    /// 内部共享：`E2EEChannel` 也需把 base URL 归一到 `/api/v1`。
+    static func normalizeBaseURL(_ url: URL) -> URL {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return url
         }
@@ -712,6 +768,133 @@ public final class APIClient: @unchecked Sendable {
         return components.url ?? url
     }
 
+    // MARK: - E2EE transport
+
+    /// 内部信封请求的明文字段（来自原始 URLRequest；不包含外层 E2EE 头）。
+    private struct E2EEInnerRequest: Sendable {
+        let method: String
+        let path: String
+        let headers: [String: String]
+        let body: Data
+    }
+
+    private static let e2eeHeaderWhitelist = [
+        "Authorization",
+        "Accept-Language",
+        "X-Eink-Lang",
+        "Last-Event-ID",
+        "Content-Type",
+        "Accept",
+    ]
+
+    /// 将业务 URLRequest 拆为信封字段：path+query、白名单 headers、原始 body。
+    private static func e2eeRequestParts(from request: URLRequest, baseURL: URL) throws -> E2EEInnerRequest {
+        guard let url = request.url,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else {
+            throw APIError(kind: .invalidURL, message: "Invalid request URL")
+        }
+        var path = components.percentEncodedPath
+        if path.isEmpty { path = "/" }
+        if let query = components.percentEncodedQuery, !query.isEmpty {
+            path += "?" + query
+        }
+        guard path.hasPrefix("/api/v1/") else {
+            throw E2EEError(
+                code: E2EEError.Code.invalidEnvelope,
+                message: "Request path is outside /api/v1/"
+            )
+        }
+        var headers: [String: String] = [:]
+        for name in e2eeHeaderWhitelist {
+            if let value = request.value(forHTTPHeaderField: name), !value.isEmpty {
+                guard !value.contains("\r"), !value.contains("\n") else {
+                    throw E2EEError(
+                        code: E2EEError.Code.invalidEnvelope,
+                        message: "Invalid header value"
+                    )
+                }
+                headers[name] = value
+            }
+        }
+        return E2EEInnerRequest(
+            method: (request.httpMethod ?? "GET").uppercased(),
+            path: path,
+            headers: headers,
+            body: request.httpBody ?? Data()
+        )
+    }
+
+    /// 加密 RPC 执行：外层仅能看到 `/api/v1/e2ee/rpc` 与密文；内层状态码/响应体在密文帧内。
+    /// 仅当外层 401 且 `error == e2ee_session_expired` 时清除会话、重新握手并重试一次。
+    private func executeE2EE(
+        _ request: URLRequest,
+        channel: E2EEChannel
+    ) async throws -> (Data, URLResponse) {
+        let parts = try Self.e2eeRequestParts(from: request, baseURL: baseURL)
+        var retried = false
+        while true {
+            let context = try await channel.makeRPCRequest(
+                method: parts.method,
+                path: parts.path,
+                headers: parts.headers,
+                body: parts.body
+            )
+            let result: (Data, URLResponse)
+            do {
+                result = try await urlSession.data(for: context.request)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch let error as E2EEError {
+                throw error
+            } catch {
+                throw APIError(kind: .transport, message: error.localizedDescription)
+            }
+            let data = result.0
+            guard let http = result.1 as? HTTPURLResponse else {
+                throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
+            }
+            if http.statusCode == 401 {
+                if E2EEChannel.errorCode(in: data) == "e2ee_session_expired" {
+                    await channel.invalidateSession(sid: context.sid)
+                    if !retried {
+                        retried = true
+                        continue
+                    }
+                    throw E2EEError(
+                        code: E2EEError.Code.sessionExpired,
+                        message: "e2ee_session_expired",
+                        statusCode: 401,
+                        serverCode: "e2ee_session_expired"
+                    )
+                }
+                throw Self.error(status: 401, data: data)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                // 其它外层错误（e2ee_bad_envelope/e2ee_replay/e2ee_required/e2ee_unavailable 等）
+                // 保留 HTTP status 与服务端错误码，不自动重试。
+                throw Self.error(status: http.statusCode, data: data)
+            }
+            let decoded = try await channel.decodeResponse(
+                sid: context.sid,
+                key: context.receiveKey,
+                data: data
+            )
+            let innerURL = request.url ?? context.request.url ?? baseURL
+            guard let inner = HTTPURLResponse(
+                url: innerURL,
+                statusCode: decoded.status,
+                httpVersion: "HTTP/1.1",
+                headerFields: decoded.headers
+            ) else {
+                throw APIError(kind: .invalidResponse, message: "Invalid encrypted response")
+            }
+            return (decoded.body, inner)
+        }
+    }
+
     private func encodeBody<T: Encodable>(_ value: T) throws -> Data {
         do {
             return try JSONEncoder().encode(value)
@@ -720,7 +903,16 @@ public final class APIClient: @unchecked Sendable {
         }
     }
 
+    /// 业务执行入口：E2EE 模式下所有请求经加密 RPC 通道，绝不回退明文。
     private func execute(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        if let e2eeChannel {
+            return try await executeE2EE(request, channel: e2eeChannel)
+        }
+        return try await executePlain(request)
+    }
+
+    /// 明文传输（旧行为；`health()` / `e2eeInfo()` 也走这里）。
+    private func executePlain(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
             return try await urlSession.data(for: request)
         } catch is CancellationError {
@@ -736,6 +928,19 @@ public final class APIClient: @unchecked Sendable {
 
     private func perform<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
         let (data, response) = try await execute(request)
+        return try decodeHTTPResponse(type, data: data, response: response)
+    }
+
+    private func performPlain<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
+        let (data, response) = try await executePlain(request)
+        return try decodeHTTPResponse(type, data: data, response: response)
+    }
+
+    private func decodeHTTPResponse<T: Decodable>(
+        _ type: T.Type,
+        data: Data,
+        response: URLResponse
+    ) throws -> T {
         guard let http = response as? HTTPURLResponse else {
             throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
         }
@@ -817,6 +1022,7 @@ public final class APIClient: @unchecked Sendable {
         urlSession: URLSession,
         tokenStore: TokenStore,
         retryPolicy: SSERetryPolicy,
+        e2eeChannel: E2EEChannel?,
         sessionId: String,
         initialLastEventId: String?,
         limit: Int,
@@ -835,49 +1041,31 @@ public final class APIClient: @unchecked Sendable {
                     lastEventId: lastId,
                     limit: limit
                 )
-                let (bytes, response) = try await urlSession.bytes(for: request)
-                guard let http = response as? HTTPURLResponse else {
-                    throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
-                }
-                guard (200..<300).contains(http.statusCode) else {
-                    let data = try await collectErrorBody(from: bytes)
-                    throw Self.error(status: http.statusCode, data: data)
-                }
-                var parser = SSEParser(lastEventId: lastId)
-                // URLSession.AsyncBytes.lines drops empty lines, but SSE dispatches on
-                // the blank line, so frame lines from raw bytes instead.
-                var lineBytes: [UInt8] = []
-                var pendingCR = false
-                func flushLine() throws {
-                    let line = String(decoding: lineBytes, as: UTF8.self)
-                    lineBytes.removeAll(keepingCapacity: true)
-                    guard let raw = parser.consume(line: line) else { return }
-                    if let parserId = parser.lastEventId, !parserId.isEmpty {
-                        lastId = parserId
+                if let e2eeChannel {
+                    try await streamEncryptedEvents(
+                        eventRequest: request,
+                        apiBase: apiBase,
+                        urlSession: urlSession,
+                        channel: e2eeChannel,
+                        lastId: &lastId,
+                        receivedAny: &receivedAny,
+                        continuation: continuation
+                    )
+                } else {
+                    let (bytes, response) = try await urlSession.bytes(for: request)
+                    guard let http = response as? HTTPURLResponse else {
+                        throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
                     }
-                    if let event = try Self.decodeEvent(raw) {
-                        if let id = event.id, !id.isEmpty {
-                            lastId = id
-                        }
-                        receivedAny = true
-                        continuation.yield(event)
+                    guard (200..<300).contains(http.statusCode) else {
+                        let data = try await collectErrorBody(from: bytes)
+                        throw Self.error(status: http.statusCode, data: data)
                     }
-                }
-                for try await byte in bytes {
-                    if Task.isCancelled { break }
-                    if pendingCR {
-                        pendingCR = false
-                        if byte == 0x0A { continue }
-                    }
-                    switch byte {
-                    case 0x0D: // \r
-                        try flushLine()
-                        pendingCR = true
-                    case 0x0A: // \n
-                        try flushLine()
-                    default:
-                        lineBytes.append(byte)
-                    }
+                    try await consumePlainEventBytes(
+                        bytes: bytes,
+                        lastId: &lastId,
+                        receivedAny: &receivedAny,
+                        continuation: continuation
+                    )
                 }
                 if Task.isCancelled { break }
             } catch is CancellationError {
@@ -885,6 +1073,14 @@ public final class APIClient: @unchecked Sendable {
             } catch let error as TokenStoreError {
                 continuation.finish(throwing: error)
                 return
+            } catch let error as E2EEError {
+                if Task.isCancelled { break }
+                if error.code == E2EEError.Code.transport {
+                    // 传输失败按既有 SSE 退避语义重连
+                } else {
+                    continuation.finish(throwing: error)
+                    return
+                }
             } catch let error as APIError {
                 if Task.isCancelled { break }
                 switch error.kind {
@@ -921,6 +1117,140 @@ public final class APIClient: @unchecked Sendable {
             }
         }
         continuation.finish()
+    }
+
+    private static func consumePlainEventBytes(
+        bytes: URLSession.AsyncBytes,
+        lastId: inout String?,
+        receivedAny: inout Bool,
+        continuation: AsyncThrowingStream<SessionEvent, Error>.Continuation
+    ) async throws {
+        var processor = SSEStreamProcessor(lastEventId: lastId)
+        // URLSession.AsyncBytes.lines drops empty lines, but SSE dispatches on the
+        // blank line, so frame lines from raw bytes instead.
+        for try await byte in bytes {
+            if Task.isCancelled { break }
+            let event = try processor.consume(byte: byte)
+            lastId = processor.lastEventId
+            if let event {
+                receivedAny = true
+                continuation.yield(event)
+            }
+        }
+    }
+
+    /// E2EE 模式 SSE：外层 POST 加密信封，解密帧流得到原始 SSE 字节喂给 SSEParser。
+    /// `e2ee_session_expired` 重新握手后重连一次。
+    private static func streamEncryptedEvents(
+        eventRequest: URLRequest,
+        apiBase: URL,
+        urlSession: URLSession,
+        channel: E2EEChannel,
+        lastId: inout String?,
+        receivedAny: inout Bool,
+        continuation: AsyncThrowingStream<SessionEvent, Error>.Continuation
+    ) async throws {
+        let parts = try e2eeRequestParts(from: eventRequest, baseURL: apiBase)
+        var retried = false
+        while true {
+            let context = try await channel.makeRPCRequest(
+                method: parts.method,
+                path: parts.path,
+                headers: parts.headers,
+                body: parts.body,
+                timeout: 120
+            )
+            let result: (URLSession.AsyncBytes, URLResponse)
+            do {
+                result = try await urlSession.bytes(for: context.request)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch let error as E2EEError {
+                throw error
+            } catch {
+                throw APIError(kind: .transport, message: error.localizedDescription)
+            }
+            let bytes = result.0
+            guard let http = result.1 as? HTTPURLResponse else {
+                throw APIError(kind: .invalidResponse, message: "Response is not HTTP")
+            }
+            if http.statusCode == 401 {
+                let data = try await collectErrorBody(from: bytes)
+                if E2EEChannel.errorCode(in: data) == "e2ee_session_expired" {
+                    await channel.invalidateSession(sid: context.sid)
+                    if !retried {
+                        retried = true
+                        continue
+                    }
+                    throw E2EEError(
+                        code: E2EEError.Code.sessionExpired,
+                        message: "e2ee_session_expired",
+                        statusCode: 401,
+                        serverCode: "e2ee_session_expired"
+                    )
+                }
+                throw Self.error(status: 401, data: data)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                let data = try await collectErrorBody(from: bytes)
+                throw Self.error(status: http.statusCode, data: data)
+            }
+            try await consumeEncryptedEventBytes(
+                bytes: bytes,
+                context: context,
+                channel: channel,
+                lastId: &lastId,
+                receivedAny: &receivedAny,
+                continuation: continuation
+            )
+            return
+        }
+    }
+
+    private static func consumeEncryptedEventBytes(
+        bytes: URLSession.AsyncBytes,
+        context: E2EEChannel.RPCRequestContext,
+        channel: E2EEChannel,
+        lastId: inout String?,
+        receivedAny: inout Bool,
+        continuation: AsyncThrowingStream<SessionEvent, Error>.Continuation
+    ) async throws {
+        var decoder = channel.makeFrameDecoder(sid: context.sid, key: context.receiveKey)
+        var processor = SSEStreamProcessor(lastEventId: lastId)
+        var headStatus: Int?
+        var errorBody = Data()
+        for try await byte in bytes {
+            if Task.isCancelled { break }
+            guard let frame = try decoder.consume(byte: byte) else { continue }
+            switch frame.kind {
+            case .head:
+                headStatus = frame.status ?? 200
+            case .data:
+                if let status = headStatus, (200..<300).contains(status) {
+                    for plainByte in frame.data {
+                        let event = try processor.consume(byte: plainByte)
+                        lastId = processor.lastEventId
+                        if let event {
+                            receivedAny = true
+                            continuation.yield(event)
+                        }
+                    }
+                } else if errorBody.count < 65_536 {
+                    let remaining = 65_536 - errorBody.count
+                    errorBody.append(contentsOf: frame.data.prefix(remaining))
+                }
+            case .end:
+                break
+            }
+            if decoder.isEnded { break }
+        }
+        if Task.isCancelled { return }
+        try decoder.finish(requireEnd: false)
+        if let status = headStatus, !(200..<300).contains(status) {
+            throw Self.error(status: status, data: errorBody)
+        }
     }
 
     private static func makeEventRequest(
@@ -963,7 +1293,7 @@ public final class APIClient: @unchecked Sendable {
         return data
     }
 
-    private static func decodeEvent(_ raw: SSERawEvent) throws -> SessionEvent? {
+    fileprivate static func decodeEvent(_ raw: SSERawEvent) throws -> SessionEvent? {
         let name = raw.event.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let kind: SessionEvent.Kind
         switch name {
@@ -982,6 +1312,51 @@ public final class APIClient: @unchecked Sendable {
         } catch {
             throw APIError(kind: .decoding, message: "Failed to decode SSE \(raw.event): \(error)")
         }
+    }
+}
+
+/// SSE 原始字节 → 行 framing → `SSEParser`：明文与 E2EE 解密后的字节流共用。
+private struct SSEStreamProcessor {
+    private var parser: SSEParser
+    private var lineBytes: [UInt8] = []
+    private var pendingCR = false
+    private(set) var lastEventId: String?
+
+    init(lastEventId: String?) {
+        self.lastEventId = lastEventId
+        self.parser = SSEParser(lastEventId: lastEventId)
+    }
+
+    mutating func consume(byte: UInt8) throws -> SessionEvent? {
+        if pendingCR {
+            pendingCR = false
+            if byte == 0x0A { return nil }
+        }
+        switch byte {
+        case 0x0D: // \r
+            let event = try flushLine()
+            pendingCR = true
+            return event
+        case 0x0A: // \n
+            return try flushLine()
+        default:
+            lineBytes.append(byte)
+            return nil
+        }
+    }
+
+    private mutating func flushLine() throws -> SessionEvent? {
+        let line = String(decoding: lineBytes, as: UTF8.self)
+        lineBytes.removeAll(keepingCapacity: true)
+        guard let raw = parser.consume(line: line) else { return nil }
+        if let parserId = parser.lastEventId, !parserId.isEmpty {
+            lastEventId = parserId
+        }
+        guard let event = try APIClient.decodeEvent(raw) else { return nil }
+        if let id = event.id, !id.isEmpty {
+            lastEventId = id
+        }
+        return event
     }
 }
 

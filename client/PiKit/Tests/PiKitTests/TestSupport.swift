@@ -29,6 +29,7 @@ final class MockURLProtocol: URLProtocol {
 
     private static let lock = NSLock()
     private static var handler: ((URLRequest) throws -> Response)?
+    private static var bodyHandler: ((URLRequest, Data) throws -> Response)?
     private static var recordedRequests: [URLRequest] = []
     private static var recordedBodies: [Data] = []
 
@@ -36,6 +37,19 @@ final class MockURLProtocol: URLProtocol {
         lock.lock()
         defer { lock.unlock() }
         self.handler = handler
+        self.bodyHandler = nil
+        recordedRequests = []
+        recordedBodies = []
+    }
+
+    /// Same as `setHandler`, but also hands the extracted request body to the handler
+    /// (needed by E2EE tests that must decrypt/parse POST bodies without relying on
+    /// global recorded-request indices, which are racy under concurrency).
+    static func setBodyHandler(_ handler: @escaping (URLRequest, Data) throws -> Response) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.handler = nil
+        self.bodyHandler = handler
         recordedRequests = []
         recordedBodies = []
     }
@@ -44,6 +58,7 @@ final class MockURLProtocol: URLProtocol {
         lock.lock()
         defer { lock.unlock() }
         handler = nil
+        bodyHandler = nil
         recordedRequests = []
         recordedBodies = []
     }
@@ -86,19 +101,28 @@ final class MockURLProtocol: URLProtocol {
         let request = self.request
         let body = Self.extractBody(from: request)
         let handler: ((URLRequest) throws -> Response)?
+        let bodyHandler: ((URLRequest, Data) throws -> Response)?
         Self.lock.lock()
         Self.recordedRequests.append(request)
         Self.recordedBodies.append(body)
         handler = Self.handler
+        bodyHandler = Self.bodyHandler
         Self.lock.unlock()
 
-        guard let handler else {
+        guard handler != nil || bodyHandler != nil else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
 
         do {
-            let response = try handler(request)
+            let response: Response
+            if let bodyHandler {
+                response = try bodyHandler(request, body)
+            } else if let handler {
+                response = try handler(request)
+            } else {
+                throw URLError(.badServerResponse)
+            }
             if let error = response.error {
                 client?.urlProtocol(self, didFailWithError: error)
                 return
