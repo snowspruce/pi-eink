@@ -144,7 +144,6 @@ enum PairError: Error {
     case emptyToken
     case emptyResponse
     case invalidPairingCode
-    case e2eeUnavailable
     case e2ee(E2EEError)
     case server(APIError)
     case storage(String)
@@ -443,47 +442,9 @@ final class AppModel: ObservableObject {
         APIClient(baseURL: baseURL, tokenStore: MemoryTokenStore(), e2ee: nil)
     }
 
-    /// Fetches `/api/v1/e2ee/info` over plaintext (the only pre-pair endpoint allowed in
-    /// clear) and validates `enabled`, the 32-byte public key and its fingerprint.
-    func fetchServerE2EEInfo(serverInput: String) async throws -> E2EEInfo {
-        guard let url = AppModel.validatedServerURL(serverInput) else {
-            throw PairError.invalidServer
-        }
-        let client = APIClient(baseURL: url, tokenStore: MemoryTokenStore(), e2ee: nil)
-        let info: E2EEInfo
-        do {
-            info = try await client.e2eeInfo()
-        } catch let error as APIError {
-            if error.statusCode == 404 || error.statusCode == 503 || error.code == "e2ee_unavailable" {
-                throw PairError.e2eeUnavailable
-            }
-            throw PairError.server(error)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as E2EEError {
-            throw PairError.e2ee(error)
-        } catch {
-            throw PairError.server(APIError(kind: .transport, message: error.localizedDescription))
-        }
-        guard info.enabled else { throw PairError.e2eeUnavailable }
-        guard let keyData = info.publicKeyData else {
-            throw PairError.e2ee(E2EEError(
-                code: E2EEError.Code.invalidConfiguration,
-                message: "server public key is not a 32-byte standard base64 key"
-            ))
-        }
-        guard info.fingerprint == makeFingerprint(publicKey: keyData) else {
-            throw PairError.e2ee(E2EEError(
-                code: E2EEError.Code.pinMismatch,
-                message: "server fingerprint does not match its public key"
-            ))
-        }
-        return info
-    }
-
     /// Pairs with a `piapp://pair#...` code: the code carries the out-of-band pinned
     /// server public key, so the `/pair` RPC is encrypted from the first byte.
-    func pair(pairingCode raw: String, deviceName: String?) async throws {
+    func pair(pairingCode raw: String) async throws {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let payload = PairingCode.parse(trimmed) else {
             throw PairError.invalidPairingCode
@@ -491,37 +452,14 @@ final class AppModel: ObservableObject {
         guard let url = AppModel.validatedServerURL(payload.server.absoluteString) else {
             throw PairError.invalidServer
         }
-        let requested = (deviceName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let existing = self.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalName = requested.isEmpty
-            ? (existing.isEmpty ? AppModel.defaultDeviceName : existing)
-            : requested
+        let finalName = existing.isEmpty ? AppModel.defaultDeviceName : existing
         try await completePairing(
             serverURL: url,
             masterToken: payload.token,
             deviceName: finalName,
             pinnedPublicKey: payload.publicKey,
             persistedServerString: url.absoluteString
-        )
-    }
-
-    /// Manual pairing: accepts only the public key whose fingerprint the user already
-    /// confirmed in PairView (`fetchServerE2EEInfo` → fingerprint comparison).
-    func pair(
-        serverInput: String,
-        masterToken: String,
-        deviceName: String,
-        confirmedPublicKey: Data
-    ) async throws {
-        guard let url = AppModel.validatedServerURL(serverInput) else {
-            throw PairError.invalidServer
-        }
-        try await completePairing(
-            serverURL: url,
-            masterToken: masterToken,
-            deviceName: deviceName,
-            pinnedPublicKey: confirmedPublicKey,
-            persistedServerString: serverInput.trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 
@@ -624,8 +562,6 @@ final class AppModel: ObservableObject {
                 return settings.t("pair.error.emptyResponse")
             case .invalidPairingCode:
                 return settings.t("pair.error.invalidPairingCode")
-            case .e2eeUnavailable:
-                return settings.t("pair.error.e2eeUnavailable")
             case .e2ee(let e2eeError):
                 return describeE2EEError(e2eeError)
             case .storage(let message):

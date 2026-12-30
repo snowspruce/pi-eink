@@ -165,6 +165,45 @@ class E2EEGateClient:
         )
         return head.get("status"), head.get("headers") or {}, body, frames
 
+    def start_rpc_stream(self, method, path, token=None, headers=None, timeout=None):
+        """Open an encrypted RPC stream; caller reads frames via iter_frames()."""
+        env = self.envelope(method, path, token=token, headers=headers)
+        sealed = self.seal(env)
+        cls = http.client.HTTPSConnection if self.scheme == "https" else http.client.HTTPConnection
+        conn = cls(self.host, self.port, timeout=timeout or self.timeout)
+        conn.request(
+            "POST",
+            "/api/v1/e2ee/rpc",
+            body=sealed,
+            headers={
+                "User-Agent": "NativeGate/1.0",
+                "X-Pi-E2EE-Session": self.sid,
+                "Content-Type": "application/octet-stream",
+                "Accept": "application/octet-stream",
+            },
+        )
+        return conn, conn.getresponse()
+
+    def iter_frames(self, response, sid=None):
+        sid = self.sid if sid is None else sid
+        index = 0
+        while True:
+            header = response.read(4)
+            if len(header) < 4:
+                if header:
+                    raise ValueError("truncated frame header")
+                return
+            length = struct.unpack(">I", header)[0]
+            if length < 28 or length > 1024 * 1024:
+                raise ValueError("invalid frame length")
+            frame = response.read(length)
+            if len(frame) < length:
+                raise ValueError("truncated frame")
+            aad = RESPONSE_AAD + ("%s:%d" % (sid, index)).encode("ascii")
+            plain = e2ee.open_sealed(self.k2, frame[:12], frame[12:], aad)
+            index += 1
+            yield json.loads(plain.decode("utf-8"))
+
     def rpc(self, method, path, token=None, body=b"", headers=None, rid=None, ts=None):
         env = self.envelope(method, path, token=token, body=body, headers=headers, rid=rid, ts=ts)
         outer_status, _headers, raw = self.rpc_raw(self.seal(env))

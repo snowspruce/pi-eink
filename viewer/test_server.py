@@ -21,6 +21,10 @@ atexit.register(shutil.rmtree, HOME, True)
 EINK = HOME / ".pi/eink"
 EINK.mkdir(parents=True)
 os.environ["HOME"] = str(HOME)
+# Existing plaintext /api/v1 tests exercise the legacy compatibility window;
+# E2EE is strict by default in production (viewer/test_e2ee.py strict tests
+# clear this flag explicitly).
+os.environ["EINK_E2EE_LEGACY_PLAINTEXT"] = "1"
 # pi exports this to every child it starts; left in place it outranks the temp
 # session dir and every test would read the developer's real conversation.
 os.environ.pop("PI_SESSION_FILE", None)

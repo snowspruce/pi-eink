@@ -130,10 +130,19 @@ def available() -> bool:
     return bool(_CRYPTO_OK)
 
 
-def required() -> bool:
-    """EINK_E2EE_REQUIRED 为真值时明文 /api/v1 一律 426（启动时缺库则 fail-closed）。"""
-    raw = (os.environ.get("EINK_E2EE_REQUIRED") or "").strip().lower()
+def legacy_plaintext_allowed() -> bool:
+    """仅测试/旧端兼容用的临时开关（默认关闭）：允许明文 /api/v1 旧窗口。
+
+    生产默认严格：明文 /api/v1（含 /pair）一律 426 e2ee_required；新 App 走
+    `/api/v1/e2ee/*` 加密握手与 RPC，不依赖此开关。
+    """
+    raw = (os.environ.get("EINK_E2EE_LEGACY_PLAINTEXT") or "").strip().lower()
     return raw in ("1", "true", "yes", "on")
+
+
+def required() -> bool:
+    """默认要求 E2EE；仅 EINK_E2EE_LEGACY_PLAINTEXT 真值时允许明文旧窗口。"""
+    return not legacy_plaintext_allowed()
 
 
 def _now() -> float:
@@ -1043,7 +1052,7 @@ _PUBLIC_ENDPOINTS = {
 
 
 def required_blocked(handler, parts, method: str) -> bool:
-    """EINK_E2EE_REQUIRED 真值时，明文 /api/v1 业务端点（鉴权前）返回 426。"""
+    """默认严格要求下，明文 /api/v1 业务端点（鉴权前）返回 426 e2ee_required。"""
     if not required():
         return False
     if getattr(handler, "_e2ee_inner", False):

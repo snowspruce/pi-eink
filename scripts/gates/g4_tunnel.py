@@ -97,16 +97,31 @@ def main():
           and rpc_me.get("caps") == "full" and rpc_me.get("version") == "1"
           and token.encode() not in raw, (outer, inner, rpc_me))
 
-    status, _h, _raw, me = request("/api/v1/me", token=token)
-    check("tunnel /api/v1/me 200 full", status == 200 and me.get("caps") == "full"
-          and me.get("version") == "1", (status, me))
-    status, _h, _raw, projects = request("/api/v1/projects", token=token)
-    check("tunnel /api/v1/projects 200", status == 200
-          and isinstance(projects.get("projects"), list), (status, projects))
-    status, _h, _raw, sessions = request("/api/v1/sessions", token=token)
+    # Production default is strict E2EE: plaintext /api/v1 business endpoints must
+    # be rejected at the edge (only health / e2ee/* are public).
+    status, _h, _raw, plain_me = request("/api/v1/me", token=token)
+    check("tunnel plaintext /api/v1/me rejected 426",
+          status == 426 and plain_me == {"error": "e2ee_required"}, (status, plain_me))
+
+    def rpc_json(method, path, body=None):
+        outer, inner, _ih, data, _frames, _raw = gate.rpc(
+            method, path, token=token, body=body or b"")
+        parsed = None
+        if data:
+            try:
+                parsed = json.loads(data.decode("utf-8"))
+            except Exception:
+                parsed = None
+        return outer, inner, parsed
+
+    outer, inner, projects = rpc_json("GET", "/api/v1/projects")
+    check("tunnel e2ee rpc /projects 200",
+          outer == 200 and inner == 200 and isinstance(projects, dict)
+          and isinstance(projects.get("projects"), list), (outer, inner, projects))
+    outer, inner, sessions = rpc_json("GET", "/api/v1/sessions")
     rows = sessions.get("sessions", []) if isinstance(sessions, dict) else []
-    check("tunnel /api/v1/sessions 200 non-empty", status == 200 and len(rows) > 0,
-          (status, len(rows)))
+    check("tunnel e2ee rpc /sessions 200 non-empty",
+          outer == 200 and inner == 200 and len(rows) > 0, (outer, inner, len(rows)))
     sid = ""
     live = [s for s in rows if s.get("live")]
     if live:
@@ -115,48 +130,72 @@ def main():
         sid = str(rows[0].get("id") or "")
     check("picked a session id", bool(sid))
 
-    status, _h, _raw, snap = request(
-        "/api/v1/sessions/%s/snapshot?limit=2" % urllib.parse.quote(sid, safe=""),
-        token=token)
-    check("tunnel snapshot 200 schema", status == 200 and isinstance(snap, dict)
+    outer, inner, snap = rpc_json(
+        "GET", "/api/v1/sessions/%s/snapshot?limit=2" % urllib.parse.quote(sid, safe=""))
+    check("tunnel e2ee rpc snapshot 200 schema",
+          outer == 200 and inner == 200 and isinstance(snap, dict)
           and {"session", "messages", "runtime", "cards", "cursor"}.issubset(snap.keys())
-          and isinstance(snap.get("messages"), list), (status, list(snap.keys()) if isinstance(snap, dict) else snap))
+          and isinstance(snap.get("messages"), list),
+          (outer, inner, list(snap.keys()) if isinstance(snap, dict) else snap))
 
-    # SSE through nginx /api/ + tunnel: first snapshot frame must arrive promptly.
-    conn = http.client.HTTPSConnection(BASE_HOST, 443, timeout=30,
-                                       context=ssl.create_default_context())
-    conn.request("GET", "/api/v1/sessions/%s/events?limit=1"
-                 % urllib.parse.quote(sid, safe=""),
-                 headers={"Authorization": "Bearer " + token,
-                          "Accept": "text/event-stream"})
-    res = conn.getresponse()
-    check("tunnel SSE 200 content-type", res.status == 200
-          and res.getheader("Content-Type", "").startswith("text/event-stream"),
-          (res.status, res.getheader("Content-Type")))
-    event, ident, data_lines = None, None, []
-    for _ in range(80):
-        line = res.readline()
-        if not line:
-            break
-        text = line.decode("utf-8", "replace").rstrip("\r\n")
-        if text == "" and (event or data_lines):
-            break
-        if text.startswith("event:"):
-            event = text[6:].strip()
-        elif text.startswith("id:"):
-            ident = text[3:].strip()
-        elif text.startswith("data:"):
-            data_lines.append(text[5:].lstrip())
-    conn.close()
-    first = None
-    if data_lines:
-        try:
-            first = json.loads("\n".join(data_lines))
-        except Exception:
-            first = None
-    check("tunnel SSE snapshot frame", event == "snapshot" and bool(ident)
-          and isinstance(first, dict) and "session" in first and "messages" in first,
-          (event, ident, type(first).__name__))
+    # E2EE SSE through nginx /api/ + tunnel: outer is an octet-stream of encrypted
+    # frames; decrypt data frames back to SSE text and require the first snapshot.
+    conn = None
+    try:
+        conn, res = gate.start_rpc_stream(
+            "GET",
+            "/api/v1/sessions/%s/events?limit=1" % urllib.parse.quote(sid, safe=""),
+            token=token,
+            headers={"Accept": "text/event-stream"},
+            timeout=30,
+        )
+        check("tunnel e2ee SSE outer 200 octet-stream",
+              res.status == 200
+              and (res.getheader("Content-Type") or "").startswith("application/octet-stream"),
+              (res.status, res.getheader("Content-Type")))
+        sse_bytes = b""
+        event, ident, data_lines = None, None, []
+        found = False
+        for frame in gate.iter_frames(res):
+            kind = frame.get("kind")
+            if kind == "head":
+                headers = frame.get("headers") or {}
+                check("tunnel e2ee SSE inner 200 text/event-stream",
+                      frame.get("status") == 200
+                      and str(headers.get("Content-Type", "")).startswith("text/event-stream"),
+                      frame)
+            elif kind == "data":
+                sse_bytes += base64.b64decode(frame.get("b64", ""))
+                while b"\n\n" in sse_bytes:
+                    block, sse_bytes = sse_bytes.split(b"\n\n", 1)
+                    ev, eid, lines = None, None, []
+                    for raw_line in block.split(b"\n"):
+                        text = raw_line.decode("utf-8", "replace").rstrip("\r")
+                        if text.startswith("event:"):
+                            ev = text[6:].strip()
+                        elif text.startswith("id:"):
+                            eid = text[3:].strip()
+                        elif text.startswith("data:"):
+                            lines.append(text[5:].lstrip())
+                    if ev == "snapshot":
+                        event, ident, data_lines = ev, eid, lines
+                        found = True
+                        break
+                if found:
+                    break
+        first = None
+        if data_lines:
+            try:
+                first = json.loads("\n".join(data_lines))
+            except Exception:
+                first = None
+        check("tunnel e2ee SSE snapshot frame",
+              found and event == "snapshot" and bool(ident)
+              and isinstance(first, dict) and "session" in first and "messages" in first,
+              (event, ident, type(first).__name__))
+    finally:
+        if conn is not None:
+            conn.close()
     print("G4 OK: %d/%d checks passed" % (len(CHECKS), len(CHECKS)))
     return 0
 

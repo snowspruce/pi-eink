@@ -442,13 +442,13 @@ class KeypairFileTest(unittest.TestCase):
             self.assertFalse(info["enabled"])
             self.assertEqual(info["publicKey"], "")
             self.assertEqual(info["fingerprint"], "")
-            with mock.patch.dict(os.environ, {"EINK_E2EE_REQUIRED": "1"}), \
-                    contextlib.redirect_stdout(io.StringIO()), \
-                    self.assertRaises(SystemExit) as ctx:
-                server.startup_e2ee()
-            self.assertNotEqual(ctx.exception.code, 0)
             with mock.patch.dict(os.environ, {}, clear=False):
-                os.environ.pop("EINK_E2EE_REQUIRED", None)
+                os.environ.pop("EINK_E2EE_LEGACY_PLAINTEXT", None)
+                with contextlib.redirect_stdout(io.StringIO()), \
+                        self.assertRaises(SystemExit) as ctx:
+                    server.startup_e2ee()
+                self.assertNotEqual(ctx.exception.code, 0)
+            with mock.patch.dict(os.environ, {"EINK_E2EE_LEGACY_PLAINTEXT": "1"}):
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
                     server.startup_e2ee()
@@ -471,13 +471,18 @@ class KeypairFileTest(unittest.TestCase):
             capture_output=True, text=True, timeout=20, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
-    def test_required_env_truthiness(self):
+    def test_e2ee_required_by_default_and_legacy_env_truthiness(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("EINK_E2EE_LEGACY_PLAINTEXT", None)
+            self.assertTrue(e2ee.required())
+            self.assertFalse(e2ee.legacy_plaintext_allowed())
         for value in ("1", "true", "TRUE", "yes", "On"):
-            with mock.patch.dict(os.environ, {"EINK_E2EE_REQUIRED": value}):
-                self.assertTrue(e2ee.required(), value)
-        for value in ("", "0", "false", "no", "off"):
-            with mock.patch.dict(os.environ, {"EINK_E2EE_REQUIRED": value}):
+            with mock.patch.dict(os.environ, {"EINK_E2EE_LEGACY_PLAINTEXT": value}):
                 self.assertFalse(e2ee.required(), value)
+                self.assertTrue(e2ee.legacy_plaintext_allowed(), value)
+        for value in ("", "0", "false", "no", "off"):
+            with mock.patch.dict(os.environ, {"EINK_E2EE_LEGACY_PLAINTEXT": value}):
+                self.assertTrue(e2ee.required(), value)
 
 
 # ---------------------------------------------------------------- HTTP 全链路
@@ -518,12 +523,12 @@ class E2eeHttpTest(unittest.TestCase):
     def setUp(self):
         e2ee.reset_for_tests()
         server.api._PAIR_FAILS.clear()
-        os.environ.pop("EINK_E2EE_REQUIRED", None)
+        os.environ["EINK_E2EE_LEGACY_PLAINTEXT"] = "1"
         e2ee.ensure_keypair(server)
 
     def tearDown(self):
         e2ee.reset_for_tests()
-        os.environ.pop("EINK_E2EE_REQUIRED", None)
+        os.environ["EINK_E2EE_LEGACY_PLAINTEXT"] = "1"
 
     # ---- info / 缺库
 
@@ -1085,7 +1090,9 @@ class E2eeHttpTest(unittest.TestCase):
 
     def test_required_mode_plaintext_426_and_public_endpoints(self):
         e2ee.reset_for_tests()
-        with mock.patch.dict(os.environ, {"EINK_E2EE_REQUIRED": "1"}):
+        strict = mock.patch.dict(os.environ, {}, clear=False)
+        with strict:
+            os.environ.pop("EINK_E2EE_LEGACY_PLAINTEXT", None)
             # 公开端点不受影响
             status, data, _h = api_request(self.viewer.port, "/api/v1/health")
             self.assertEqual(status, 200)
@@ -1112,7 +1119,7 @@ class E2eeHttpTest(unittest.TestCase):
             status, inner, res = client.rpc("GET", "/api/v1/me")
             self.assertEqual((status, inner), (200, 200))
             self.assertEqual(json.loads(res["body"])["id"], "master")
-            # e-ink Web 通道不受 EINK_E2EE_REQUIRED 影响
+            # e-ink Web 通道不受严格 E2EE 影响
             for path in ("/", "/data"):
                 status, _data, _h = api_request(self.viewer.port, path)
                 self.assertNotEqual(status, 426, path)

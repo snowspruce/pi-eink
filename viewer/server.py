@@ -7272,13 +7272,15 @@ def startup_e2ee() -> None:
     stamp = time.strftime("%H:%M:%S")
     if e2ee.required():
         print(
-            "%s FATAL EINK_E2EE_REQUIRED=1 but E2EE is unavailable "
-            "(install cryptography into ~/.pi/eink/pydeps)" % stamp,
+            "%s FATAL E2EE is required but unavailable "
+            "(install cryptography into ~/.pi/eink/pydeps; or set "
+            "EINK_E2EE_LEGACY_PLAINTEXT=1 for legacy plaintext compatibility)" % stamp,
             flush=True,
         )
         raise SystemExit(2)
     print(
-        "%s e2ee disabled (install cryptography into ~/.pi/eink/pydeps to enable)" % stamp,
+        "%s e2ee disabled (legacy plaintext allowed by "
+        "EINK_E2EE_LEGACY_PLAINTEXT=1)" % stamp,
         flush=True,
     )
 

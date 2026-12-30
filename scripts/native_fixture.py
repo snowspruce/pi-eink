@@ -1018,6 +1018,9 @@ class Fixture:
         env = os.environ.copy()
         env.update({
             "HOME": str(self.home),
+            # G1 exercises the legacy plaintext /api/v1 contract alongside E2EE;
+            # production default is strict E2EE (no plaintext window).
+            "EINK_E2EE_LEGACY_PLAINTEXT": "1",
             "EINK_BIND": self.bind_host,
             "EINK_PORT": str(self.viewer_port),
             "EINK_NO_PIN": "1",
