@@ -59,8 +59,8 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
 - 全部参数位于 **URL fragment**（`#` 之后）；fragment 不随 HTTP 请求发送，浏览器/中继/网页服务器都看不到。
 - `server` 示例：`https://eink.blueberry.cafe`（解码后）；App 必须用 `ServerURLPolicy` 校验（公网仅 HTTPS）。
 - `pub` 为 32 字节 raw 公钥的 base64url（43 字符）。
-- 生成工具：`python3 viewer/pairing.py [--server URL] [--fingerprint] [--qr]`（读取 token 与密钥文件，默认 server `http://127.0.0.1:8000`，可用 `EINK_PAIR_SERVER` 覆盖）。默认输出 fingerprint 与配对码；`--qr` 在系统有 `qrencode` 时输出终端二维码，否则提示。
-- App 解析后计算并显示指纹；用户可与 `python3 viewer/pairing.py --fingerprint` 的输出核对。
+- 生成工具：`pi-eink-pair [--server URL] [--fingerprint] [--qr|--no-qr]`（`install.sh` 安装到 `~/.local/bin`，等价 `python3 viewer/pairing.py`）。默认 server 优先级 `--server` > `EINK_PAIR_SERVER` > `~/.pi/eink/pair-server`（`install.sh` 写入局域网地址）> `http://127.0.0.1:8000`。默认输出 fingerprint 与配对码；交互终端有 `qrencode` 时自动显示二维码，`--qr`/`--no-qr` 可强制/关闭。
+- App 解析后计算并显示指纹；用户可与 `pi-eink-pair --fingerprint` 的输出核对。
 - 手动配对（URL + master token，无配对码）：App 先明文 `GET /api/v1/e2ee/info` 取得公钥/指纹，**必须把指纹展示给用户确认**（与电脑上 `pairing.py --fingerprint` 一致）后才 pin 该公钥；`enabled:false` 或用户不确认 → 配对失败，不得明文配对。
 - 公钥一经 pin 保存在客户端 Keychain（与本机设备 token 同级）；之后任何握手使用 pinned 公钥作为 Noise `rs`。公钥不匹配/握手失败 → 直接报错，**禁止回退明文**；重新配对才能换公钥。
 - 解除配对时清除 pinned 公钥。
@@ -161,7 +161,7 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
 - Python：`cryptography`（PEP 668 环境不系统安装）。`install.sh` 将依赖装到 `~/.pi/eink/pydeps`（`python3 -m pip install --quiet --target "$STATE/pydeps" cryptography`，失败仅告警）；`viewer/e2ee.py` 在导入 cryptography 前把 `EINK_PYDEPS` 或 `~/.pi/eink/pydeps`（存在时）加入 `sys.path`。
 - `scripts/ci_local.sh` 在跑 viewer 测试前确保 `cryptography` 可导入（缺失时安装到 `~/.pi/eink/pydeps`）。
 - 缺 `cryptography`：`/e2ee/info` → `enabled:false`；`/e2ee/handshake`、`/e2ee/rpc` → 503 `e2ee_unavailable`；默认明文旧路径不受影响。
-- 部署后核对：`curl -s http://127.0.0.1:8000/api/v1/e2ee/info`、`stat -f '%Lp' ~/.pi/eink/daemon-keypair.json` = `600`、`python3 viewer/pairing.py --fingerprint`。
+- 部署后核对：`curl -s http://127.0.0.1:8000/api/v1/e2ee/info`、`stat -f '%Lp' ~/.pi/eink/daemon-keypair.json` = `600`、`pi-eink-pair --fingerprint`。
 
 ## 7. 测试与门禁
 
@@ -179,7 +179,7 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
 
 - **PiKit**（已提交）：`E2EE.swift`（`E2EEConfiguration`/`E2EEChannel`/Noise NK 握手 + 帧流）、`PairingCode.swift`（配对码解析/指纹）、`E2EEPinStore.swift`（`KeychainPinStore`/`MemoryPinStore`）、`APIClient` 的 `e2ee:` 初始化器（除 `health()`/`e2eeInfo()` 外全部业务请求强制走 `/api/v1/e2ee/rpc`，无明文回退）、`DeepLink.parse` 新增 `.pair(PairingPayload)`。
 - **App**（`client/Apps/Shared`）：
-  - 配对入口（`PairView`）：**推荐**粘贴配对码 `piapp://pair#…`（`AppModel.pair(pairingCode:deviceName:)`，公钥直接来自配对码，`/pair` 即走加密 RPC）；手动路径（服务器地址 + 主令牌）先 `fetchServerE2EEInfo` 展示 `sha256:…` 指纹并与电脑上 `python3 viewer/pairing.py --fingerprint` 核对，用户确认后才调 `pair(serverInput:masterToken:deviceName:confirmedPublicKey:)`，未确认不发起配对。深链接 `piapp://pair#…` 预填配对码。
+  - 配对入口（`PairView`）：**推荐**粘贴配对码 `piapp://pair#…`（`AppModel.pair(pairingCode:deviceName:)`，公钥直接来自配对码，`/pair` 即走加密 RPC）；手动路径（服务器地址 + 主令牌）先 `fetchServerE2EEInfo` 展示 `sha256:…` 指纹并与电脑上 `pi-eink-pair --fingerprint` 核对，用户确认后才调 `pair(serverInput:masterToken:deviceName:confirmedPublicKey:)`，未确认不发起配对。深链接 `piapp://pair#…` 预填配对码。
   - 强制 E2EE：`isPaired` 仅在设备 token 与有效 pin（32 字节标准 base64 公钥）同时存在时为 true；已配对 `api` 必为带 `e2ee:` 的 `APIClient`；旧版升级（token 在但缺 pin/无效）→ `isPaired=false` + `needsRepairForE2EE` 提示重新配对，不回落明文；未配对/退出登录的 `api` 为无 token 客户端（仅未配对 UI 使用）。
   - pin 存储：`ResilientPinStore`（Keychain `pi-eink`/`e2ee-pinned-key` + `PiPaths.defaultDirectory()/e2ee-pin` 0600 文件 fallback）；pin 保存失败清理刚保存的 device token 并报 `storage`；`logout()` 同时删除 pin。
   - 错误映射（`describePairError`）：`enabled:false`/404/503 →「服务器未启用端到端加密，请先升级 pi-eink」；`pin_mismatch` →「服务器公钥与配对码不一致（可能被中间人替换），已拒绝连接」；`handshake_failed`/`transport` → 网络/握手失败；`e2ee_required`/426 → 需要新配对码；`too_many_attempts`/`invalid_token` 保持原映射。

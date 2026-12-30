@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """输出 E2EE 公钥指纹与配对码（契约 docs/E2EE.md §3.2）。
 
-用法：
-  python3 viewer/pairing.py                    # 指纹 + 配对码
-  python3 viewer/pairing.py --fingerprint      # 只输出指纹（与 App 上显示核对）
-  python3 viewer/pairing.py --qr               # 额外输出终端二维码（需要 qrencode）
-  python3 viewer/pairing.py --server https://eink.example.com
+用法（install.sh 会安装 `pi-eink-pair` 快捷命令，等价于本脚本）：
+  pi-eink-pair                                 # 指纹 + 配对码（交互终端自动显示二维码）
+  pi-eink-pair --fingerprint                   # 只输出指纹（与 App 上显示核对）
+  pi-eink-pair --qr / --no-qr                  # 强制 / 关闭终端二维码（需要 qrencode）
+  pi-eink-pair --server https://eink.example.com
+  python3 viewer/pairing.py [同上参数]          # 直接从仓库运行
 
+服务器基址优先级：--server > EINK_PAIR_SERVER > ~/.pi/eink/pair-server > http://127.0.0.1:8000
+（install.sh 会把局域网地址写入 ~/.pi/eink/pair-server）。
 读取 ~/.pi/eink/token 与 ~/.pi/eink/daemon-keypair.json（缺失时生成静态密钥）。
 """
 
@@ -24,11 +27,24 @@ from urllib.parse import quote, urlencode
 import e2ee
 
 DEFAULT_SERVER = "http://127.0.0.1:8000"
+SERVER_CONFIG_NAME = "pair-server"
 
 
 def state_target():
     """e2ee 的 path 辅助函数只读 TOKEN_FILE，用它把状态目录指向 ~/.pi/eink。"""
     return SimpleNamespace(TOKEN_FILE=Path.home() / ".pi" / "eink" / "token")
+
+
+def default_server(target) -> str:
+    """解析默认 server：EINK_PAIR_SERVER > ~/.pi/eink/pair-server > 本机默认。"""
+    env = (os.environ.get("EINK_PAIR_SERVER") or "").strip()
+    if env:
+        return env
+    try:
+        saved = target.TOKEN_FILE.with_name(SERVER_CONFIG_NAME).read_text().strip()
+    except OSError:
+        saved = ""
+    return saved or DEFAULT_SERVER
 
 
 def pairing_uri(server: str, pub: bytes, token: str) -> str:
@@ -80,14 +96,18 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--server",
-        default=os.environ.get("EINK_PAIR_SERVER") or DEFAULT_SERVER,
-        help="服务器基址（默认 %s，可用 EINK_PAIR_SERVER 覆盖）" % DEFAULT_SERVER,
+        default=None,
+        help="服务器基址（默认 %s；可用 EINK_PAIR_SERVER 或 ~/.pi/eink/pair-server 覆盖）"
+        % DEFAULT_SERVER,
     )
     parser.add_argument(
         "--fingerprint", action="store_true", help="只输出公钥指纹"
     )
     parser.add_argument(
-        "--qr", action="store_true", help="额外输出终端二维码（需要 qrencode）"
+        "--qr", action="store_true", help="输出终端二维码（交互终端默认尝试；需要 qrencode）"
+    )
+    parser.add_argument(
+        "--no-qr", action="store_true", help="不自动输出终端二维码"
     )
     args = parser.parse_args(argv)
 
@@ -118,9 +138,15 @@ def main(argv=None) -> int:
         print("error: 缺少 master token：%s" % token_path, file=sys.stderr)
         return 2
 
-    uri = pairing_uri(args.server, keypair["public"], token)
+    server = (args.server or "").strip() or default_server(target)
+    uri = pairing_uri(server, keypair["public"], token)
     print(uri)
-    if args.qr:
+    auto_qr = (
+        not args.no_qr
+        and sys.stdout.isatty()
+        and bool(shutil.which("qrencode"))
+    )
+    if args.qr or auto_qr:
         print_qr(uri)
     return 0
 

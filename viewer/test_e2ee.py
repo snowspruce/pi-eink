@@ -1190,6 +1190,47 @@ class E2eeHttpTest(unittest.TestCase):
                 pairing.main([])
             self.assertIn("server=http%3A%2F%2Fbox.lan%3A8000", buf.getvalue())
 
+    def test_pairing_uses_installed_server_default_and_tty_qr(self):
+        pair_server = server.TOKEN_FILE.with_name("pair-server")
+        pair_server.write_text("http://box.lan:8000\n")
+        try:
+            with mock.patch.dict(os.environ, {"EINK_PAIR_SERVER": ""}):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(pairing.main([]), 0)
+                self.assertIn("server=http%3A%2F%2Fbox.lan%3A8000", buf.getvalue())
+                # --server 覆盖文件与环境；EINK_PAIR_SERVER 覆盖文件
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    pairing.main(["--server", "https://eink.example.com"])
+                self.assertIn("server=https%3A%2F%2Feink.example.com", buf.getvalue())
+                with mock.patch.dict(os.environ, {"EINK_PAIR_SERVER": "http://env.lan:8000"}):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        pairing.main([])
+                    self.assertIn("server=http%3A%2F%2Fenv.lan%3A8000", buf.getvalue())
+        finally:
+            pair_server.unlink(missing_ok=True)
+
+    def test_pairing_auto_qr_on_tty_and_no_qr_flag(self):
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+
+        def fake_run(argv, **kwargs):
+            return types.SimpleNamespace(returncode=0, stdout="ANSIQR\n")
+
+        with mock.patch.object(pairing.shutil, "which", return_value="/usr/bin/qrencode"), \
+                mock.patch.object(pairing.subprocess, "run", side_effect=fake_run):
+            buf = Tty()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(pairing.main([]), 0)
+            self.assertIn("ANSIQR", buf.getvalue())
+            buf = Tty()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(pairing.main(["--no-qr"]), 0)
+            self.assertNotIn("ANSIQR", buf.getvalue())
+
     def test_pairing_qr_without_qrencode_prints_hint(self):
         with mock.patch.object(pairing.shutil, "which", return_value=None):
             buf = io.StringIO()

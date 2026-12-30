@@ -394,12 +394,27 @@ say ""
 say "open once per device:"
 say "  computer : http://127.0.0.1:$PORT/?k=$TOKEN"
 say "  Kindle   : http://$LAN:$PORT/?k=$PIN      (pin, easier to type)"
+# --- E2EE 配对快捷命令 + 默认服务器地址 --------------------------------------
+# 生成配对码/指纹不再需要手输 python 路径与 --server；重装会刷新默认局域网地址。
+printf '%s\n' "http://$LAN:$PORT" > "$STATE/pair-server"
+chmod 600 "$STATE/pair-server"
+PAIR_CMD="python3 $REPO/viewer/pairing.py"
+PAIR_BINDIR="$HOME/.local/bin"
+if mkdir -p "$PAIR_BINDIR" 2>/dev/null && printf '#!/bin/sh\nexec %q %q "$@"\n' \
+	"$PY" "$REPO/viewer/pairing.py" > "$PAIR_BINDIR/pi-eink-pair" 2>/dev/null; then
+	chmod +x "$PAIR_BINDIR/pi-eink-pair" 2>/dev/null || true
+	case ":$PATH:" in
+		*":$PAIR_BINDIR:"*) PAIR_CMD="pi-eink-pair" ;;
+		*) PAIR_CMD="$PAIR_BINDIR/pi-eink-pair" ;;
+	esac
+fi
+
 say ""
 say "pi work app pairing (iOS):"
-say "  server : http://$LAN:$PORT"
-say "  token  : $(cat "$STATE/token")"
-say "  pairing code: python3 $REPO/viewer/pairing.py --server http://$LAN:$PORT --qr"
-say "  fingerprint : python3 $REPO/viewer/pairing.py --fingerprint"
+say "  pairing code : $PAIR_CMD            (QR + piapp://pair#... code)"
+say "  fingerprint  : $PAIR_CMD --fingerprint"
+say "  server       : http://$LAN:$PORT"
+say "  token        : $(cat "$STATE/token")"
 say ""
 say "state dir : $STATE   (token, pin, trust.json, logs)"
 say "next      : reload pi (/reload) so the bridge extension loads"
