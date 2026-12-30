@@ -568,14 +568,14 @@ MenuBarExtra / Settings scene, multi-window). The macOS app also integrates Spar
 auto-update (EdDSA-signed appcast `https://eink.blueberry.cafe/appcast.xml`);
 `scripts/mac_release.sh` validates the build by default and with `--release`
 archives, exports Developer ID, builds the DMG, notarizes/staples, and regenerates the
-appcast (`--upload` publishes it to the VPS). Completed and machine-gated (2026-12-28): pairing/Keychain on device, projects/
-sessions, home workbench (focus/attention/recent, rename and pin), SSE transcript,
-composer/images/slash/history, queue edit, ask/approval, APNs push gated on the server's
-`pushEnabled` capability, read-only UI gating, deep links `piapp://session/<sid>`,
-message/code/image/session ShareLink, `BGAppRefreshTask` + offline cache. Released:
-iOS 0.1.3 (4) on TestFlight (internal group), macOS 0.1.3 (103) as notarized DMG +
-Sparkle appcast. Gates: viewer 510, PiKit 135 (19 integration), G1 365/365, G3 30
-XCUITests, G5a device 24 tests (13 skipped), G6 29/29, G8 113.
+appcast (`--upload` publishes it to the VPS). The app supports pairing/Keychain,
+projects/sessions, home workbench (focus/attention/recent, rename and pin), SSE
+transcript, composer/images/slash/history, queue edit, ask/approval, APNs push gated on
+the server's `pushEnabled` capability, read-only UI gating, deep links
+`piapp://session/<sid>`, message/code/image/session ShareLink, `BGAppRefreshTask` +
+offline cache, and a macOS menu-bar shell. iOS beta is distributed via TestFlight
+(`docs/SUPPORT.md`); App Store submission is pending. See `docs/NATIVE_GATES.md` for
+current gate results.
 
 Other things the app does:
 

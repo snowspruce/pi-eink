@@ -408,7 +408,7 @@ xcodebuild -project PiApp.xcodeproj -scheme PiApp-iOS \
 
 App 配对：在电脑上运行 `pi-eink-pair`（远程配对加 `--server https://<服务器地址>`），把输出的 `piapp://pair#…` 粘贴到 App 配对页；配对码内含 15 分钟一次性令牌，配对握手与全部 `/api/v1` 流量（文本/图片/动作/SSE）都在 Noise NK 端到端加密通道内，公钥在配对时固定（详见[端到端加密](#端到端加密原生-app)）。App 将返回的设备 token 与 pin 存入 Keychain，列出项目/会话，通过 SSE 流式显示选中会话。设备 token 存 `~/.pi/eink/devices.json`，可在 Settings → 设备中查看/切换只读/撤销（或在文件里删除）。iOS 当前通过 TestFlight 内测分发（获取方式见 `docs/SUPPORT.md`），App Store 提交尚未完成。
 
-已完成并有机器门禁（2026-12-28）：真机配对与 Keychain 免登录、项目/会话、首页工作台（焦点/需要你/最近、会话重命名与固定）、SSE transcript、输入/图片/斜杠/历史、队列编辑、ask/approval、APNs 推送（按服务端 `pushEnabled` 能力开关）、设备 caps 与只读 UI 门禁、深链 `piapp://session/<sid>`、消息/代码/图片/会话 ShareLink、后台刷新与离线缓存、macOS 菜单/MenuBarExtra/Settings 基础；macOS Sparkle 2 自动更新已接入（Info.plist `SUFeedURL`/`SUPublicEDKey` + app 菜单「检查更新…」，发版脚本 `scripts/mac_release.sh`：默认 Debug 校验，`--release` 归档/公证 DMG/生成 appcast，`--upload` 才上传 VPS；0.1.2/0.1.3 已实跑发版）。已发布：iOS 0.1.3 (4) TestFlight（内部组）、macOS 0.1.3 (103) 公证 DMG + appcast。门禁：viewer 510、PiKit 135（19 集成）、G1 365/365、G3 30 个 XCUITest、真机 G5a 24 tests（13 skipped）、G6 29/29、G8 113；详见 `docs/NATIVE_GATES.md`。
+已实现：配对与 Keychain 免登录、项目/会话、首页工作台（焦点/需要你/最近、会话重命名与固定）、SSE transcript、输入/图片/斜杠/历史、队列编辑、ask/approval、APNs 推送（按服务端 `pushEnabled` 能力开关）、设备 caps 与只读 UI 门禁、深链 `piapp://session/<sid>`、消息/代码/图片/会话 ShareLink、后台刷新与离线缓存、macOS 菜单/MenuBarExtra/Settings 基础；macOS Sparkle 2 自动更新已接入（Info.plist `SUFeedURL`/`SUPublicEDKey` + app 菜单「检查更新…」，发版脚本 `scripts/mac_release.sh`）。iOS 当前通过 TestFlight 内测分发（获取方式见 `docs/SUPPORT.md`），App Store 提交尚未完成；门禁与证据见 `docs/NATIVE_GATES.md`。
 
 剩余工作分工（后端 / iOS UI 与 Web 对齐 / iOS 平台集成 / macOS / QA 发布）与并行波次/工期估算见 `docs/NATIVE_CLIENT_PLAN.md` §剩余工作分工与最优开发计划。
 
