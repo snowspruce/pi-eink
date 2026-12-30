@@ -1,0 +1,20 @@
+{
+  "hooks": {
+    "enabled": true,
+    "events": {
+      "PreToolUse": [
+        {
+          "matcher": "Bash|Edit|Write|MultiEdit|ApplyPatch",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"${ZCODE_PROJECT_DIR}/scripts/agent-guard.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\"",
+              "enabled": true,
+              "timeout": 15
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

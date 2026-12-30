@@ -3,6 +3,40 @@
 Global `~/.pi/agent/AGENTS.md` still applies. This file adds repo map, commands, and the
 native-client UI contract.
 
+## 多会话并行：编码一律会话 worktree 起步，主 checkout 只作 hub
+
+- 本仓库由多个并行 AI 会话共同开发。**任何编码前先 `./scripts/session-wt.sh start <name>`**，
+  在 `/tmp/wt-<name>` + 分支 `wt/<name>` 里干活；主 checkout 只作 hub（持 `main`），
+  **绝不直接编辑/提交**。此规则由 `scripts/hooks/pre-commit` 硬拦（在 hub 提交直接失败）；
+  确认本机已装：`./scripts/install-git-hooks.sh`（重复执行即更新）。
+- 提交一律 pathspec：`git commit -m "msg" -- <paths>`，永远不用 `git add -A` / `git add .`。
+- 开工先看谁在同改同一文件：`./scripts/session-wt.sh conflicts <name>`（只读冲突雷达）。
+- 推送：`./scripts/session-wt.sh push <name>`（自动 rebase 后推到 `origin/main`）；
+  单提交重放用 `./scripts/push-mine.sh`。本仓库当前不设 dev/main 双分支镜像
+  （`SL_MIRROR_BRANCH=""`，`SL_DEV_BRANCH="main"`），**绝不 force push / `--no-verify` /
+  `SKIP_PREPUSH_CHECK=1`**（git hooks 会拦）。
+- 发布/门禁的干净 worktree 也一律用 `session-wt start <release-name>`（位于 `/tmp/wt-<name>`）；
+  `build/` 与 `client/PiKit/.build` 留在 `/tmp` 的 worktree 内，发布/上传完成后
+  `session-wt clean <release-name>` 回收，禁止在 `Documents/Program` 下长期堆积 worktree。
+- 会话收尾：`./scripts/session-wt.sh clean <name>`（有未推/脏改动会拒绝并披露）；
+  `/tmp` 残留体检：`./scripts/session-wt.sh audit`；`/tmp` 上 3 天未访问会被系统清成空壳，
+  在制品须及时 commit/push（多字节/路径归属以 `session-wt` 审计为准）。
+- 现场混着别人的改动：不提交、不全量 `git stash -u`、不 `git checkout --`/`git restore`；
+  用 `./scripts/session-wt.sh adopt <name> -- <你的路径…>` 把指定路径改动复制进 worktree，
+  再提交推送，主 checkout 原样保留。hub 落后/脏文件用 `./scripts/hub-doctor.sh check|repair`。
+
+## 编辑时拦截（增强层）与 pi 说明
+
+- `.claude/settings.json` / `.zcode/config.json` 挂 `PreToolUse` → `scripts/agent-guard.py`：
+  改 hub 文件、hub 提交/整树覆盖 git、`--no-verify`、`SKIP_PREPUSH_CHECK=1` 等在工具调用前被拒
+  （Claude Code / ZCode 生效；逃生舱 `SL_ALLOW_*` 见 AGENTS-conventions）。
+- **pi 会话当前不读取这两个 hooks 文件**；底线由 git hooks（`pre-commit`/`pre-merge-commit`/
+  `pre-push`，对所有 agent 生效）+ 本规约 + `hub-doctor.sh` 兜底。若需 pi 编辑前拦截，
+  后续可补一个 pi 扩展调用 `scripts/agent-guard.py`（尚未安装）。
+- 本仓库沿用现有发布/部署链路（`scripts/ci_local.sh`、`scripts/native_gate.sh`、
+  `scripts/mac_release.sh`、launchd viewer）；不引入 SevenLocks 的 `deploy.sh`/GitHub Actions
+  CI 层（pi-eink 无 GitHub Actions 与独立 staging 部署树）。
+
 ## 项目是什么
 
 把 Kindle（或任何渲染能力很弱的浏览器）当作运行中 pi 会话的第二屏：只读看板 + 5 个动作按钮
