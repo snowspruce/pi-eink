@@ -1248,6 +1248,11 @@ final class NativeE2ETests: XCTestCase {
 
         // After the run ends the execution card stays and still opens the trace.
         setFixtureState(["idle": true, "sessionRows": liveRows])
+        XCTAssertTrue(waitUntil(timeout: 15) {
+            descendant(app, "composer.send").exists
+                && descendant(app, "activity.card").exists
+                && descendant(app, "activity.card").label.contains("Execution")
+        }, "completed execution card did not replace the running card: \(descendant(app, "activity.card").label)")
         let completedCard = reveal(app, "activity.card", timeout: 15)
         XCTAssertTrue(completedCard.exists && completedCard.elementType == .button,
                       "completed execution card missing or not tappable")

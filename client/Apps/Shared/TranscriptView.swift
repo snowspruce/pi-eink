@@ -1075,6 +1075,25 @@ struct TranscriptScrollView: View {
             && !vm.sessionInfo.pending
     }
 
+    private static func compactToolSummary(name: String, arguments: String) -> String {
+        var detail = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = detail.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for key in ["command", "path", "file_path", "pattern", "query", "url", "description"] {
+                if let value = object[key] as? String,
+                   !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    detail = value
+                    break
+                }
+            }
+        }
+        let flat = detail.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let clipped = flat.count > 80 ? String(flat.prefix(80)) + "…" : flat
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedName.isEmpty { return clipped }
+        return clipped.isEmpty ? trimmedName : "\(trimmedName) \(clipped)"
+    }
+
     /// After a turn finishes the running card is kept in place as a static execution
     /// summary; tapping it still opens the full execution trace for the last turn.
     private var completedTurnActivity: CompletedTurnActivity? {
@@ -1101,13 +1120,7 @@ struct TranscriptScrollView: View {
                         }
                     case .toolCall(let name, let arguments):
                         toolCount += 1
-                        let flat = arguments.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-                        let clipped = flat.count > 80 ? String(flat.prefix(80)) + "…" : flat
-                        if name.isEmpty {
-                            if !clipped.isEmpty { lastTool = clipped }
-                        } else {
-                            lastTool = clipped.isEmpty ? name : "\(name) \(clipped)"
-                        }
+                        lastTool = Self.compactToolSummary(name: name, arguments: arguments)
                     case .text, .image, .unknown:
                         break
                     }
@@ -1132,12 +1145,7 @@ struct TranscriptScrollView: View {
         if thinkingCount > 0 { parts.append("\(settings.t("execution.thinking")) \(thinkingCount)") }
         if toolCount > 0 { parts.append("\(settings.t("execution.toolCall")) \(toolCount)") }
         if resultCount > 0 { parts.append("\(settings.t("execution.toolResult")) \(resultCount)") }
-        if parts.isEmpty { parts.append(settings.t("execution.reply")) }
-        if elapsed == nil {
-            let start = all[userIndex].timestamp ?? 0
-            let end = all[userIndex...].compactMap { $0.timestamp }.max() ?? 0
-            if start > 0, end > start { elapsed = end - start }
-        }
+        guard !parts.isEmpty else { return nil }
         return CompletedTurnActivity(
             assistantId: assistantId,
             summary: parts.joined(separator: " · "),
