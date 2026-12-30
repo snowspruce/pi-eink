@@ -40,8 +40,29 @@ public enum PairingCode {
     }
 
     public static func parse(_ raw: String) -> PairingPayload? {
-        guard let url = URL(string: raw) else { return nil }
+        guard let cleaned = sanitize(raw) else { return nil }
+        guard let url = URL(string: cleaned) else { return nil }
         return parse(url)
+    }
+
+    /// 容错清理粘贴文本：允许整段输出（指纹行 + 配对码行）、终端折行、首尾空白、
+    /// 零宽字符/全角标点等噪声；从 `piapp://` 开始只保留 ASCII 可打印字符。
+    static func sanitize(_ raw: String) -> String? {
+        guard let start = raw.range(of: "piapp://", options: [.caseInsensitive]) else {
+            return nil
+        }
+        var out = String.UnicodeScalarView()
+        for scalar in raw[start.lowerBound...].unicodeScalars {
+            if scalar.value >= 0x21 && scalar.value <= 0x7E {
+                out.append(scalar)
+            }
+            // 丢弃空白/换行（折行粘贴）与非 ASCII（零宽/全角/中文说明等）
+        }
+        var cleaned = String(out)
+        while let last = cleaned.last, "\"'<>`.,;)]}".contains(last) {
+            cleaned.removeLast()
+        }
+        return cleaned.isEmpty ? nil : cleaned
     }
 
     public static func parse(_ url: URL) -> PairingPayload? {

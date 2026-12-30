@@ -76,6 +76,29 @@ final class PairingCodeTests: XCTestCase {
         }
     }
 
+    func testToleratesFingerprintLineWrappingAndNoise() throws {
+        let pub = Data((0..<32).map { UInt8($0) })
+        let uri = "piapp://pair#v=1&server=https%3A%2F%2Feink.blueberry.cafe&pub="
+            + PairingCodeTests.base64url(pub) + "&token=abc_DEF-123"
+        let expected = try XCTUnwrap(PairingCode.parse(uri))
+        // CLI 默认输出两行（指纹 + 配对码），整段复制粘贴
+        let bothLines = "sha256:" + String(repeating: "a", count: 64) + "\n" + uri + "\n"
+        XCTAssertEqual(PairingCode.parse(bothLines), expected)
+        // 终端折行把换行插进 token 中间 / 零宽字符 / 首尾空白
+        let wrapped = uri.replacingOccurrences(of: "abc_DEF", with: "abc_\nDEF") + "\u{200B}"
+        XCTAssertEqual(PairingCode.parse("  " + wrapped + "\n"), expected)
+        // 中文标签前缀与全角标点不影响提取
+        XCTAssertEqual(PairingCode.parse("配对码：\n" + uri + "。"), expected)
+        XCTAssertNil(PairingCode.parse("没有配对码"))
+    }
+
+    static func base64url(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
     func testRejectsQueryParametersAndMissingFragment() {
         let pub = base64URL(publicKeyBytes)
         let queryOnly = "piapp://pair?v=1&server=\(encode("https://example.com"))&pub=\(pub)&token=t"
