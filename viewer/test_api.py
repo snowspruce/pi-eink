@@ -397,6 +397,21 @@ class NoteDetailsApi(unittest.TestCase):
         out = {m["id"]: m for m in self.messages(rows)}
         self.assertNotIn("elapsedMs", out["a1"])
 
+    def test_tool_result_error_detail_is_not_a_decision_note(self):
+        rows = [{
+            "type": "message", "id": "err-t", "timestamp": 1700000000000,
+            "message": {
+                "role": "toolResult", "toolName": "edit", "isError": True,
+                "content": [{"type": "text", "text": "edit failed"}],
+                "details": {"error": "boom", "diff": "leak"},
+            },
+        }]
+        out = self.messages(rows)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["role"], "tool")
+        self.assertEqual(out[0]["name"], "edit")
+        self.assertNotIn("details", out[0])
+
     def test_ask_user_question_result_becomes_visible_decision_note(self):
         rows = [{
             "type": "message", "id": "ask-t", "timestamp": 1700000000000,

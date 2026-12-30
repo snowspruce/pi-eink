@@ -1044,6 +1044,13 @@ private struct AskDecisionNoteCard: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("decision.result.answer.\(messageId).\(answer.questionIndex ?? index)")
             }
+            if !details.unanswered.isEmpty {
+                Text(String(format: settings.t("decision.result.unanswered"),
+                            details.unanswered.count))
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .accessibilityIdentifier("decision.result.unanswered.\(messageId)")
+            }
             if let globalNote = details.globalNote?.trimmingCharacters(in: .whitespacesAndNewlines),
                !globalNote.isEmpty {
                 Text("✎ \(globalNote)")

@@ -1076,14 +1076,44 @@ struct TranscriptScrollView: View {
     }
 
     private static func compactToolSummary(name: String, arguments: String) -> String {
-        var detail = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let data = detail.data(using: .utf8),
+        let raw = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+        var detail = raw
+        if let data = raw.data(using: .utf8),
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            for key in ["command", "path", "file_path", "pattern", "query", "url", "description"] {
-                if let value = object[key] as? String,
-                   !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    detail = value
-                    break
+            detail = ""
+            var found = false
+            if let questions = object["questions"] as? [[String: Any]], let first = questions.first {
+                for key in ["question", "header"] {
+                    if let value = first[key] as? String,
+                       !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        detail = value
+                        found = true
+                        break
+                    }
+                }
+            }
+            if !found, let queries = object["queries"] as? [String],
+               let first = queries.first, !first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                detail = first
+                found = true
+            }
+            if !found {
+                for key in ["command", "path", "file_path", "pattern", "query", "url", "description"] {
+                    if let value = object[key] as? String,
+                       !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        detail = value
+                        found = true
+                        break
+                    }
+                }
+            }
+            if !found {
+                for key in object.keys.sorted() {
+                    if let value = object[key] as? String,
+                       !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        detail = value
+                        break
+                    }
                 }
             }
         }
@@ -1887,12 +1917,22 @@ struct RunningActivityLine: View {
                         .foregroundStyle(Color.piTextSecondary)
                 }
             }
-            ActivityRollingText(
-                text: rollingText,
-                monospaced: isRunning && resolvedKind == "tool",
-                scale: scale,
-                identifier: "assistant.liveText"
-            )
+            if isRunning {
+                ActivityRollingText(
+                    text: rollingText,
+                    monospaced: resolvedKind == "tool",
+                    scale: scale,
+                    identifier: "assistant.liveText"
+                )
+            } else {
+                Text(rollingText)
+                    .font(piFont(12, scale: scale))
+                    .foregroundStyle(Color.piTextPrimary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("assistant.liveText")
+            }
         }
         .padding(.horizontal, DSSpacing.lg)
         .padding(.vertical, DSSpacing.sm)

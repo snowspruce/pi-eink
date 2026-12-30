@@ -1786,7 +1786,7 @@ final class NativeE2ETests: XCTestCase {
                      "answer": "Option A", "notes": "ship it"] as [String: Any],
                     ["questionIndex": 1, "question": "Pick many", "kind": "multi",
                      "selected": ["X", "Y"], "answer": "custom Z"] as [String: Any],
-                ], "cancelled": false] as [String: Any],
+                ], "cancelled": false, "unanswered": [2]] as [String: Any],
              ]],
             ["type": "message", "id": "decision-c", "timestamp": now - 2000,
              "message": ["role": "toolResult", "toolName": "ask_user_question", "isError": false,
@@ -1812,8 +1812,15 @@ final class NativeE2ETests: XCTestCase {
         waitForText(app, containing: "Option A", timeout: 10)
         waitForText(app, containing: "ship it", timeout: 10)
         waitForText(app, containing: "custom Z", timeout: 10)
+        XCTAssertTrue(reveal(app, "decision.result.unanswered.decision-t", timeout: 10).exists,
+                      "partial decision should show the unanswered count")
+        waitForText(app, containing: "1 unanswered", timeout: 10)
         XCTAssertTrue(reveal(app, "decision.result.cancelled.decision-c", timeout: 10).exists,
                       "cancelled decision should show a canceled result card")
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            let card = descendant(app, "activity.card")
+            return card.exists && card.label.contains("Pick one") && !card.label.contains("questions")
+        }, "completed execution summary should use the question text, not raw JSON: \(descendant(app, "activity.card").label)")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "decision-result-card"
         shot.lifetime = .keepAlways

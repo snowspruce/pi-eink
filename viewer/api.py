@@ -1044,7 +1044,7 @@ def _ask_result_details(raw) -> dict | None:
     if not isinstance(raw, dict):
         return None
     answers_raw = raw.get("answers")
-    if not isinstance(answers_raw, list) and "cancelled" not in raw and "error" not in raw:
+    if not isinstance(answers_raw, list) and "cancelled" not in raw:
         return None
     answers = []
     for entry in answers_raw if isinstance(answers_raw, list) else []:
@@ -1204,7 +1204,9 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
         if role == "tool":
             tool_name = srv.as_text(message.get("toolName") or message.get("name") or "")
             raw_details = message.get("details") if isinstance(message.get("details"), dict) else None
-            ask_details = _ask_result_details(raw_details) if isinstance(raw_details, dict) else None
+            has_ask_shape = isinstance(raw_details, dict) and (
+                "answers" in raw_details or "cancelled" in raw_details)
+            ask_details = _ask_result_details(raw_details) if has_ask_shape else None
             if ask_details is not None:
                 envelope = _content_text(srv, message.get("content"))
                 out.append({
