@@ -7,7 +7,7 @@ pi work 是 iOS / macOS 上的 pi 会话第二屏客户端。它连接**你自�
 ### 安全与端到端加密
 
 - **中继不可信，内容端到端加密**：原生 App 与你电脑上的 viewer 之间使用 Noise NK（X25519 + ChaCha20-Poly1305）。数据仍会经过 VPS / 隧道 / 反向代理等中继，但中继只能看到 IP、时间、大小、域名与统一路径 `/api/v1/e2ee/rpc` 等元数据，看不到消息、图片、会话、审批内容与令牌，也不能篡改或冒充服务器（公钥在配对时固定）。
-- **配对信息不经过中继**：`pi-eink-pair` 在本机生成配对码，`piapp://pair#…` 的服务器地址、公钥与 15 分钟一次性令牌都在 URL fragment（不发送给网页服务器）；令牌只存哈希、配对一次即失效；配对握手与 `/pair` 请求也在加密通道内。
+- **配对信息不经过中继**：`pi-eink-pair` 在本机生成配对码，`piapp://pair#…` 的服务器地址、公钥与 60 分钟一次性令牌都在 URL fragment（不发送给网页服务器）；令牌只存哈希、配对一次即失效；配对握手与 `/pair` 请求也在加密通道内。
 - **默认严格 E2EE**：明文 `/api/v1`（含 `/pair`）一律返回 `426 e2ee_required`；App 没有明文回退；重放/乱序会被拒绝。
 - **范围**：以上保护覆盖原生 App 的 `/api/v1` 流量（消息、图片、会话、SSE、审批、队列）。浏览器 / 墨水屏页面经公网 VPS 访问时不在此 E2EE 范围内；若把 VPS 视为不可信，请只在可信局域网或自有 VPN 下使用网页。
 - **其它**：不要把 viewer 的 `8000` 端口直接暴露公网；公网入口请用 HTTPS，并在 viewer 服务环境设置 `EINK_NO_PIN=1`（只用令牌）。
@@ -25,7 +25,7 @@ macOS 版本也尚未上架 Mac App Store，目前以公证 DMG 分发并支持 
 ### 开始使用
 
 1. **在电脑上安装**：运行 `git clone https://github.com/snowspruce/pi-eink && cd pi-eink && ./install.sh`（macOS / Linux，需要 `pi` 与 `python3`）。安装完成后在 pi 中执行 `/reload`，并保持至少一个会话运行。
-2. **配对 App**：在电脑上运行 `pi-eink-pair`，把输出的 `piapp://pair#…` 粘贴到 App 配对页（装有 `qrencode` 时终端会直接显示二维码）。配对码含一次性令牌，15 分钟内有效且只能使用一次。
+2. **配对 App**：在电脑上运行 `pi-eink-pair`，把输出的 `piapp://pair#…` 粘贴到 App 配对页（装有 `qrencode` 时终端会直接显示二维码）。配对码含一次性令牌，60 分钟内有效且只能使用一次。
    - 同一 Wi-Fi：直接使用默认的局域网地址。
    - 远程配对：`pi-eink-pair --server https://<你的服务器地址>`。
    - App 仅支持端到端加密（E2EE）配对；旧版 App 需升级，缺少公钥的旧配对会提示重新配对。
@@ -58,7 +58,7 @@ macOS 版本也尚未上架 Mac App Store，目前以公证 DMG 分发并支持 
 ### 排查
 
 - **连不上**：确认 viewer 正在运行（`curl http://127.0.0.1:8000/healthz` 返回 `ok`），且手机能访问配对码里的服务器地址。
-- **配对码无效 / 已失效**：配对码 15 分钟过期且只能使用一次；在电脑上重新运行 `pi-eink-pair` 生成新的配对码。
+- **配对码无效 / 已失效**：配对码 60 分钟过期且只能使用一次；在电脑上重新运行 `pi-eink-pair` 生成新的配对码。
 - **不能发送或审批**：该设备可能是只读权限；在 App 设置 → 设备中切换权限。
 
 ## English
@@ -66,7 +66,7 @@ macOS 版本也尚未上架 Mac App Store，目前以公证 DMG 分发并支持 
 ### Security & end-to-end encryption
 
 - **Untrusted relay, encrypted content**: the native app and the viewer on your computer use Noise NK (X25519 + ChaCha20-Poly1305). Traffic still traverses your VPS / tunnel / reverse-proxy relay, but the relay only sees metadata such as IP, timing, sizes, domain and the uniform `/api/v1/e2ee/rpc` path — never messages, images, sessions, approvals or tokens, and it cannot modify traffic or impersonate the server (the public key is pinned at pairing).
-- **Pairing stays out of band**: `pi-eink-pair` generates the code locally; the server URL, public key and 15-minute single-use token live in the URL fragment of `piapp://pair#…` (never sent to the web server). The token is stored hash-only and consumed on first pair; the handshake and `/pair` request also run inside the encrypted channel.
+- **Pairing stays out of band**: `pi-eink-pair` generates the code locally; the server URL, public key and 60-minute single-use token live in the URL fragment of `piapp://pair#…` (never sent to the web server). The token is stored hash-only and consumed on first pair; the handshake and `/pair` request also run inside the encrypted channel.
 - **Strict E2EE by default**: plaintext `/api/v1` (including `/pair`) returns `426 e2ee_required`; the app has no plaintext fallback; replays and reordering are rejected.
 - **Scope**: this protection covers the native app's `/api/v1` traffic (messages, images, sessions, SSE, approvals, queues). Browser / e-ink pages reached through a public VPS tunnel are outside E2EE — if the VPS is untrusted, use those pages only over a trusted LAN or your own VPN.
 - **Other**: never expose viewer port `8000` directly to the Internet; use HTTPS for public entry and set `EINK_NO_PIN=1` in the viewer service environment (token only).
@@ -84,7 +84,7 @@ The macOS version is not on the Mac App Store either; it ships as a notarized DM
 ### Getting started
 
 1. **Install on your computer**: run `git clone https://github.com/snowspruce/pi-eink && cd pi-eink && ./install.sh` (macOS / Linux; requires `pi` and `python3`). Then run `/reload` in pi and keep at least one session running.
-2. **Pair the App**: on the computer run `pi-eink-pair` and paste the printed `piapp://pair#…` code into the App's pairing page (an interactive terminal with `qrencode` also renders a QR code). The code carries a single-use token valid for 15 minutes.
+2. **Pair the App**: on the computer run `pi-eink-pair` and paste the printed `piapp://pair#…` code into the App's pairing page (an interactive terminal with `qrencode` also renders a QR code). The code carries a single-use token valid for 60 minutes.
    - Same Wi-Fi: use the default LAN address.
    - Remote pairing: `pi-eink-pair --server https://<your-server>`.
    - The App only supports end-to-end encrypted (E2EE) pairing; older App builds must upgrade, and existing pairings without a pinned key ask to pair again.
@@ -117,5 +117,5 @@ The default pairing code uses a LAN address. When you are away, expose the viewe
 ### Troubleshooting
 
 - **Can't connect**: confirm the viewer is running (`curl http://127.0.0.1:8000/healthz` returns `ok`) and your phone can reach the server address in the pairing code.
-- **Pairing code invalid / expired**: codes expire after 15 minutes and work once; run `pi-eink-pair` again on the computer to generate a new one.
+- **Pairing code invalid / expired**: codes expire after 60 minutes and work once; run `pi-eink-pair` again on the computer to generate a new one.
 - **Cannot send or approve**: the device may be read-only; switch its capabilities in App Settings → Devices.

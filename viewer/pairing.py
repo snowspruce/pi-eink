@@ -10,7 +10,7 @@
 
 服务器基址优先级：--server > EINK_PAIR_SERVER > ~/.pi/eink/pair-server > http://127.0.0.1:8000
 （install.sh 会把局域网地址写入 ~/.pi/eink/pair-server）。
-每次生成配对码会签发一个 15 分钟有效的一次性配对令牌（只把 sha256 存入
+每次生成配对码会签发一个 60 分钟有效的一次性配对令牌（只把 sha256 存入
 ~/.pi/eink/pair-tokens.json 0600，不把 master token 放进配对码）；配对成功后
 该令牌立即失效，过期/已用需重新运行本命令。读取 ~/.pi/eink/daemon-keypair.json
 （缺失时生成静态密钥）。

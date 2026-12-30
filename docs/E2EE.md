@@ -57,10 +57,10 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
 ```
 
 - 全部参数位于 **URL fragment**（`#` 之后）；fragment 不随 HTTP 请求发送，浏览器/中继/网页服务器都看不到。
-- `token` 是 `pi-eink-pair` 每次生成配对码时签发的**一次性配对令牌**（15 分钟 TTL，43 字符 CSPRNG；服务端只在 `~/.pi/eink/pair-tokens.json` 0600 保存 sha256，配对成功即消费删除；过期/已用/重放 → 403 `invalid_token`）。**master token 不再进入配对码**；`/pair` 仍接受 master token 作为离线恢复凭据（仅经加密 RPC）。
+- `token` 是 `pi-eink-pair` 每次生成配对码时签发的**一次性配对令牌**（60 分钟 TTL，43 字符 CSPRNG；服务端只在 `~/.pi/eink/pair-tokens.json` 0600 保存 sha256，配对成功即消费删除；过期/已用/重放 → 403 `invalid_token`）。**master token 不再进入配对码**；`/pair` 仍接受 master token 作为离线恢复凭据（仅经加密 RPC）。
 - `server` 示例：`https://eink.blueberry.cafe`（解码后）；App 必须用 `ServerURLPolicy` 校验（公网仅 HTTPS）。
 - `pub` 为 32 字节 raw 公钥的 base64url（43 字符）。
-- 生成工具：`pi-eink-pair [--server URL] [--fingerprint] [--qr|--no-qr]`（`install.sh` 安装到 `~/.local/bin`，等价 `python3 viewer/pairing.py`）；每次运行签发一个新的 15 分钟一次性配对令牌（`~/.pi/eink/pair-tokens.json` 0600，最多保留 32 个，只存 sha256）。默认 server 优先级 `--server` > `EINK_PAIR_SERVER` > `~/.pi/eink/pair-server`（`install.sh` 写入局域网地址）> `http://127.0.0.1:8000`。默认输出 fingerprint 与配对码；交互终端有 `qrencode` 时自动显示二维码，`--qr`/`--no-qr` 可强制/关闭。
+- 生成工具：`pi-eink-pair [--server URL] [--fingerprint] [--qr|--no-qr]`（`install.sh` 安装到 `~/.local/bin`，等价 `python3 viewer/pairing.py`）；每次运行签发一个新的 60 分钟一次性配对令牌（`~/.pi/eink/pair-tokens.json` 0600，最多保留 32 个，只存 sha256）。默认 server 优先级 `--server` > `EINK_PAIR_SERVER` > `~/.pi/eink/pair-server`（`install.sh` 写入局域网地址）> `http://127.0.0.1:8000`。默认输出 fingerprint 与配对码；交互终端有 `qrencode` 时自动显示二维码，`--qr`/`--no-qr` 可强制/关闭。
 - App 解析配对码后显示/固定公钥；`pi-eink-pair --fingerprint` 仍可用于人工核对。
 - App 配对页**只保留配对码入口**（手动 URL + master token 配对已移除）；配对的公钥只来自配对码（带外分发）。
 - 公钥一经 pin 保存在客户端 Keychain（与本机设备 token 同级）；之后任何握手使用 pinned 公钥作为 Noise `rs`。公钥不匹配/握手失败 → 直接报错，**禁止回退明文**；重新配对才能换公钥。
@@ -96,7 +96,7 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
 - 失败统一 `400 {"error":"e2ee_bad_handshake"}`（不区分原因）；依赖缺失 `503 {"error":"e2ee_unavailable"}`；限流 `429 {"error":"too_many_attempts"}`。
 - 成功：`200`，`Content-Type: application/octet-stream`，`Cache-Control: no-store`，响应头 `X-Pi-E2EE-Session: <32 位小写 hex>`，body = Noise NK 消息 2（responder `e, ee`，payload JSON `{"v":1,"ok":true}`）。
 - 服务端为该会话保存 `c1`（client→server 密钥）、`c2`（server→client 密钥）、创建/最近使用时间、本会话已用 `rid` 集合（TTL 600 秒）。
-- 会话限制：空闲 15 分钟过期、绝对 12 小时过期；会话表上限 256（逐出最旧）；`sid` 16 字节随机。
+- 会话限制：空闲 2 小时过期、绝对 24 小时过期；会话表上限 256（逐出最旧）；`sid` 16 字节随机。
 - 重放保护：每次握手双方都生成新的临时 X25519 密钥；旧握手消息重放因 `rid` 重复/`ts` 过期被拒；旧会话密钥不跨握手复用。
 
 ### 4.3 `POST /api/v1/e2ee/rpc`（统一加密通道）
