@@ -757,3 +757,10 @@ scripts/native_device_gate.sh
 - `scripts/ci_local.sh --fast` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261230-141043`：viewer 620 tests、ruff、G8 113、bridge 107）。
 - `scripts/native_gate.sh` → **ALL GATES GREEN**（`/tmp/pi-native-gate-logs/20261230-151447`，HEAD `ff807fe`）：G0 viewer 620 tests / ruff / PiKit 186 / iOS+macOS `BUILD SUCCEEDED`、G1 423/423、G2 186 tests 0 failures、G3 54 tests 0 failures（1101.6s）、G4 15/15、G6 43/43、G7 OK、G8 113。
 - 过程中的门禁修复（非产品回归）：G6 fixture 显式设置 `EINK_E2EE_LEGACY_PLAINTEXT=1`（`c3a2d27`，与 G1 一致，G6 用明文旧契约）；G7 live probe 增加一次全新隔离副本重试（`ff807fe`，处理焦点/窗口时序抖动）。G3 `testNativeE2EActivityPlaceholderLine` 曾偶发视口高度跳动，单测重跑通过后整轮 G3 54/54 通过。
+
+### 0.1.12 (17) iOS TestFlight 证据（2026-12-30）
+
+- 版本提交：`ac3679c`（`client/project.yml` 四处 `0.1.12` / `17`，`xcodegen generate` 后 `Info.plist` 核对一致）。
+- Archive/Export：`xcodebuild archive` + `exportArchive`（Manual、`Apple Distribution`、`PiWork Prod Store`）→ `build/pi-ios-20261230-0112/export/Pi.ipa`（4,766,708 bytes，SHA-256 `624f1777b2ec061cd9236886f575d73933a09875ae71c74d062cbd6cecf12417`）；`Info.plist` = `com.wangke.pi.app` / `0.1.12` / `17`；entitlements = `aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`；profile `PiWork Prod Store`。
+- 上传：`xcrun altool --upload-app` → `UPLOAD SUCCEEDED`，Delivery UUID `c01ef2c5-f613-4423-a477-234078b81de6`。
+- ASC API 回读：build 17 `VALID`、`usesNonExemptEncryption=false`、`minOsVersion=17.0`、`expired=false`；内部组 `pi work test` internal `hasAccessToAllBuilds=true`；App Store 版本仍 `0.1.11 PREPARE_FOR_SUBMISSION`（未提交审核）。
