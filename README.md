@@ -376,7 +376,7 @@ The iOS / macOS app never hands `/api/v1` content to the server edge in clear. P
 - **Traffic still traverses the relay / VPS** (that is the transport path), but it is ciphertext. The relay / TLS edge only sees metadata: IP, timing, sizes, domain/SNI, the uniform `/api/v1/e2ee/rpc` path and a random session id. It cannot decrypt, modify (AEAD fails) or impersonate the viewer (its public key is pinned in the pairing code).
 - **Pairing stays out of band**: `pi-eink-pair` prints a `piapp://pair#...` code whose URL fragment carries the server URL, the viewer public key and a **single-use 15-minute pairing token** (hash-only on disk, consumed on first pair; the master token never enters the code). Fragments are not sent over HTTP; the handshake and `/pair` request also run inside the encrypted channel.
 - **Strict by default**: plaintext `/api/v1` (including `/pair`) returns `426 e2ee_required`; the app has no plaintext fallback; handshake/session/request replays and frame reordering are rejected.
-- **Scope**: E2EE covers the native app's `/api/v1` traffic (messages, images, sessions, SSE, approvals, queue). The browser / e-ink page reached through a public VPS tunnel is not E2EE — if the TLS edge is untrusted, use that page only over a trusted LAN or Tailscale.
+- **Scope**: E2EE covers the native app's `/api/v1` traffic (messages, images, sessions, SSE, approvals, queue). The browser / e-ink page reached through a public VPS tunnel is not E2EE — if the TLS edge is untrusted, use that page only over a trusted LAN or your own VPN.
 
 Identity:
 

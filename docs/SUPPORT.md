@@ -6,10 +6,10 @@ pi work 是 iOS / macOS 上的 pi 会话第二屏客户端。它连接**你自�
 
 ### 安全与端到端加密
 
-- **中继不可信，内容端到端加密**：原生 App 与你电脑上的 viewer 之间使用 Noise NK（X25519 + ChaCha20-Poly1305）。数据仍会经过 VPS / 隧道 / Tailscale 等中继，但中继只能看到 IP、时间、大小、域名与统一路径 `/api/v1/e2ee/rpc` 等元数据，看不到消息、图片、会话、审批内容与令牌，也不能篡改或冒充服务器（公钥在配对时固定）。
+- **中继不可信，内容端到端加密**：原生 App 与你电脑上的 viewer 之间使用 Noise NK（X25519 + ChaCha20-Poly1305）。数据仍会经过 VPS / 隧道 / 反向代理等中继，但中继只能看到 IP、时间、大小、域名与统一路径 `/api/v1/e2ee/rpc` 等元数据，看不到消息、图片、会话、审批内容与令牌，也不能篡改或冒充服务器（公钥在配对时固定）。
 - **配对信息不经过中继**：`pi-eink-pair` 在本机生成配对码，`piapp://pair#…` 的服务器地址、公钥与 15 分钟一次性令牌都在 URL fragment（不发送给网页服务器）；令牌只存哈希、配对一次即失效；配对握手与 `/pair` 请求也在加密通道内。
 - **默认严格 E2EE**：明文 `/api/v1`（含 `/pair`）一律返回 `426 e2ee_required`；App 没有明文回退；重放/乱序会被拒绝。
-- **范围**：以上保护覆盖原生 App 的 `/api/v1` 流量（消息、图片、会话、SSE、审批、队列）。浏览器 / 墨水屏页面经公网 VPS 访问时不在此 E2EE 范围内；若把 VPS 视为不可信，请只在可信局域网或 Tailscale 下使用网页。
+- **范围**：以上保护覆盖原生 App 的 `/api/v1` 流量（消息、图片、会话、SSE、审批、队列）。浏览器 / 墨水屏页面经公网 VPS 访问时不在此 E2EE 范围内；若把 VPS 视为不可信，请只在可信局域网或自有 VPN 下使用网页。
 - **其它**：不要把 viewer 的 `8000` 端口直接暴露公网；公网入口请用 HTTPS，并在 viewer 服务环境设置 `EINK_NO_PIN=1`（只用令牌）。
 
 ### 获取测试版
@@ -34,17 +34,18 @@ macOS 版本也尚未上架 Mac App Store，目前以公证 DMG 分发并支持 
 
 默认配对码使用局域网地址。不在同一网络时，选一种方式让电脑的 viewer 可达，再用对应地址生成配对码：
 
-- **Tailscale（推荐）**：电脑与 iPhone 登录同一账号，电脑执行 `sudo tailscale serve --bg --https=443 http://127.0.0.1:8000`，然后运行 `pi-eink-pair --server https://<电脑名>.<tailnet>.ts.net`。只在 tailnet 内可见，不需要域名或公网端口；不要填 `http://100.x.x.x:8000`。
-- **HTTPS 入口（Cloudflare Tunnel / 自有 VPS 反向隧道 / 已有 HTTPS 反代）**：把 `https://<你的域名>` 反代到本机 `127.0.0.1:8000`，并对 `/api/` 关闭 SSE 缓冲（nginx：`proxy_buffering off`、较长 `proxy_read_timeout`）。然后运行 `pi-eink-pair --server https://<你的域名>`。
+- **自有 HTTPS 入口（推荐）**：已有 VPS / 域名或 HTTPS 反向代理时，把 `https://<你的域名>` 反代到本机 viewer（VPS 上可反代到 SSH 反向隧道 `127.0.0.1:9443`），并对 `/api/` 关闭 SSE 缓冲（nginx：`proxy_buffering off`、较长 `proxy_read_timeout`）；然后运行 `pi-eink-pair --server https://<你的域名>`。
+- **Cloudflare Tunnel（无需 VPS）**：Mac 运行 `cloudflared tunnel --url http://127.0.0.1:8000`（临时）或配置长期 tunnel + 域名，用输出的 `https://…` 地址运行 `pi-eink-pair --server https://<地址>`。
 
 **安全**：不要把 viewer 的 `8000` 端口直接暴露公网；公网入口请用 HTTPS，并在 viewer 服务环境设置 `EINK_NO_PIN=1`（只用令牌）。配对与 `/api/v1` 通信全程端到端加密，中继 / TLS 边缘只能看到 IP、时间、大小等连接元数据，看不到会话内容与令牌。
 
 <details>
 <summary>其它远程方式与命令</summary>
 
-- **Cloudflare Tunnel（临时）**：`cloudflared tunnel --url http://127.0.0.1:8000`，用输出的 `https://…trycloudflare.com` 生成配对码（重启会换地址）。
 - **Cloudflare Tunnel（长期）**：`cloudflared tunnel login` → `cloudflared tunnel create pi-work` → `cloudflared tunnel route dns pi-work pi.example.com`；ingress 配 `{hostname: pi.example.com, service: http://127.0.0.1:8000}`，运行 `cloudflared tunnel run pi-work`。
 - **自有 VPS + SSH 反向隧道**：电脑执行 `ssh -N -R 9443:127.0.0.1:8000 user@your-vps`（可配 autossh / launchd 保活）；VPS 上用 nginx / Caddy 为域名提供 HTTPS 并反代到 `http://127.0.0.1:9443`，关闭 SSE 缓冲；用 `https://pi.example.com` 生成配对码。
+- **已有 HTTPS 反代**：把 `https://pi.example.com` 反代到 `http://<电脑局域网IP>:8000`（或上述隧道），保持 SSE 不缓冲。
+- **Tailscale（可选）**：若手机能安装 Tailscale，可与电脑登录同一账号并执行 `sudo tailscale serve --bg --https=443 http://127.0.0.1:8000`，用 `https://<电脑名>.<tailnet>.ts.net` 生成配对码；国内手机无法安装时忽略此项即可。
 
 </details>
 
@@ -64,10 +65,10 @@ macOS 版本也尚未上架 Mac App Store，目前以公证 DMG 分发并支持 
 
 ### Security & end-to-end encryption
 
-- **Untrusted relay, encrypted content**: the native app and the viewer on your computer use Noise NK (X25519 + ChaCha20-Poly1305). Traffic still traverses your VPS / tunnel / Tailscale relay, but the relay only sees metadata such as IP, timing, sizes, domain and the uniform `/api/v1/e2ee/rpc` path — never messages, images, sessions, approvals or tokens, and it cannot modify traffic or impersonate the server (the public key is pinned at pairing).
+- **Untrusted relay, encrypted content**: the native app and the viewer on your computer use Noise NK (X25519 + ChaCha20-Poly1305). Traffic still traverses your VPS / tunnel / reverse-proxy relay, but the relay only sees metadata such as IP, timing, sizes, domain and the uniform `/api/v1/e2ee/rpc` path — never messages, images, sessions, approvals or tokens, and it cannot modify traffic or impersonate the server (the public key is pinned at pairing).
 - **Pairing stays out of band**: `pi-eink-pair` generates the code locally; the server URL, public key and 15-minute single-use token live in the URL fragment of `piapp://pair#…` (never sent to the web server). The token is stored hash-only and consumed on first pair; the handshake and `/pair` request also run inside the encrypted channel.
 - **Strict E2EE by default**: plaintext `/api/v1` (including `/pair`) returns `426 e2ee_required`; the app has no plaintext fallback; replays and reordering are rejected.
-- **Scope**: this protection covers the native app's `/api/v1` traffic (messages, images, sessions, SSE, approvals, queues). Browser / e-ink pages reached through a public VPS tunnel are outside E2EE — if the VPS is untrusted, use those pages only over a trusted LAN or Tailscale.
+- **Scope**: this protection covers the native app's `/api/v1` traffic (messages, images, sessions, SSE, approvals, queues). Browser / e-ink pages reached through a public VPS tunnel are outside E2EE — if the VPS is untrusted, use those pages only over a trusted LAN or your own VPN.
 - **Other**: never expose viewer port `8000` directly to the Internet; use HTTPS for public entry and set `EINK_NO_PIN=1` in the viewer service environment (token only).
 
 ### Get the beta
@@ -92,17 +93,18 @@ The macOS version is not on the Mac App Store either; it ships as a notarized DM
 
 The default pairing code uses a LAN address. When you are away, expose the viewer through one of these and generate the code with that address:
 
-- **Tailscale (recommended)**: sign the computer and iPhone in to the same account, run `sudo tailscale serve --bg --https=443 http://127.0.0.1:8000` on the computer, then run `pi-eink-pair --server https://<node>.<tailnet>.ts.net`. It stays inside your tailnet with no domain or public port. Do not use `http://100.x.x.x:8000`.
-- **HTTPS edge (Cloudflare Tunnel / your own VPS reverse tunnel / existing HTTPS proxy)**: proxy `https://<your-domain>` to `http://127.0.0.1:8000` and disable SSE buffering for `/api/` (nginx: `proxy_buffering off`, longer `proxy_read_timeout`). Then run `pi-eink-pair --server https://<your-domain>`.
+- **Your own HTTPS edge (recommended)**: if you already have a VPS / domain or HTTPS reverse proxy, proxy `https://<your-domain>` to the viewer on your computer (on the VPS, proxy to the SSH reverse tunnel `127.0.0.1:9443`) and disable SSE buffering for `/api/` (nginx: `proxy_buffering off`, longer `proxy_read_timeout`); then run `pi-eink-pair --server https://<your-domain>`.
+- **Cloudflare Tunnel (no VPS needed)**: on the Mac run `cloudflared tunnel --url http://127.0.0.1:8000` (temporary) or set up a named tunnel + domain, then run `pi-eink-pair --server https://<printed-address>`.
 
 **Security**: never expose viewer port `8000` directly to the Internet; use HTTPS for public entry and set `EINK_NO_PIN=1` in the viewer service environment (token only). Pairing and `/api/v1` traffic are end-to-end encrypted — the relay / TLS edge only sees connection metadata (IP, timing, sizes), never session content or tokens.
 
 <details>
 <summary>More remote options and commands</summary>
 
-- **Cloudflare Tunnel (temporary)**: `cloudflared tunnel --url http://127.0.0.1:8000`, then use the printed `https://…trycloudflare.com` address to generate a pairing code (the URL changes on restart).
 - **Cloudflare Tunnel (permanent)**: `cloudflared tunnel login` → `cloudflared tunnel create pi-work` → `cloudflared tunnel route dns pi-work pi.example.com`; ingress `{hostname: pi.example.com, service: http://127.0.0.1:8000}`; run `cloudflared tunnel run pi-work`.
 - **Your own VPS + SSH reverse tunnel**: on the computer run `ssh -N -R 9443:127.0.0.1:8000 user@your-vps` (autossh / launchd for keepalive); on the VPS terminate HTTPS with nginx / Caddy for your domain and proxy to `http://127.0.0.1:9443`, with SSE buffering off; use `https://pi.example.com` to generate the pairing code.
+- **Existing HTTPS reverse proxy**: proxy `https://pi.example.com` to `http://<computer-lan-ip>:8000` (or the tunnel above) with SSE buffering disabled.
+- **Tailscale (optional)**: if your phone can install Tailscale, sign both devices in to the same account and run `sudo tailscale serve --bg --https=443 http://127.0.0.1:8000`; generate the code with `https://<node>.<tailnet>.ts.net`. Skip this if Tailscale is unavailable in your region.
 
 </details>
 
