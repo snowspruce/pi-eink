@@ -90,10 +90,7 @@ struct PairView: View {
 
     private var codeSection: some View {
         VStack(alignment: .leading, spacing: DSSpacing.md) {
-            DSLabel(title: settings.t("pair.code.title"), icon: .keyFill, size: .small)
-                .font(piFont(12, weight: .semibold, scale: scale))
-                .foregroundStyle(Color.piTextSecondary)
-            field(title: settings.t("pair.code.field"), icon: .lock) {
+            field(title: settings.t("pair.code.title"), icon: .lock) {
                 TextField(settings.t("pair.code.placeholder"), text: $pairingCode, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(2...5)
