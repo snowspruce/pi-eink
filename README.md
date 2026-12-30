@@ -560,7 +560,7 @@ end-to-end encrypted channel with the public key pinned at pairing time (see
 device token and pin in Keychain, lists projects/sessions, and streams the selected
 session over SSE. Device tokens live in `~/.pi/eink/devices.json` and can be revoked by
 deleting the entry/file. iOS beta builds are distributed via TestFlight (see
-`docs/SUPPORT.md`); App Store submission is still pending.
+`docs/SUPPORT.md`); App Store submission is still pending. Pairing operations and troubleshooting: `docs/PAIRING.md`.
 
 Phase 2 adds device management/revocation & readonly caps (Settings → Devices),
 queue-item editing, pair rate limiting, and a macOS menu-bar shell (Pi menu /

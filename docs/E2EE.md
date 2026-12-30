@@ -2,6 +2,7 @@
 
 > 状态：**契约（实现前先行）**。服务端 `viewer/e2ee.py` + `viewer/api.py`，客户端 `client/PiKit` + `client/Apps/Shared`。
 > 威胁模型参考 Paseo：**中继不可信，密钥归用户**。公网隧道 / 反向代理 / VPS nginx 只能看到 IP、时间、大小与统一路径等元数据，不能读取或篡改 `/api/v1` 的请求/响应内容。
+> 实际操作/排障手册见 `docs/PAIRING.md`（配对码生成、重连语义、远程拓扑、运维核对与常见错误）。
 
 ## 1. 目标与验收矩阵
 
