@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """G4: machine checks through the production reverse tunnel / TLS edge."""
 
+import base64
+import hashlib
 import http.client
 import json
 import os
@@ -9,6 +11,10 @@ import sys
 import time
 import urllib.parse
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "gates"))
+from e2ee_client import E2EEGateClient  # noqa: E402
 
 BASE_HOST = os.environ.get("PI_GATE_TUNNEL_HOST", "eink.blueberry.cafe")
 CHECKS = []
@@ -66,6 +72,30 @@ def main():
     status, _h, raw, _d = request("/healthz")
     check("existing /healthz still 200 ok", status == 200 and raw.strip() == b"ok",
           (status, raw[:50]))
+
+    # E2EE through the public edge: public key is served, and an encrypted RPC
+    # round-trip succeeds while the edge only sees /api/v1/e2ee/rpc ciphertext.
+    gate = E2EEGateClient("https://%s" % BASE_HOST, timeout=20)
+    info_status, info, _info_raw = gate.info()
+    check("tunnel /api/v1/e2ee/info 200 enabled",
+          info_status == 200 and isinstance(info, dict) and info.get("enabled") is True
+          and info.get("protocol") == "Noise_NK_25519_ChaChaPoly_SHA256"
+          and info.get("prologue") == "pi-eink-e2ee/v1", (info_status, info))
+    pub = base64.b64decode(info.get("publicKey") or "")
+    check("tunnel e2ee fingerprint matches public key",
+          len(pub) == 32
+          and info.get("fingerprint") == "sha256:" + hashlib.sha256(pub).hexdigest(),
+          info.get("fingerprint"))
+    hs_status, hs = gate.handshake()
+    check("tunnel e2ee handshake 200",
+          hs_status == 200 and len(str(hs.get("sid", ""))) == 32
+          and hs.get("ack") == {"v": 1, "ok": True}, (hs_status, hs))
+    outer, inner, _ih, body, _frames, raw = gate.rpc("GET", "/api/v1/me", token=token)
+    rpc_me = json.loads(body.decode("utf-8")) if body else None
+    check("tunnel e2ee rpc /me 200 full",
+          outer == 200 and inner == 200 and isinstance(rpc_me, dict)
+          and rpc_me.get("caps") == "full" and rpc_me.get("version") == "1"
+          and token.encode() not in raw, (outer, inner, rpc_me))
 
     status, _h, _raw, me = request("/api/v1/me", token=token)
     check("tunnel /api/v1/me 200 full", status == 200 and me.get("caps") == "full"

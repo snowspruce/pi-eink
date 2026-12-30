@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "viewer"))
 from contract import SchemaValidator  # noqa: E402
+from e2ee_client import E2EEGateClient  # noqa: E402
 
 VALIDATOR = SchemaValidator()
 PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
@@ -205,6 +206,91 @@ def main():
           and me.get("caps") == "full" and me.get("version") == "1"
           and me.get("pushEnabled") is True, me)
     validate_contract("contract me schema", me, "MeResponse")
+    # --- E2EE (/api/v1): info contract, handshake/RPC, replay/tamper rejection,
+    # readonly enforcement and legacy plaintext window.
+    gate = E2EEGateClient(base)
+    info_status, info, _info_raw = gate.info()
+    check("e2ee info 200", info_status == 200 and isinstance(info, dict),
+          (info_status, info))
+    validate_contract("contract e2ee info schema", info, "E2eeInfoResponse")
+    check("e2ee info enabled with contract protocol/prologue",
+          info.get("enabled") is True
+          and info.get("protocol") == "Noise_NK_25519_ChaChaPoly_SHA256"
+          and info.get("prologue") == "pi-eink-e2ee/v1", info)
+    pub = base64.b64decode(info.get("publicKey") or "")
+    check("e2ee info public key is 32-byte base64",
+          len(pub) == 32
+          and base64.b64encode(pub).decode("ascii") == info.get("publicKey"))
+    import hashlib as _hashlib
+    check("e2ee info fingerprint matches public key",
+          info.get("fingerprint") == "sha256:" + _hashlib.sha256(pub).hexdigest())
+
+    hs_status, hs = gate.handshake()
+    check("e2ee handshake 200 with session id and ack",
+          hs_status == 200 and len(str(hs.get("sid", ""))) == 32
+          and hs.get("ack") == {"v": 1, "ok": True}, (hs_status, hs))
+    replay_rid = "b" * 32
+    hs_replay_status, hs_replay = gate.handshake(rid=replay_rid)
+    check("e2ee handshake first rid 200", hs_replay_status == 200, hs_replay)
+    hs_dup_status, hs_dup = gate.handshake(rid=replay_rid)
+    check("e2ee handshake replay rid rejected",
+          hs_dup_status == 400 and hs_dup == {"error": "e2ee_bad_handshake"},
+          (hs_dup_status, hs_dup))
+    hs_ts_status, hs_ts = gate.handshake(ts=int(time.time()) - 301)
+    check("e2ee handshake stale ts rejected",
+          hs_ts_status == 400 and hs_ts == {"error": "e2ee_bad_handshake"},
+          (hs_ts_status, hs_ts))
+
+    outer, inner, _ih, body, frames, raw = gate.rpc("GET", "/api/v1/me", token=device)
+    rpc_me = json.loads(body.decode("utf-8")) if body else None
+    check("e2ee rpc /me 200 decrypted full caps",
+          outer == 200 and inner == 200 and isinstance(rpc_me, dict)
+          and rpc_me.get("name") == "gate-phone" and rpc_me.get("caps") == "full",
+          (outer, inner, rpc_me))
+    validate_contract("contract e2ee rpc me schema", rpc_me, "MeResponse")
+    check("e2ee rpc frames start with head and end with end frame",
+          isinstance(frames, list) and len(frames) >= 2
+          and frames[0].get("kind") == "head" and frames[-1].get("kind") == "end",
+          frames[:1])
+    check("e2ee rpc wire hides token/path/plaintext",
+          bool(raw) and device.encode() not in raw
+          and b"gate-phone" not in raw and b"/api/v1/me" not in raw)
+
+    rid = "c" * 32
+    env = gate.envelope("GET", "/api/v1/me", token=device, rid=rid)
+    sealed = gate.seal(env)
+    st1, _h1, raw1 = gate.rpc_raw(sealed)
+    check("e2ee rpc first rid 200", st1 == 200, st1)
+    st2, _h2, raw2 = gate.rpc_raw(sealed)
+    check("e2ee rpc replay rejected",
+          st2 == 400 and json.loads(raw2.decode("utf-8")) == {"error": "e2ee_replay"},
+          (st2, raw2[:120]))
+    tampered = sealed[:-1] + bytes([sealed[-1] ^ 0x01])
+    st3, _h3, raw3 = gate.rpc_raw(tampered)
+    check("e2ee rpc tampered ciphertext rejected",
+          st3 == 400 and json.loads(raw3.decode("utf-8")) == {"error": "e2ee_bad_envelope"},
+          (st3, raw3[:120]))
+    st4, _h4, raw4 = gate.rpc_raw(sealed, sid="f" * 32)
+    check("e2ee rpc unknown session rejected",
+          st4 == 401 and json.loads(raw4.decode("utf-8")) == {"error": "e2ee_session_expired"},
+          (st4, raw4[:120]))
+
+    outer, inner, _ih, body, _frames, _raw = gate.rpc(
+        "POST", "/api/v1/maintenance/reload-sessions", token=readonly_device_token, body={})
+    ro = json.loads(body.decode("utf-8")) if body else None
+    check("e2ee rpc enforces readonly caps",
+          outer == 200 and inner == 403 and ro == {"ok": False, "error": "readonly"},
+          (outer, inner, ro))
+    outer, inner, _ih, body, _frames, _raw = gate.rpc("GET", "/api/v1/me")
+    check("e2ee rpc without token stays 401",
+          outer == 200 and inner == 401
+          and json.loads(body.decode("utf-8")) == {"error": "unauthorized"},
+          (outer, inner, body[:120]))
+    legacy_status, _lvh, _lvraw, legacy_me = request(base, "/api/v1/me", token=device)
+    check("legacy plaintext /me still works by default",
+          legacy_status == 200 and legacy_me.get("name") == "gate-phone",
+          (legacy_status, legacy_me))
+
     status, _h, _raw, version = request(base, "/api/v1/version", token=device)
     check("version overview exposes protocol metadata",
           status == 200 and version.get("apiVersion") == "1"

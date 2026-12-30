@@ -75,6 +75,7 @@ def stop_fixture(proc):
 def main():
     files = {
         "api": ROOT / "viewer" / "api.py",
+        "e2ee": ROOT / "viewer" / "e2ee.py",
         "client": ROOT / "client" / "PiKit" / "Sources" / "PiKit" / "APIClient.swift",
         "cards": ROOT / "client" / "Apps" / "Shared" / "CardsView.swift",
         "markdown": ROOT / "client" / "Apps" / "Shared" / "MarkdownText.swift",
@@ -98,6 +99,16 @@ def main():
         fixture = None
         files["api"].write_bytes(originals["api"])
         results.append(("G1", "api.py cursor=0", rc != 0, rc, out))
+
+        # --- E2EE: disable per-session rid replay rejection -> e2ee tests must fail
+        mutated = originals["e2ee"].decode().replace(
+            "        if rid in session.rids:\n            return False\n", "", 1)
+        assert mutated != originals["e2ee"].decode()
+        files["e2ee"].write_text(mutated)
+        rc, out = run([sys.executable, "-m", "unittest", "test_e2ee"],
+                      cwd=str(ROOT / "viewer"), timeout=120)
+        files["e2ee"].write_bytes(originals["e2ee"])
+        results.append(("E2EE", "replay rid check disabled", rc != 0, rc, out))
 
         # fixture with original viewer for G2/G3
         fixture, state = start_fixture()

@@ -184,4 +184,5 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
   - pin 存储：`ResilientPinStore`（Keychain `pi-eink`/`e2ee-pinned-key` + `PiPaths.defaultDirectory()/e2ee-pin` 0600 文件 fallback）；pin 保存失败清理刚保存的 device token 并报 `storage`；`logout()` 同时删除 pin。
   - 错误映射（`describePairError`）：`enabled:false`/404/503 →「服务器未启用端到端加密，请先升级 pi-eink」；`pin_mismatch` →「服务器公钥与配对码不一致（可能被中间人替换），已拒绝连接」；`handshake_failed`/`transport` → 网络/握手失败；`e2ee_required`/426 → 需要新配对码；`too_many_attempts`/`invalid_token` 保持原映射。
   - DEBUG fixture：仅 `PI_E2E_*` 分支在未设 `PI_E2E_E2EE_PIN` 时保留明文供 UI/门禁使用；设 `PI_E2E_E2EE_PIN` 则走 E2EE；生产分支无回退。
-- **未做/后续**：App 单元测试 target（当前仅 PiKit/UITests）；G1/G4 门禁 E2EE 断言与 `mutate_check.py` 突变（阶段 3）。
+- **门禁（阶段 3，已补齐）**：`scripts/gates/e2ee_client.py` + G1 新增 E2EE 断言（info 契约/公钥指纹、握手、重放 rid、过期 ts、RPC `/me`、密文不回显 token/path、rid 重放/tamper/未知会话拒绝、只读 caps 403、无 token 401、旧明文窗口保留；G1 423/423）；G4 新增公网 `/e2ee/info`、指纹、握手与加密 `/me`（G4 14/14）；`mutate_check.py` 新增 E2EE 突变（禁用 rid 重放检查 → `test_e2ee` 必红）。
+- **剩余**：App 单元测试 target（AppModel/PairView 目前仅双端构建 + G8 验证，无 App 单测）；App Store 出口合规问卷口径需人工确认（见 `docs/SECURITY_REVIEW.md`）；完整 `native_gate.sh` 需待 G3 执行卡片回归修复后重跑取单份全绿日志。
