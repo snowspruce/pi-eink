@@ -919,6 +919,20 @@ final class ModelsTests: XCTestCase {
         let legacy = try decode(Suggestion.self, #"{"text":"/compact","desc":"compact","current":false}"#)
         XCTAssertNil(legacy.group)
     }
+    func testAskDecisionDetailsDecoding() throws {
+        let message = try decode(Message.self, #"{"id":"ask-t","role":"note","timestamp":1,"customType":"ask_user_question_result","blocks":[{"type":"text","text":"answered"}],"details":{"cancelled":false,"answers":[{"questionIndex":0,"question":"Pick one","kind":"option","answer":"Option A","notes":"ship it"},{"questionIndex":1,"question":"Pick many","kind":"multi","selected":["X","Y"],"answer":"custom Z"}],"globalNote":"g","unanswered":[2]}}"#)
+        guard case .askDecision(let details)? = message.details else {
+            return XCTFail("expected askDecision details")
+        }
+        XCTAssertFalse(details.cancelled)
+        XCTAssertEqual(details.answers.count, 2)
+        XCTAssertEqual(details.answers[0].answer, "Option A")
+        XCTAssertEqual(details.answers[0].notes, "ship it")
+        XCTAssertEqual(details.answers[1].selected, ["X", "Y"])
+        XCTAssertEqual(details.globalNote, "g")
+        XCTAssertEqual(details.unanswered, [2])
+    }
+
     func testProjectDecodesRunningFlagWithDefaultFalse() throws {
         let running = try decode(Project.self, #"{"path":"/p/a","name":"A","shortPath":"/p/a","live":true,"running":true,"sessionId":"s1","sessionIds":["s1"]}"#)
         XCTAssertTrue(running.live)

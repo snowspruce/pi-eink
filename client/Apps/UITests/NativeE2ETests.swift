@@ -266,8 +266,11 @@ final class NativeE2ETests: XCTestCase {
             XCTAssertGreaterThan(dots.frame.width / max(dots.frame.height, 1), 1.25,
                                  "agent dot matrix should be 4x3 (wider than tall): \(dots.frame)")
             setFixtureState(["idle": true])
-            XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "activity.card").exists },
-                          "activity card should clear when idle")
+            XCTAssertTrue(waitUntil(timeout: 10) {
+                descendant(app, "activity.card").exists
+                    && descendant(app, "activity.card").label.contains("Execution")
+                    && descendant(app, "activity.card").label.contains("bash ls")
+            }, "completed execution card should remain after the run ends: \(descendant(app, "activity.card").label)")
             XCTAssertTrue(waitUntil(timeout: 5) { descendant(app, "composer.send").exists },
                           "idle composer should restore the Send button")
             scrollTranscriptToBottom(app)
@@ -1243,6 +1246,27 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "execution.detail").exists },
                       "execution detail page should close")
 
+        // After the run ends the execution card stays and still opens the trace.
+        setFixtureState(["idle": true, "sessionRows": liveRows])
+        let completedCard = reveal(app, "activity.card", timeout: 15)
+        XCTAssertTrue(completedCard.exists && completedCard.elementType == .button,
+                      "completed execution card missing or not tappable")
+        XCTAssertTrue(completedCard.label.contains("Execution"),
+                      "completed card label: \(completedCard.label)")
+        for _ in 0..<3 where !descendant(app, "execution.detail").exists {
+            let jump = descendant(app, "transcript.jumpBottom")
+            if jump.exists { tap(jump, in: app); Thread.sleep(forTimeInterval: 0.4) }
+            tap(completedCard, in: app)
+            if waitUntil(timeout: 3, { descendant(app, "execution.detail").exists }) { break }
+        }
+        XCTAssertTrue(reveal(app, "execution.detail", timeout: 15).exists,
+                      "completed execution card should open the execution trace")
+        XCTAssertTrue(reveal(app, "execution.step.thinking.think-turn-a-0", timeout: 15).exists)
+        XCTAssertFalse(descendant(app, "execution.running").exists,
+                       "completed execution trace must not show the running header")
+        tap(waitForElement(app, "activity.detail.close", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "execution.detail").exists })
+
         // Final reply shows tool-result images and written documents as artifacts.
         XCTAssertTrue(reveal(app, "artifacts.section.turn-a", timeout: 15).exists,
                       "artifacts section missing on final reply")
@@ -1732,6 +1756,65 @@ final class NativeE2ETests: XCTestCase {
     /// (blank page); the viewport-fit guard in TranscriptScrollView prevents that.
     /// Fork appears only on the final assistant reply of each turn (not on an
     /// intermediate tool-use assistant reply with the same user question).
+    func testNativeE2EDecisionResultCard() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("decision result card drives the simulator fixture control plane")
+        }
+        resetFixture()
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let rows: [[String: Any]] = [
+            ["type": "session", "id": Fixture.sessionId, "cwd": "/tmp"],
+            ["type": "message", "id": "dec-u", "timestamp": now - 5000,
+             "message": ["role": "user", "content": [
+                ["type": "text", "text": "Help me decide"] as [String: Any],
+             ]]],
+            ["type": "message", "id": "dec-a", "timestamp": now - 4000,
+             "message": ["role": "assistant", "stopReason": "toolUse", "content": [
+                ["type": "toolCall", "name": "ask_user_question",
+                 "arguments": ["questions": [["question": "Pick one"]]]] as [String: Any],
+             ]]],
+            ["type": "message", "id": "decision-t", "timestamp": now - 3000,
+             "message": ["role": "toolResult", "toolName": "ask_user_question", "isError": false,
+                "content": [["type": "text", "text": "User has answered your questions"] as [String: Any]],
+                "details": ["answers": [
+                    ["questionIndex": 0, "question": "Pick one", "kind": "option",
+                     "answer": "Option A", "notes": "ship it"] as [String: Any],
+                    ["questionIndex": 1, "question": "Pick many", "kind": "multi",
+                     "selected": ["X", "Y"], "answer": "custom Z"] as [String: Any],
+                ], "cancelled": false] as [String: Any],
+             ]],
+            ["type": "message", "id": "decision-c", "timestamp": now - 2000,
+             "message": ["role": "toolResult", "toolName": "ask_user_question", "isError": false,
+                "content": [["type": "text", "text": "User declined"] as [String: Any]],
+                "details": ["answers": [], "cancelled": true] as [String: Any],
+             ]],
+            ["type": "message", "id": "dec-a2", "timestamp": now - 1000,
+             "message": ["role": "assistant", "stopReason": "stop", "content": [
+                ["type": "text", "text": "Following your choices"] as [String: Any],
+             ]]],
+        ]
+        setFixtureState(["replaceRows": rows, "idle": true])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
+        app.launchEnvironment["PI_E2E_DEEPLINK"] = "piapp://session/\(Fixture.sessionId)"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertTrue(reveal(app, "decision.result.decision-t", timeout: 15).exists,
+                      "decision result card must appear in the transcript")
+        waitForText(app, containing: "Pick one", timeout: 10)
+        waitForText(app, containing: "Option A", timeout: 10)
+        waitForText(app, containing: "ship it", timeout: 10)
+        waitForText(app, containing: "custom Z", timeout: 10)
+        XCTAssertTrue(reveal(app, "decision.result.cancelled.decision-c", timeout: 10).exists,
+                      "cancelled decision should show a canceled result card")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "decision-result-card"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testNativeE2EForkOnlyOnLastAssistantReply() throws {
         if isDeviceFixtureMode {
             throw XCTSkip("fork placement drives the simulator fixture control plane")
@@ -1766,7 +1849,8 @@ final class NativeE2ETests: XCTestCase {
                 ["type": "text", "text": "Final answer two"] as [String: Any],
              ]]],
         ]
-        setFixtureState(["replaceRows": rows, "idle": true])
+        let started = Int(Date().timeIntervalSince1970 * 1000) - 30_000
+        setFixtureState(["replaceRows": rows, "idle": false, "runStartedAt": started])
         let app = XCUIApplication()
         app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
         app.launchEnvironment["PI_E2E_TOKEN"] = Fixture.token
@@ -1774,9 +1858,14 @@ final class NativeE2ETests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(waitForElement(app, "composer.editor", timeout: 30).exists)
+        XCTAssertTrue(waitUntil(timeout: 10) { descendant(app, "composer.stop").exists },
+                      "fixture should enter busy state")
+        XCTAssertFalse(descendant(app, "fork.fa2").exists && descendant(app, "fork.fa3").exists,
+                       "fork must stay hidden while the session is still running")
+        setFixtureState(["idle": true])
         XCTAssertTrue(waitUntil(timeout: 10) {
             descendant(app, "fork.fa2").exists && descendant(app, "fork.fa3").exists
-        }, "final assistant replies should each expose fork")
+        }, "final assistant replies should each expose fork after the run ends")
         XCTAssertFalse(descendant(app, "fork.fa1").exists,
                        "intermediate tool-use assistant reply must not show fork")
         let shot = XCTAttachment(screenshot: app.screenshot())

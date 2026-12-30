@@ -1039,6 +1039,51 @@ def _intercom_replied_ids(srv, rows: list) -> set:
     return replied
 
 
+def _ask_result_details(raw) -> dict | None:
+    """Whitelisted questionnaire decision result from an ask_user_question toolResult."""
+    if not isinstance(raw, dict):
+        return None
+    answers_raw = raw.get("answers")
+    if not isinstance(answers_raw, list) and "cancelled" not in raw and "error" not in raw:
+        return None
+    answers = []
+    for entry in answers_raw if isinstance(answers_raw, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        answer = {}
+        qi = _int(entry.get("questionIndex"))
+        if qi >= 0:
+            answer["questionIndex"] = qi
+        for key in ("question", "kind", "answer", "notes"):
+            val = entry.get(key)
+            if isinstance(val, str) and val.strip():
+                answer[key] = val[:2000]
+        selected = entry.get("selected")
+        if isinstance(selected, list):
+            clean = [x[:500] for x in selected if isinstance(x, str) and x.strip()][:20]
+            if clean:
+                answer["selected"] = clean
+        if answer:
+            answers.append(answer)
+    details = {"cancelled": bool(raw.get("cancelled"))}
+    if answers:
+        details["answers"] = answers
+    gn = raw.get("globalNote")
+    if isinstance(gn, str) and gn.strip():
+        details["globalNote"] = gn[:2000]
+    unanswered = raw.get("unanswered")
+    if isinstance(unanswered, list):
+        clean = [_int(x) for x in unanswered if _int(x) >= 0]
+        if clean:
+            details["unanswered"] = clean
+    err = raw.get("error")
+    if isinstance(err, str) and err.strip():
+        details["error"] = err[:500]
+    if not answers and not details["cancelled"] and "error" not in details:
+        return None
+    return details
+
+
 def _messages_from_rows(srv, rows: list, sid: str) -> list:
     out = []
     replied_intercom_ids = _intercom_replied_ids(srv, rows)
@@ -1157,7 +1202,20 @@ def _messages_from_rows(srv, rows: list, sid: str) -> list:
             "id": entry_id, "role": role, "timestamp": timestamp, "blocks": blocks,
         }
         if role == "tool":
-            item["name"] = srv.as_text(message.get("toolName") or message.get("name") or "")
+            tool_name = srv.as_text(message.get("toolName") or message.get("name") or "")
+            raw_details = message.get("details") if isinstance(message.get("details"), dict) else None
+            ask_details = _ask_result_details(raw_details) if isinstance(raw_details, dict) else None
+            if ask_details is not None:
+                envelope = _content_text(srv, message.get("content"))
+                out.append({
+                    "id": entry_id, "role": "note", "timestamp": timestamp,
+                    "customType": "ask_user_question_result",
+                    "text": envelope,
+                    "blocks": [{"type": "text", "text": envelope}] if envelope else [],
+                    "details": ask_details,
+                })
+                continue
+            item["name"] = tool_name
             item["isError"] = bool(message.get("isError"))
         if role == "user":
             if turn_start is None and timestamp:

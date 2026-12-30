@@ -1374,21 +1374,89 @@ public struct IntercomSentDetails: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-/// Structured note `details`; the server only emits one of the four shapes and clients
+public struct AskDecisionAnswer: Codable, Sendable, Equatable, Hashable {
+    public var questionIndex: Int?
+    public var question: String?
+    public var kind: String?
+    public var answer: String?
+    public var selected: [String]
+    public var notes: String?
+
+    public init(questionIndex: Int? = nil, question: String? = nil, kind: String? = nil,
+                answer: String? = nil, selected: [String] = [], notes: String? = nil) {
+        self.questionIndex = questionIndex
+        self.question = question
+        self.kind = kind
+        self.answer = answer
+        self.selected = selected
+        self.notes = notes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case questionIndex, question, kind, answer, selected, notes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.questionIndex = container.optionalInt(.questionIndex)
+        self.question = container.optionalString(.question)
+        self.kind = container.optionalString(.kind)
+        self.answer = container.optionalString(.answer)
+        self.selected = container.stringArray(.selected)
+        self.notes = container.optionalString(.notes)
+    }
+}
+
+public struct AskDecisionDetails: Codable, Sendable, Equatable, Hashable {
+    public var answers: [AskDecisionAnswer]
+    public var cancelled: Bool
+    public var globalNote: String?
+    public var unanswered: [Int]
+    public var error: String?
+
+    public init(answers: [AskDecisionAnswer] = [], cancelled: Bool = false,
+                globalNote: String? = nil, unanswered: [Int] = [], error: String? = nil) {
+        self.answers = answers
+        self.cancelled = cancelled
+        self.globalNote = globalNote
+        self.unanswered = unanswered
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case answers, cancelled, globalNote, unanswered, error
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.answers = container.lossyArray(AskDecisionAnswer.self, forKey: .answers)
+        self.cancelled = container.bool(.cancelled, default: false)
+        self.globalNote = container.optionalString(.globalNote)
+        self.unanswered = container.lossyArray(Int.self, forKey: .unanswered)
+        self.error = container.optionalString(.error)
+    }
+}
+
+/// Structured note `details`; the server only emits one of these shapes and clients
 /// must tolerate it being absent (historical session rows).
 public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
     case backgroundTask(BackgroundTaskDetails)
     case subagentNotify(SubagentNotifyDetails)
     case intercom(IntercomMessageDetails)
     case intercomSent(IntercomSentDetails)
+    case askDecision(AskDecisionDetails)
 
     private enum CodingKeys: String, CodingKey {
         case runs, fromName, fromCwd, messageId, bodyText, replyCommand, expectsReply, replied, toName
+        case answers, cancelled, globalNote, unanswered
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if container.hasValue(.toName) {
+        if container.hasValue(.answers) || container.hasValue(.cancelled)
+            || container.hasValue(.globalNote) || container.hasValue(.unanswered) {
+            self = .askDecision(try AskDecisionDetails(from: decoder))
+        } else if container.hasValue(.toName) {
             self = .intercomSent(try IntercomSentDetails(from: decoder))
         } else if container.hasValue(.fromName) || container.hasValue(.fromCwd)
             || container.hasValue(.messageId) || container.hasValue(.bodyText)
@@ -1412,6 +1480,8 @@ public enum MessageDetails: Codable, Sendable, Equatable, Hashable {
         case .intercom(let details):
             try container.encode(details)
         case .intercomSent(let details):
+            try container.encode(details)
+        case .askDecision(let details):
             try container.encode(details)
         }
     }

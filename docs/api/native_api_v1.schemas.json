@@ -941,6 +941,9 @@
             },
             {
               "$ref": "#/$defs/IntercomSentDetails"
+            },
+            {
+              "$ref": "#/$defs/AskDecisionDetails"
             }
           ]
         }
@@ -3222,6 +3225,65 @@
           "additionalProperties": false
         }
       ]
+    },
+    "AskDecisionAnswer": {
+      "type": "object",
+      "properties": {
+        "questionIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "question": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AskDecisionDetails": {
+      "type": "object",
+      "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskDecisionAnswer"
+          }
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "globalNote": {
+          "type": "string"
+        },
+        "unanswered": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

@@ -397,6 +397,48 @@ class NoteDetailsApi(unittest.TestCase):
         out = {m["id"]: m for m in self.messages(rows)}
         self.assertNotIn("elapsedMs", out["a1"])
 
+    def test_ask_user_question_result_becomes_visible_decision_note(self):
+        rows = [{
+            "type": "message", "id": "ask-t", "timestamp": 1700000000000,
+            "message": {
+                "role": "toolResult", "toolName": "ask_user_question", "isError": False,
+                "content": [{"type": "text", "text": "User has answered your questions"}],
+                "details": {
+                    "answers": [
+                        {"questionIndex": 0, "question": "Pick one", "kind": "option",
+                         "answer": "Option A", "notes": "ship it", "unknown": "leak"},
+                        {"questionIndex": 1, "question": "Pick many", "kind": "multi",
+                         "selected": ["X", "Y"], "answer": "custom Z"},
+                    ],
+                    "cancelled": False, "globalNote": "global", "unanswered": [2],
+                    "error": "", "unknownKey": "leak",
+                },
+            },
+        }, {
+            "type": "message", "id": "ask-c", "timestamp": 1700000001000,
+            "message": {
+                "role": "toolResult", "toolName": "ask_user_question", "isError": False,
+                "content": [{"type": "text", "text": "User declined"}],
+                "details": {"answers": [], "cancelled": True},
+            },
+        }]
+        out = self.messages(rows)
+        self.assertEqual([m["id"] for m in out], ["ask-t", "ask-c"])
+        first = out[0]
+        self.assertEqual(first["role"], "note")
+        self.assertEqual(first["customType"], "ask_user_question_result")
+        self.assertEqual(first["details"], {
+            "cancelled": False,
+            "answers": [
+                {"questionIndex": 0, "question": "Pick one", "kind": "option",
+                 "answer": "Option A", "notes": "ship it"},
+                {"questionIndex": 1, "question": "Pick many", "kind": "multi",
+                 "selected": ["X", "Y"], "answer": "custom Z"},
+            ],
+            "globalNote": "global", "unanswered": [2],
+        })
+        self.assertEqual(out[1]["details"], {"cancelled": True})
+
     def test_background_details_whitelist_and_duration(self):
         rows = [{"type": "custom_message", "id": "n1", "timestamp": 1,
                  "customType": "background-task-notification", "display": True,

@@ -57,6 +57,8 @@ struct MessageRow: View, Equatable {
     let liveText: String
     let liveBody: String?
     let liveToolText: String?
+    let completedActivity: String?
+    let completedActivityElapsedMs: Int?
     let artifacts: [TurnArtifact]
     let onOpenActivity: (() -> Void)?
     let onOpenDocument: ((String) -> Void)?
@@ -74,6 +76,8 @@ struct MessageRow: View, Equatable {
         liveText: String = "",
         liveBody: String? = nil,
         liveToolText: String? = nil,
+        completedActivity: String? = nil,
+        completedActivityElapsedMs: Int? = nil,
         artifacts: [TurnArtifact] = [],
         onOpenActivity: (() -> Void)? = nil,
         onOpenDocument: ((String) -> Void)? = nil,
@@ -90,6 +94,8 @@ struct MessageRow: View, Equatable {
         self.liveText = liveText
         self.liveBody = liveBody
         self.liveToolText = liveToolText
+        self.completedActivity = completedActivity
+        self.completedActivityElapsedMs = completedActivityElapsedMs
         self.artifacts = artifacts
         self.onOpenActivity = onOpenActivity
         self.onOpenDocument = onOpenDocument
@@ -108,6 +114,8 @@ struct MessageRow: View, Equatable {
             && lhs.liveText == rhs.liveText
             && lhs.liveBody == rhs.liveBody
             && lhs.liveToolText == rhs.liveToolText
+            && lhs.completedActivity == rhs.completedActivity
+            && lhs.completedActivityElapsedMs == rhs.completedActivityElapsedMs
             && lhs.artifacts == rhs.artifacts
             && lhs.forkDisabled == rhs.forkDisabled
             && lhs.showsFork == rhs.showsFork
@@ -129,6 +137,8 @@ struct MessageRow: View, Equatable {
                     liveText: liveText,
                     liveBody: liveBody,
                     liveToolText: liveToolText,
+                    completedActivity: completedActivity,
+                    completedActivityElapsedMs: completedActivityElapsedMs,
                     artifacts: artifacts,
                     onOpenActivity: onOpenActivity,
                     onOpenDocument: onOpenDocument,
@@ -231,6 +241,8 @@ struct AssistantMessageView: View {
     var liveText: String = ""
     var liveBody: String? = nil
     var liveToolText: String? = nil
+    var completedActivity: String? = nil
+    var completedActivityElapsedMs: Int? = nil
     var artifacts: [TurnArtifact] = []
     var onOpenActivity: (() -> Void)? = nil
     var onOpenDocument: ((String) -> Void)? = nil
@@ -310,6 +322,15 @@ struct AssistantMessageView: View {
                         onTap: onOpenActivity
                     )
                 }
+            } else if let completedActivity {
+                RunningActivityLine(
+                    activity: completedActivity,
+                    kind: "",
+                    startedAtMs: nil,
+                    onTap: onOpenActivity,
+                    isRunning: false,
+                    completedElapsedMs: completedActivityElapsedMs
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -734,6 +755,12 @@ private struct PluginNoteStyle {
                 iconColor: .piWarning,
                 titleColor: .piWarning
             )
+        case "ask_user_question_result":
+            return PluginNoteStyle(
+                titleKey: "decision.result.title",
+                icon: .checklist,
+                iconColor: .piSuccess
+            )
         default:
             return nil
         }
@@ -924,6 +951,115 @@ private struct IntercomSentNoteCard: View {
     }
 }
 
+/// Visible decision result for ask_user_question (or compatible option prompt) tool
+/// results, so answered choices stay readable in the transcript instead of vanishing
+/// when the pending question card closes.
+private struct AskDecisionNoteCard: View {
+    let details: AskDecisionDetails
+    let messageId: String
+    let scale: CGFloat
+
+    @EnvironmentObject private var settings: AppSettings
+
+    private var sortedAnswers: [AskDecisionAnswer] {
+        details.answers.sorted { ($0.questionIndex ?? 0) < ($1.questionIndex ?? 0) }
+    }
+
+    private var failed: Bool {
+        details.cancelled || (details.error?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+    }
+
+    private func answerText(_ answer: AskDecisionAnswer) -> String {
+        let kind = (answer.kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if kind == "multi" {
+            var picks = answer.selected
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if let custom = answer.answer?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !custom.isEmpty {
+                picks.append(custom)
+            }
+            return picks.isEmpty ? settings.t("decision.result.notAnswered") : picks.joined(separator: "、")
+        }
+        if let text = answer.answer?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            return text
+        }
+        return settings.t("decision.result.notAnswered")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
+            HStack(spacing: DSSpacing.xs) {
+                DSIconView(icon: failed ? .warning : .checkmark, size: .tiny)
+                    .foregroundStyle(failed ? Color.piWarning : Color.piSuccess)
+                Text(settings.t("decision.result.title"))
+                    .font(piFont(11, weight: .semibold, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("note.title.\(messageId)")
+                Spacer(minLength: 0)
+            }
+            if details.cancelled {
+                Text(settings.t("decision.result.cancelled"))
+                    .font(piFont(14, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("decision.result.cancelled.\(messageId)")
+            }
+            if let error = details.error?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty {
+                Text("\(settings.t("decision.result.failed")): \(error)")
+                    .font(piFont(13, scale: scale))
+                    .foregroundStyle(Color.piWarning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("decision.result.error.\(messageId)")
+            }
+            ForEach(Array(sortedAnswers.enumerated()), id: \.offset) { index, answer in
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    if let question = answer.question?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !question.isEmpty {
+                        Text(question)
+                            .font(piFont(13, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
+                        DSIconView(icon: .checkmark, size: .tiny)
+                            .foregroundStyle(Color.piSuccess)
+                        Text(answerText(answer))
+                            .font(piFont(15, weight: .medium, scale: scale))
+                            .foregroundStyle(Color.piTextPrimary)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let notes = answer.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !notes.isEmpty {
+                        Text("✎ \(notes)")
+                            .font(piFont(12, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("decision.result.answer.\(messageId).\(answer.questionIndex ?? index)")
+            }
+            if let globalNote = details.globalNote?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !globalNote.isEmpty {
+                Text("✎ \(globalNote)")
+                    .font(piFont(12, scale: scale))
+                    .foregroundStyle(Color.piTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(DSSpacing.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("decision.result.\(messageId)")
+    }
+}
+
 struct NoteMessageView: View {
     let message: Message
     let sessionId: String
@@ -941,7 +1077,11 @@ struct NoteMessageView: View {
     }
 
     var body: some View {
-        if let note = intercomSentNote {
+        if let decision = askDecisionDetails {
+            AskDecisionNoteCard(details: decision, messageId: message.id, scale: scale)
+                .padding(.vertical, DSSpacing.xxs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let note = intercomSentNote {
             IntercomSentNoteCard(note: note, messageId: message.id, scale: scale)
                 .padding(.vertical, DSSpacing.xxs)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -975,6 +1115,12 @@ struct NoteMessageView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .dsSurface(Color.piSurface, cornerRadius: DSRadius.field)
         }
+    }
+
+    private var askDecisionDetails: AskDecisionDetails? {
+        guard noteType == "ask_user_question_result" else { return nil }
+        if case .askDecision(let value)? = message.details { return value }
+        return nil
     }
 
     private var intercomSentNote: IntercomSentNote? {

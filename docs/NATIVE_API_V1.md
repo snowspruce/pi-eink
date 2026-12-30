@@ -126,6 +126,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair`、`/e2ee/*` 外全部要�
    - `details`（subagent）：`runs: [{agent, status, durationMs?}]`；`agent` 缺省 `"subagent"`、`status` 缺省 `"completed"`，`durationMs` 为 ≥0 时下发；`runId`/`sessionValue`/`childRuns` 等未声明字段不会透传。
    - `details`（intercom）：`fromName`/`fromCwd`/`messageId`/`bodyText`/`replyCommand` 为非空字符串，`expectsReply`/`replied` 为布尔（`replied` 仅在匹配到回复时为 `true`，否则省略）；`from`/`message` 内 pid/model/attachments 等会话内部字段不会透传。
    - 发送记录：session 里的 `custom(customType="intercom_sent")` 条目（`data.to`/`data.message.text`/`data.messageId`）转成 `role=note`、`customType=intercom_sent` 的消息下发，`details:{toName,bodyText,messageId?}`（白名单）；App 用专属 Intercom 已发送卡片显示「发送给 <target>」+ 正文。
+   - 决策结果：session 中 `toolResult` 携带 `details.answers`/`cancelled`（如 `ask_user_question`，兼容 plan/question）时归一为 `role=note`、`customType=ask_user_question_result`，`details:{answers:[{questionIndex?,question?,kind?,answer?,selected?,notes?}], cancelled, globalNote?, unanswered?, error?}`（白名单，长文本截断）；App 用决策结果卡片显示问题、所选选项/多选、自定义输入、备注、取消/失败状态，覆盖历史与实时会话。
 ```json
 {"id":"n2","role":"note","timestamp":1700000005000,
  "customType":"subagent-notify","text":"Background task completed: **reviewer**",

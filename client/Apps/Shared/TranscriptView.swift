@@ -78,6 +78,12 @@ private struct ScrollFollowModifier: ViewModifier {
     }
 }
 
+struct CompletedTurnActivity: Equatable {
+    let assistantId: String
+    let summary: String
+    let elapsedMs: Int?
+}
+
 struct TranscriptScrollView: View {
     @ObservedObject var vm: SessionViewModel
     let onOpenBgLog: (PiKit.BackgroundTask) -> Void
@@ -162,6 +168,7 @@ struct TranscriptScrollView: View {
             )
             let visible = visibleMessages
             let forkableIds = Self.forkableAssistantIds(visible)
+            let completedActivity = completedTurnActivity
             let artifactsByAssistant = vm.artifactsByAssistant()
             ScrollViewReader { proxy in
                 ZStack(alignment: .trailing) {
@@ -172,6 +179,7 @@ struct TranscriptScrollView: View {
                                 transcriptContent(
                                     visible: visible,
                                     forkableIds: forkableIds,
+                                    completedActivity: completedActivity,
                                     artifactsByAssistant: artifactsByAssistant,
                                     proxy: proxy
                                 )
@@ -181,6 +189,7 @@ struct TranscriptScrollView: View {
                                 transcriptContent(
                                     visible: visible,
                                     forkableIds: forkableIds,
+                                    completedActivity: completedActivity,
                                     artifactsByAssistant: artifactsByAssistant,
                                     proxy: proxy
                                 )
@@ -473,6 +482,7 @@ struct TranscriptScrollView: View {
     @ViewBuilder
     private func transcriptContent(visible: [Message],
                                    forkableIds: Set<String>,
+                                   completedActivity: CompletedTurnActivity?,
                                    artifactsByAssistant: [String: [TurnArtifact]],
                                    proxy: ScrollViewProxy) -> some View {
         if vm.hasMoreHistory && !vm.messages.isEmpty {
@@ -492,6 +502,10 @@ struct TranscriptScrollView: View {
                     liveText: message.id == runningAssistantId ? liveStatusLine : "",
                     liveBody: message.id == runningAssistantId ? liveBodyText : nil,
                     liveToolText: message.id == runningAssistantId ? liveToolTextValue : nil,
+                    completedActivity: message.id == completedActivity?.assistantId
+                        ? completedActivity?.summary : nil,
+                    completedActivityElapsedMs: message.id == completedActivity?.assistantId
+                        ? completedActivity?.elapsedMs : nil,
                     artifacts: message.role == .assistant
                         ? (artifactsByAssistant[message.id] ?? [])
                         : [],
@@ -502,7 +516,7 @@ struct TranscriptScrollView: View {
                     onFork: vm.sessionInfo.live
                         ? onFork.map { handler in { handler(message) } }
                         : nil,
-                    showsFork: vm.sessionInfo.live && onFork != nil
+                    showsFork: sessionIdleForFork && onFork != nil
                         && forkableIds.contains(message.id)
                 )
                 .equatable()
@@ -1048,6 +1062,87 @@ struct TranscriptScrollView: View {
             return messages[index].id
         }
         return nil
+    }
+
+    /// Fork is only offered once the current run has ended (bridge idle, no pending
+    /// decision/approval/dialog), never while a reply is still streaming.
+    private var sessionIdleForFork: Bool {
+        vm.sessionInfo.live
+            && !vm.sessionInfo.busy
+            && vm.sessionInfo.effectiveRunPhase == "idle"
+            && vm.sessionInfo.waitingForUser == nil
+            && vm.sessionInfo.uiDialog == nil
+            && !vm.sessionInfo.pending
+    }
+
+    /// After a turn finishes the running card is kept in place as a static execution
+    /// summary; tapping it still opens the full execution trace for the last turn.
+    private var completedTurnActivity: CompletedTurnActivity? {
+        guard vm.showsLiveTailState, !vm.sessionInfo.busy else { return nil }
+        let all = vm.messages
+        guard let userIndex = all.lastIndex(where: { $0.role == .user }) else { return nil }
+        let visibleIds = Set(visibleMessages.map(\.id))
+        var assistantId: String?
+        var thinkingCount = 0
+        var toolCount = 0
+        var resultCount = 0
+        var lastTool = ""
+        var elapsed: Int?
+        for message in all[userIndex...] {
+            switch message.role {
+            case .assistant:
+                if visibleIds.contains(message.id) { assistantId = message.id }
+                if let ms = message.elapsedMs, ms >= 0 { elapsed = ms }
+                for block in message.blocks {
+                    switch block {
+                    case .thinking(let text):
+                        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            thinkingCount += 1
+                        }
+                    case .toolCall(let name, let arguments):
+                        toolCount += 1
+                        let flat = arguments.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                        let clipped = flat.count > 80 ? String(flat.prefix(80)) + "…" : flat
+                        if name.isEmpty {
+                            if !clipped.isEmpty { lastTool = clipped }
+                        } else {
+                            lastTool = clipped.isEmpty ? name : "\(name) \(clipped)"
+                        }
+                    case .text, .image, .unknown:
+                        break
+                    }
+                }
+            case .tool:
+                let hasText = !message.plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let hasImage = message.blocks.contains { block in
+                    if case .image = block { return true }
+                    return false
+                }
+                if hasText || hasImage {
+                    resultCount += 1
+                    if lastTool.isEmpty, let name = message.name, !name.isEmpty { lastTool = name }
+                }
+            default:
+                break
+            }
+        }
+        guard let assistantId else { return nil }
+        var parts: [String] = []
+        if !lastTool.isEmpty { parts.append(lastTool) }
+        if thinkingCount > 0 { parts.append("\(settings.t("execution.thinking")) \(thinkingCount)") }
+        if toolCount > 0 { parts.append("\(settings.t("execution.toolCall")) \(toolCount)") }
+        if resultCount > 0 { parts.append("\(settings.t("execution.toolResult")) \(resultCount)") }
+        if parts.isEmpty { parts.append(settings.t("execution.reply")) }
+        if elapsed == nil {
+            let start = all[userIndex].timestamp ?? 0
+            let end = all[userIndex...].compactMap { $0.timestamp }.max() ?? 0
+            if start > 0, end > start { elapsed = end - start }
+        }
+        return CompletedTurnActivity(
+            assistantId: assistantId,
+            summary: parts.joined(separator: " · "),
+            elapsedMs: elapsed
+        )
     }
 
     /// Changes that add/remove rows at the live tail (working row, approval/ask/ui
@@ -1682,6 +1777,8 @@ struct RunningActivityLine: View {
     var liveBody: String? = nil
     var liveToolText: String? = nil
     var onTap: (() -> Void)? = nil
+    var isRunning: Bool = true
+    var completedElapsedMs: Int? = nil
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -1707,6 +1804,7 @@ struct RunningActivityLine: View {
     }
 
     private var phaseTitle: String {
+        if !isRunning { return settings.t("activity.detail.title") }
         switch resolvedKind {
         case "tool": return settings.t("activity.tool")
         case "thinking": return settings.t("activity.thinking")
@@ -1735,6 +1833,10 @@ struct RunningActivityLine: View {
     /// - thinking/text/starting: assistant text tail only (never thinking), else the
     ///   fixed placeholder passed via `liveText`.
     private var rollingText: String {
+        if !isRunning {
+            let one = normalized
+            return one.isEmpty ? settings.t("activity.detail.title") : one
+        }
         if resolvedKind == "tool" {
             if let output = liveToolText?.trimmingCharacters(in: .whitespacesAndNewlines),
                !output.isEmpty {
@@ -1767,7 +1869,9 @@ struct RunningActivityLine: View {
                     .font(piFont(12, weight: .semibold, scale: scale))
                     .foregroundStyle(Color.piTextPrimary)
                     .lineLimit(1)
-                WorkingPulseDots(scale: scale)
+                if isRunning {
+                    WorkingPulseDots(scale: scale)
+                }
                 Spacer(minLength: 0)
                 elapsedView
                 if onTap != nil {
@@ -1777,7 +1881,7 @@ struct RunningActivityLine: View {
             }
             ActivityRollingText(
                 text: rollingText,
-                monospaced: resolvedKind == "tool",
+                monospaced: isRunning && resolvedKind == "tool",
                 scale: scale,
                 identifier: "assistant.liveText"
             )
@@ -1790,7 +1894,7 @@ struct RunningActivityLine: View {
 
     @ViewBuilder
     private var elapsedView: some View {
-        if let start = startedAtMs, start > 0 {
+        if isRunning, let start = startedAtMs, start > 0 {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let nowMs = Int(context.date.timeIntervalSince1970 * 1000)
                 Text(TimeFormatting.elapsed(milliseconds: max(0, nowMs - start)))
@@ -1798,6 +1902,11 @@ struct RunningActivityLine: View {
                     .monospacedDigit()
                     .foregroundStyle(Color.piTextSecondary)
             }
+        } else if !isRunning, let elapsed = completedElapsedMs, elapsed > 0 {
+            Text(TimeFormatting.elapsed(milliseconds: elapsed))
+                .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                .monospacedDigit()
+                .foregroundStyle(Color.piTextSecondary)
         }
     }
 }
