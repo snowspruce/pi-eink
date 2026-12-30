@@ -750,3 +750,10 @@ scripts/native_device_gate.sh
 
 - 配对码不再包含 master token：`pi-eink-pair` / `viewer/pairing.py` 每次签发 15 分钟一次性配对令牌（43 字符 CSPRNG）；服务端 `~/.pi/eink/pair-tokens.json`（0600，最多 32 条）只存 sha256；`/pair` 成功即消费，过期/已用/重放返回 403 `invalid_token`；master token 仍可经加密 RPC `/pair` 作为离线恢复凭据。会话请求 rid 缓存增加 4096 上限防止内存无限增长。
 - 验证：`viewer/test_e2ee.py` **45 tests OK**（新增 `PairTokenTest`：哈希存储/0600/单次消费/过期/上限；RPC `/pair` 一次性令牌成功一次、重放与过期 403、master 恢复仍可用；CLI 输出不含 master）；viewer 全量 **619 tests OK**、`ruff check viewer/` 通过；App 失效提示文案更新；临时 HOME 实测 `pairing.py` 输出 token 43 字符、store 文件 0600、明文 token 不落盘。
+
+### 0.1.12 发布门禁记录（2026-12-30）
+
+- 范围：E2EE 配对/严格传输/一次性配对令牌、手动配对移除、支持页与文档、VPS 边缘限流与旧本机 TLS 清理（详见 CHANGELOG 0.1.12）。
+- `scripts/ci_local.sh --fast` → `CI LOCAL OK`（`/tmp/pi-ci-local/20261230-141043`：viewer 620 tests、ruff、G8 113、bridge 107）。
+- `scripts/native_gate.sh` → **ALL GATES GREEN**（`/tmp/pi-native-gate-logs/20261230-151447`，HEAD `ff807fe`）：G0 viewer 620 tests / ruff / PiKit 186 / iOS+macOS `BUILD SUCCEEDED`、G1 423/423、G2 186 tests 0 failures、G3 54 tests 0 failures（1101.6s）、G4 15/15、G6 43/43、G7 OK、G8 113。
+- 过程中的门禁修复（非产品回归）：G6 fixture 显式设置 `EINK_E2EE_LEGACY_PLAINTEXT=1`（`c3a2d27`，与 G1 一致，G6 用明文旧契约）；G7 live probe 增加一次全新隔离副本重试（`ff807fe`，处理焦点/窗口时序抖动）。G3 `testNativeE2EActivityPlaceholderLine` 曾偶发视口高度跳动，单测重跑通过后整轮 G3 54/54 通过。
