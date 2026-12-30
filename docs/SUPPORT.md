@@ -4,6 +4,16 @@ pi work 是 iOS / macOS 上的 pi 会话第二屏客户端。它连接**你自�
 
 ## 中文
 
+### 获取测试版
+
+pi work 尚未上架 App Store，iOS 测试版通过 **TestFlight** 分发：
+
+1. 在 iPhone 上安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)（App Store 免费）。
+2. 将你的 Apple ID 邮箱发送给开发者（见页脚联系方式）申请加入内部测试组，或使用开发者提供的邀请 / 兑换码。
+3. 在 TestFlight 中接受邀请（或点右上角 ＋ → 兑换邀请码），安装 **pi work**；后续有新测试版时在 TestFlight 更新。
+
+macOS 版本也尚未上架 Mac App Store，目前以公证 DMG 分发并支持 Sparkle 自动更新；需要安装包请联系开发者。
+
 ### 开始使用
 
 1. **在电脑上安装**：运行 `git clone https://github.com/snowspruce/pi-eink && cd pi-eink && ./install.sh`（macOS / Linux，需要 `pi` 与 `python3`）。安装完成后在 pi 中执行 `/reload`，并保持至少一个会话运行。
@@ -43,6 +53,16 @@ pi work 是 iOS / macOS 上的 pi 会话第二屏客户端。它连接**你自�
 - **不能发送或审批**：该设备可能是只读权限；在 App 设置 → 设备中切换权限。
 
 ## English
+
+### Get the beta
+
+pi work is not on the App Store yet; iOS beta builds are distributed through **TestFlight**:
+
+1. Install [TestFlight](https://apps.apple.com/app/testflight/id899247664) from the App Store (free).
+2. Email your Apple ID address to the developer (see footer) to be added to the internal test group, or use the invite / redeem code provided by the developer.
+3. Accept the invite in TestFlight (or tap ＋ → Redeem Invite Code), install **pi work**, and update through TestFlight when a new beta arrives.
+
+The macOS version is not on the Mac App Store either; it ships as a notarized DMG with Sparkle auto-updates — contact the developer for the installer.
 
 ### Getting started
 
