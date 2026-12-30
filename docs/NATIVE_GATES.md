@@ -746,3 +746,7 @@ scripts/native_device_gate.sh
 - 服务端清理：默认严格 E2EE——明文 `/api/v1/*`（含 `/pair`）在鉴权前返回 426 `e2ee_required`；`required=true`。仅测试/fixture/临时旧端兼容显式设置 `EINK_E2EE_LEGACY_PLAINTEXT=1` 时恢复旧明文窗口（`required=false`）；EINK_E2EE_REQUIRED 已移除。
 - 门禁适配：`scripts/native_fixture.py` 为 G1 旧契约断言设置 `EINK_E2EE_LEGACY_PLAINTEXT=1`；`viewer/test_server.py` 同样设置；`test_e2ee` 严格模式测试显式清除该变量。G4 改为全 E2EE 校验（明文 426 + 加密 RPC + E2EE SSE）。
 - 验证：viewer `616 tests OK`、ruff 通过；`test_e2ee` 42 tests OK；G1 `423/423`；G4 `15/15`；PiKit `186 tests（20 skipped）`；G8 `113 checks`；macOS/iOS Simulator 无签名构建 `BUILD SUCCEEDED`；`GET /api/v1/e2ee/info` `required:true`，本地明文 `/api/v1/me` 返回 426。
+### 配对令牌最小化 + 会话硬化（2026-12-30 续）
+
+- 配对码不再包含 master token：`pi-eink-pair` / `viewer/pairing.py` 每次签发 15 分钟一次性配对令牌（43 字符 CSPRNG）；服务端 `~/.pi/eink/pair-tokens.json`（0600，最多 32 条）只存 sha256；`/pair` 成功即消费，过期/已用/重放返回 403 `invalid_token`；master token 仍可经加密 RPC `/pair` 作为离线恢复凭据。会话请求 rid 缓存增加 4096 上限防止内存无限增长。
+- 验证：`viewer/test_e2ee.py` **45 tests OK**（新增 `PairTokenTest`：哈希存储/0600/单次消费/过期/上限；RPC `/pair` 一次性令牌成功一次、重放与过期 403、master 恢复仍可用；CLI 输出不含 master）；viewer 全量 **619 tests OK**、`ruff check viewer/` 通过；App 失效提示文案更新；临时 HOME 实测 `pairing.py` 输出 token 43 字符、store 文件 0600、明文 token 不落盘。

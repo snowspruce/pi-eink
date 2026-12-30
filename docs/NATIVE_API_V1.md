@@ -13,7 +13,7 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair`、`/e2ee/*` 外全部要�
 - 本地 CI：`scripts/ci_local.sh`（GitHub Actions 已停用删除）运行 viewer tests（含契约测试）、`ruff check viewer/`、G8 设计系统守卫、`npm test`（bridge 扩展）、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build；`--gates` 追加 `scripts/native_gate.sh`（G0–G8）。
 
 ## 认证
-- `POST /pair` body `{"token":"<viewer master token>","name":"iPhone","readonly":true?}`
+- `POST /pair`（默认严格下只能经 `/api/v1/e2ee/rpc` 调用；明文 `/pair` 返回 426）body `{"token":"<一次性配对令牌或 master token>","name":"iPhone","readonly":true?}`：配对令牌由 `pi-eink-pair` 签发（15 分钟 TTL、单次消费、服务端只存 sha256 于 `~/.pi/eink/pair-tokens.json` 0600）；过期/已用/重放 403 `invalid_token`；master token 仅作离线恢复凭据。
   → 200 `{"deviceToken":"...","deviceId":"...","name":"...","caps":"full|readonly"}`（`readonly:true` 时 `caps="readonly"`，默认 `full`）；错误 403 `{"error":"invalid_token"}`。设备存 `~/.pi/eink/devices.json`（原子写，0600）。
   - 失败限速：按 `client_ip`（无则 `peer_ip`）记录失败时间戳，600s 窗口内失败 5 次后后续请求返回 429 `{"error":"too_many_attempts"}`；配对成功清空该 IP 记录。
 - `GET /me` → `{"id":"...","name":"...","caps":"full|readonly","version":"1","pushEnabled":true|false}`：`pushEnabled` 仅当本机 viewer 配置了 APNs provider（`EINK_APNS_KEY_ID`/`EINK_APNS_TEAM_ID`/key 文件，均可读且有效）时为 `true`，自建默认安装没有 APNs key → `false`；旧 server 可缺省，客户端按 `false` 处理（不请求通知权限、隐藏通知设置）。

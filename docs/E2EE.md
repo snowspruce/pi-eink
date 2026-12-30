@@ -13,7 +13,7 @@
 | 数据面 | 明文 JSON（TLS 边缘终止可见） | ChaCha20-Poly1305 信封 + 帧流；统一 `POST /api/v1/e2ee/rpc` | Python/Swift 单测 + G1 | 中继只能见统一路径与密文；SSE/二进制/图片均可用 |
 | 防重放 | 无 | 握手 rid/时间窗 + 每会话 rid 去重 + 非连续帧序号拒绝 | 单测 | 重放旧请求 400 `e2ee_replay`，旧握手拒绝 |
 | 认证与能力 | Bearer 明文 | token 仅出现在密文内；caps/readonly 语义不变 | 单测 | 只读设备写操作仍 403；无 token 仍 401 |
-| 兼容/降级 | 明文 Bearer | 新 App 强制 E2EE；服务端默认严格（明文 `/api/v1` 含 `/pair` → 426）；仅显式 `EINK_E2EE_LEGACY_PLAINTEXT=1` 保留旧端/测试兼容窗口 | 单测 + G4 实测 | 默认明文 `/api/v1` 426；旧端需升级 |
+| 兼容/降级 | 明文 Bearer | 新 App 强制 E2EE；服务端默认严格（明文 `/api/v1` 含 `/pair` → 426）；配对码仅含 15min 一次性配对令牌（不泄露 master token）；仅显式 `EINK_E2EE_LEGACY_PLAINTEXT=1` 保留旧端/测试兼容窗口 | 单测 + G4 实测 | 默认明文 `/api/v1` 426；旧端需升级；配对令牌一次即失效 |
 | 依赖 | stdlib only | viewer 用 `cryptography`（安装在 `~/.pi/eink/pydeps`） | install/ci 脚本 | 缺库时 E2EE 不可用且 fail-closed；required 启动失败 |
 | 密钥/日志 | token 脱敏 | 私钥/token/明文不落日志 | 单测 | 日志/错误只含错误码 |
 
@@ -53,13 +53,14 @@
 ### 3.2 配对码（带外分发）
 
 ```
-piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 公钥>&token=<urlencoded master token>
+piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 公钥>&token=<一次性配对令牌>
 ```
 
 - 全部参数位于 **URL fragment**（`#` 之后）；fragment 不随 HTTP 请求发送，浏览器/中继/网页服务器都看不到。
+- `token` 是 `pi-eink-pair` 每次生成配对码时签发的**一次性配对令牌**（15 分钟 TTL，43 字符 CSPRNG；服务端只在 `~/.pi/eink/pair-tokens.json` 0600 保存 sha256，配对成功即消费删除；过期/已用/重放 → 403 `invalid_token`）。**master token 不再进入配对码**；`/pair` 仍接受 master token 作为离线恢复凭据（仅经加密 RPC）。
 - `server` 示例：`https://eink.blueberry.cafe`（解码后）；App 必须用 `ServerURLPolicy` 校验（公网仅 HTTPS）。
 - `pub` 为 32 字节 raw 公钥的 base64url（43 字符）。
-- 生成工具：`pi-eink-pair [--server URL] [--fingerprint] [--qr|--no-qr]`（`install.sh` 安装到 `~/.local/bin`，等价 `python3 viewer/pairing.py`）。默认 server 优先级 `--server` > `EINK_PAIR_SERVER` > `~/.pi/eink/pair-server`（`install.sh` 写入局域网地址）> `http://127.0.0.1:8000`。默认输出 fingerprint 与配对码；交互终端有 `qrencode` 时自动显示二维码，`--qr`/`--no-qr` 可强制/关闭。
+- 生成工具：`pi-eink-pair [--server URL] [--fingerprint] [--qr|--no-qr]`（`install.sh` 安装到 `~/.local/bin`，等价 `python3 viewer/pairing.py`）；每次运行签发一个新的 15 分钟一次性配对令牌（`~/.pi/eink/pair-tokens.json` 0600，最多保留 32 个，只存 sha256）。默认 server 优先级 `--server` > `EINK_PAIR_SERVER` > `~/.pi/eink/pair-server`（`install.sh` 写入局域网地址）> `http://127.0.0.1:8000`。默认输出 fingerprint 与配对码；交互终端有 `qrencode` 时自动显示二维码，`--qr`/`--no-qr` 可强制/关闭。
 - App 解析配对码后显示/固定公钥；`pi-eink-pair --fingerprint` 仍可用于人工核对。
 - App 配对页**只保留配对码入口**（手动 URL + master token 配对已移除）；配对的公钥只来自配对码（带外分发）。
 - 公钥一经 pin 保存在客户端 Keychain（与本机设备 token 同级）；之后任何握手使用 pinned 公钥作为 Noise `rs`。公钥不匹配/握手失败 → 直接报错，**禁止回退明文**；重新配对才能换公钥。
@@ -171,6 +172,7 @@ piapp://pair#v=1&server=<urlencoded 服务器基址>&pub=<base64url 无 padding 
   - 篡改密文/错误会话/过期会话/重放 rid/过期 ts/重复握手 rid/非法 path/递归 `e2ee` path/超限 body/非白名单 header 均按契约拒绝。
   - 默认严格：明文 `/api/v1` 426（`/health`、`/e2ee/info` 除外），`/pair` 明文也 426；`EINK_E2EE_LEGACY_PLAINTEXT=1` 时恢复旧窗口；缺库时 enabled=false/503。
   - 密钥文件 0600、原子写、重启不覆盖、日志与响应不含私钥/token。
+  - 一次性配对令牌：CLI 签发的配对码不含 master token、文件只存 sha256 且 0600、单次消费后重放/过期 403、经 E2EE RPC `/pair` 换设备 token。
 - `viewer/test_contract.py` + `docs/api/*.json` + `docs/NATIVE_API_V1.md` 同步更新。
 - Swift（阶段 2）：`PiKitTests` 用同一官方向量、握手/帧/SSE/pin 不匹配/无明文回退/配对码解析测试；`xcodegen generate` 后跑 `swift test` 与双端构建。
 - G1/G4 门禁（阶段 3 整合）：G1 加 E2EE 流程断言；G4 加 `/e2ee/info` 断言；`mutate_check.py` 加改坏 E2EE 校验必须变红的突变。

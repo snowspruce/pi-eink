@@ -10,7 +10,10 @@
 
 服务器基址优先级：--server > EINK_PAIR_SERVER > ~/.pi/eink/pair-server > http://127.0.0.1:8000
 （install.sh 会把局域网地址写入 ~/.pi/eink/pair-server）。
-读取 ~/.pi/eink/token 与 ~/.pi/eink/daemon-keypair.json（缺失时生成静态密钥）。
+每次生成配对码会签发一个 15 分钟有效的一次性配对令牌（只把 sha256 存入
+~/.pi/eink/pair-tokens.json 0600，不把 master token 放进配对码）；配对成功后
+该令牌立即失效，过期/已用需重新运行本命令。读取 ~/.pi/eink/daemon-keypair.json
+（缺失时生成静态密钥）。
 """
 
 from __future__ import annotations
@@ -129,15 +132,7 @@ def main(argv=None) -> int:
     if args.fingerprint:
         return 0
 
-    token_path = target.TOKEN_FILE
-    try:
-        token = token_path.read_text().strip()
-    except OSError:
-        token = ""
-    if not token:
-        print("error: 缺少 master token：%s" % token_path, file=sys.stderr)
-        return 2
-
+    token = e2ee.issue_pairing_token(target)
     server = (args.server or "").strip() or default_server(target)
     uri = pairing_uri(server, keypair["public"], token)
     print(uri)

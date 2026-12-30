@@ -488,6 +488,43 @@ class KeypairFileTest(unittest.TestCase):
 # ---------------------------------------------------------------- HTTP 全链路
 
 
+class PairTokenTest(unittest.TestCase):
+    """一次性配对令牌：15min TTL、只存 sha256、0600、单次消费、不泄露 master token。"""
+
+    def setUp(self):
+        path = e2ee.pair_token_path(server)
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def test_issue_consume_one_time_hashed_0600(self):
+        path = e2ee.pair_token_path(server)
+        token = e2ee.issue_pairing_token(server)
+        self.assertNotEqual(token, TOKEN)
+        self.assertEqual(len(token), 43)
+        raw = path.read_text(encoding="utf-8")
+        self.assertNotIn(token, raw)
+        self.assertNotIn(TOKEN, raw)
+        self.assertIn(e2ee._pair_token_digest(token), raw)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertTrue(e2ee.consume_pairing_token(server, token))
+        self.assertFalse(e2ee.consume_pairing_token(server, token))
+        self.assertFalse(e2ee.consume_pairing_token(server, ""))
+        self.assertFalse(e2ee.consume_pairing_token(server, token + "x"))
+        self.assertFalse(e2ee.consume_pairing_token(server, None))
+
+    def test_expired_and_cap(self):
+        now = 1000.0
+        short = e2ee.issue_pairing_token(server, ttl=1, now=now)
+        self.assertFalse(e2ee.consume_pairing_token(server, short, now=now + 2))
+        self.assertTrue(e2ee.consume_pairing_token(server, short, now=now + 0.5))
+        for _ in range(e2ee.PAIR_TOKEN_MAX + 5):
+            e2ee.issue_pairing_token(server, ttl=60, now=now)
+        entries = e2ee._pair_tokens_locked(e2ee.pair_token_path(server), now)
+        self.assertEqual(len(entries), e2ee.PAIR_TOKEN_MAX)
+
+
 class E2eeHttpTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -680,6 +717,34 @@ class E2eeHttpTest(unittest.TestCase):
             self.assertTrue(e2ee._handshake_replay_register(first, now + 1))
 
     # ---- RPC 全链路
+
+    def test_rpc_pair_with_one_time_pairing_token(self):
+        client = Client.connect(self.viewer.port)
+        token = e2ee.issue_pairing_token(server)
+        self.assertNotEqual(token, TOKEN)
+        status, inner, res = client.rpc(
+            "POST", "/api/v1/pair", body={"token": token, "name": "one-time-phone"},
+            token="")
+        self.assertEqual((status, inner), (200, 200), res)
+        paired = json.loads(res["body"])
+        self.assertTrue(paired["deviceToken"])
+        self.assertNotEqual(paired["deviceToken"], TOKEN)
+        # 同一配对令牌再次使用（重放）必须失效
+        status, inner, res = client.rpc(
+            "POST", "/api/v1/pair", body={"token": token, "name": "again"}, token="")
+        self.assertEqual((status, inner), (200, 403))
+        self.assertEqual(json.loads(res["body"]), {"error": "invalid_token"})
+        # 过期配对令牌同样 403
+        expired = e2ee.issue_pairing_token(server, ttl=1, now=time.time() - 100)
+        status, inner, res = client.rpc(
+            "POST", "/api/v1/pair", body={"token": expired, "name": "old"}, token="")
+        self.assertEqual((status, inner), (200, 403))
+        self.assertEqual(json.loads(res["body"]), {"error": "invalid_token"})
+        # master token 仍可作为离线恢复凭据（经加密 RPC），但不会出现在配对码里
+        status, inner, res = client.rpc(
+            "POST", "/api/v1/pair", body={"token": TOKEN, "name": "master-recovery"},
+            token="")
+        self.assertEqual((status, inner), (200, 200))
 
     def test_rpc_get_me_auth_and_pair_register_delete(self):
         client = Client.connect(self.viewer.port)
@@ -1191,6 +1256,11 @@ class E2eeHttpTest(unittest.TestCase):
         self.assertEqual(lines[0], keypair["fingerprint"])
         self.assertIn("piapp://pair#", lines[1])
         self.assertIn("server=https%3A%2F%2Feink.blueberry.cafe", lines[1])
+        cli_frag = parse_qs(lines[1].split("#", 1)[1])
+        self.assertNotEqual(cli_frag["token"][0], TOKEN)
+        self.assertNotIn(TOKEN, lines[1])
+        self.assertNotIn(cli_frag["token"][0],
+                         e2ee.pair_token_path(server).read_text())
         with mock.patch.dict(os.environ, {"EINK_PAIR_SERVER": "http://box.lan:8000"}):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):

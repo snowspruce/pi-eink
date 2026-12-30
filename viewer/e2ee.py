@@ -87,6 +87,10 @@ REQUEST_AAD_PREFIX = b"pi-eink-e2ee/v1 request:"
 RESPONSE_AAD_PREFIX = b"pi-eink-e2ee/v1 response:"
 KEYPAIR_FILE = "daemon-keypair.json"
 KEYPAIR_VERSION = 1
+PAIR_GRANTS_FILE = "pair-tokens.json"
+PAIR_TOKEN_TTL = 15 * 60
+PAIR_TOKEN_MAX = 32
+RID_MAX = 4096
 
 MAX_HANDSHAKE_BODY = 1024
 MAX_RPC_BODY = 16 * 1024 * 1024
@@ -469,6 +473,88 @@ def info(srv) -> dict:
     return out
 
 
+# ------------------------------------------------------ 一次性配对令牌（0600）
+
+
+_PAIR_TOKEN_LOCK = threading.RLock()
+
+
+def pair_token_path(srv) -> Path:
+    return Path(srv.TOKEN_FILE).parent / PAIR_GRANTS_FILE
+
+
+def _pair_token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _pair_tokens_locked(path: Path, now: float) -> list:
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    raw = obj.get("tokens") if isinstance(obj, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        digest = item.get("sha256")
+        expires = item.get("expiresAt")
+        if not _is_lower_hex(digest, 64):
+            continue
+        if isinstance(expires, bool) or not isinstance(expires, (int, float)):
+            continue
+        if float(expires) <= now:
+            continue
+        out.append({"sha256": digest, "expiresAt": float(expires)})
+    return out
+
+
+def _write_pair_tokens_locked(path: Path, entries: list) -> None:
+    payload = json.dumps({"v": 1, "tokens": entries}, separators=(",", ":")) + "\n"
+    _atomic_write_0600(path, payload.encode("utf-8"))
+
+
+def issue_pairing_token(srv, ttl: float = PAIR_TOKEN_TTL, now: float | None = None) -> str:
+    """签发一次性、短 TTL 的配对令牌（只存 sha256，不把主令牌放进配对码）。"""
+    now = _now() if now is None else float(now)
+    token = secrets.token_urlsafe(32)
+    entry = {"sha256": _pair_token_digest(token), "expiresAt": now + max(1.0, float(ttl))}
+    path = pair_token_path(srv)
+    with _PAIR_TOKEN_LOCK:
+        entries = _pair_tokens_locked(path, now)
+        entries.append(entry)
+        if len(entries) > PAIR_TOKEN_MAX:
+            entries = entries[-PAIR_TOKEN_MAX:]
+        _write_pair_tokens_locked(path, entries)
+    return token
+
+
+def consume_pairing_token(srv, token, now: float | None = None) -> bool:
+    """校验并消费一次性配对令牌；成功即从文件移除（写失败则 fail-closed）。"""
+    if not isinstance(token, str) or not token or len(token) > 200:
+        return False
+    now = _now() if now is None else float(now)
+    digest = _pair_token_digest(token)
+    path = pair_token_path(srv)
+    with _PAIR_TOKEN_LOCK:
+        entries = _pair_tokens_locked(path, now)
+        match = None
+        for index, entry in enumerate(entries):
+            if hmac.compare_digest(entry["sha256"], digest):
+                match = index
+                break
+        if match is None:
+            return False
+        entries.pop(match)
+        try:
+            _write_pair_tokens_locked(path, entries)
+        except Exception:
+            return False
+        return True
+
+
 # ---------------------------------------------- 会话表 / 重放 / 限流（进程内）
 
 
@@ -548,7 +634,7 @@ def _use_rid(session: _Session, rid: str, now: float) -> bool:
         cutoff = now - RID_TTL
         for key in [k for k, v in session.rids.items() if v < cutoff]:
             session.rids.pop(key, None)
-        if rid in session.rids:
+        if rid in session.rids or len(session.rids) >= RID_MAX:
             return False
         session.rids[rid] = now
         return True

@@ -3091,9 +3091,15 @@ def _post_pair(handler, srv) -> None:
         return
     want = srv.token()
     given = srv.as_text(body.get("token") or "")
-    if not want or not hmac.compare_digest(given, want):
-        _send_json(handler, 403, {"error": "invalid_token"})
-        return
+    master_ok = bool(want) and hmac.compare_digest(given, want)
+    if not master_ok:
+        try:
+            single_use_ok = e2ee.consume_pairing_token(srv, given)
+        except Exception:
+            single_use_ok = False
+        if not single_use_ok:
+            _send_json(handler, 403, {"error": "invalid_token"})
+            return
     name = srv.as_text(body.get("name") or "").strip()[:100] or "device"
     device_id = secrets.token_hex(8)
     device_token = secrets.token_urlsafe(32)
