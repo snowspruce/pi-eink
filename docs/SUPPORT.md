@@ -1,7 +1,5 @@
 # pi work — Support / 支持
 
-Contact / 联系方式：branch.wang@gmail.com
-
 pi work 是 iOS / macOS 上的 pi 会话第二屏客户端。它连接**你自己电脑上**运行的 pi-eink viewer，不需要开发者服务器。
 
 ## 中文
