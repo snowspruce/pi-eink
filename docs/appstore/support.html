@@ -5,52 +5,181 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pi work — Support / 支持</title>
 <style>
-:root { color-scheme: light dark; }
-body { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif; color: #1c1c1e; background: #fff; }
-@media (prefers-color-scheme: dark) { body { color: #ececec; background: #161616; } a { color: #4da3ff; } }
-h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
-h2 { font-size: 20px; margin: 32px 0 8px; }
-p { margin: 8px 0; }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
-li { margin: 4px 0; }
+:root {
+  color-scheme: light dark;
+  --fg: #1c1c1e;
+  --bg: #fff;
+  --muted: #6b6b70;
+  --link: #0969da;
+  --rule: #e5e5e7;
+  --code-bg: #f4f4f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #ececec; --bg: #161616; --muted: #a0a0a5; --link: #4da3ff; --rule: #2c2c2e; --code-bg: #1f1f21; }
+}
+* { box-sizing: border-box; }
+body {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 36px 20px 64px;
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+h1 { font-size: 28px; line-height: 1.25; letter-spacing: -0.01em; margin: 0 0 8px; }
+h2 { font-size: 20px; margin: 40px 0 12px; }
+h3 { font-size: 15px; font-weight: 600; margin: 26px 0 8px; }
+p { margin: 10px 0; }
+ul, ol { margin: 8px 0; padding-left: 22px; }
+li { margin: 6px 0; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  background: var(--code-bg);
+  padding: 1px 4px;
+  border-radius: 3px;
+  overflow-wrap: anywhere;
+}
+pre {
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: var(--code-bg);
+  border-radius: 4px;
+  overflow-x: auto;
+  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+.meta { color: var(--muted); font-size: 14px; }
+.note { color: var(--muted); font-size: 14px; }
+.nav { display: flex; flex-wrap: wrap; gap: 14px; font-size: 14px; margin: 14px 0 0; }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 44px 0 0; }
+details { margin: 12px 0; }
+summary { cursor: pointer; color: var(--link); font-size: 15px; }
+details > ul { margin-top: 8px; }
+footer { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--rule); }
+footer p { margin: 6px 0; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
-<h1>pi work — Support / 支持</h1>
-<p>Contact / 联系方式：branch.wang@gmail.com</p>
-<h2>中文</h2>
-<ul>
-<li><strong>本应用是什么</strong>：iOS/macOS 上的 pi 会话第二屏客户端——只读查看、发送消息/图片、队列、审批与提问应答。需要你在自己的电脑上安装 <code>pi</code>、<code>eink-bridge</code> 扩展与 viewer（项目 <code><a href="https://github.com/snowspruce/pi-eink">https://github.com/snowspruce/pi-eink</a></code>）。</li>
-<li><strong>安装到自己的电脑</strong>：<code>git clone https://github.com/snowspruce/pi-eink &amp;&amp; cd pi-eink &amp;&amp; ./install.sh</code>（macOS/Linux；需要 <code>pi</code> 与 <code>python3</code>）。脚本会生成 <code>~/.pi/eink/token</code>、安装 viewer 服务并注册 pi 扩展，最后打印 App 配对用的 <code>server</code>/<code>token</code>；随后在 pi 中执行 <code>/reload</code> 并保持至少一个 pi 会话运行。</li>
-<li><strong>首次配对</strong>：确认 viewer 正常（<code>curl http://127.0.0.1:8000/healthz</code> 返回 <code>ok</code>）；打开 App 输入你电脑的服务器地址和主令牌（<code>cat ~/.pi/eink/token</code>）。同一 Wi-Fi 用 <code>http://&lt;电脑局域网IP&gt;:8000</code>；远程请用 Tailscale、SSH 反向隧道或 HTTPS 反向代理（App 拒绝公网明文 HTTP）。</li>
-<li><strong>远程访问安全</strong>：不要把 viewer 的 <code>8000</code> 端口直接暴露公网；默认的 6 位 PIN 与 <code>0.0.0.0</code> 绑定是局域网便利，不是公网安全边界。公网入口请使用 HTTPS + <code>EINK_NO_PIN=1</code>（只用 32 字符主 token）或更安全的隧道。</li>
-<li><strong>异地访问（选一种，均不需要开发者服务器）</strong>：
-<ol>
-<li><strong>Tailscale（最省事，推荐）</strong>：电脑和 iPhone 安装 Tailscale 并登录同一账号；电脑执行 <code>sudo tailscale serve --bg --https=443 http://127.0.0.1:8000</code>（首次会提示开启 HTTPS 证书）；App 填 <code>https://&lt;电脑名&gt;.&lt;tailnet&gt;.ts.net</code> + 主令牌。只在 tailnet 内可见，不需要域名/公网端口；不要填 <code>http://100.x.x.x:8000</code>（App 只允许本地/私网 HTTP 或 HTTPS）。</li>
-<li><strong>Cloudflare Tunnel</strong>：临时用 <code>cloudflared tunnel --url http://127.0.0.1:8000</code>，App 填输出的 <code>https://…trycloudflare.com</code>（重启会换地址）；长期用 <code>cloudflared tunnel login</code> → <code>cloudflared tunnel create pi-work</code> → <code>cloudflared tunnel route dns pi-work pi.example.com</code>，配置 <code>ingress: [{hostname: pi.example.com, service: http://127.0.0.1:8000}]</code> 后 <code>cloudflared tunnel run pi-work</code>。</li>
-<li><strong>自有 VPS + SSH 反向隧道</strong>：电脑执行 <code>ssh -N -R 9443:127.0.0.1:8000 user@your-vps</code>（可配 autossh/launchd 保活）；VPS 上用已有域名配 HTTPS 反代（nginx/Caddy）到 <code>http://127.0.0.1:9443</code>，nginx 需设 <code>proxy_buffering off</code>、较长 <code>proxy_read_timeout</code> 以支持 SSE；App 填 <code>https://pi.example.com</code> + 主令牌。</li>
-<li><strong>已有 HTTPS 反代</strong>：把 <code>https://pi.example.com</code> 反代到 <code>http://&lt;电脑局域网IP&gt;:8000</code>（或上述隧道），保持 SSE 不缓冲。公网入口记得在 viewer 服务环境设 <code>EINK_NO_PIN=1</code>（只用 token），不要把 8000 直接暴露公网。</li>
-</ol></li><li><strong>电脑端排队与 App 排队</strong>：两套独立队列。电脑终端运行中输入的排队在 pi 原生队列（App 只能看到「等待中 / 电脑端另有排队」提示，无法查看或编辑具体消息）；App/网页输入的排队在 pi-eink 队列（可查看、编辑、重排、删除）。pi 原生队列在当前任务结束后先执行，pi-eink 队列在每轮 <code>agent_settled</code> 后逐条投递。</li>
-<li><strong>通知</strong>：推送是可选能力；只有服务器配置了 APNs 凭据且 <code>/api/v1/me</code> 返回 <code>pushEnabled=true</code> 时 App 才显示通知设置并请求权限。标准自建安装没有 APNs 凭据，默认不启用推送、不会请求通知权限。</li>
-<li><strong>无法连接</strong>：确认 viewer 正在运行（<code>curl http://127.0.0.1:8000/healthz</code>）、手机与电脑网络可达；只读设备无法发送消息或审批，可在服务器设置页切换权限。</li>
-<li><strong>版本与更新</strong>：iOS 通过 App Store 更新；macOS 通过 Sparkle 自动检查更新。</li>
-</ul>
-<h2>English</h2>
-<ul>
-<li><strong>What it is</strong>: a second-screen client for pi sessions on iOS/macOS — read-only transcript, send messages/images, queue, answer approvals/questions. It requires <code>pi</code>, the <code>eink-bridge</code> extension and viewer installed on your own computer (project: <code><a href="https://github.com/snowspruce/pi-eink">https://github.com/snowspruce/pi-eink</a></code>).</li>
-<li><strong>Install on your computer</strong>: <code>git clone https://github.com/snowspruce/pi-eink &amp;&amp; cd pi-eink &amp;&amp; ./install.sh</code> (macOS/Linux; needs <code>pi</code> and <code>python3</code>). It creates <code>~/.pi/eink/token</code>, installs the viewer service, registers the pi extension and prints the App pairing <code>server</code>/<code>token</code>; then run <code>/reload</code> in pi and keep at least one pi session running.</li>
-<li><strong>Pairing</strong>: make sure the viewer is healthy (<code>curl http://127.0.0.1:8000/healthz</code> returns <code>ok</code>); open the App and enter your computer&#x27;s server URL and master token (<code>cat ~/.pi/eink/token</code>). On the same Wi-Fi use <code>http://&lt;computer-lan-ip&gt;:8000</code>; for remote access use Tailscale, an SSH reverse tunnel or an HTTPS reverse proxy (the App rejects public cleartext HTTP).</li>
-<li><strong>Remote access security</strong>: do not expose viewer port <code>8000</code> directly to the Internet. The default 6-digit PIN and <code>0.0.0.0</code> bind are LAN conveniences, not an Internet security boundary. Put HTTPS + <code>EINK_NO_PIN=1</code> (token-only) or a secure tunnel in front for public entry.</li>
-<li><strong>Remote access (pick one; no developer server involved)</strong>:
-<ol>
-<li><strong>Tailscale (easiest, recommended)</strong>: install Tailscale on the computer and iPhone, sign in to the same account; on the computer run <code>sudo tailscale serve --bg --https=443 http://127.0.0.1:8000</code> (first run will offer to enable HTTPS certificates); in the App enter <code>https://&lt;node&gt;.&lt;tailnet&gt;.ts.net</code> + master token. It is visible only inside your tailnet and needs no domain or public port. Do not use <code>http://100.x.x.x:8000</code> (the App only permits HTTPS or local/private HTTP).</li>
-<li><strong>Cloudflare Tunnel</strong>: temporary: <code>cloudflared tunnel --url http://127.0.0.1:8000</code>, then enter the printed <code>https://…trycloudflare.com</code> in the App (URL changes on restart). Permanent: <code>cloudflared tunnel login</code> → <code>cloudflared tunnel create pi-work</code> → <code>cloudflared tunnel route dns pi-work pi.example.com</code>, configure ingress <code>{hostname: pi.example.com, service: http://127.0.0.1:8000}</code>, then <code>cloudflared tunnel run pi-work</code>.</li>
-<li><strong>Your own VPS + SSH reverse tunnel</strong>: on the computer run <code>ssh -N -R 9443:127.0.0.1:8000 user@your-vps</code> (use autossh/launchd for keepalive); on the VPS put HTTPS reverse proxy (nginx/Caddy) for your domain in front of <code>http://127.0.0.1:9443</code>; set <code>proxy_buffering off</code> and a long <code>proxy_read_timeout</code> for SSE; enter <code>https://pi.example.com</code> + master token in the App.</li>
-<li><strong>Existing HTTPS reverse proxy</strong>: proxy <code>https://pi.example.com</code> to <code>http://&lt;computer-lan-ip&gt;:8000</code> (or the tunnel above) with SSE buffering disabled. For public entry set <code>EINK_NO_PIN=1</code> in the viewer service environment (token-only) and never expose port 8000 directly.</li>
-</ol></li><li><strong>Desktop vs App queue</strong>: two independent queues. Messages typed in the terminal during a run sit in pi&#x27;s native queue (the App only shows a waiting notice and cannot view or edit them); messages queued from the App/web live in the pi-eink queue (viewable, editable, reorderable, removable). pi&#x27;s native queue runs first after the current turn; the pi-eink queue delivers one item per <code>agent_settled</code>.</li>
-<li><strong>Notifications</strong>: push is optional; the App shows notification settings and requests authorization only when the server has APNs credentials configured and <code>/api/v1/me</code> returns <code>pushEnabled=true</code>. A standard self-hosted install has no APNs credentials, so push is off by default and notification permission is not requested.</li>
-<li><strong>Can&#x27;t connect</strong>: confirm the viewer is running (<code>curl http://127.0.0.1:8000/healthz</code>) and reachable from your phone; read-only devices cannot send or approve — switch caps in the server&#x27;s device page.</li>
-<li><strong>Updates</strong>: iOS via the App Store; macOS via Sparkle&#x27;s built-in updater.</li>
-</ul>
+<header>
+  <h1>pi work — Support / 支持</h1>
+  <p>iOS / macOS 上的 pi 会话第二屏客户端。连接你自己电脑上运行的 pi-eink viewer，不需要开发者服务器。</p>
+  <p class="nav"><a href="#zh">中文</a><a href="#en">English</a><a href="mailto:branch.wang@gmail.com">branch.wang@gmail.com</a></p>
+</header>
+
+<main>
+<section id="zh" lang="zh-Hans">
+  <h2>中文</h2>
+
+  <h3>开始使用</h3>
+  <ol>
+    <li><strong>在电脑上安装</strong>：运行
+      <pre><code>git clone https://github.com/snowspruce/pi-eink &amp;&amp; cd pi-eink &amp;&amp; ./install.sh</code></pre>
+      需要 macOS / Linux、<code>pi</code> 与 <code>python3</code>。安装完成后在 pi 中执行 <code>/reload</code>，并保持至少一个会话运行。</li>
+    <li><strong>配对 App</strong>：在电脑上运行 <code>pi-eink-pair</code>，把输出的 <code>piapp://pair#…</code> 粘贴到 App 配对页（装有 <code>qrencode</code> 时终端会直接显示二维码）。
+      <ul>
+        <li>配对码含一次性令牌，<strong>15 分钟内有效且只能使用一次</strong>；过期或已用请重新生成。</li>
+        <li>同一 Wi-Fi 直接使用默认局域网地址；远程配对运行 <code>pi-eink-pair --server https://&lt;你的服务器地址&gt;</code>。</li>
+        <li>App 仅支持端到端加密（E2EE）配对；旧版 App 需升级，缺少公钥的旧配对会提示重新配对。</li>
+      </ul>
+    </li>
+  </ol>
+
+  <h3>远程访问</h3>
+  <p>默认配对码使用局域网地址。不在同一网络时，选一种方式让电脑的 viewer 可达，再用对应地址生成配对码：</p>
+  <ul>
+    <li><strong>Tailscale（推荐）</strong>：电脑与 iPhone 登录同一账号，电脑执行
+      <pre><code>sudo tailscale serve --bg --https=443 http://127.0.0.1:8000</code></pre>
+      然后运行 <code>pi-eink-pair --server https://&lt;电脑名&gt;.&lt;tailnet&gt;.ts.net</code>。只在 tailnet 内可见，不需要域名或公网端口；不要填 <code>http://100.x.x.x:8000</code>。</li>
+    <li><strong>HTTPS 入口</strong>（Cloudflare Tunnel / 自有 VPS 反向隧道 / 已有 HTTPS 反代）：把 <code>https://&lt;你的域名&gt;</code> 反代到本机 <code>127.0.0.1:8000</code>，并对 <code>/api/</code> 关闭 SSE 缓冲（nginx：<code>proxy_buffering off</code>、较长 <code>proxy_read_timeout</code>）。然后运行 <code>pi-eink-pair --server https://&lt;你的域名&gt;</code>。</li>
+  </ul>
+  <p class="note"><strong>安全</strong>：不要把 viewer 的 <code>8000</code> 端口直接暴露公网；公网入口请用 HTTPS，并在 viewer 服务环境设置 <code>EINK_NO_PIN=1</code>（只用令牌）。配对与 <code>/api/v1</code> 通信全程端到端加密，中继 / TLS 边缘只能看到 IP、时间、大小等连接元数据，看不到会话内容与令牌。</p>
+
+  <details>
+    <summary>其它远程方式与命令</summary>
+    <ul>
+      <li><strong>Cloudflare Tunnel（临时）</strong>：<code>cloudflared tunnel --url http://127.0.0.1:8000</code>，用输出的 <code>https://…trycloudflare.com</code> 生成配对码（重启会换地址）。</li>
+      <li><strong>Cloudflare Tunnel（长期）</strong>：<code>cloudflared tunnel login</code> → <code>cloudflared tunnel create pi-work</code> → <code>cloudflared tunnel route dns pi-work pi.example.com</code>；ingress 配 <code>{hostname: pi.example.com, service: http://127.0.0.1:8000}</code>，运行 <code>cloudflared tunnel run pi-work</code>。</li>
+      <li><strong>自有 VPS + SSH 反向隧道</strong>：电脑执行 <code>ssh -N -R 9443:127.0.0.1:8000 user@your-vps</code>（可配 autossh / launchd 保活）；VPS 上用 nginx / Caddy 为域名提供 HTTPS 并反代到 <code>http://127.0.0.1:9443</code>，关闭 SSE 缓冲；用 <code>https://pi.example.com</code> 生成配对码。</li>
+    </ul>
+  </details>
+
+  <h3>使用说明</h3>
+  <ul>
+    <li><strong>队列</strong>：电脑终端里的排队进入 pi 原生队列（App 只显示「电脑端另有排队」，无法查看或编辑具体消息）；App / 网页输入的排队进入 pi-eink 队列，可查看、编辑、重排、删除。pi 原生队列在当前任务结束后先执行，pi-eink 队列在每轮 <code>agent_settled</code> 后逐条投递。</li>
+    <li><strong>通知</strong>：推送是可选能力；只有服务器配置了 APNs 凭据且 <code>/api/v1/me</code> 返回 <code>pushEnabled=true</code> 时，App 才显示通知设置并请求权限。标准自建安装默认不启用推送，也不会请求通知权限。</li>
+    <li><strong>更新</strong>：iOS 通过 App Store 更新；macOS 通过 Sparkle 自动检查更新。</li>
+  </ul>
+
+  <h3>排查</h3>
+  <ul>
+    <li><strong>连不上</strong>：确认 viewer 正在运行（<code>curl http://127.0.0.1:8000/healthz</code> 返回 <code>ok</code>），且手机能访问配对码里的服务器地址。</li>
+    <li><strong>配对码无效 / 已失效</strong>：配对码 15 分钟过期且只能使用一次；在电脑上重新运行 <code>pi-eink-pair</code> 生成新的配对码。</li>
+    <li><strong>不能发送或审批</strong>：该设备可能是只读权限；在 App 设置 → 设备中切换权限。</li>
+  </ul>
+</section>
+
+<hr>
+
+<section id="en" lang="en">
+  <h2>English</h2>
+
+  <h3>Getting started</h3>
+  <ol>
+    <li><strong>Install on your computer</strong>: run
+      <pre><code>git clone https://github.com/snowspruce/pi-eink &amp;&amp; cd pi-eink &amp;&amp; ./install.sh</code></pre>
+      Requires macOS / Linux, <code>pi</code> and <code>python3</code>. Then run <code>/reload</code> in pi and keep at least one session running.</li>
+    <li><strong>Pair the App</strong>: on the computer run <code>pi-eink-pair</code> and paste the printed <code>piapp://pair#…</code> code into the App's pairing page (an interactive terminal with <code>qrencode</code> also renders a QR code).
+      <ul>
+        <li>The code carries a single-use token, <strong>valid for 15 minutes and usable once</strong>; generate a new code if it expires or was used.</li>
+        <li>Same Wi-Fi uses the default LAN address; for remote pairing run <code>pi-eink-pair --server https://&lt;your-server&gt;</code>.</li>
+        <li>The App only supports end-to-end encrypted (E2EE) pairing; older App builds must upgrade, and existing pairings without a pinned key ask to pair again.</li>
+      </ul>
+    </li>
+  </ol>
+
+  <h3>Remote access</h3>
+  <p>The default pairing code uses a LAN address. When you are away, expose the viewer through one of these and generate the code with that address:</p>
+  <ul>
+    <li><strong>Tailscale (recommended)</strong>: sign the computer and iPhone in to the same account, run
+      <pre><code>sudo tailscale serve --bg --https=443 http://127.0.0.1:8000</code></pre>
+      on the computer, then run <code>pi-eink-pair --server https://&lt;node&gt;.&lt;tailnet&gt;.ts.net</code>. It stays inside your tailnet with no domain or public port. Do not use <code>http://100.x.x.x:8000</code>.</li>
+    <li><strong>HTTPS edge</strong> (Cloudflare Tunnel / your own VPS reverse tunnel / existing HTTPS proxy): proxy <code>https://&lt;your-domain&gt;</code> to <code>http://127.0.0.1:8000</code> and disable SSE buffering for <code>/api/</code> (nginx: <code>proxy_buffering off</code>, longer <code>proxy_read_timeout</code>). Then run <code>pi-eink-pair --server https://&lt;your-domain&gt;</code>.</li>
+  </ul>
+  <p class="note"><strong>Security</strong>: never expose viewer port <code>8000</code> directly to the Internet; use HTTPS for public entry and set <code>EINK_NO_PIN=1</code> in the viewer service environment (token only). Pairing and <code>/api/v1</code> traffic are end-to-end encrypted — the relay / TLS edge only sees connection metadata (IP, timing, sizes), never session content or tokens.</p>
+
+  <details>
+    <summary>More remote options and commands</summary>
+    <ul>
+      <li><strong>Cloudflare Tunnel (temporary)</strong>: <code>cloudflared tunnel --url http://127.0.0.1:8000</code>, then use the printed <code>https://…trycloudflare.com</code> address to generate a pairing code (the URL changes on restart).</li>
+      <li><strong>Cloudflare Tunnel (permanent)</strong>: <code>cloudflared tunnel login</code> → <code>cloudflared tunnel create pi-work</code> → <code>cloudflared tunnel route dns pi-work pi.example.com</code>; ingress <code>{hostname: pi.example.com, service: http://127.0.0.1:8000}</code>; run <code>cloudflared tunnel run pi-work</code>.</li>
+      <li><strong>Your own VPS + SSH reverse tunnel</strong>: on the computer run <code>ssh -N -R 9443:127.0.0.1:8000 user@your-vps</code> (autossh / launchd for keepalive); on the VPS terminate HTTPS with nginx / Caddy for your domain and proxy to <code>http://127.0.0.1:9443</code>, with SSE buffering off; use <code>https://pi.example.com</code> to generate the pairing code.</li>
+    </ul>
+  </details>
+
+  <h3>Using the app</h3>
+  <ul>
+    <li><strong>Queues</strong>: messages typed in the terminal during a run go to pi's native queue (the App only shows a waiting notice and cannot view or edit them); messages queued from the App / web go to the pi-eink queue (viewable, editable, reorderable, removable). pi's native queue runs first after the current turn; the pi-eink queue delivers one item per <code>agent_settled</code>.</li>
+    <li><strong>Notifications</strong>: push is optional; the App shows notification settings and requests authorization only when your server has APNs credentials configured and <code>/api/v1/me</code> returns <code>pushEnabled=true</code>. A standard self-hosted install has push off by default and does not request notification permission.</li>
+    <li><strong>Updates</strong>: iOS via the App Store; macOS via Sparkle's built-in updater.</li>
+  </ul>
+
+  <h3>Troubleshooting</h3>
+  <ul>
+    <li><strong>Can't connect</strong>: confirm the viewer is running (<code>curl http://127.0.0.1:8000/healthz</code> returns <code>ok</code>) and your phone can reach the server address in the pairing code.</li>
+    <li><strong>Pairing code invalid / expired</strong>: codes expire after 15 minutes and work once; run <code>pi-eink-pair</code> again on the computer to generate a new one.</li>
+    <li><strong>Cannot send or approve</strong>: the device may be read-only; switch its capabilities in App Settings → Devices.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p>Contact / 联系方式：<a href="mailto:branch.wang@gmail.com">branch.wang@gmail.com</a></p>
+  <p class="meta">Last updated / 更新日期：2026-12-30</p>
+</footer>
 </body>
 </html>
