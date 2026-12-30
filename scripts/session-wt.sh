@@ -41,7 +41,7 @@ _MAIN_COMMON="$_main_git"
 SL_DEV_BRANCH="main"          # 开发集成分支（会话分支的基准；hub 保鲜守卫也看它）
 SL_MIRROR_BRANCH=""         # pi-eink 目前保持直推 main（无 dev/main 双分支镜像）
 SL_NOTICE_FILE="/tmp/pi-eink-session-notice.txt"  # 会话公告（首行 until=YYYYMMDD 自过期）
-SL_WT_ROOT="${SL_WT_ROOT:-/tmp}"  # worktree 根（可用同名环境变量覆盖，便于测试/多项目）。macOS /tmp=定期清理（3 天未访问清成空壳，
+SL_WT_ROOT="${SL_WT_ROOT:-$HOME/.cache/pi-eink-worktrees}"  # worktree 根：pi-eink 测试以仓库根为 cwd，不能放 /tmp（被 viewer temp-dir 过滤）；放用户 cache 由 session-wt 管理/清理
                                 # 非"重启自清"）——已提交内容由孤儿回收兜、未提交文件会被抹，
                                 # 在制品须及时 commit；载体判定以「目录在且有 .git」为准
 # 接线（血肉示例，按项目删改）：主仓重资产软链进新 worktree——没有重资产就清空数组

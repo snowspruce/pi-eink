@@ -6,7 +6,7 @@ native-client UI contract.
 ## 多会话并行：编码一律会话 worktree 起步，主 checkout 只作 hub
 
 - 本仓库由多个并行 AI 会话共同开发。**任何编码前先 `./scripts/session-wt.sh start <name>`**，
-  在 `/tmp/wt-<name>` + 分支 `wt/<name>` 里干活；主 checkout 只作 hub（持 `main`），
+  在 `~/.cache/pi-eink-worktrees/wt-<name>` + 分支 `wt/<name>` 里干活；主 checkout 只作 hub（持 `main`），
   **绝不直接编辑/提交**。此规则由 `scripts/hooks/pre-commit` 硬拦（在 hub 提交直接失败）；
   确认本机已装：`./scripts/install-git-hooks.sh`（重复执行即更新）。
 - 提交一律 pathspec：`git commit -m "msg" -- <paths>`，永远不用 `git add -A` / `git add .`。
@@ -15,12 +15,12 @@ native-client UI contract.
   单提交重放用 `./scripts/push-mine.sh`。本仓库当前不设 dev/main 双分支镜像
   （`SL_MIRROR_BRANCH=""`，`SL_DEV_BRANCH="main"`），**绝不 force push / `--no-verify` /
   `SKIP_PREPUSH_CHECK=1`**（git hooks 会拦）。
-- 发布/门禁的干净 worktree 也一律用 `session-wt start <release-name>`（位于 `/tmp/wt-<name>`）；
+- 发布/门禁的干净 worktree 也一律用 `session-wt start <release-name>`（位于 `~/.cache/pi-eink-worktrees/wt-<name>`）；
   `build/` 与 `client/PiKit/.build` 留在 `/tmp` 的 worktree 内，发布/上传完成后
   `session-wt clean <release-name>` 回收，禁止在 `Documents/Program` 下长期堆积 worktree。
 - 会话收尾：`./scripts/session-wt.sh clean <name>`（有未推/脏改动会拒绝并披露）；
-  `/tmp` 残留体检：`./scripts/session-wt.sh audit`；`/tmp` 上 3 天未访问会被系统清成空壳，
-  在制品须及时 commit/push（多字节/路径归属以 `session-wt` 审计为准）。
+  `/tmp` 残留体检：`./scripts/session-wt.sh audit`；worktree 不放 `/tmp`（viewer 测试把 `/tmp` 当临时目录过滤，且 macOS /tmp 3 天清空）；`~/.cache/pi-eink-worktrees`
+  由 `session-wt` 审计/清理，在制品仍须及时 commit/push。
 - 现场混着别人的改动：不提交、不全量 `git stash -u`、不 `git checkout --`/`git restore`；
   用 `./scripts/session-wt.sh adopt <name> -- <你的路径…>` 把指定路径改动复制进 worktree，
   再提交推送，主 checkout 原样保留。hub 落后/脏文件用 `./scripts/hub-doctor.sh check|repair`。
