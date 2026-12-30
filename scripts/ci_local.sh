@@ -46,6 +46,14 @@ run() {
 }
 
 # --- job: viewer (unit + contract, ruff, design guard G8) --------------------
+# E2EE（viewer/e2ee.py）依赖 cryptography；缺失时装到 ~/.pi/eink/pydeps（viewer 自己会把它加入 sys.path）
+if ! python3 -c 'import cryptography' >/dev/null 2>&1 \
+  && ! PYTHONPATH="${HOME}/.pi/eink/pydeps${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import cryptography' >/dev/null 2>&1; then
+  echo "=== installing cryptography into ~/.pi/eink/pydeps ..."
+  python3 -m pip install --quiet --disable-pip-version-check --target "${HOME}/.pi/eink/pydeps" cryptography \
+    >"$LOGDIR/pydeps-install.log" 2>&1 \
+    || echo "warning: cryptography install failed (E2EE viewer tests will fail; see $LOGDIR/pydeps-install.log)" >&2
+fi
 run viewer_tests bash -c 'cd viewer && python3 -m unittest discover -p "test_*.py"'
 run ruff_check bash -c 'ruff check viewer/'
 run g8_design_system python3 scripts/gates/g8_design_system.py

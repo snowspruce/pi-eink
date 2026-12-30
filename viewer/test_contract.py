@@ -39,6 +39,9 @@ PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
 EXPECTED_OPERATIONS = {
     ("/health", "get"),
     ("/pair", "post"),
+    ("/e2ee/info", "get"),
+    ("/e2ee/handshake", "post"),
+    ("/e2ee/rpc", "post"),
     ("/me", "get"),
     ("/devices", "get"),
     ("/devices/{id}", "delete"),
@@ -94,6 +97,8 @@ EXPECTED_SCHEMAS = {
     "UiAnswerActionRequest", "ForkActionRequest", "UiDialog", "WaitingForUser",
     "BgkillActionRequest", "QAddActionRequest", "QEditActionRequest", "QMoveActionRequest",
     "EmptyActionRequest", "SseEvent",
+    "E2eeInfoResponse", "E2eeHandshakeRequest", "E2eeHandshakeAck",
+    "E2eeEnvelope", "E2eeFrame",
 }
 
 ACTION_SCHEMAS = {
@@ -263,6 +268,9 @@ class ContractFilesTest(unittest.TestCase):
         self.assertEqual(self.openapi.get("security"), [{"bearerAuth": []}])
         self.assertEqual(self.openapi["paths"]["/health"]["get"].get("security"), [])
         self.assertEqual(self.openapi["paths"]["/pair"]["post"].get("security"), [])
+        self.assertEqual(self.openapi["paths"]["/e2ee/info"]["get"].get("security"), [])
+        self.assertEqual(self.openapi["paths"]["/e2ee/handshake"]["post"].get("security"), [])
+        self.assertEqual(self.openapi["paths"]["/e2ee/rpc"]["post"].get("security"), [])
         self.assertEqual(self.openapi.get("servers"), [{"url": "/api/v1"}])
         self.assertEqual(
             self.openapi.get("jsonSchemaDialect"),
@@ -654,6 +662,30 @@ class ContractFixtureTest(unittest.TestCase):
                       (path, status, headers))
         payload = json.loads(raw)
         return status, payload
+
+    def test_e2ee_info_and_frame_payloads_match_schema(self):
+        status, payload = self.json_of("/api/v1/e2ee/info", token=None)
+        self.assertEqual(status, 200, payload)
+        self.assert_schema(payload, "E2eeInfoResponse")
+        if payload.get("enabled"):
+            self.assertEqual(len(payload["publicKey"]), 44)
+            self.assertTrue(payload["fingerprint"].startswith("sha256:"))
+        self.assert_schema({"v": 1, "ts": 1700000000, "rid": "a" * 32},
+                           "E2eeHandshakeRequest")
+        self.assert_schema({"v": 1, "ok": True}, "E2eeHandshakeAck")
+        self.assert_schema({
+            "v": 1, "ts": 1700000000, "rid": "b" * 32, "method": "GET",
+            "path": "/api/v1/me", "headers": {"Authorization": "Bearer x"},
+            "body": "",
+        }, "E2eeEnvelope")
+        self.assert_schema({
+            "v": 1, "kind": "head", "status": 200,
+            "headers": {"Content-Type": "application/json; charset=utf-8"},
+        }, "E2eeFrame")
+        self.assert_schema({"v": 1, "kind": "data", "b64": "aGk="}, "E2eeFrame")
+        self.assert_schema({"v": 1, "kind": "end"}, "E2eeFrame")
+        # frame kind is a closed union: an unknown kind must not validate
+        self.assertTrue(self.validator.validate({"v": 1, "kind": "ping"}, "E2eeFrame"))
 
     def test_devices_contract_matches_fixture_payloads(self):
         status, payload = self.json_of("/api/v1/health", token=None)

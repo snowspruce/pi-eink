@@ -33,6 +33,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit
 
 import api
+import e2ee
 import push
 import supervisor
 
@@ -7264,7 +7265,26 @@ def discovery_loop(port: int = DISCOVERY_PORT, tcp_port: int = PORT):
             pass
 
 
+def startup_e2ee() -> None:
+    """启动 E2EE：有 cryptography 时确保静态密钥已生成；required 且不可用则 fail-closed 退出。"""
+    if e2ee.startup(_server_module()):
+        return
+    stamp = time.strftime("%H:%M:%S")
+    if e2ee.required():
+        print(
+            "%s FATAL EINK_E2EE_REQUIRED=1 but E2EE is unavailable "
+            "(install cryptography into ~/.pi/eink/pydeps)" % stamp,
+            flush=True,
+        )
+        raise SystemExit(2)
+    print(
+        "%s e2ee disabled (install cryptography into ~/.pi/eink/pydeps to enable)" % stamp,
+        flush=True,
+    )
+
+
 def main():
+    startup_e2ee()
     load_fails()
     threading.Thread(target=discovery_loop, daemon=True).start()
     # APNs push watcher: one line at startup whether enabled or disabled; a

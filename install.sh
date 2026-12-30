@@ -127,6 +127,16 @@ fi
 chmod 600 "$STATE/pin"
 PIN="$(tr -d '\n' < "$STATE/pin")"
 
+# --- E2EE 依赖：cryptography 装在 $STATE/pydeps（PEP 668 环境不动系统 site-packages）---
+PYDEPS="$STATE/pydeps"
+if ! "$PY" -c 'import cryptography' >/dev/null 2>&1 \
+	&& ! PYTHONPATH="$PYDEPS${PYTHONPATH:+:$PYTHONPATH}" "$PY" -c 'import cryptography' >/dev/null 2>&1; then
+	say "installing cryptography into $PYDEPS (needed for /api/v1 E2EE)"
+	if ! "$PY" -m pip install --quiet --disable-pip-version-check --target "$PYDEPS" cryptography; then
+		say "warning: could not install cryptography into $PYDEPS; E2EE stays disabled (viewer still serves plaintext /api/v1)"
+	fi
+fi
+
 [ -s "$STATE/uas" ] || printf '%s\n' \
 	'# User-Agent substrings allowed to use the page (spoofable speed bump).' \
 	'kindle build/' > "$STATE/uas"
@@ -388,6 +398,8 @@ say ""
 say "pi work app pairing (iOS):"
 say "  server : http://$LAN:$PORT"
 say "  token  : $(cat "$STATE/token")"
+say "  pairing code: python3 $REPO/viewer/pairing.py --server http://$LAN:$PORT --qr"
+say "  fingerprint : python3 $REPO/viewer/pairing.py --fingerprint"
 say ""
 say "state dir : $STATE   (token, pin, trust.json, logs)"
 say "next      : reload pi (/reload) so the bridge extension loads"

@@ -2,12 +2,12 @@
 
 > 状态：**已实现**（`viewer/api.py` + `viewer/server.py` dispatch + `viewer/push.py` APNs provider）；独立契约文件 `docs/api/native_api_v1.openapi.json`（OpenAPI 3.1）+ `docs/api/native_api_v1.schemas.json`（JSON Schema 2020-12），由 `viewer/test_contract.py`、`viewer/test_api.py`、`viewer/test_push.py`、G1（398 项黑盒断言，含 APNs 注册/触发/去重/410 清 token）验证。客户端只读由设备 `caps` 控制；旧 Web/e-ink 网络 PIN unlock 不在 `/api/v1` 暴露。
 
-Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
+Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair`、`/e2ee/*` 外全部要求：
 `Authorization: Bearer <deviceToken>`（也接受现有 `~/.pi/eink/token` 主 token）。
 
 ## 契约文件（机器可校验）
 
-- `docs/api/native_api_v1.schemas.json`：JSON Schema 2020-12 `$defs`，覆盖 `HealthResponse`、`PairRequest/Response`、`MeResponse`、`Device*`、`PushPlatform`/`PushRegisterRequest`/`PushRegisterResponse`、`ProjectsResponse`、`SessionsResponse`、`Snapshot`（`SessionState`/`Runtime`/`Cards` 及各卡片）、`Message`/`MessageBlock`、`PostMessageRequest`、`ActionRequest`（`AnswerActionRequest`/`BgkillActionRequest`/`QAddActionRequest`/`QEditActionRequest`/`QMoveActionRequest`/`EmptyActionRequest`）、`ActionResponse`、`ErrorResponse`、`SseEvent` 等。
+- `docs/api/native_api_v1.schemas.json`：JSON Schema 2020-12 `$defs`，覆盖 `HealthResponse`、`PairRequest/Response`、`MeResponse`、`Device*`、`PushPlatform`/`PushRegisterRequest`/`PushRegisterResponse`、`ProjectsResponse`、`SessionsResponse`、`Snapshot`（`SessionState`/`Runtime`/`Cards` 及各卡片）、`Message`/`MessageBlock`、`PostMessageRequest`、`ActionRequest`（`AnswerActionRequest`/`BgkillActionRequest`/`QAddActionRequest`/`QEditActionRequest`/`QMoveActionRequest`/`EmptyActionRequest`）、`ActionResponse`、`ErrorResponse`、`SseEvent`、E2EE（`E2eeInfoResponse`/`E2eeHandshakeRequest`/`E2eeHandshakeAck`/`E2eeEnvelope`/`E2eeFrame`）等。
 - `docs/api/native_api_v1.openapi.json`：OpenAPI 3.1.0；`servers: [{"url":"/api/v1"}]`，全局 `bearerAuth`（仅 `/health`、`/pair` 显式 `security: []`），每条路由的请求/响应 `$ref` 指向上述 `$defs`；`/sessions/{sid}/events` 标注 `text/event-stream`，`/sessions/{sid}/images/...` 标注 `image/*` binary。
 - 校验方式：`viewer/contract.py`（纯标准库 JSON Schema 子集校验器，含自身负例测试）在 `viewer/test_contract.py` 中对真实 viewer + fake bridge fixture 的 devices/projects/sessions/snapshot/actions/SSE 响应与动作请求体做 schema 校验；`scripts/gates/g1_api_e2e.py` 对 `scripts/native_fixture.py` 的实时响应追加同类契约断言。契约变更必须同步修改这两个文件 + `viewer/contract.py`（若用了新关键字）并跑门禁。
 - 本地 CI：`scripts/ci_local.sh`（GitHub Actions 已停用删除）运行 viewer tests（含契约测试）、`ruff check viewer/`、G8 设计系统守卫、`npm test`（bridge 扩展）、`PiKit swift test`、`xcodegen generate` + iOS Simulator / macOS 无签名 build；`--gates` 追加 `scripts/native_gate.sh`（G0–G8）。
@@ -19,6 +19,17 @@ Base: `/api/v1`，JSON UTF-8。除 `/health`、`/pair` 外全部要求：
 - `GET /me` → `{"id":"...","name":"...","caps":"full|readonly","version":"1","pushEnabled":true|false}`：`pushEnabled` 仅当本机 viewer 配置了 APNs provider（`EINK_APNS_KEY_ID`/`EINK_APNS_TEAM_ID`/key 文件，均可读且有效）时为 `true`，自建默认安装没有 APNs key → `false`；旧 server 可缺省，客户端按 `false` 处理（不请求通知权限、隐藏通知设置）。
 - 只读模型：原生 App 的只读态只看设备 `caps`（`/me` 的值；设备记录缺 `caps` 字段时 fail-closed 按 `readonly`）。旧 Web/e-ink 的「只读网络 + PIN unlock」**不在 `/api/v1` 暴露**：动作白名单不含 `unlock`/`readonly`，仍只属于 Web/e-ink。
 - `GET /health` → `{"ok":true,"version":"1"}`（无需鉴权）
+
+## E2EE（`/api/v1` 端到端加密，阶段 1 服务端）
+
+完整协议契约见 **`docs/E2EE.md`（唯一事实源）**；本节只列接入点与错误码。实现：`viewer/e2ee.py`（Noise_NK_25519_ChaChaPoly_SHA256 状态机 + 会话/重放/限流 + 静态密钥 `~/.pi/eink/daemon-keypair.json` 0600），接入 `viewer/api.py` 的 `handle_get/handle_post/handle_delete`；配对码工具 `viewer/pairing.py`。
+
+- `GET /api/v1/e2ee/info`（无鉴权，明文 JSON）→ `E2eeInfoResponse`：`{"version":1,"enabled":bool,"required":bool,"publicKey":"<标准 base64 44 字符>","fingerprint":"sha256:<64 hex>","protocol":"Noise_NK_25519_ChaChaPoly_SHA256","prologue":"pi-eink-e2ee/v1"}`；`cryptography` 不可用时 `enabled:false`（公钥/指纹为空串），客户端不得启用 E2EE。
+- `POST /api/v1/e2ee/handshake`（无鉴权，明文 HTTP，`application/octet-stream`，body ≤ 1024 字节 = Noise NK 消息 1，payload `{"v":1,"ts":<unix 秒>,"rid":"<32 位小写 hex>"}`）→ 200 `application/octet-stream` + 响应头 `X-Pi-E2EE-Session: <32 位小写 hex>` + body = Noise NK 消息 2（payload `{"v":1,"ok":true}`）；错误：400 `e2ee_bad_handshake`（统一不区分原因）、429 `too_many_attempts`（按 IP 600s 内最多 60 次）、503 `e2ee_unavailable`（缺 `cryptography`）。时间窗 ±300s；握手 rid 全局去重（TTL 600s，上限 8192）；会话上限 256（逐出最旧）、空闲 15 分钟过期、绝对 12 小时过期。
+- `POST /api/v1/e2ee/rpc`（外层加密通道，`X-Pi-E2EE-Session: <sid>`，body = `nonce(12) || ChaCha20Poly1305(client→server, aad="pi-eink-e2ee/v1 request:<sid>")`）→ 200 `application/octet-stream` 加密帧流（`head` / `data` / `end`，`index` 从 0 严格连续，`aad="pi-eink-e2ee/v1 response:<sid>:<index>"`，单帧 ≤ 1 MiB、`data` 原始字节 ≤ 256 KiB；SSE 每个写出片段一帧，含心跳 `: ping`）；业务状态码在密文首帧 `head.status` 内。外层错误（明文 JSON，按校验顺序）：413 `e2ee_too_large`（body > 16 MiB）、401 `e2ee_session_expired`（未知/过期会话）、400 `e2ee_bad_envelope`（解密/解析/字段/path/header/body 非法）、400 `e2ee_stale`（ts 超 ±300s）、400 `e2ee_replay`（会话内 rid 重放）、503 `e2ee_unavailable`。
+- 内层派发：解密信封后构造隔离包装 handler（只准白名单 headers：`Authorization`、`Accept-Language`、`X-Eink-Lang`、`Last-Event-ID`、`Content-Type`、`Accept`；未知 header 忽略；含 CR/LF 或非字符串或总长 > 8 KiB → 400 `e2ee_bad_envelope`）调用现有 `handle_get/handle_post/handle_delete`，因此 Bearer 鉴权、caps/readonly（只读写 403 `{"ok":false,"error":"readonly"}`）、`/pair`、所有既有路由与错误语义不变；内层 `path` 必须以 `/api/v1/` 开头且禁止 `/api/v1/e2ee*` 与 `..`/`.` 越界路径。
+- `EINK_E2EE_REQUIRED` 为真值（`1/true/yes/on`，大小写不敏感）时：任何明文 `/api/v1/*`（`health`、`e2ee/info`、`e2ee/handshake`、`e2ee/rpc` 例外）在鉴权前返回 `426 {"error":"e2ee_required"}`（含明文 `/pair`）；e-ink Web 通道（`/`、`/act/*`、`/data`）不受影响；启动时若 `cryptography` 不可用则 viewer 退出非零（fail-closed）。默认（未设置）旧明文 Bearer 通道完全不变。
+- 依赖：`cryptography` 装在 `~/.pi/eink/pydeps`（`install.sh` / `scripts/ci_local.sh` 负责安装；`viewer/e2ee.py` 导入前自动把 `PI_EINK_PYDEPS` / `~/.pi/eink/pydeps` 加入 `sys.path`）；缺库时 `enabled:false`、握手/RPC 503 `e2ee_unavailable`，不静默降级。部署后核对：`curl -s http://127.0.0.1:8000/api/v1/e2ee/info`、`stat -f '%Lp' ~/.pi/eink/daemon-keypair.json` = 600、`python3 viewer/pairing.py --fingerprint`。
 
 ## 设备管理
 - `GET /devices`（任意有效 Bearer 可读）→

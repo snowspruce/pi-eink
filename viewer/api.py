@@ -25,6 +25,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+import e2ee
 import supervisor
 import work_ledger
 
@@ -3796,8 +3797,15 @@ def handle_get(handler, srv) -> None:
     if parts is None:
         _error(handler, 404, "not_found")
         return
+    if e2ee.required_blocked(handler, parts, "GET"):
+        _send_json(handler, 426, {"error": "e2ee_required"})
+        handler.close_connection = True
+        return
     if parts == ["health"]:
         _send_json(handler, 200, {"ok": True, "version": VERSION})
+        return
+    if parts == ["e2ee", "info"]:
+        _send_json(handler, 200, e2ee.info(srv))
         return
     ident = _authenticate(handler, srv)
     if ident is None:
@@ -3811,6 +3819,16 @@ def handle_post(handler, srv) -> None:
     parts = _parts(urlsplit(handler.path).path)
     if parts is None:
         _error(handler, 404, "not_found")
+        return
+    if e2ee.required_blocked(handler, parts, "POST"):
+        _send_json(handler, 426, {"error": "e2ee_required"})
+        handler.close_connection = True
+        return
+    if parts == ["e2ee", "handshake"]:
+        e2ee.handle_handshake(handler, srv)
+        return
+    if parts == ["e2ee", "rpc"]:
+        e2ee.handle_rpc(handler, srv)
         return
     if parts == ["pair"]:
         _post_pair(handler, srv)
@@ -3830,6 +3848,10 @@ def handle_delete(handler, srv) -> None:
     parts = _parts(urlsplit(handler.path).path)
     if parts is None:
         _send_json(handler, 404, {"ok": False, "error": "not_found"})
+        return
+    if e2ee.required_blocked(handler, parts, "DELETE"):
+        _send_json(handler, 426, {"error": "e2ee_required"})
+        handler.close_connection = True
         return
     ident = _authenticate(handler, srv)
     if ident is None:

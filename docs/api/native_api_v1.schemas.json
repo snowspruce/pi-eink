@@ -3009,6 +3009,219 @@
         }
       },
       "additionalProperties": false
+    },
+    "E2eeInfoResponse": {
+      "description": "GET /api/v1/e2ee/info payload (public, plaintext, no auth). enabled=false when cryptography is unavailable (publicKey/fingerprint are empty then).",
+      "type": "object",
+      "required": [
+        "version",
+        "enabled",
+        "required",
+        "publicKey",
+        "fingerprint",
+        "protocol",
+        "prologue"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "publicKey": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z0-9+/]{43}=)?$"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^(?:sha256:[0-9a-f]{64})?$"
+        },
+        "protocol": {
+          "const": "Noise_NK_25519_ChaChaPoly_SHA256"
+        },
+        "prologue": {
+          "const": "pi-eink-e2ee/v1"
+        }
+      },
+      "additionalProperties": false
+    },
+    "E2eeHandshakeRequest": {
+      "description": "Decrypted payload of Noise NK message 1 sent to POST /api/v1/e2ee/handshake.",
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "rid"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "number"
+        },
+        "rid": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "E2eeHandshakeAck": {
+      "description": "Decrypted payload of Noise NK message 2 returned by POST /api/v1/e2ee/handshake.",
+      "type": "object",
+      "required": [
+        "v",
+        "ok"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "E2eeEnvelope": {
+      "description": "Decrypted JSON plaintext of a POST /api/v1/e2ee/rpc body (nonce(12) || ChaCha20-Poly1305(key=client->server, nonce, JSON, aad=pi-eink-e2ee/v1 request:<sid>)).",
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "rid",
+        "method",
+        "path",
+        "headers",
+        "body"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "number"
+        },
+        "rid": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "GET",
+            "POST",
+            "DELETE"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/api/v1/"
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "Authorization": {
+              "type": "string"
+            },
+            "Accept-Language": {
+              "type": "string"
+            },
+            "X-Eink-Lang": {
+              "type": "string"
+            },
+            "Last-Event-ID": {
+              "type": "string"
+            },
+            "Content-Type": {
+              "type": "string"
+            },
+            "Accept": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "E2eeFrame": {
+      "description": "One decrypted frame of the POST /api/v1/e2ee/rpc response stream: u32be(len) || nonce(12) || ciphertext, len = 12 + len(ciphertext+tag) <= 1 MiB, aad = pi-eink-e2ee/v1 response:<sid>:<index>. Data frames carry <= 256 KiB raw bytes (base64) each.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "v",
+            "kind",
+            "status",
+            "headers"
+          ],
+          "properties": {
+            "v": {
+              "const": 1
+            },
+            "kind": {
+              "const": "head"
+            },
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "v",
+            "kind",
+            "b64"
+          ],
+          "properties": {
+            "v": {
+              "const": 1
+            },
+            "kind": {
+              "const": "data"
+            },
+            "b64": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "v",
+            "kind"
+          ],
+          "properties": {
+            "v": {
+              "const": 1
+            },
+            "kind": {
+              "const": "end"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

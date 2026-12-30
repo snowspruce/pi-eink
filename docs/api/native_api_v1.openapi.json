@@ -1600,6 +1600,184 @@
           }
         }
       }
+    },
+    "/e2ee/info": {
+      "get": {
+        "operationId": "e2eeInfo",
+        "summary": "E2EE capability and static public key (no auth, plaintext)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "E2EE status and static public key (enabled=false when cryptography is unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/E2eeInfoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/e2ee/handshake": {
+      "post": {
+        "operationId": "e2eeHandshake",
+        "summary": "Noise NK handshake message 1 -> message 2 (no auth, plaintext HTTP, binary body)",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Noise NK message 2; session id in X-Pi-E2EE-Session",
+            "headers": {
+              "X-Pi-E2EE-Session": {
+                "description": "32 lowercase hex session id (16 random bytes)",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{32}$"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "e2ee_bad_handshake: body > 1024 bytes, decrypt failed, v!=1, stale ts or replayed rid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "too_many_attempts: more than 60 handshakes per 600s from one IP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "e2ee_unavailable: cryptography is not installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/e2ee/rpc": {
+      "post": {
+        "operationId": "e2eeRpc",
+        "summary": "Encrypted /api/v1 dispatch (ChaCha20-Poly1305 request envelope -> encrypted head/data/end frame stream)",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Pi-E2EE-Session",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Encrypted frame stream (head/data/end); business status is inside the encrypted head frame",
+            "headers": {
+              "X-Accel-Buffering": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "e2ee_bad_envelope / e2ee_stale / e2ee_replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "e2ee_session_expired: unknown or expired session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "e2ee_too_large: outer body > 16 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "e2ee_unavailable: cryptography is not installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
