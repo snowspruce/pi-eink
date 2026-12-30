@@ -188,7 +188,13 @@ def main():
               info.get("sessionFile"))
 
         v_env = env.copy()
-        v_env.update({"EINK_BIND": "127.0.0.1", "EINK_NO_PIN": "1"})
+        v_env.update({
+            "EINK_BIND": "127.0.0.1",
+            "EINK_NO_PIN": "1",
+            # G6 exercises the legacy plaintext /api/v1 contract like G1's fixture;
+            # production default is strict E2EE (no plaintext window).
+            "EINK_E2EE_LEGACY_PLAINTEXT": "1",
+        })
         viewer_proc = subprocess.Popen([sys.executable, str(VIEWER)], env=v_env,
                                        stdout=viewer_log, stderr=subprocess.STDOUT)
         base = "http://127.0.0.1:%d" % VIEWER_PORT
