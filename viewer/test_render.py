@@ -1335,6 +1335,10 @@ class IndexMemo(unittest.TestCase):
                 CountingPath.walks += 1
                 return self.inner.rglob(pattern)
 
+            def iterdir(self):
+                CountingPath.walks += 1
+                return self.inner.iterdir()
+
             def __getattr__(self, name):
                 return getattr(self.inner, name)
 

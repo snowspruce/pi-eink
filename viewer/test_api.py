@@ -2705,6 +2705,66 @@ class WorkbenchApi(unittest.TestCase):
             self.assertFalse(out["focus"]["live"])
             self.assertEqual([s["id"] for s in out["recent"]], ["recent-1"])
 
+    def test_workbench_recent_cache_serves_stale_and_refreshes_async(self):
+        server.api.clear_api_caches()
+        srv = mock.Mock()
+        srv.SESSIONS = "/tmp/sessions"
+        srv.project_roots.return_value = ["/work"]
+        old_rows = [{"id": "old", "cwd": "/work/a", "project": "/work/a", "title": "old",
+                     "live": False, "port": None, "busy": False, "waiting": "",
+                     "bgRunning": 0, "updatedAt": "", "messageCount": 0,
+                     "projectName": "a"}]
+        key = ("/tmp/sessions", ("/work",))
+        with server.api._WORKBENCH_RECENT_LOCK:
+            server.api._WORKBENCH_RECENT_CACHE.update(
+                key=key, at=0.0, rows=old_rows, refreshing=False)
+        fresh_rows = [{"id": "fresh", "cwd": "/work/b", "project": "/work/b", "title": "fresh",
+                       "live": False, "port": None, "busy": False, "waiting": "",
+                       "bgRunning": 0, "updatedAt": "", "messageCount": 0,
+                       "projectName": "b"}]
+        started = threading.Event()
+        release = threading.Event()
+        def build(_srv, _roots):
+            started.set()
+            release.wait(timeout=2)
+            return fresh_rows
+        with mock.patch.object(server.api, "_build_workbench_recent_rows", side_effect=build):
+            rows = server.api._workbench_recent_rows(srv)
+            self.assertEqual([r["id"] for r in rows], ["old"],
+                             "stale rows must be served without blocking")
+            self.assertTrue(started.wait(timeout=2), "background refresh did not start")
+            release.set()
+            deadline = time.monotonic() + 2.0
+            refreshed = []
+            while time.monotonic() < deadline:
+                refreshed = server.api._workbench_recent_rows(srv)
+                if refreshed and refreshed[0]["id"] == "fresh":
+                    break
+                time.sleep(0.02)
+            self.assertEqual([r["id"] for r in refreshed], ["fresh"])
+        server.api.clear_api_caches()
+
+    def test_load_rows_incremental_append_uses_cached_prefix(self):
+        server.clear_rows_cache()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "s.jsonl"
+            path.write_text('{"type":"session","id":"s1"}\n'
+                            '{"type":"message","id":"m1","message":{"role":"user","content":"hi"}}\n',
+                            encoding="utf-8")
+            rows1, totals1 = server.load_rows(path)
+            self.assertEqual(len(rows1), 2)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write('{"type":"message","id":"m2","message":{"role":"assistant",'
+                         '"content":"ok","usage":{"input":3,"output":4,"cost":0.5}}}\n')
+            rows2, totals2 = server.load_rows(path)
+            self.assertEqual([r.get("id") for r in rows2], ["s1", "m1", "m2"])
+            self.assertEqual(len(rows1), 2, "old cached rows must not be mutated in place")
+            self.assertEqual(totals1["input"], 0)
+            self.assertEqual(totals2["input"], 3)
+            self.assertEqual(totals2["output"], 4)
+            self.assertNotIn("usage", rows2[1].get("message", {}))
+        server.clear_rows_cache()
+
     def test_workbench_recent_cache_isolated_by_roots_and_clearable(self):
         server.api.clear_api_caches()
         with tempfile.TemporaryDirectory() as tmp:

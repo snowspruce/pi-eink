@@ -897,17 +897,40 @@ def session_index() -> dict:
     if memo is not None:
         return memo
     index, seen = {}, {}
-    for path in SESSIONS.rglob("*.jsonl"):
-        sid = str(session_meta(path).get("id") or "")
-        if not sid:
-            continue
+    # Only main-session directories directly under SESSIONS are candidates:
+    # `--<cwd>--/<file>.jsonl` (the same rule as `session_is_main`). Walking the
+    # whole tree with rglob() used to stat/parse thousands of flat child/subreel
+    # transcripts (4000+ on this machine) on every request.
+    try:
+        parents = list(SESSIONS.iterdir())
+    except OSError:
+        parents = []
+    for parent in parents:
         try:
-            stamp = path.stat().st_mtime
-        except Exception:
+            name = parent.name
+            if not parent.is_dir():
+                continue
+            if not (name.startswith("--") and name.endswith("--")):
+                continue
+            children = list(parent.iterdir())
+        except OSError:
             continue
-        if sid not in seen or stamp > seen[sid]:
-            seen[sid] = stamp
-            index[sid] = path
+        for path in children:
+            try:
+                if not path.is_file() or path.suffix != ".jsonl":
+                    continue
+            except OSError:
+                continue
+            sid = str(session_meta(path).get("id") or "")
+            if not sid:
+                continue
+            try:
+                stamp = path.stat().st_mtime
+            except Exception:
+                continue
+            if sid not in seen or stamp > seen[sid]:
+                seen[sid] = stamp
+                index[sid] = path
     if getattr(_INDEX_MEMO, "active", False):
         _INDEX_MEMO.value = index
     return index
@@ -4734,6 +4757,7 @@ def as_text(value) -> str:
 
 ROWS_CACHE: dict = {}          # (path, mtime_ns, size) -> (rows, totals, file_size)
 ROWS_STAMPS: dict = {}         # path -> (mtime_ns, size) actually used for the cached rows
+_ROWS_META: dict = {}          # path -> {dev, ino, offset, ends_newline} for append-only reuse
 _ROWS_CACHE_MAX_ENTRIES = 6
 _ROWS_CACHE_MAX_BYTES = 256 * 1024 * 1024
 _ROWS_CACHE_BYTES = 0
@@ -4746,6 +4770,7 @@ def clear_rows_cache() -> None:
     with _ROWS_CACHE_LOCK:
         ROWS_CACHE.clear()
         ROWS_STAMPS.clear()
+        _ROWS_META.clear()
         _ROWS_CACHE_BYTES = 0
 
 
@@ -4769,9 +4794,81 @@ def load_rows(path: Path):
             ROWS_CACHE[key] = hit
             ROWS_STAMPS[str(path)] = (st.st_mtime_ns, st.st_size)
             return hit[0], hit[1]
+    spath = str(path)
+    existing = None
+    meta_prev = None
+    with _ROWS_CACHE_LOCK:
+        for old_key in reversed(list(ROWS_CACHE.keys())):
+            if old_key[0] == spath:
+                existing = ROWS_CACHE[old_key]
+                meta_prev = _ROWS_META.get(spath)
+                break
     rows = []
-    with path.open("r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+    totals = None
+    offset = 0
+    ends_newline = False
+    reused = False
+    if (existing is not None and meta_prev is not None
+            and meta_prev.get("dev") == st.st_dev
+            and meta_prev.get("ino") == st.st_ino
+            and meta_prev.get("ends_newline")
+            and int(meta_prev.get("offset") or 0) > 0
+            and st.st_size >= int(meta_prev.get("offset") or 0)):
+        base_offset = int(meta_prev["offset"])
+        tail_prev = meta_prev.get("tail") or b""
+        tail_ok = False
+        try:
+            with path.open("rb") as fh:
+                if tail_prev:
+                    fh.seek(base_offset - len(tail_prev))
+                    tail_ok = fh.read(len(tail_prev)) == tail_prev
+                else:
+                    tail_ok = True
+                if tail_ok and st.st_size > base_offset:
+                    fh.seek(base_offset)
+                    chunk = fh.read()
+                else:
+                    chunk = b""
+        except OSError:
+            tail_ok = False
+            chunk = b""
+        if tail_ok and st.st_size == base_offset:
+            # File reverted to the already-parsed prefix (e.g. trailing partial line
+            # removed); reuse without reading.
+            rows = list(existing[0])
+            totals = dict(existing[1])
+            offset = base_offset
+            ends_newline = True
+            reused = True
+        elif tail_ok and st.st_size > base_offset:
+            cut = chunk.rfind(b"\n")
+            if cut >= 0:
+                complete = chunk[:cut + 1]
+                added = []
+                for line in complete.decode("utf-8", "replace").splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    if isinstance(row, dict):
+                        added.append(row)
+                rows = list(existing[0]) + added
+                totals = dict(existing[1])
+                extra = usage_totals(added)
+                for k, v in extra.items():
+                    totals[k] = totals.get(k, 0) + v
+                offset = base_offset + len(complete)
+                ends_newline = True
+                reused = True
+    if not reused:
+        rows = []
+        with path.open("rb") as fh:
+            raw_bytes = fh.read()
+        raw_text = raw_bytes.decode("utf-8", "replace")
+        for line in raw_text.splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -4781,14 +4878,28 @@ def load_rows(path: Path):
                 continue
             if isinstance(row, dict):
                 rows.append(row)
-    totals = usage_totals(rows)
+        totals = usage_totals(rows)
+        offset = len(raw_bytes)
+        ends_newline = raw_bytes.endswith(b"\n")
+        tail_bytes = raw_bytes[-256:]
+    if reused:
+        if st.st_size > base_offset and tail_ok:
+            tail_bytes = (tail_prev + complete)[-256:]
+        else:
+            tail_bytes = tail_prev
     size = int(st.st_size)
     with _ROWS_CACHE_LOCK:
         old = ROWS_CACHE.pop(key, None)
         if old is not None:
             _ROWS_CACHE_BYTES -= int(old[2])
+        for old_key in [k for k in ROWS_CACHE if k[0] == spath]:
+            _old_rows, _old_totals, old_size = ROWS_CACHE.pop(old_key)
+            _ROWS_CACHE_BYTES -= int(old_size)
         ROWS_CACHE[key] = (rows, totals, size)
-        ROWS_STAMPS[str(path)] = (st.st_mtime_ns, st.st_size)
+        ROWS_STAMPS[spath] = (st.st_mtime_ns, st.st_size)
+        _ROWS_META[spath] = {"dev": st.st_dev, "ino": st.st_ino,
+                             "offset": offset, "ends_newline": ends_newline,
+                             "tail": tail_bytes}
         _ROWS_CACHE_BYTES += size
         while len(ROWS_CACHE) > 1 and (
             len(ROWS_CACHE) > _ROWS_CACHE_MAX_ENTRIES
@@ -4799,6 +4910,7 @@ def load_rows(path: Path):
                 break
             _rows_v, _totals_v, size_v = ROWS_CACHE.pop(victim)
             _ROWS_CACHE_BYTES -= int(size_v)
+            _ROWS_META.pop(victim[0], None)
     return rows, totals
 
 
@@ -7310,6 +7422,10 @@ def main():
         raise SystemExit("could not bind %s:%d after 20s" % (BIND, PORT))
     print("listening on http://%s:%d/ (file: %s, rev: %s, session: %s)"
           % (BIND, PORT, Path(__file__).resolve(), git_head(), newest_session()), flush=True)
+    # Warm the expensive home-workbench caches (main-session index + recent summaries
+    # + live session summaries) before accepting clients so the first Home entry is
+    # instant instead of paying the cold index/file-parse cost on its request.
+    api.prewarm_workbench_caches(srv)
     srv.serve_forever()
 
 

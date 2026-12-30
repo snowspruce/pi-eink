@@ -361,6 +361,48 @@ _SESSION_PATH_CACHE_MAX = 1024
 _SESSION_SUMMARY_CACHE: dict = {}
 
 
+def _message_count_from_rows(srv, rows: list) -> int:
+    """Cheap message count matching `len(_messages_for_path(...))` without converting
+    blocks/JSON-dumping tool arguments. Used by `/sessions` and `/workbench` summaries
+    where a busy/large session re-rendered on every poll used to dominate latency."""
+    count = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("type")
+        if kind in ("compaction", "branch_summary"):
+            count += 1
+            continue
+        if kind == "custom_message":
+            custom_type = srv.as_text(row.get("customType") or "")
+            if row.get("display") is False and custom_type not in (
+                    "subagent-notify", "background-task-notification"):
+                continue
+            count += 1
+            continue
+        if kind == "custom":
+            if srv.as_text(row.get("customType") or "") != "intercom_sent":
+                continue
+            data = row.get("data")
+            if not isinstance(data, dict):
+                continue
+            to_name = _detail_text(srv, data.get("to"))
+            msg = data.get("message") if isinstance(data.get("message"), dict) else {}
+            body = _detail_text(srv, msg.get("text"))
+            if to_name or body:
+                count += 1
+            continue
+        if kind != "message":
+            continue
+        msg = row.get("message")
+        if not isinstance(msg, dict):
+            continue
+        role = srv.as_text(msg.get("role") or "")
+        if role in ("user", "assistant", "toolResult", "tool", "system"):
+            count += 1
+    return count
+
+
 def _session_summary(srv, path, sid: str, meta: dict) -> tuple:
     """(title, messageCount) cached by (path, mtime_ns, size).
 
@@ -377,9 +419,9 @@ def _session_summary(srv, path, sid: str, meta: dict) -> tuple:
     if cached is not None:
         return cached
     rows, _totals = srv.load_rows(path)
-    messages = _messages_for_path(srv, path, rows, sid)
+    active_rows, _branch = _branch_for_path(srv, path, rows)
     title = srv.session_title(path, meta)
-    value = (title, len(messages))
+    value = (title, _message_count_from_rows(srv, active_rows))
     if len(_SESSION_SUMMARY_CACHE) > 512:
         _SESSION_SUMMARY_CACHE.clear()
     _SESSION_SUMMARY_CACHE[key] = value
@@ -725,6 +767,7 @@ def clear_api_caches() -> None:
         _WORKBENCH_RECENT_CACHE["key"] = None
         _WORKBENCH_RECENT_CACHE["at"] = 0.0
         _WORKBENCH_RECENT_CACHE["rows"] = []
+        _WORKBENCH_RECENT_CACHE["refreshing"] = False
     with _PORTFOLIO_LIVE_LOCK:
         _PORTFOLIO_LIVE_CACHE.update(key=None, at=0.0, rows=[])
 
@@ -1919,8 +1962,8 @@ def _projects(srv, q=None) -> dict:
 
 
 _WORKBENCH_RECENT_LOCK = threading.Lock()
-_WORKBENCH_RECENT_CACHE = {"key": None, "at": 0.0, "rows": []}
-_WORKBENCH_RECENT_TTL = 10.0
+_WORKBENCH_RECENT_CACHE = {"key": None, "at": 0.0, "rows": [], "refreshing": False}
+_WORKBENCH_RECENT_TTL = 30.0
 _WORKBENCH_RECENT_LIMIT = 12
 
 
@@ -2037,59 +2080,91 @@ def _portfolio(srv, caps: str = "full") -> dict:
     }
 
 
-def _workbench_recent_rows(srv) -> list:
-    """Recent main-session rows for the workbench, cached for 10s per (SESSIONS, roots).
+def _build_workbench_recent_rows(srv, roots) -> list:
+    candidates = []
+    for path in srv.session_index().values():
+        if not srv.session_is_main(path):
+            continue
+        meta = srv.session_meta(path)
+        sid = srv.as_text(meta.get("id") or "")
+        if not sid:
+            continue
+        cwd = srv.as_text(meta.get("cwd") or "")
+        if not srv.is_main_workdir(cwd, list(roots)):
+            continue
+        try:
+            mtime = path.stat().st_mtime
+        except Exception:
+            continue
+        candidates.append((mtime, path, sid, meta, cwd))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    rows = []
+    for _mtime, path, sid, meta, cwd in candidates[:_WORKBENCH_RECENT_LIMIT]:
+        _remember_session_path(srv, sid, path)
+        title, message_count = _session_summary(srv, path, sid, meta)
+        rows.append({
+            "id": sid,
+            "project": cwd,
+            "cwd": cwd,
+            "title": title,
+            "live": False,
+            "port": None,
+            "busy": False,
+            "waiting": "",
+            "bgRunning": 0,
+            "updatedAt": _session_updated_iso(srv, path),
+            "messageCount": message_count,
+            "projectName": (Path(cwd).name if cwd else "") or cwd,
+        })
+    return rows
 
-    The global session index walk is the expensive part of an unfiltered `/sessions`
-    listing; home polls every 2s for live bridge state but dead/recent history only
-    changes slowly. The lock is held while filling (single-flight) so concurrent
-    cold-cache requests do not walk the index repeatedly or overwrite a newer fill.
+
+def _refresh_workbench_recent_async(srv, cache_key, roots) -> None:
+    rows = None
+    try:
+        rows = _build_workbench_recent_rows(srv, roots)
+    except Exception:
+        rows = None
+    with _WORKBENCH_RECENT_LOCK:
+        _WORKBENCH_RECENT_CACHE["refreshing"] = False
+        if rows is not None and _WORKBENCH_RECENT_CACHE["key"] == cache_key:
+            _WORKBENCH_RECENT_CACHE["rows"] = rows
+            _WORKBENCH_RECENT_CACHE["at"] = time.monotonic()
+
+
+def _workbench_recent_rows(srv) -> list:
+    """Recent main-session rows for the workbench (stale-while-revalidate).
+
+    Home polls every 2s and dead/recent history changes slowly, while the candidate
+    index walk + per-file summary reads can take seconds on a machine with thousands
+    of transcripts. Serve the cached rows immediately; when stale (30s) refresh in a
+    single-flight background thread instead of blocking the workbench request. The
+    first fill for a cache key is synchronous (fast after index pruning), and
+    `main()` prewarms the cache at startup.
     """
     roots = tuple(str(root) for root in srv.project_roots())
     cache_key = (str(getattr(srv, "SESSIONS", "")), roots)
+    now = time.monotonic()
     with _WORKBENCH_RECENT_LOCK:
-        if (_WORKBENCH_RECENT_CACHE["key"] == cache_key
-                and time.monotonic() - _WORKBENCH_RECENT_CACHE["at"] < _WORKBENCH_RECENT_TTL):
-            return [dict(row) for row in _WORKBENCH_RECENT_CACHE["rows"]]
-        candidates = []
-        for path in srv.session_index().values():
-            if not srv.session_is_main(path):
-                continue
-            meta = srv.session_meta(path)
-            sid = srv.as_text(meta.get("id") or "")
-            if not sid:
-                continue
-            cwd = srv.as_text(meta.get("cwd") or "")
-            if not srv.is_main_workdir(cwd, list(roots)):
-                continue
-            try:
-                mtime = path.stat().st_mtime
-            except Exception:
-                continue
-            candidates.append((mtime, path, sid, meta, cwd))
-        candidates.sort(key=lambda item: item[0], reverse=True)
-        rows = []
-        for _mtime, path, sid, meta, cwd in candidates[:_WORKBENCH_RECENT_LIMIT]:
-            _remember_session_path(srv, sid, path)
-            title, message_count = _session_summary(srv, path, sid, meta)
-            rows.append({
-                "id": sid,
-                "project": cwd,
-                "cwd": cwd,
-                "title": title,
-                "live": False,
-                "port": None,
-                "busy": False,
-                "waiting": "",
-                "bgRunning": 0,
-                "updatedAt": _session_updated_iso(srv, path),
-                "messageCount": message_count,
-                "projectName": (Path(cwd).name if cwd else "") or cwd,
-            })
-        _WORKBENCH_RECENT_CACHE["key"] = cache_key
-        _WORKBENCH_RECENT_CACHE["at"] = time.monotonic()
-        _WORKBENCH_RECENT_CACHE["rows"] = rows
-        return [dict(row) for row in rows]
+        if _WORKBENCH_RECENT_CACHE["key"] == cache_key:
+            rows = [dict(row) for row in _WORKBENCH_RECENT_CACHE["rows"]]
+            age = now - float(_WORKBENCH_RECENT_CACHE["at"] or 0.0)
+            if age >= _WORKBENCH_RECENT_TTL and not _WORKBENCH_RECENT_CACHE.get("refreshing"):
+                _WORKBENCH_RECENT_CACHE["refreshing"] = True
+                threading.Thread(target=_refresh_workbench_recent_async,
+                                 args=(srv, cache_key, roots),
+                                 name="workbench-recent-refresh", daemon=True).start()
+            return rows
+    rows = _build_workbench_recent_rows(srv, roots)
+    with _WORKBENCH_RECENT_LOCK:
+        if _WORKBENCH_RECENT_CACHE["key"] == cache_key:
+            # Another request filled while we built; keep the fresher result.
+            rows = [dict(row) for row in _WORKBENCH_RECENT_CACHE["rows"]]
+        else:
+            _WORKBENCH_RECENT_CACHE["key"] = cache_key
+            _WORKBENCH_RECENT_CACHE["at"] = time.monotonic()
+            _WORKBENCH_RECENT_CACHE["rows"] = rows
+    return [dict(row) for row in rows]
 
 
 def _workbench_resolve_focus(srv, focus_id: str, roots: list, live_rows: list):
@@ -2123,6 +2198,18 @@ def _workbench_resolve_focus(srv, focus_id: str, roots: list, live_rows: list):
         "messageCount": message_count,
         "projectName": (Path(cwd).name if cwd else "") or cwd,
     }
+
+def prewarm_workbench_caches(srv) -> None:
+    """Warm the expensive workbench caches off the request path (server startup)."""
+    try:
+        _workbench_recent_rows(srv)
+    except Exception:
+        pass
+    try:
+        _sessions(srv, "", "full", include_dead=False, with_state=True)
+    except Exception:
+        pass
+
 
 def _workbench(srv, caps: str = "full", focus: str = "") -> dict:
     """Home workbench summary: attention (approval/ask/ui), current focus, recent.
