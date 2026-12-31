@@ -1,3 +1,5 @@
+- **执行过程卡片动效修复（2026-12-30）**
+  - 移除直播活动卡片的卡片级 `LiveStatusReveal` 上移/淡入动画（此前每次阶段切换 thinking↔tool 或工具名变化都会把整张卡片从下 14pt 弹入，导致卡片本身跟着上翻）；`MessageRowView` 与 `WorkingAgentRow` 都改为固定卡片直接显示，只有卡片内两行文本视口 `ActivityRollingText` 做内容上翻（新内容从底部进入、旧内容顶部移出，Reduce Motion 直接切换）。completed 执行过程卡片保持静态；DESIGN.md 同步更新。
 - **发布 0.1.12（2026-12-30）**
   - 范围：**/api/v1 端到端加密（E2EE）配对与传输**——Noise_NK_25519_ChaChaPoly_SHA256（Python/Swift 官方向量校验）、viewer 静态 X25519 密钥 0600、一次性 15 分钟配对令牌（不把 master token 放进配对码，只存哈希、单次消费）、默认严格 E2EE（明文 `/api/v1` 含 `/pair` → 426 `e2ee_required`，仅测试/临时兼容用 `EINK_E2EE_LEGACY_PLAINTEXT=1`）、App 配对页仅保留配对码入口（移除手动地址+主令牌 UI/方法，配对码粘贴容错指纹行/折行）；支持页重构并强调安全模型；VPS 边缘 nginx 路由级限流与 body 上限（握手 4k/2r/s、RPC 16m/5r/s、其余 2m/20r/s、conn 12）并停用本机旧 TLS/acme/renew 组件；会话卡片/决策结果修复（`a764408`）。
   - **0.1.12 (build 18) 重新构建（2026-12-30，基线 `4fbbf36`，含 `ca0e440` workbench 性能优化与 `2aeda69` E2EE 生命周期；版本保持 0.1.12）**

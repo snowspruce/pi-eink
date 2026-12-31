@@ -251,12 +251,6 @@ struct AssistantMessageView: View {
     var showsFork: Bool = false
     @EnvironmentObject private var settings: AppSettings
 
-    private var liveStage: String {
-        let head = (runningActivity ?? "").split(whereSeparator: { $0.isWhitespace })
-            .first.map(String.init) ?? ""
-        return (runningActivityKind.isEmpty ? "running" : runningActivityKind) + "|" + head
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.md) {
             DSChatRoleHeader(
@@ -311,17 +305,15 @@ struct AssistantMessageView: View {
                 )
             }
             if let runningActivity {
-                LiveStatusReveal(stage: liveStage) {
-                    RunningActivityLine(
-                        activity: runningActivity,
-                        kind: runningActivityKind,
-                        startedAtMs: runningActivityStartedAt,
-                        liveText: liveText,
-                        liveBody: liveBody,
-                        liveToolText: liveToolText,
-                        onTap: onOpenActivity
-                    )
-                }
+                RunningActivityLine(
+                    activity: runningActivity,
+                    kind: runningActivityKind,
+                    startedAtMs: runningActivityStartedAt,
+                    liveText: liveText,
+                    liveBody: liveBody,
+                    liveToolText: liveToolText,
+                    onTap: onOpenActivity
+                )
             } else if let completedActivity {
                 RunningActivityLine(
                     activity: completedActivity,
