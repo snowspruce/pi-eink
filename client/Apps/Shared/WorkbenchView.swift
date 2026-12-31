@@ -122,9 +122,16 @@ final class WorkbenchViewModel: ObservableObject {
             portfolioError = nil
         } catch {
             guard generation == ledgerGeneration else { return }
-            if !APIErrorMessage.isCancellation(error) {
-                portfolioError = error
+            if APIErrorMessage.isCancellation(error), Task.isCancelled {
+                // Our task was cancelled after it had superseded an in-flight good
+                // response. That must not read as "loaded and empty", so refetch in a
+                // task of our own: anything structured here is cancelled with this one.
+                if !hasLoadedPortfolio {
+                    Task { await refreshLedger() }
+                }
+                return
             }
+            portfolioError = error
         }
         if generation == ledgerGeneration {
             hasLoadedPortfolio = true
@@ -141,9 +148,14 @@ final class WorkbenchViewModel: ObservableObject {
             supervisorBriefError = nil
         } catch {
             guard generation == briefGeneration else { return }
-            if !APIErrorMessage.isCancellation(error) {
-                supervisorBriefError = error
+            if APIErrorMessage.isCancellation(error), Task.isCancelled {
+                // Same rule as refreshLedger(): a cancelled fetch is not a loaded one.
+                if !hasLoadedSupervisorBrief {
+                    Task { await refreshSupervisorBrief() }
+                }
+                return
             }
+            supervisorBriefError = error
         }
         if generation == briefGeneration {
             hasLoadedSupervisorBrief = true
