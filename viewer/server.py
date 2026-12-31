@@ -33,6 +33,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit
 
 import api
+import autoloop
 import e2ee
 import push
 import supervisor
@@ -86,6 +87,8 @@ PROJECT_ROOTS_FILE = Path.home() / ".pi/eink/project-roots.json"
 PORTFOLIO_FILE = Path.home() / ".pi/eink/portfolio.json"
 SUPERVISOR_DIR = Path.home() / ".pi/eink/supervisor"
 SUPERVISOR_CONFIG = Path.home() / ".pi/eink/supervisor.json"
+AUTOLOOP_CONFIG = Path.home() / ".pi/eink/autoloop.json"
+AUTOLOOP_STATE = Path.home() / ".pi/eink/autoloop-notified.json"
 # A phone uploads a (canvas-resized) JPEG as base64 in the /act/say form; everything
 # else keeps the old 8 KB cap. The VPS edge allows 2 MB per request.
 SAY_BODY_MAX = 7_000_000
@@ -7405,6 +7408,7 @@ def main():
     # missing credential never stops the viewer from serving pages.
     push.start_watcher(_server_module())
     supervisor.start_watcher(_server_module())
+    autoloop.start_watcher(_server_module())
     # A restart can fail to bind for a while: the previous instance left sockets in
     # CLOSE_WAIT, and launchd's KeepAlive then restarts in a tight loop - during which the
     # device sees "connection refused" and shows the retry page. Retry here instead, so a

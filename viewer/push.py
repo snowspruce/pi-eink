@@ -61,8 +61,13 @@ CURL_TIMEOUT = 15
 BAD_TOKEN_REASONS = ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic", "ExpiredToken")
 CATEGORY_APPROVAL = "PI_APPROVAL"
 CATEGORY_ASK = "PI_ASK"
+CATEGORY_AUTOLOOP = "PI_AUTOLOOP"
 
 _STATE_LOCK = threading.Lock()
+# Serializes whole `notify` calls: the pending watcher and the autoloop watcher
+# both load→check→mark→save the shared dedupe state; interleaving them would
+# let one overwrite the other's marks and push the same event twice.
+_NOTIFY_LOCK = threading.Lock()
 _JWT_CACHE: dict = {}
 _WATCHERS: dict = {}
 
@@ -261,6 +266,28 @@ def ask_payload(session_id: str, tool_call_id: str, questions, title: str = "") 
     })
 
 
+def autoloop_payload(card: dict) -> dict:
+    """agent-autoloop decision card notification (`kind=autoloop`, `PI_AUTOLOOP`).
+
+    Tapping opens the app on the workbench autoloop section (`piapp://autoloop`);
+    the card itself is shown and answered there, never through the notification.
+    `cardId`/`action.id` are strings to match the client PushAction parser.
+    """
+    card_id = str(card.get("id") or "")
+    body = _clip(card.get("title") or card.get("text") or "", 160)
+    return _fits({
+        "aps": {
+            "alert": {"title": "等你拍板", "subtitle": _clip(card.get("rule") or "", 60),
+                      "body": body or "Open app to decide"},
+            "sound": "default",
+            "category": CATEGORY_AUTOLOOP,
+            "thread-id": "pi-autoloop",
+        },
+        "kind": "autoloop",
+        "cardId": card_id,
+        "rule": _clip(card.get("rule") or "", 80),
+        "action": {"type": "autoloop", "id": card_id},
+    })
 
 
 def silent_payload(session_id: str = "") -> dict:
@@ -725,6 +752,21 @@ def _flush_delayed(srv, now: float, environ) -> int:
 def notify(srv, kind: str, session_id: str, pending_id: str, payload: dict, *,
            push_type: str = "alert", priority: int = 10, expiration: int = 0,
            collapse_id: str = "", environ=None) -> dict:
+    """Fan one event out to every push-enabled device; never raises.
+
+    Serialized by `_NOTIFY_LOCK` so callers on different watcher threads cannot
+    interleave load→check→mark→save on the shared dedupe state.
+    """
+    with _NOTIFY_LOCK:
+        return _notify_locked(srv, kind, session_id, pending_id, payload,
+                              push_type=push_type, priority=priority,
+                              expiration=expiration, collapse_id=collapse_id,
+                              environ=environ)
+
+
+def _notify_locked(srv, kind: str, session_id: str, pending_id: str, payload: dict, *,
+                   push_type: str = "alert", priority: int = 10, expiration: int = 0,
+                   collapse_id: str = "", environ=None) -> dict:
     """Fan one event out to every push-enabled device; never raises."""
     try:
         cfg = load_config(environ)

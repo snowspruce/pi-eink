@@ -15,6 +15,9 @@ final class WorkbenchViewModel: ObservableObject {
     @Published private(set) var supervisorBriefError: Error?
     @Published private(set) var hasLoadedPortfolio = false
     @Published private(set) var hasLoadedSupervisorBrief = false
+    @Published private(set) var autoloop: AutoloopOverview?
+    @Published private(set) var autoloopUnavailable = false
+    @Published private(set) var autoloopError: Error?
     @Published private(set) var isLoading = false
     @Published private(set) var error: Error?
     @Published private(set) var hasLoaded = false
@@ -24,6 +27,7 @@ final class WorkbenchViewModel: ObservableObject {
     private var loadGeneration = 0
     private var ledgerGeneration = 0
     private var briefGeneration = 0
+    private var autoloopGeneration = 0
     private var consecutiveFailures = 0
 
     init(api: APIClient) {
@@ -96,6 +100,9 @@ final class WorkbenchViewModel: ObservableObject {
             error = nil
             hasLoaded = true
             consecutiveFailures = 0
+            // Autoloop cards are fire-and-forget: a slow hub snapshot must never hold
+            // up the ledger/brief refresh or lengthen the 2s workbench polling loop.
+            Task { await refreshAutoloop() }
             async let ledger: Void = refreshLedger()
             async let brief: Void = refreshSupervisorBrief()
             _ = await (ledger, brief)
@@ -159,6 +166,30 @@ final class WorkbenchViewModel: ObservableObject {
         }
         if generation == briefGeneration {
             hasLoadedSupervisorBrief = true
+        }
+    }
+
+    /// Autoloop cards are an independent add-on: 404 (old server) hides the section,
+    /// any other failure keeps the last snapshot and never blocks the workbench.
+    func refreshAutoloop() async {
+        autoloopGeneration += 1
+        let generation = autoloopGeneration
+        do {
+            let overview = try await api.autoloopOverview()
+            guard generation == autoloopGeneration else { return }
+            autoloop = overview
+            autoloopUnavailable = false
+            autoloopError = nil
+        } catch {
+            guard generation == autoloopGeneration else { return }
+            if APIErrorMessage.isCancellation(error) { return }
+            if let apiError = error as? APIError, apiError.statusCode == 404 {
+                autoloopUnavailable = true
+                autoloop = nil
+                autoloopError = nil
+                return
+            }
+            autoloopError = error
         }
     }
 
@@ -533,6 +564,17 @@ struct WorkbenchHomeView: View {
                     }
                 } header: {
                     sectionHeader("home.workbench.recent", count: vm.recent.count)
+                }
+            }
+
+            if AutoloopSection.isVisible(vm.autoloop) {
+                Section {
+                    AutoloopSection(vm: vm, canWrite: canWrite)
+                        .listRowBackground(Color.piBackground)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: DSSpacing.xs, leading: DSSpacing.gutter,
+                                                  bottom: DSSpacing.xs, trailing: DSSpacing.gutter))
+                        .id("autoloop")
                 }
             }
 

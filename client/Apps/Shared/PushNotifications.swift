@@ -71,7 +71,14 @@ enum PushNotifications {
             intentIdentifiers: [],
             options: []
         )
-        UNUserNotificationCenter.current().setNotificationCategories([approval, ask, background])
+        let autoloop = UNNotificationCategory(
+            identifier: PushCategory.autoloop,
+            actions: [],
+            intentIdentifiers: [],
+            options: []
+        )
+        UNUserNotificationCenter.current().setNotificationCategories(
+            [approval, ask, background, autoloop])
     }
 
     static func authorizationStatus() async -> UNAuthorizationStatus {

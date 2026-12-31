@@ -25,7 +25,7 @@
 `scripts/native_fixture.py` 启动一个**真实 viewer 子进程**（临时 `HOME`、临时
 `EINK_PROJECT_ROOTS`、固定 master token `a*32`、固定 session id
 `01a20000-0000-7000-8000-000000000001`、固定端口 viewer `127.0.0.1:8137` /
-bridge+control `127.0.0.1:8138`、fake APNs `127.0.0.1:8141`），并启动 fake bridge 模拟 `/state`、`/queue`、
+bridge+control `127.0.0.1:8138`、fake APNs `127.0.0.1:8141`、fake agent-autoloop hub `127.0.0.1:8142`），并启动 fake bridge 模拟 `/state`、`/queue`、
 `/suggest`、`/bglog`、`/act/*`。它不触碰真实 `~/.pi/eink`、真实 session 或线上 viewer，
 也不碰真实 Apple APNs（用临时生成的 ES256 测试 key + `EINK_APNS_HOST=http://127.0.0.1:8141`）。
 
@@ -36,6 +36,8 @@ bridge+control `127.0.0.1:8138`、fake APNs `127.0.0.1:8141`），并启动 fake
 - `POST /__control/set {"idle","ask","queue","approval","bg",...}` 修改 runtime/cards
 - `GET/DELETE /__control/apns` 读取/清空 fake APNs 捕获的请求（`{method, path, headers, body}`）
 - `POST /__control/apns/reply {"status","reason"}` 设置 fake APNs 回包（用 410 `BadDeviceToken` 验证清 token）
+- `POST /__control/autoloop {"cards","recent","totals","spending"}` 设置 fake agent-autoloop hub 的 open 卡/最近卡/统计（hub 提供 `/healthz`、owner key 鉴权的 `/v1/state` 与 `/v1/cards/<id>/answer|resolve`，viewer 的 `autoloop.json` 指向它、poll 5s；`/__control/reset` 一并清空 cards 与 `autoloop-notified.json`）
+- `GET /__control/autoloop/requests` 读取 fake hub 收到的请求（`{method, path, body, authorization}`）
 
 ## 运行
 

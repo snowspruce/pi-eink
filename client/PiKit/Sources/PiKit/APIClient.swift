@@ -313,6 +313,45 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: SupervisorRunResponse.self)
     }
 
+    // MARK: - agent-autoloop cards
+
+    /// 旧 server（无此端点）返回 404，调用方按 `APIError.statusCode` 判定后隐藏区块。
+    public func autoloopOverview() async throws -> AutoloopOverview {
+        let request = try makeRequest(method: "GET", path: "autoloop")
+        return try await perform(request, as: AutoloopOverview.self)
+    }
+
+    /// 恰好传 `choice`（0-based 下标）或 `text` 之一，与 viewer 校验一致。
+    public func autoloopAnswer(cardId: Int, choice: Int? = nil, text: String? = nil)
+        async throws -> AutoloopActionResponse {
+        struct Body: Encodable {
+            let choice: Int?
+            let text: String?
+        }
+        let request = try makeRequest(
+            method: "POST",
+            path: "autoloop/cards/\(cardId)/answer",
+            body: try encodeBody(Body(choice: choice, text: text)),
+            contentType: "application/json"
+        )
+        return try await perform(request, as: AutoloopActionResponse.self)
+    }
+
+    /// App UI v1 不调用；保留契约完整性（notice 的「已处理」走 answer choice:0）。
+    public func autoloopResolve(cardId: Int, reason: String) async throws
+        -> AutoloopActionResponse {
+        struct Body: Encodable {
+            let reason: String
+        }
+        let request = try makeRequest(
+            method: "POST",
+            path: "autoloop/cards/\(cardId)/resolve",
+            body: try encodeBody(Body(reason: reason)),
+            contentType: "application/json"
+        )
+        return try await perform(request, as: AutoloopActionResponse.self)
+    }
+
     public func sessions(project: String) async throws -> [SessionSummary] {
         let request = try makeRequest(
             method: "GET",

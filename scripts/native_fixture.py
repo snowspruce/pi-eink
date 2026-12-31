@@ -10,6 +10,7 @@ session or the production viewer files.
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VIEWER = ROOT / "viewer" / "server.py"
 
 TOKEN = "a" * 32
+HUB_OWNER_KEY = "fixture-owner-key"
 SID = "01a20000-0000-7000-8000-000000000001"
 SID2 = "01a20000-0000-7000-8000-000000000002"
 TEMP_SID = "01a20000-0000-7000-8000-000000000003"
@@ -164,11 +166,13 @@ BASE_ROWS = [
 
 class Fixture:
     def __init__(self, viewer_port: int, bridge_port: int, workdir: Path,
-                 bind_host: str = "127.0.0.1", public_host: str = "", apns_port: int = 0):
+                 bind_host: str = "127.0.0.1", public_host: str = "", apns_port: int = 0,
+                 hub_port: int = 0):
         self.viewer_port = viewer_port
         self.bridge_port = bridge_port
         # 8141 keeps clear of G6/G7 viewers (8139) and the G7 bridge (8140)
         self.apns_port = apns_port or (viewer_port + 4)
+        self.hub_port = hub_port or (viewer_port + 5)
         self.bind_host = bind_host
         self.public_host = public_host or "127.0.0.1"
         self.home = workdir
@@ -208,6 +212,13 @@ class Fixture:
         self.apns_reply = {"status": 200, "reason": ""}
         self.apns_httpd = None
         self.apns_thread = None
+        self.hub_cards = []
+        self.hub_recent = []
+        self.hub_totals = None
+        self.hub_spending = None
+        self.hub_requests = []
+        self.hub_httpd = None
+        self.hub_thread = None
         self.viewer_proc = None
         self.httpd = None
         self.thread = None
@@ -377,7 +388,13 @@ class Fixture:
         self.pending = None
         self.apns_requests = []
         self.apns_reply = {"status": 200, "reason": ""}
-        for leftover in (self.eink_dir / "push-sent.json",):
+        self.hub_cards = []
+        self.hub_recent = []
+        self.hub_totals = None
+        self.hub_spending = None
+        self.hub_requests = []
+        for leftover in (self.eink_dir / "push-sent.json",
+                         self.eink_dir / "autoloop-notified.json"):
             try:
                 leftover.unlink()
             except FileNotFoundError:
@@ -807,6 +824,21 @@ class Fixture:
         if path == "/__control/reset":
             self.reset()
             return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/autoloop" and handler.command == "POST":
+            body = read_json(handler)
+            with self.lock:
+                if isinstance(body.get("cards"), list):
+                    self.hub_cards = [dict(c) for c in body["cards"]]
+                if isinstance(body.get("recent"), list):
+                    self.hub_recent = [dict(c) for c in body["recent"]]
+                if "totals" in body:
+                    self.hub_totals = body["totals"]
+                if "spending" in body:
+                    self.hub_spending = body["spending"]
+            return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/autoloop/requests":
+            with self.lock:
+                return handler_reply(handler, 200, {"requests": list(self.hub_requests)})
         if path == "/__control/actions":
             if handler.command == "GET":
                 return handler_reply(handler, 200, {"actions": self.pop_actions()})
@@ -949,6 +981,96 @@ class Fixture:
             return handler_reply(handler, 200, {"ok": True, "delivered": len(items)})
         return handler_reply(handler, 404, {"error": "not found"})
 
+    def handle_hub(self, handler: BaseHTTPRequestHandler):
+        """Fake agent-autoloop hub: /healthz + owner-authenticated /v1/state and
+        /v1/cards/<id>/answer|resolve. Records every request for gate assertions."""
+        path = handler.path.split("?", 1)[0]
+        length = int(handler.headers.get("Content-Length") or 0)
+        raw = handler.rfile.read(length) if length else b""
+        auth = handler.headers.get("Authorization", "")
+        with self.lock:
+            self.hub_requests.append({
+                "method": handler.command, "path": path,
+                "body": raw.decode("utf-8", "replace"), "authorization": auth,
+            })
+        if path == "/healthz":
+            return handler_reply(handler, 200, {"ok": True, "commit": "fixture"})
+        if auth != "Bearer " + HUB_OWNER_KEY:
+            return handler_reply(handler, 401, {"error": "要本人自己的密钥"})
+        if handler.command == "GET" and path == "/v1/state":
+            with self.lock:
+                cards = [dict(c) for c in self.hub_cards
+                         if c.get("state", "open") == "open"]
+                recent = [dict(c) for c in self.hub_recent]
+                totals = dict(self.hub_totals) if self.hub_totals is not None else {
+                    "running": 0, "queued": 0, "doneToday": 0, "attention": len(cards)}
+                spending = self.hub_spending if self.hub_spending is not None else {
+                    "today": {"rounds": 0, "tokens": 0, "cached": 0, "cost": 0,
+                              "missingTokens": 0, "missingCost": 0}}
+            return handler_reply(handler, 200, {
+                "cards": cards, "recentCards": recent, "totals": totals,
+                "spending": spending,
+                "now": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        match = re.match(r"^/v1/cards/(\d+)/(answer|resolve)$", path)
+        if handler.command == "POST" and match:
+            card_id, action = int(match.group(1)), match.group(2)
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            with self.lock:
+                card = next((c for c in self.hub_cards
+                             if int(c.get("id", 0)) == card_id), None)
+                if card is None:
+                    return handler_reply(handler, 404, {"error": "没有这张卡片"})
+                if card.get("state", "open") != "open":
+                    return handler_reply(handler, 200, {"changed": False,
+                                                         "state": card.get("state")})
+                now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                if action == "answer":
+                    if body.get("choice") is None and not str(body.get("text") or "").strip():
+                        return handler_reply(handler, 400, {"error": "invalid"})
+                    card["choice"] = body.get("choice")
+                    card["answer"] = str(body.get("text") or "") or None
+                    card["by"] = "本人"
+                    card["decidedAt"] = now_iso
+                    card["state"] = "decided"
+                    reply = {"changed": True, "state": card["state"]}
+                else:
+                    if not str(body.get("reason") or "").strip():
+                        return handler_reply(handler, 400,
+                                             {"error": "写一句处理结果，最多 1000 字"})
+                    card["answer"] = str(body.get("reason") or "")
+                    card["by"] = "本人"
+                    card["closedAt"] = now_iso
+                    card["state"] = "closed"
+                    reply = {"changed": True}
+                self.hub_recent.insert(0, dict(card))
+                self.hub_recent = self.hub_recent[:20]
+            return handler_reply(handler, 200, reply)
+        return handler_reply(handler, 404, {"error": "没有这个地址"})
+
+    def start_hub(self):
+        fixture = self
+
+        class HubHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                fixture.handle_hub(self)
+
+            def do_POST(self):
+                fixture.handle_hub(self)
+
+            def log_message(self, fmt, *args):
+                pass
+
+        self.hub_httpd = ThreadingHTTPServer((self.bind_host, self.hub_port), HubHandler)
+        self.hub_thread = threading.Thread(target=self.hub_httpd.serve_forever, daemon=True)
+        self.hub_thread.start()
+
     def handle_apns(self, handler: BaseHTTPRequestHandler):
         """Fake APNs endpoint: records the request and replies with the fixture status."""
         length = int(handler.headers.get("Content-Length") or 0)
@@ -996,6 +1118,16 @@ class Fixture:
     def start(self):
         fixture = self
         self.start_apns()
+        self.start_hub()
+        hub_key = self.home / "hub-config.json"
+        hub_key.write_text(json.dumps({"owner": HUB_OWNER_KEY}))
+        os.chmod(hub_key, 0o600)
+        (self.eink_dir / "autoloop.json").write_text(json.dumps({
+            "enabled": True,
+            "url": "http://%s:%d" % (self.bind_host, self.hub_port),
+            "owner_key_path": str(hub_key),
+            "poll_secs": 5,
+        }))
 
         class BridgeHandler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -1096,6 +1228,12 @@ class Fixture:
                 self.apns_httpd.server_close()
             except Exception:
                 pass
+        if self.hub_httpd is not None:
+            try:
+                self.hub_httpd.shutdown()
+                self.hub_httpd.server_close()
+            except Exception:
+                pass
 
 
 def handler_reply(handler: BaseHTTPRequestHandler, code: int, payload) -> None:
@@ -1124,6 +1262,8 @@ def main():
     parser.add_argument("--bridge-port", type=int, default=8138)
     parser.add_argument("--apns-port", type=int, default=0,
                         help="0 = viewer_port + 4 (keeps multi-fixture gates on distinct ports)")
+    parser.add_argument("--hub-port", type=int, default=0,
+                        help="0 = viewer_port + 5 (fake agent-autoloop hub)")
     parser.add_argument("--state-file", default="/tmp/pi-native-gate-state.json")
     parser.add_argument("--workdir", default="")
     parser.add_argument("--bind", default="127.0.0.1")
@@ -1135,7 +1275,7 @@ def main():
     workdir = Path(args.workdir) if args.workdir else Path(tempfile.mkdtemp(prefix="pi-native-gate-"))
     fixture = Fixture(args.viewer_port, args.bridge_port, workdir,
                       bind_host=args.bind, public_host=args.public_host,
-                      apns_port=args.apns_port)
+                      apns_port=args.apns_port, hub_port=args.hub_port)
     public_host = args.public_host or "127.0.0.1"
     state = {
         "baseURL": "http://%s:%d" % (public_host, args.viewer_port),
@@ -1159,6 +1299,8 @@ def main():
         "workdir": str(workdir),
         "apnsEnabled": bool(shutil.which("openssl")),
         "apnsPort": fixture.apns_port,
+        "hubPort": fixture.hub_port,
+        "hubOwnerKey": HUB_OWNER_KEY,
     }
     Path(args.state_file).write_text(json.dumps(state, ensure_ascii=False, indent=2))
     if args.device_baseline:

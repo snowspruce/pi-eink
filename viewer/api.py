@@ -25,6 +25,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+import autoloop
 import e2ee
 import supervisor
 import work_ledger
@@ -3025,6 +3026,9 @@ def _handle_get(handler, srv, parts, q, ident) -> None:
     if parts == ["supervisor", "brief"]:
         _send_json(handler, 200, supervisor.brief_payload(srv))
         return
+    if parts == ["autoloop"]:
+        _send_json(handler, 200, autoloop.overview(srv, caps))
+        return
     if parts == ["sessions"]:
         project = (q.get("project") or [""])[0]
         _send_json(handler, 200, _sessions(srv, project, caps))
@@ -3877,6 +3881,18 @@ def _post_portfolio_line(handler, srv, line_id: str) -> None:
     _send_json(handler, 200, {"ok": True, "line": enriched})
 
 
+def _post_autoloop_card(handler, srv, card_id: str, action: str) -> None:
+    body, err = _read_json_body(handler, autoloop.BODY_MAX)
+    if err == 413:
+        _send_json(handler, 413, {"ok": False, "error": "too_large"})
+        return
+    if err or body is None:
+        _send_json(handler, 400, {"ok": False, "error": "invalid_request"})
+        return
+    code, payload = autoloop.decide(srv, card_id, action, body)
+    _send_json(handler, code, payload)
+
+
 def _post_supervisor_read(handler, srv) -> None:
     read_at = supervisor.mark_read(srv)
     _send_json(handler, 200, {"ok": True, "readAt": read_at})
@@ -3918,6 +3934,10 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
         return
     if len(parts) == 3 and parts[0] == "portfolio" and parts[1] == "lines":
         _post_portfolio_line(handler, srv, parts[2])
+        return
+    if len(parts) == 4 and parts[0] == "autoloop" and parts[1] == "cards" \
+            and parts[3] in ("answer", "resolve"):
+        _post_autoloop_card(handler, srv, parts[2], parts[3])
         return
     if parts == ["supervisor", "read"]:
         _post_supervisor_read(handler, srv)

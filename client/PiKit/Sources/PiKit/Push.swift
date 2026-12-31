@@ -5,6 +5,7 @@ public enum PushCategory {
     public static let approval = "PI_APPROVAL"
     public static let ask = "PI_ASK"
     public static let background = "PI_BG"
+    public static let autoloop = "PI_AUTOLOOP"
 }
 
 /// Notification category action identifiers registered by the iOS client.
@@ -51,6 +52,7 @@ public struct PushPayload: Equatable, Sendable {
         case ask
         case background = "bg"
         case sync
+        case autoloop
         case unknown
     }
 
@@ -59,6 +61,8 @@ public struct PushPayload: Equatable, Sendable {
     public var sessionId: String?
     public var sessionTitle: String?
     public var pendingId: String?
+    /// agent-autoloop card id (string form; payload may carry a number or a string).
+    public var cardId: String?
     public var action: PushAction?
     /// True for a `aps.content-available: 1` push without a visible alert.
     public var isSilent: Bool
@@ -73,12 +77,14 @@ public struct PushPayload: Equatable, Sendable {
         action: PushAction? = nil,
         isSilent: Bool = false,
         isContentAvailable: Bool = false,
-        category: String? = nil
+        category: String? = nil,
+        cardId: String? = nil
     ) {
         self.kind = kind
         self.sessionId = sessionId
         self.sessionTitle = sessionTitle
         self.pendingId = pendingId
+        self.cardId = cardId
         self.action = action
         self.isSilent = isSilent
         self.isContentAvailable = isContentAvailable
@@ -105,11 +111,15 @@ public struct PushPayload: Equatable, Sendable {
             kind = .background
         case "sync":
             kind = .sync
+        case "autoloop":
+            kind = .autoloop
         case "":
             if category == PushCategory.approval {
                 kind = .approval
             } else if category == PushCategory.ask {
                 kind = .ask
+            } else if category == PushCategory.autoloop {
+                kind = .autoloop
             } else if contentAvailable && !hasAlert {
                 kind = .sync
             } else {
@@ -125,12 +135,13 @@ public struct PushPayload: Equatable, Sendable {
         let sessionId = SessionID.validated(stringValue(userInfo["sessionId"]))
         let sessionTitle = nonEmptyString(userInfo["sessionTitle"])
         let pendingId = nonEmptyString(userInfo["pendingId"])
+        let cardId = stringOrNumber(userInfo["cardId"])
 
         var action: PushAction?
         if let dict = userInfo["action"] as? [AnyHashable: Any] {
             action = PushAction(
                 type: nonEmptyString(dict["type"]) ?? "",
-                id: nonEmptyString(dict["id"]) ?? "",
+                id: stringOrNumber(dict["id"]) ?? "",
                 approve: nonEmptyString(dict["approve"]),
                 deny: nonEmptyString(dict["deny"])
             )
@@ -144,7 +155,8 @@ public struct PushPayload: Equatable, Sendable {
             action: action,
             isSilent: contentAvailable && !hasAlert,
             isContentAvailable: contentAvailable,
-            category: category
+            category: category,
+            cardId: cardId
         )
     }
 
@@ -185,5 +197,16 @@ public struct PushPayload: Equatable, Sendable {
         guard let string = raw as? String else { return nil }
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Accepts both `"56"` and `56` (JSON numbers arrive as NSNumber in APNs userInfo).
+    private static func stringOrNumber(_ raw: Any?) -> String? {
+        if let text = nonEmptyString(raw) { return text }
+        if let number = raw as? NSNumber {
+            let value = number.doubleValue
+            if value.rounded() == value { return number.int64Value.description }
+            return number.stringValue
+        }
+        return nil
     }
 }

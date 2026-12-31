@@ -50,7 +50,8 @@ struct HomeView: View {
         #if os(macOS)
         MacHomeView(api: app.api)
         #else
-        NavigationStack(path: $path) {
+        ScrollViewReader { proxy in
+            NavigationStack(path: $path) {
             WorkbenchHomeView(
                 vm: vm,
                 onOpenSession: { session in
@@ -151,6 +152,11 @@ struct HomeView: View {
                     await vm.load(silent: true)
                 }
             }
+            .onChange(of: app.pendingAutoloop) { _, newValue in
+                consumePendingAutoloop(newValue, proxy: proxy)
+            }
+            .task { consumePendingAutoloop(app.pendingAutoloop, proxy: proxy) }
+            }
         }
         .background(Color.piBackground.ignoresSafeArea())
         #endif
@@ -246,6 +252,18 @@ struct HomeView: View {
         .padding(.top, DSSpacing.xs)
         .padding(.bottom, DSSpacing.xs)
         .background(Color.piBackground)
+    }
+
+    /// Push taps / `piapp://autoloop` set `pendingAutoloop` on AppModel: return to the
+    /// root and scroll to the autoloop card section; consumed once.
+    private func consumePendingAutoloop(_ pending: Bool, proxy: ScrollViewProxy) {
+        guard pending else { return }
+        app.pendingAutoloop = false
+        if !path.isEmpty { path = [] }
+        Task { @MainActor in
+            await vm.load()
+            proxy.scrollTo("autoloop", anchor: .top)
+        }
     }
 
     /// Deep links set `pendingSessionId` on AppModel. When Home becomes visible (after

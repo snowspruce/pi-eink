@@ -49,6 +49,11 @@ ignore = [
   # layer (token cookie + PIN + optional TOTP + TLS terminator), not the bind
   # address, and EINK_BIND=127.0.0.1 narrows it for anyone who wants that instead.
   "S104",
+
+  # URL open (S310). autoloop.py's only urllib call targets the configured hub URL,
+  # which load_config() restricts to loopback HTTP or HTTPS, and its opener follows
+  # no redirects, so no `file:` or custom scheme can reach it.
+  "S310",
 ]
 
 [lint.per-file-ignores]

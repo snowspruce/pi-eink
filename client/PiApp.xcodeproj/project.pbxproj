@@ -27,6 +27,7 @@
 		22BD90992611EF993F7545D1 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 258DF7E280C23190D8CCE3D1 /* PiApp.swift */; };
 		2534DB0139B2E4EC406847CB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C745DEBE1255952B2321785 /* AppSettings.swift */; };
 		291CDD696561222A6C9DDA66 /* MacDesktop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E59B37A540A5AA1C7C60BE0 /* MacDesktop.swift */; };
+		2983637CCD42ECFCC389FAB8 /* AutoloopSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDF00D7F654BF6BDA990CC02 /* AutoloopSection.swift */; };
 		2A64503F50BDC45D4C5D105E /* AppFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3992DE073463D3F725C2C11F /* AppFormatting.swift */; };
 		2C047E8E56F7620D8960FD9C /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63CE64D11C26553444558F3 /* Theme.swift */; };
 		2CD3B49E9DE1262FF1F6C251 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84222AE67E3891EBDF041BBB /* Motion.swift */; };
@@ -142,6 +143,7 @@
 		EE636E47513F3E3423CC7A2B /* WorkflowFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DED6556489E44C35F92A04F /* WorkflowFlow.swift */; };
 		F0CB8D45E428E0FADAD98E1D /* InputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83660BC8BA142759978E62DC /* InputField.swift */; };
 		F2136345ECB0BD36A54E3E23 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4022BCBC7000DC6A01CDEA /* SettingsView.swift */; };
+		F778DB52F8DB5E3933C5C26B /* AutoloopSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDF00D7F654BF6BDA990CC02 /* AutoloopSection.swift */; };
 		FB508F2B9B741C06D759959F /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB6BE37BC8D2D57854F7260 /* ProjectsView.swift */; };
 /* End PBXBuildFile section */
 
@@ -227,6 +229,7 @@
 		E5B4B37A96567C9D00468237 /* Banner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Banner.swift; sourceTree = "<group>"; };
 		E6AE6366AE5820E018181FA2 /* MediaPlaceholder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPlaceholder.swift; sourceTree = "<group>"; };
 		EB2DE54F20E2A03958370223 /* ExecutionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExecutionDetailView.swift; sourceTree = "<group>"; };
+		EDF00D7F654BF6BDA990CC02 /* AutoloopSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoloopSection.swift; sourceTree = "<group>"; };
 		F783600B5E3117F7508EBB82 /* ButtonStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonStyles.swift; sourceTree = "<group>"; };
 		F897E9D76CCE46C629284041 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
 		FA376B2BE87491C052ED18F5 /* Card.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Card.swift; sourceTree = "<group>"; };
@@ -310,6 +313,7 @@
 				3992DE073463D3F725C2C11F /* AppFormatting.swift */,
 				873CD80991B77ACF80FD6BE6 /* AppModel.swift */,
 				4C745DEBE1255952B2321785 /* AppSettings.swift */,
+				EDF00D7F654BF6BDA990CC02 /* AutoloopSection.swift */,
 				7199F8C54F158E5BC0D96CA7 /* CardsView.swift */,
 				23141DCDF2CA9D03308A3C98 /* ComposerView.swift */,
 				3D2D315CEBD6D8B2411CC55D /* EdgeSwipeBack.swift */,
@@ -564,6 +568,7 @@
 				646D13C5982FDA529F32FF17 /* AppFormatting.swift in Sources */,
 				D888DB1C1A4C213C23828A0C /* AppModel.swift in Sources */,
 				33581B15594FB8404DC2F21A /* AppSettings.swift in Sources */,
+				2983637CCD42ECFCC389FAB8 /* AutoloopSection.swift in Sources */,
 				06D83D8BB2C747BF2057048E /* Badges.swift in Sources */,
 				7D7F235210025BF62ED3F25F /* Banner.swift in Sources */,
 				AC54FEA3ED1460B608E34D8C /* ButtonStyles.swift in Sources */,
@@ -634,6 +639,7 @@
 				2A64503F50BDC45D4C5D105E /* AppFormatting.swift in Sources */,
 				569FF3A73A93887C8BC1B969 /* AppModel.swift in Sources */,
 				2534DB0139B2E4EC406847CB /* AppSettings.swift in Sources */,
+				F778DB52F8DB5E3933C5C26B /* AutoloopSection.swift in Sources */,
 				7ABC5D3A648161210002D189 /* Badges.swift in Sources */,
 				6A8A759EF5E5CBBAEBE30EBD /* Banner.swift in Sources */,
 				0F07CCCC8E4EC3926F15ECC9 /* ButtonStyles.swift in Sources */,

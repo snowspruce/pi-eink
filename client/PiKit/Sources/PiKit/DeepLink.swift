@@ -1,11 +1,12 @@
 import Foundation
 
 /// Incoming app deep links. `piapp://session/<sessionId>` (also tolerating the
-/// `piapp:///session/<sessionId>` form) and `piapp://pair#...` pairing codes are
-/// recognized; anything else is ignored.
+/// `piapp:///session/<sessionId>` form), `piapp://pair#...` pairing codes and
+/// `piapp://autoloop` (autoloop decision section) are recognized; anything else is ignored.
 public enum DeepLink: Equatable, Sendable {
     case session(id: String)
     case pair(PairingPayload)
+    case autoloop
 
     public static let scheme = "piapp"
 
@@ -21,6 +22,11 @@ public enum DeepLink: Equatable, Sendable {
         let segments = components.percentEncodedPath
             .split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init)
+        if (host == "autoloop" && segments.isEmpty)
+            || (host.isEmpty && segments.count == 1
+                && segments[0].lowercased() == "autoloop") {
+            return .autoloop
+        }
 
         let rawId: String?
         if host == "session" {

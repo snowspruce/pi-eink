@@ -63,6 +63,9 @@ struct MacHomeView: View {
         .onChange(of: app.pendingSessionId) { _, newValue in
             consumePendingSession(newValue)
         }
+        .onChange(of: app.pendingAutoloop) { _, newValue in
+            consumePendingAutoloop(newValue)
+        }
         .onChange(of: selection) { _, newValue in
             handleSelectionChange(newValue)
         }
@@ -78,6 +81,7 @@ struct MacHomeView: View {
         }
         .task {
             consumePendingSession(app.pendingSessionId)
+            consumePendingAutoloop(app.pendingAutoloop)
             restoreSelectionIfNeeded()
             handleSceneCommand()
         }
@@ -552,6 +556,12 @@ struct MacHomeView: View {
         }
     }
 
+    private func consumePendingAutoloop(_ pending: Bool) {
+        guard pending else { return }
+        app.pendingAutoloop = false
+        selection = .workbench
+    }
+
     private func consumePendingSession(_ sessionId: String?) {
         guard let raw = sessionId else { return }
         let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -995,6 +1005,11 @@ private struct MacWorkbenchDetail: View {
                         }
                         .animation(reduceMotion ? nil : DSMotion.standard, value: hoveredSessionId)
                     }
+                }
+
+                if AutoloopSection.isVisible(workbenchVM.autoloop) {
+                    AutoloopSection(vm: workbenchVM, canWrite: canWrite)
+                        .id("autoloop")
                 }
 
                 if !workbenchVM.portfolio.isEmpty {

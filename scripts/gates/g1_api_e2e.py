@@ -661,6 +661,65 @@ def main():
         status, _h, _raw, _ro_read = request(
             base, "/api/v1/supervisor/read", "POST", token=readonly_device_token, body={})
         check("readonly device supervisor read 403", status == 403, (status, _ro_read))
+    # --- agent-autoloop cards (fake hub + viewer bridge)
+    status, _h, _raw, ov = request(base, "/api/v1/autoloop", token=device)
+    check("autoloop overview 200 enabled", status == 200
+          and (ov or {}).get("enabled") is True, (status, ov))
+    validate_contract("contract autoloop overview schema", ov, "AutoloopOverview")
+    control(control_url, "/__control/autoloop", "POST", body={
+        "cards": [{
+            "id": 56, "version": 1, "kind": "ask", "state": "open",
+            "title": "E2E 试跑：选一个颜色", "text": "蓝色还是绿色？",
+            "options": ["蓝色", "绿色"], "recommend": 1, "rule": "e2e",
+            "lane": "", "tags": ["e2e"],
+            "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "decidedAt": None, "closedAt": None, "choice": None, "answer": None,
+            "by": None, "link": "https://example.invalid/c/secret",
+        }],
+    })
+    deadline = time.time() + 12
+    card = None
+    ov2 = {}
+    while time.time() < deadline:
+        status, _h, _raw, ov2 = request(base, "/api/v1/autoloop", token=device)
+        cards = (ov2 or {}).get("cards") or []
+        if cards:
+            card = cards[0]
+            break
+        time.sleep(0.5)
+    check("autoloop open card appears via viewer", bool(card) and card.get("id") == 56,
+          (status, ov2))
+    check("autoloop card whitelist hides link", card is not None and "link" not in card,
+          card)
+    validate_contract("contract autoloop overview with card", ov2, "AutoloopOverview")
+    status, _h, _raw, ans = request(base, "/api/v1/autoloop/cards/56/answer", "POST",
+                                    token=device, body={"choice": 1})
+    check("autoloop answer 200 decided", status == 200
+          and (ans or {}).get("ok") is True and (ans or {}).get("changed") is True
+          and (ans or {}).get("state") == "decided", (status, ans))
+    validate_contract("contract autoloop action schema", ans, "AutoloopActionResponse")
+    reqs = control(control_url, "/__control/autoloop/requests")
+    answers = [r for r in reqs.get("requests", [])
+               if r.get("path") == "/v1/cards/56/answer"]
+    check("autoloop answer forwarded to hub with 0-based choice",
+          len(answers) == 1 and json.loads(answers[0]["body"]) == {"choice": 1}, answers)
+    check("autoloop hub request carries owner bearer",
+          bool(answers) and answers[0].get("authorization")
+          == "Bearer " + str(state.get("hubOwnerKey") or ""), answers[:1])
+    status, _h, _raw, again = request(base, "/api/v1/autoloop/cards/56/answer", "POST",
+                                      token=device, body={"choice": 0})
+    check("autoloop second answer 409 already_answered", status == 409
+          and (again or {}).get("error") == "already_answered", (status, again))
+    if readonly_device_token:
+        status, _h, _raw, ro_ans = request(
+            base, "/api/v1/autoloop/cards/56/answer", "POST",
+            token=readonly_device_token, body={"choice": 0})
+        check("readonly device autoloop answer 403", status == 403, (status, ro_ans))
+        status, _h, _raw, ro_ov = request(base, "/api/v1/autoloop",
+                                          token=readonly_device_token)
+        check("readonly autoloop overview hides cards", status == 200
+              and (ro_ov or {}).get("cards") == []
+              and (ro_ov or {}).get("status") is not None, (status, ro_ov))
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)

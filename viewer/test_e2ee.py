@@ -17,6 +17,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import types
 import unittest
@@ -810,6 +811,28 @@ class E2eeHttpTest(unittest.TestCase):
         self.assertEqual(json.loads(res["body"]), {"ok": True})
         status, inner, res = client.rpc("GET", "/api/v1/me", token=full_token)
         self.assertEqual((status, inner), (200, 401))
+
+    def test_rpc_autoloop_overview_and_disabled_answer(self):
+        with tempfile.TemporaryDirectory(prefix="pi-e2ee-autoloop-") as tmp:
+            cfg = pathlib.Path(tmp) / "autoloop.json"
+            cfg.write_text(json.dumps({"enabled": False}))
+            with mock.patch.object(server, "AUTOLOOP_CONFIG", cfg):
+                server.autoloop.reset(server)
+                try:
+                    client = Client.connect(self.viewer.port)
+                    status, inner, res = client.rpc("GET", "/api/v1/autoloop")
+                    self.assertEqual((status, inner), (200, 200))
+                    self.assertEqual(json.loads(res["body"]), {
+                        "enabled": False, "ok": False, "error": "disabled",
+                        "cards": [], "recent": [], "status": None})
+                    status, inner, res = client.rpc(
+                        "POST", "/api/v1/autoloop/cards/56/answer",
+                        body={"choice": 0})
+                    self.assertEqual((status, inner), (200, 404))
+                    self.assertEqual(json.loads(res["body"]),
+                                     {"ok": False, "error": "not_found"})
+                finally:
+                    server.autoloop.reset(server)
 
     def test_rpc_get_sessions_snapshot_json(self):
         client = Client.connect(self.viewer.port)

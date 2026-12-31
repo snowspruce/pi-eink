@@ -174,6 +174,8 @@ final class AppModel: ObservableObject {
     @Published var pendingSessionId: String?
     /// Raw `piapp://pair#...` code from a deep link, consumed by PairView prefill.
     @Published var pendingPairingCode: String?
+    /// `piapp://autoloop` / autoloop push tap: workbench scrolls to the card section.
+    @Published var pendingAutoloop = false
     @Published private(set) var lastSessionId: String?
 
     let settings: AppSettings
@@ -253,6 +255,8 @@ final class AppModel: ObservableObject {
                     self.pendingSessionId = id
                 case .pair:
                     self.pendingPairingCode = deepLinkURL.absoluteString
+                case .autoloop:
+                    self.pendingAutoloop = true
                 @unknown default:
                     break
                 }
@@ -324,6 +328,8 @@ final class AppModel: ObservableObject {
             pendingSessionId = id
         case .pair:
             pendingPairingCode = url.absoluteString
+        case .autoloop:
+            pendingAutoloop = true
         @unknown default:
             break
         }
@@ -752,6 +758,11 @@ final class AppModel: ObservableObject {
     /// A notification without a valid session id (e.g. a background-task notice) only
     /// brings the app to the foreground; there is no session to navigate to.
     func handlePushOpen(payload: PushPayload) {
+        if payload.kind == .autoloop || payload.action?.type == "autoloop"
+            || payload.cardId != nil {
+            pendingAutoloop = true
+            return
+        }
         guard let sessionId = payload.sessionId else { return }
         pendingSessionId = sessionId
     }

@@ -2337,3 +2337,244 @@ public struct FileContent: Codable, Sendable, Equatable, Hashable {
         self.content = container.optionalString(.content)
     }
 }
+
+// MARK: - agent-autoloop cards
+
+/// One open decision card mirrored from the local agent-autoloop hub.
+/// Field whitelist matches the viewer's 17-key `AutoloopCard` (no link/ref/about/result).
+public struct AutoloopCard: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: Int
+    public var version: Int
+    public var kind: String
+    public var state: String
+    public var title: String
+    public var text: String
+    public var options: [String]
+    public var recommend: Int?
+    public var rule: String
+    public var lane: String
+    public var tags: [String]
+    public var createdAt: String
+    public var decidedAt: String?
+    public var closedAt: String?
+    /// 0-based option index (mirrors the hub); nil while open.
+    public var choice: Int?
+    public var answer: String?
+    public var by: String?
+
+    public init(id: Int, version: Int = 0, kind: String = "ask", state: String = "open",
+                title: String = "", text: String = "", options: [String] = [],
+                recommend: Int? = nil, rule: String = "", lane: String = "",
+                tags: [String] = [], createdAt: String = "", decidedAt: String? = nil,
+                closedAt: String? = nil, choice: Int? = nil, answer: String? = nil,
+                by: String? = nil) {
+        self.id = id
+        self.version = version
+        self.kind = kind
+        self.state = state
+        self.title = title
+        self.text = text
+        self.options = options
+        self.recommend = recommend
+        self.rule = rule
+        self.lane = lane
+        self.tags = tags
+        self.createdAt = createdAt
+        self.decidedAt = decidedAt
+        self.closedAt = closedAt
+        self.choice = choice
+        self.answer = answer
+        self.by = by
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, version, kind, state, title, text, options, recommend, rule, lane, tags
+        case createdAt, decidedAt, closedAt, choice, answer, by
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedId = c.int(.id, default: 0)
+        guard decodedId > 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: c,
+                                                   debugDescription: "card id must be positive")
+        }
+        self.id = decodedId
+        self.version = c.int(.version, default: 0)
+        self.kind = c.string(.kind)
+        self.state = c.string(.state)
+        self.title = c.string(.title)
+        self.text = c.string(.text)
+        self.options = c.stringArray(.options)
+        self.recommend = c.optionalInt(.recommend)
+        self.rule = c.string(.rule)
+        self.lane = c.string(.lane)
+        self.tags = c.stringArray(.tags)
+        self.createdAt = c.string(.createdAt)
+        self.decidedAt = c.optionalString(.decidedAt)
+        self.closedAt = c.optionalString(.closedAt)
+        self.choice = c.optionalInt(.choice)
+        self.answer = c.optionalString(.answer)
+        self.by = c.optionalString(.by)
+    }
+}
+
+/// Decided/closed card summary shown in the recent list (9 keys, no body).
+public struct AutoloopRecentCard: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: Int
+    public var kind: String
+    public var state: String
+    public var title: String
+    public var rule: String
+    public var by: String?
+    public var choice: Int?
+    public var decidedAt: String?
+    public var closedAt: String?
+
+    public init(id: Int, kind: String = "", state: String = "", title: String = "",
+                rule: String = "", by: String? = nil, choice: Int? = nil,
+                decidedAt: String? = nil, closedAt: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.state = state
+        self.title = title
+        self.rule = rule
+        self.by = by
+        self.choice = choice
+        self.decidedAt = decidedAt
+        self.closedAt = closedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, state, title, rule, by, choice, decidedAt, closedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedId = c.int(.id, default: 0)
+        guard decodedId > 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: c,
+                                                   debugDescription: "card id must be positive")
+        }
+        self.id = decodedId
+        self.kind = c.string(.kind)
+        self.state = c.string(.state)
+        self.title = c.string(.title)
+        self.rule = c.string(.rule)
+        self.by = c.optionalString(.by)
+        self.choice = c.optionalInt(.choice)
+        self.decidedAt = c.optionalString(.decidedAt)
+        self.closedAt = c.optionalString(.closedAt)
+    }
+
+    /// Decision time falls back to closedAt because notice cards only set closedAt.
+    public var decidedAtOrClosedAt: String? { decidedAt ?? closedAt }
+}
+
+/// Lightweight hub runtime line (one row under the card section).
+public struct AutoloopStatus: Codable, Sendable, Equatable, Hashable {
+    public var running: Int
+    public var queued: Int
+    public var doneToday: Int
+    public var openCards: Int
+    /// `spending.today.cost` only when missingCost == 0; otherwise nil (incomplete).
+    public var costToday: Double?
+    public var costMissing: Int
+    public var updatedAt: Int
+
+    public init(running: Int = 0, queued: Int = 0, doneToday: Int = 0, openCards: Int = 0,
+                costToday: Double? = nil, costMissing: Int = 0, updatedAt: Int = 0) {
+        self.running = running
+        self.queued = queued
+        self.doneToday = doneToday
+        self.openCards = openCards
+        self.costToday = costToday
+        self.costMissing = costMissing
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case running, queued, doneToday, openCards, costToday, costMissing, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.running = c.int(.running, default: 0)
+        self.queued = c.int(.queued, default: 0)
+        self.doneToday = c.int(.doneToday, default: 0)
+        self.openCards = c.int(.openCards, default: 0)
+        self.costToday = c.optionalDouble(.costToday)
+        self.costMissing = c.int(.costMissing, default: 0)
+        self.updatedAt = c.int(.updatedAt, default: 0)
+    }
+}
+
+/// `GET /api/v1/autoloop` response. Bad cards are dropped individually (lossyArray).
+public struct AutoloopOverview: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    /// nil = first poll not finished yet (render nothing, never a stale banner).
+    public var ok: Bool?
+    public var error: String?
+    public var cards: [AutoloopCard]
+    public var recent: [AutoloopRecentCard]
+    public var status: AutoloopStatus?
+
+    public init(enabled: Bool = false, ok: Bool? = nil, error: String? = nil,
+                cards: [AutoloopCard] = [], recent: [AutoloopRecentCard] = [],
+                status: AutoloopStatus? = nil) {
+        self.enabled = enabled
+        self.ok = ok
+        self.error = error
+        self.cards = cards
+        self.recent = recent
+        self.status = status
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, ok, error, cards, recent, status
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = c.bool(.enabled, default: false)
+        self.ok = c.optionalBool(.ok)
+        let err = c.optionalString(.error)
+        self.error = err?.isEmpty == true ? nil : err
+        self.cards = c.lossyArray(AutoloopCard.self, forKey: .cards)
+        self.recent = c.lossyArray(AutoloopRecentCard.self, forKey: .recent)
+        if let value = try? c.decodeIfPresent(AutoloopStatus.self, forKey: .status) {
+            self.status = value
+        } else {
+            self.status = nil
+        }
+    }
+}
+
+/// `POST /api/v1/autoloop/cards/{id}/answer|resolve` response.
+public struct AutoloopActionResponse: Codable, Sendable, Equatable {
+    public var ok: Bool
+    public var changed: Bool?
+    public var state: String?
+    public var error: String?
+
+    public init(ok: Bool = false, changed: Bool? = nil, state: String? = nil,
+                error: String? = nil) {
+        self.ok = ok
+        self.changed = changed
+        self.state = state
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, changed, state, error
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = c.bool(.ok, default: false)
+        self.changed = c.optionalBool(.changed)
+        self.state = c.optionalString(.state)
+        let err = c.optionalString(.error)
+        self.error = err?.isEmpty == true ? nil : err
+    }
+}

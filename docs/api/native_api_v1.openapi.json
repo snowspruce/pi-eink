@@ -1778,6 +1778,172 @@
           }
         }
       }
+    },
+    "/autoloop": {
+      "get": {
+        "operationId": "getAutoloopOverview",
+        "summary": "agent-autoloop hub decision cards (full caps only; readonly gets status only) and lightweight runtime status",
+        "responses": {
+          "200": {
+            "description": "Overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/AutoloopOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/autoloop/cards/{id}/answer": {
+      "post": {
+        "operationId": "answerAutoloopCard",
+        "summary": "Answer a hub decision card (0-based choice index or free text, exactly one; full caps only)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "oneOf": [
+                  {
+                    "required": [
+                      "choice"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "text"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "choice": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision applied (changed=true; state decided/closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/AutoloopActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "description": "autoloop disabled or card not found"
+          },
+          "409": {
+            "description": "Card already answered/closed"
+          },
+          "502": {
+            "description": "Hub unreachable/failed"
+          }
+        }
+      }
+    },
+    "/autoloop/cards/{id}/resolve": {
+      "post": {
+        "operationId": "resolveAutoloopCard",
+        "summary": "Close a hub card with a non-empty reason (full caps only)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Card closed (changed=true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/AutoloopActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "description": "autoloop disabled or card not found"
+          },
+          "409": {
+            "description": "Card already answered/closed"
+          },
+          "502": {
+            "description": "Hub unreachable/failed"
+          }
+        }
+      }
     }
   }
 }
