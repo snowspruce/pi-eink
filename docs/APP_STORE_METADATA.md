@@ -1,7 +1,7 @@
 # App Store 元数据（pi work，iOS）
 
 > 机器事实源：`docs/appstore/metadata.json`（zh-Hans / en-US 文案，长度见下）；App Store Connect App ID `6852346010`，Bundle ID `com.wangke.pi.app`，SKU `pi-work-ios`，主语言 `zh-Hans`。
-> 当前 ASC 状态：TestFlight 最新 `0.1.12 (19)`（`VALID`，Delivery UUID `bf204dc9-82da-4db0-89cf-d964f8b4312a`，`usesNonExemptEncryption=false`，`minOsVersion 17.0`，内部组 `pi work test` internal `hasAccessToAllBuilds=true`）；App Store 版本仍为 **`0.1.11`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，未提交 App Review；`0.1.12` 目前仅 TestFlight 测试，build 17/18 为历史构建，build 19（autoloop 拍板卡片）为当前）。
+> 当前 ASC 状态：TestFlight 最新 `0.1.12 (20)`（`VALID`，Delivery UUID `8e215cc8-f532-47bb-bcc7-11763c4bc9a3`，`usesNonExemptEncryption=false`，`minOsVersion 17.0`，内部组 `pi work test` internal `hasAccessToAllBuilds=true`）；App Store 版本仍为 **`0.1.11`**（`PREPARE_FOR_SUBMISSION`，id `fba72560-326c-41ce-900f-1a2337eb9848`，未提交 App Review；`0.1.12` 目前仅 TestFlight 测试，build 17/18/19 为历史构建，build 20（autoloop 深链修复 + 首页分区样式对齐）为当前）。
 
 ## 基本信息
 | 字段 | zh-Hans | en-US |
@@ -87,4 +87,5 @@ pi work 是自建 pi 编码代理的客户端，没有账号系统，也不连�
 - [x] 版本对齐（2026-12-29）：ASC App Store 版本已改为 `0.1.11`（`PREPARE_FOR_SUBMISSION`）并绑定 `0.1.11 (16)` `VALID` build（Delivery UUID `65438fdf-d9ec-4791-99a5-c11ed471c33d`）；此前 0.1.10 (15) 为上一版
 - [x] TestFlight 重新构建（2026-12-30）：`0.1.12 (18)` `VALID`（Delivery UUID `7228637b-050a-4ba1-9b50-64dfd37a9a9d`，`usesNonExemptEncryption=false`，`minOsVersion 17.0`，内部组 `pi work test` 含 build 18）；版本号保持 0.1.12；build 17 为中间构建；App Store 版本仍 0.1.11
 - [x] TestFlight build 19（2027-01-01，autoloop 拍板卡片）：IPA `/tmp/pi-release-0112-19/Pi-0.1.12-build19.ipa`（4,870,079 bytes，SHA-256 `6e96b0f599731abc8e26952bdf3837ad1858bc02c9b8328edc64535566fed22b`，`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`、profile `PiWork Prod Store`）；`altool` 上传成功（Delivery UUID `bf204dc9-82da-4db0-89cf-d964f8b4312a`）；ASC API 回读 build 19 `VALID`、`usesNonExemptEncryption=false`、`minOsVersion 17.0`、`expired=false`；内部组 `pi work test` 含 build 19
+- [x] TestFlight build 20（2027-01-01，autoloop 深链修复 `b14395e` + 首页分区样式对齐 `0e18456`）：干净 release worktree `wt-release-0112-20` @ `e5f4f3b`；IPA `/tmp/pi-release-0112-20/Pi-0.1.12-build20.ipa`（4,896,732 bytes，SHA-256 `2ea358b866535fe79ad677d746ddabb8a5e665fac6f15bfc5ecd389514f6d1a1`，`aps-environment=production`、`beta-reports-active=true`、`get-task-allow=false`、profile `PiWork Prod Store`、`codesign --verify --deep --strict` 通过）；`altool --upload-app` 成功（Delivery UUID `8e215cc8-f532-47bb-bcc7-11763c4bc9a3`）；ASC API 回读 build 20 `VALID`、`usesNonExemptEncryption=false`、`minOsVersion 17.0`、`expired=false`；内部组 `pi work test` 含 build 20
 - [ ] 提交审核（App Review 备注粘贴上方文案）
