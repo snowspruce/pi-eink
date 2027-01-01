@@ -32,6 +32,7 @@ as "met".
 - **Target:** 试点两线分别 ≥90%，连续 7 个日快照，by 2027-01-26（窗口自首个完整成功日起算）
 - **Guardrail:** 取数失败保留上次 `current` 并标 `error`；单脚本 ≤30s；空历史 fail-closed；WP1b 开关默认关闭，人工审核脚本并显式置 `scriptEvaluation:true` 才执行
 - **Method:** `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json --state ~/.pi/eink/goals-state.json --daily ~/.pi/eink/goals-daily --slo`（`--daily` 自 batch 3 起可用；`--slo` 要连续 7 个日快照、每个试点线 ≥90% script goal 可判定，WP1b 未开工前必然不过）
+- **Progress:** 2027-01-02 首个线上日快照（`days=1`）：`ai-caiwu script=0/0 manual=0/2`、`ai-crm script=0/0 manual=0/3`——WP1b 未开工、没有 script goal，manual 当前值尚未填写；not yet measurable
 
 ### G3 — 拍板结果在 App 可见
 
@@ -56,6 +57,7 @@ as "met".
 - **Target:** 100%，by 2027-01-16
 - **Guardrail:** 一条规则被多条线声明 → 该规则的所有卡片 `lineId=""`，响应顶层带 `mappingErrors:[{rule,lines}]`，`--cards` 与 G1 判红（不错误归因）；未分类卡照常显示
 - **Method:** `python3 scripts/gates/g_control_cards.py --cards ~/.pi/eink/autoloop-history.jsonl` 输出 `mapped/ruleBearing/unclassified/conflicts/days`（取每日卡片快照，每张卡以最后一行为准；有台账时按当前台账现判归属，历史行记录的 `lineId` 与现台账不同不判红）
+- **Progress:** 2027-01-02 生产台账写入 owner 选定的 4 条线映射（`ai-caiwu` 2 条规则、`ai-crm` 2、`ai-photo` 1、`heiyunshan` 2；`ai-crm 自动修复` 按 owner 决定不映射）；首个线上日快照 `mapped=6 ruleBearing=6 unclassified=4 conflicts=0 days=1`——单日 6/6，近 30 天口径要等快照积累
 
 ### G6 — 主管简报每日归档，成功率可回溯
 
@@ -72,6 +74,7 @@ as "met".
 - **Target:** 样本 n≥20 并产出 p50/p90 报告（milestone：hub `recentCards` 只有 20 条，须等每日卡片快照 + 审计日志积累；不设期限）
 - **Guardrail:** 只统计真实卡；不以「降低延迟」为目标（研究记录检查 A：样本不支持把它作为首要目标）
 - **Method:** `python3 scripts/gates/g_control_cards.py --cards ~/.pi/eink/autoloop-history.jsonl` 输出 `latency.decided`（自 batch 3 起每天 00:10 后追加快照）
+- **Progress:** 2027-01-02 首个线上日快照 `latency.decided` p50 0.85 min（n=3）；目标 n≥20
 
 ### G8 — 桌面 command run 的执行回执有结论（观察指标）
 
