@@ -1056,16 +1056,11 @@ private struct MacWorkbenchDetail: View {
     }
 
     private func sectionHeader(_ key: String, count: Int) -> some View {
-        HStack(spacing: DSSpacing.sm) {
-            DSSectionHeader(title: settings.t(key))
-            Text(verbatim: "\(count)")
-                .font(piFont(10, weight: .medium, design: .monospaced, scale: scale))
-                .monospacedDigit()
-                .foregroundStyle(Color.piTextSecondary)
-                .accessibilityLabel(String(format: settings.t("home.workbench.count"), count))
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        WorkbenchSectionHeader(
+            title: settings.t(key),
+            count: count,
+            countAccessibilityLabel: String(format: settings.t("home.workbench.count"), count)
+        )
     }
 
     private var focusHeader: some View {

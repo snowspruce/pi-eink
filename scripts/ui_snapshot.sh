@@ -114,5 +114,107 @@ sleep 2
 xcrun simctl io "$SIM_ID" screenshot "$OUT/markdown_dark.png" >/dev/null 2>&1
 unset SIMCTL_CHILD_PI_E2E_NOTES_JSON
 
+# Autoloop workbench section: cards → idle (recent decisions) → readonly → hub failure.
+# The fixture hub starts empty, so every state is seeded through the control plane and
+# given one 5s hub poll plus one 2s workbench poll to land. The launch deep link brings
+# the last Home section into view.
+READONLY_TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["readonlyDeviceToken"])' "$OUT/fixture-state.json")"
+python3 - "$OUT" <<'PY'
+import json, sys, time
+from pathlib import Path
+
+out = Path(sys.argv[1])
+now = time.time()
+
+
+def iso(hours_ago):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - hours_ago * 3600))
+
+
+def card(cid, title, text="", options=(), recommend=None, rule=""):
+    return {"id": cid, "version": 1, "kind": "ask", "state": "open", "title": title,
+            "text": text, "options": list(options), "recommend": recommend, "rule": rule,
+            "lane": "", "tags": [], "createdAt": iso(0.1), "decidedAt": None,
+            "closedAt": None, "choice": None, "answer": None, "by": None}
+
+
+spending = {"today": {"rounds": 7, "tokens": 1200, "cached": 0, "cost": 0.4213,
+                      "missingTokens": 0, "missingCost": 0}}
+recent = [
+    dict(card(70, "自动关闭：库存同步失败已重试 3 次", rule="stock.sync"),
+         state="closed", by="系统", closedAt=iso(0.2)),
+    dict(card(69, "周五促销改价：全场 8 折", options=["同意", "拒绝"], recommend=0,
+              rule="promo.price"), state="decided", by="本人", choice=0, decidedAt=iso(1.5)),
+    dict(card(68, "补一句说明：客户回访话术", rule="cs.script"),
+         state="decided", by="本人", decidedAt=iso(3)),
+    dict(card(67, "自动关闭：发票识别置信度低，已转人工", rule="invoice.ocr"),
+         state="closed", by="系统", closedAt=iso(5)),
+    dict(card(66, "夜间批量发布：是否继续", options=["继续", "停止"], recommend=0,
+              rule="release.night"), state="decided", by="本人", choice=0, decidedAt=iso(20)),
+    dict(card(65, "第六条：超出显示上限，不应出现", rule="e2e.overflow"),
+         state="closed", by="系统", closedAt=iso(30)),
+]
+states = {
+    "cards": {"cards": [
+        card(71, "发票识别失败，是否跳过这张凭证继续记账？",
+             "供应商 **上海暖熹文具** 的发票金额识别置信度低。\n\n- 已重试 2 次\n- 影响：12 月第 14 号凭证",
+             ["跳过这张，继续", "停下来等我处理"], recommend=0, rule="invoice.unknown-vendor"),
+        card(72, "补一句备注", "这项需要你写一句说明。", rule="ops.daily-note"),
+    ], "recent": [], "totals": {"running": 1, "queued": 2, "doneToday": 7, "attention": 2},
+        "spending": spending},
+    "idle": {"cards": [], "recent": recent,
+             "totals": {"running": 0, "queued": 0, "doneToday": 7, "attention": 0},
+             "spending": spending},
+    "fail": {"fail": "auth"},
+    "clear": {"fail": None},
+}
+for name, body in states.items():
+    (out / f"autoloop-{name}.json").write_text(json.dumps(body, ensure_ascii=False))
+PY
+autoloop_seed() {
+  curl --noproxy "*" -fsS -m 2 -X POST -H 'Content-Type: application/json' \
+    --data @"$OUT/autoloop-$1.json" http://127.0.0.1:8138/__control/autoloop >/dev/null
+}
+launch_workbench() {
+  SIMCTL_CHILD_PI_E2E_BASE_URL="http://127.0.0.1:8137" \
+  SIMCTL_CHILD_PI_E2E_TOKEN="$1" \
+  SIMCTL_CHILD_PI_E2E_DEEPLINK="piapp://autoloop" \
+  xcrun simctl launch "$SIM_ID" com.wangke.pi.app >/dev/null
+}
+shot() { # <name> <expected background hex> [rejected hexes...]
+  local name="$1"
+  xcrun simctl io "$SIM_ID" screenshot "$OUT/$name.png" >/dev/null 2>&1
+  shift
+  python3 scripts/gates/check_ui_pixels.py "$OUT/$name.png" "$@"
+}
+set_appearance() { xcrun simctl ui "$SIM_ID" appearance "$1" >/dev/null 2>&1 || true; }
+
+# The viewer polls the hub every 5s, so a seed needs one poll to land *before* the
+# app launches: the launch deep link scrolls at once, and while the section is still
+# short the list cannot scroll far enough to show it.
+autoloop_state() { # <seed-name> <token> <shot-name>
+  xcrun simctl terminate "$SIM_ID" com.wangke.pi.app >/dev/null 2>&1 || true
+  autoloop_seed "$1"
+  sleep 6
+  launch_workbench "$2"
+  sleep 5
+  set_appearance light
+  sleep 2
+  shot "${3}_light" "$LIGHT_BG_HEX"
+  set_appearance dark
+  sleep 2
+  shot "${3}_dark" "$DARK_BG_HEX" $OLD_DARK_BG_HEX
+}
+autoloop_state cards "$TOKEN" autoloop_cards
+autoloop_state idle "$TOKEN" autoloop_idle
+autoloop_state cards "$READONLY_TOKEN" autoloop_readonly
+autoloop_seed fail
+sleep 8
+shot autoloop_banner_dark "$DARK_BG_HEX" $OLD_DARK_BG_HEX
+autoloop_seed clear
+
 echo "UI snapshots: $OUT"
-ls -1 "$OUT"/light.png "$OUT"/dark.png "$OUT"/dark_busy.png "$OUT"/markdown_light.png "$OUT"/markdown_dark.png
+ls -1 "$OUT"/light.png "$OUT"/dark.png "$OUT"/dark_busy.png "$OUT"/markdown_light.png "$OUT"/markdown_dark.png \
+  "$OUT"/autoloop_cards_light.png "$OUT"/autoloop_cards_dark.png "$OUT"/autoloop_idle_light.png \
+  "$OUT"/autoloop_idle_dark.png "$OUT"/autoloop_readonly_light.png "$OUT"/autoloop_readonly_dark.png \
+  "$OUT"/autoloop_banner_dark.png

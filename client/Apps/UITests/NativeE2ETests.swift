@@ -4109,14 +4109,20 @@ final class NativeE2ETests: XCTestCase {
                        "card link is a credential and must never reach the UI")
         XCTAssertEqual(descendant(app, "autoloop.option.56.0").label, "蓝色")
         XCTAssertEqual(descendant(app, "autoloop.option.56.1").label, "绿色")
-        XCTAssertEqual(autoloopCount(app, prefix: "autoloop.card."), 2, "both open cards render")
+        // Cards are separate lazy list rows: the second one is in the tree only once
+        // the list is scrolled near it, and rows that scrolled away are dropped again.
+        XCTAssertTrue(revealAutoloopElement(app, "autoloop.card.57", timeout: 10).exists,
+                      "both open cards render")
         XCTAssertEqual(autoloopCount(app, prefix: "autoloop.recent."), 0,
                        "recent decisions hide while cards are open")
 
-        tap(descendant(app, "autoloop.option.56.1"), in: app)
+        let option = revealAutoloopElement(app, "autoloop.option.56.1", timeout: 10, upwards: false)
+        XCTAssertTrue(option.exists, "scrolled back to the first card\n\(app.debugDescription)")
+        tap(option, in: app)
         XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "autoloop.card.56").exists },
                       "answered card should leave the list")
-        let input = waitForElement(app, "autoloop.input.57", timeout: 10)
+        let input = revealAutoloopElement(app, "autoloop.input.57", timeout: 10)
+        XCTAssertTrue(input.exists, "text card follows the answered one")
         tap(input, in: app)
         input.typeText("handle it tomorrow")
         let send = descendant(app, "autoloop.send.57")
@@ -4137,7 +4143,10 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertEqual(texts.count, 1, "exactly one hub answer for card 57")
         XCTAssertEqual(hubBody(texts.first)?["text"] as? String, "handle it tomorrow")
 
-        XCTAssertTrue(waitForElement(app, "autoloop.recent.57", timeout: 15).exists,
+        // Settle at the end of the list: the idle section is short, so with the
+        // directory cards in view every one of its lazy rows is rendered.
+        XCTAssertTrue(revealAutoloopElement(app, "home.projects", timeout: 15).exists)
+        XCTAssertTrue(descendant(app, "autoloop.recent.57").exists,
                       "answered cards should be listed under recent decisions")
         XCTAssertTrue(descendant(app, "autoloop.recent.56").exists)
         XCTAssertTrue(descendant(app, "autoloop.status").exists)
@@ -4152,23 +4161,31 @@ final class NativeE2ETests: XCTestCase {
         }
         let app = launchAutoloopApp()
         XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 30).exists)
+        // The status meta row leads the section: assert it before scrolling down to the
+        // last card, past which lazy rows are no longer in the tree.
+        let status = revealAutoloopElement(app, "autoloop.status", timeout: 30)
+        XCTAssertTrue(status.exists, "status line renders with cards")
         let card = revealAutoloopElement(app, "autoloop.card.63", timeout: 30)
         if !card.exists {
             throw XCTSkip(deviceBaselineSkip)
         }
-        XCTAssertTrue(descendant(app, "autoloop.status").exists, "status line renders with cards")
         XCTAssertEqual(descendant(app, "autoloop.option.63.1").label, "向后")
         attachScreenshot(app, name: "autoloop-cards")
         tap(descendant(app, "autoloop.option.63.1"), in: app)
         XCTAssertTrue(waitUntil(timeout: 15) { !descendant(app, "autoloop.card.63").exists },
                       "answered card should leave the list on device")
         XCTAssertFalse(descendant(app, "autoloop.actionError").exists)
-        XCTAssertTrue(descendant(app, "autoloop.card.62").exists, "the other cards stay open")
+        XCTAssertTrue(revealAutoloopElement(app, "autoloop.card.62", timeout: 15,
+                                            upwards: false).exists,
+                      "the other cards stay open")
         app.terminate()
 
         let again = launchAutoloopApp()
         XCTAssertTrue(waitForElement(again, "home.briefHeader", timeout: 30).exists)
         XCTAssertTrue(revealAutoloopElement(again, "autoloop.card.62", timeout: 30).exists)
+        // Reach the end of the list so every row below the last open card is rendered;
+        // an off-screen lazy row is absent whether or not the hub still has it.
+        XCTAssertTrue(revealAutoloopElement(again, "home.projects", timeout: 20).exists)
         XCTAssertFalse(descendant(again, "autoloop.card.63").exists,
                        "answered card must stay gone after a relaunch")
     }
@@ -4240,7 +4257,8 @@ final class NativeE2ETests: XCTestCase {
         let screenHeight = plain.frame.height
         // Give the autoloop snapshot time to land before measuring the resting position.
         _ = waitUntil(timeout: 15) { descendant(plain, "autoloop.status").exists }
-        let unscrolled = descendant(plain, "autoloop.section")
+        // The status meta row leads the section, so its frame is the section top.
+        let unscrolled = descendant(plain, "autoloop.status")
         let unscrolledTop = unscrolled.exists ? unscrolled.frame.minY : nil
         if let unscrolledTop {
             XCTAssertGreaterThan(unscrolledTop, screenHeight * 0.45,
@@ -4347,15 +4365,21 @@ final class NativeE2ETests: XCTestCase {
 
     /// The autoloop section sits below the fold of the workbench list (lazy rows are
     /// not in the tree until scrolled near); swipe until it is rendered and hittable.
+    /// Rows above the viewport need `upwards: false`.
     @discardableResult
     private func revealAutoloopElement(_ app: XCUIApplication, _ identifier: String,
-                                       timeout: TimeInterval) -> XCUIElement {
+                                       timeout: TimeInterval,
+                                       upwards: Bool = true) -> XCUIElement {
         let element = descendant(app, identifier)
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if element.exists && element.isHittable { return element }
             let list = app.collectionViews.firstMatch
-            if list.exists { list.swipeUp() } else { app.swipeUp() }
+            if list.exists {
+                if upwards { list.swipeUp() } else { list.swipeDown() }
+            } else {
+                if upwards { app.swipeUp() } else { app.swipeDown() }
+            }
             Thread.sleep(forTimeInterval: 0.25)
         }
         return element

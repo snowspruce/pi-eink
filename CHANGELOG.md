@@ -1,3 +1,9 @@
+- **autoloop 首页分区对齐设计系统（2027-01-01）**
+  - 问题：首页 autoloop 分区是一整个 List 行里手拼的 `Text`（状态行 12pt 非等宽、「最近决策」行不是 `DSListRow`、无分隔线、内边距自成一套），卡片选项是整宽按钮块——按设计系统检查不通过（G8 查不出：它不检查是否用 DS 组件组合）。
+  - 修复：`AutoloopSection` 在 iOS 端自带 `Section`，每部分都是常规 List 行——标题 + 等宽计数（`等你拍板 N` / `最近决策 N`，只读无标题）、11pt 等宽状态元信息行（首行，兼作 `piapp://autoloop` 滚动锚点）、卡片行（`DSCard` 16pt 内边距、规则 overline、自适应宽度选项按钮：推荐项实心强调色、其余次级，放不下自动纵排）、`DSListRow` 最近决策行（行间分隔线、末行无）；hub 失败收起为一条 `DSBanner`。两份重复的私有 `sectionHeader` 合并为 iOS/macOS 共用的 `WorkbenchSectionHeader`。`DESIGN.md` 首页顺序补上 autoloop 分区并登记构成与约束。
+  - 截图：`scripts/ui_snapshot.sh` 新增首页 autoloop 四态（有卡片 / 空闲 / 只读 × 明暗，故障态暗色），带像素断言；此前该脚本只拍会话页，首页没有截图。种子须先于 App 启动（viewer 每 5s 才轮询 fake hub）。
+  - 用例：卡片拆成惰性行后，autoloop 用例改为滚动查找再断言（屏幕外的行不在可访问性树里）；首轮门禁 G3 因此红过一次，修正后作答与深链两条各连跑 6 遍全过。
+  - 门禁：`scripts/native_gate.sh` → ALL GATES GREEN（`/tmp/pi-native-gate-logs/20270101-130655`：G3 60 tests 0 failures、G1 435/435、G4 15/15、G6 43/43、G8 113）。真机未跑（手机上是 TestFlight 包）。
 - **autoloop 深链修复 + 首批前端用例 + 真机验证（2027-01-01）**
   - 缺陷：`piapp://autoloop`（autoloop 推送点开的同一路由）冷启动后回到工作台但列表不滚到卡片区块——`consumePendingAutoloop` 在 autoloop 快照渲染前就调用了 `scrollTo`（iPhone 15 Pro / TestFlight 0.1.12 (19) 复现；XCUITest 复现卡片停在 y=790）。修复：先等 `refreshAutoloop()` 落地并给 lazy List 行留出布局时间再滚；hub 失败态横幅被合并进区块容器导致标识符丢失，容器在该状态改用 `autoloop.banner`。**修复要进 TestFlight 需要新的 build。**
   - 测试：新增 6 条 autoloop XCUITest（G3 54 → 60）——选项/文本作答到 fake hub 的 0 起始 choice 与文本、owner bearer、最近决策、`link` 不外露；只读只显状态；hub 鉴权失败横幅与恢复；深链与真实 URL 滚动；真机作答。fixture：`/__control/autoloop {"fail":"auth"}`、真机预置 `PI_FIXTURE_AUTOLOOP_BASELINE=1`（每条设备用例各用一张卡）、viewer→hub 地址固定 loopback。

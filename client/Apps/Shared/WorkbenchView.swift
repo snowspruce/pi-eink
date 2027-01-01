@@ -375,16 +375,11 @@ struct WorkbenchHomeView: View {
     }
 
     private func sectionHeader(_ key: String, count: Int) -> some View {
-        HStack(spacing: DSSpacing.sm) {
-            DSSectionHeader(title: settings.t(key))
-            Text(verbatim: "\(count)")
-                .font(piFont(10, weight: .medium, design: .monospaced, scale: scale))
-                .monospacedDigit()
-                .foregroundStyle(Color.piTextSecondary)
-                .accessibilityLabel(String(format: settings.t("home.workbench.count"), count))
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        WorkbenchSectionHeader(
+            title: settings.t(key),
+            count: count,
+            countAccessibilityLabel: String(format: settings.t("home.workbench.count"), count)
+        )
     }
 
     private var focusSectionHeader: some View {
@@ -568,14 +563,9 @@ struct WorkbenchHomeView: View {
             }
 
             if AutoloopSection.isVisible(vm.autoloop) {
-                Section {
-                    AutoloopSection(vm: vm, canWrite: canWrite)
-                        .listRowBackground(Color.piBackground)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: DSSpacing.xs, leading: DSSpacing.gutter,
-                                                  bottom: DSSpacing.xs, trailing: DSSpacing.gutter))
-                        .id("autoloop")
-                }
+                // Brings its own Section: header, status meta, cards and recent
+                // decisions are separate list rows.
+                AutoloopSection(vm: vm, canWrite: canWrite)
             }
 
             if attentionSectionCount == 0 && vm.focus == nil && vm.recent.isEmpty {
@@ -891,6 +881,29 @@ struct WorkbenchFocusCard: View {
             session, settings: settings, includeMessages: true)
         guard isPinned else { return base }
         return base + ", " + settings.t("home.workbench.focus.pinned")
+    }
+}
+
+/// Workbench section title with the quiet monospaced count (`需要你 2`, `最近 5`);
+/// shared by the Home sections on iOS and macOS.
+struct WorkbenchSectionHeader: View {
+    let title: String
+    let count: Int
+    /// Spoken replacement for the bare count (localized by the caller).
+    let countAccessibilityLabel: String
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        HStack(spacing: DSSpacing.sm) {
+            DSSectionHeader(title: title)
+            Text(verbatim: "\(count)")
+                .font(piFont(10, weight: .medium, design: .monospaced, scale: scale))
+                .monospacedDigit()
+                .foregroundStyle(Color.piTextSecondary)
+                .accessibilityLabel(countAccessibilityLabel)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
