@@ -28,6 +28,36 @@ VIEWER = ROOT / "viewer" / "server.py"
 
 TOKEN = "a" * 32
 HUB_OWNER_KEY = "fixture-owner-key"
+
+
+def hub_card(card_id, title, text, options, recommend=None):
+    """Open ask card in the real hub's shape (the secret `link` must be dropped by
+    the viewer's CardView whitelist)."""
+    return {
+        "id": card_id, "version": 1, "kind": "ask", "state": "open",
+        "title": title, "text": text, "options": options, "recommend": recommend,
+        "rule": "e2e", "lane": "", "tags": ["e2e"],
+        "createdAt": "2026-12-31T00:00:00Z",
+        "decidedAt": None, "closedAt": None, "choice": None, "answer": None,
+        "by": None, "link": "https://example.invalid/c/secret",
+    }
+
+
+# Fake-hub state for control-free device UI tests (PI_FIXTURE_AUTOLOOP_BASELINE=1).
+# Device tests cannot reset the hub, so each test owns a card: 61 is the scroll anchor
+# for the deep-link / open-URL tests, 62 (free text) must stay hidden for the readonly
+# test, 63 is answered by the device answer test.
+DEVICE_AUTOLOOP_CARDS = [
+    hub_card(61, "E2E 试跑：选一个颜色", "蓝色还是绿色？", ["蓝色", "绿色"], recommend=1),
+    hub_card(62, "E2E 试跑：补一句说明", "这项需要你写一句说明。", []),
+    hub_card(63, "E2E 试跑：选一个方向", "向前还是向后？", ["向前", "向后"], recommend=0),
+]
+DEVICE_AUTOLOOP_RECENT = [
+    dict(hub_card(60, "E2E 已决：旧卡二", "", []), state="closed", by="本人",
+         closedAt="2026-12-30T10:00:00Z"),
+    dict(hub_card(59, "E2E 已决：旧卡一", "", ["同意", "拒绝"]), state="decided", by="本人",
+         choice=0, decidedAt="2026-12-30T09:00:00Z"),
+]
 SID = "01a20000-0000-7000-8000-000000000001"
 SID2 = "01a20000-0000-7000-8000-000000000002"
 TEMP_SID = "01a20000-0000-7000-8000-000000000003"
@@ -217,6 +247,7 @@ class Fixture:
         self.hub_totals = None
         self.hub_spending = None
         self.hub_requests = []
+        self.hub_fail = None
         self.hub_httpd = None
         self.hub_thread = None
         self.viewer_proc = None
@@ -393,6 +424,7 @@ class Fixture:
         self.hub_totals = None
         self.hub_spending = None
         self.hub_requests = []
+        self.hub_fail = None
         for leftover in (self.eink_dir / "push-sent.json",
                          self.eink_dir / "autoloop-notified.json"):
             try:
@@ -835,6 +867,9 @@ class Fixture:
                     self.hub_totals = body["totals"]
                 if "spending" in body:
                     self.hub_spending = body["spending"]
+                if "fail" in body:
+                    # "auth": every owner call answers 401 (viewer -> hub_auth_failed).
+                    self.hub_fail = body["fail"] or None
             return handler_reply(handler, 200, {"ok": True})
         if path == "/__control/autoloop/requests":
             with self.lock:
@@ -995,6 +1030,8 @@ class Fixture:
             })
         if path == "/healthz":
             return handler_reply(handler, 200, {"ok": True, "commit": "fixture"})
+        if self.hub_fail == "auth":
+            return handler_reply(handler, 401, {"error": "要本人自己的密钥"})
         if auth != "Bearer " + HUB_OWNER_KEY:
             return handler_reply(handler, 401, {"error": "要本人自己的密钥"})
         if handler.command == "GET" and path == "/v1/state":
@@ -1124,7 +1161,9 @@ class Fixture:
         os.chmod(hub_key, 0o600)
         (self.eink_dir / "autoloop.json").write_text(json.dumps({
             "enabled": True,
-            "url": "http://%s:%d" % (self.bind_host, self.hub_port),
+            # The viewer talks to the fake hub locally even when `--bind 0.0.0.0` (that
+            # flag only serves the phone), and it rejects non-loopback http hub URLs.
+            "url": "http://127.0.0.1:%d" % self.hub_port,
             "owner_key_path": str(hub_key),
             "poll_secs": 5,
         }))
@@ -1315,6 +1354,12 @@ def main():
             "approval": {"command": "rm -rf /tmp/e2e", "reason": "gate test",
                          "timeoutMs": 3600000},
         })
+    if args.device_baseline and os.environ.get("PI_FIXTURE_AUTOLOOP_BASELINE") == "1":
+        # Opt-in: the device UI-test runner cannot reach the control plane, so the
+        # fake hub is seeded here. Off by default to keep other device baselines.
+        with fixture.lock:
+            fixture.hub_cards = [dict(c) for c in DEVICE_AUTOLOOP_CARDS]
+            fixture.hub_recent = [dict(c) for c in DEVICE_AUTOLOOP_RECENT]
     fixture.start()
     stop = False
 

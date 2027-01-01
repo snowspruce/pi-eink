@@ -4086,6 +4086,307 @@ final class NativeE2ETests: XCTestCase {
         resetFixture()
     }
 
+    // MARK: - agent-autoloop decision cards (fake hub on viewer_port + 5)
+
+    /// Option answer + free-text answer reach the fake hub as owner-authenticated
+    /// 0-based choice / text; answered cards leave the list and appear under recent.
+    func testNativeE2EAutoloopCardsAnswerChoiceAndText() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("autoloop hub state is driven by the simulator fixture control plane")
+        }
+        resetFixture()
+        seedAutoloopCards([
+            autoloopCard(id: 56, title: "E2E 试跑：选一个颜色", text: "蓝色还是绿色？",
+                         options: ["蓝色", "绿色"], recommend: 1),
+            autoloopCard(id: 57, title: "E2E 试跑：补一句说明", text: "这项需要你写一句说明。",
+                         options: [], recommend: nil),
+        ])
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 20).exists)
+        let card = revealAutoloopElement(app, "autoloop.card.56", timeout: 20)
+        XCTAssertTrue(card.exists, "autoloop card missing\n\(app.debugDescription)")
+        XCTAssertFalse(card.label.contains("example.invalid"),
+                       "card link is a credential and must never reach the UI")
+        XCTAssertEqual(descendant(app, "autoloop.option.56.0").label, "蓝色")
+        XCTAssertEqual(descendant(app, "autoloop.option.56.1").label, "绿色")
+        XCTAssertEqual(autoloopCount(app, prefix: "autoloop.card."), 2, "both open cards render")
+        XCTAssertEqual(autoloopCount(app, prefix: "autoloop.recent."), 0,
+                       "recent decisions hide while cards are open")
+
+        tap(descendant(app, "autoloop.option.56.1"), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "autoloop.card.56").exists },
+                      "answered card should leave the list")
+        let input = waitForElement(app, "autoloop.input.57", timeout: 10)
+        tap(input, in: app)
+        input.typeText("handle it tomorrow")
+        let send = descendant(app, "autoloop.send.57")
+        XCTAssertTrue(waitUntil(timeout: 5) { send.isEnabled }, "send enables once text is entered")
+        tap(send, in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "autoloop.card.57").exists },
+                      "text-answered card should leave the list")
+        XCTAssertFalse(descendant(app, "autoloop.actionError").exists,
+                       "no action error expected: \(descendant(app, "autoloop.actionError").label)")
+
+        let answers = hubRequests(path: "/v1/cards/56/answer")
+        XCTAssertEqual(answers.count, 1, "exactly one hub answer for card 56")
+        XCTAssertEqual(hubBody(answers.first)?["choice"] as? Int, 1,
+                       "viewer forwards the 0-based choice")
+        XCTAssertEqual(answers.first?["authorization"] as? String, "Bearer fixture-owner-key",
+                       "viewer must call the hub with the owner key")
+        let texts = hubRequests(path: "/v1/cards/57/answer")
+        XCTAssertEqual(texts.count, 1, "exactly one hub answer for card 57")
+        XCTAssertEqual(hubBody(texts.first)?["text"] as? String, "handle it tomorrow")
+
+        XCTAssertTrue(waitForElement(app, "autoloop.recent.57", timeout: 15).exists,
+                      "answered cards should be listed under recent decisions")
+        XCTAssertTrue(descendant(app, "autoloop.recent.56").exists)
+        XCTAssertTrue(descendant(app, "autoloop.status").exists)
+    }
+
+    /// Control-free device flow: the opt-in fixture baseline (PI_FIXTURE_AUTOLOOP_BASELINE=1)
+    /// seeds card 63 for this test; tapping an option answers it on the phone, and a
+    /// relaunch proves the hub recorded it (not only the optimistic UI hide).
+    func testNativeE2EAutoloopDeviceCardAnswer() throws {
+        if !isDeviceFixtureMode {
+            throw XCTSkip("device-only companion of testNativeE2EAutoloopCardsAnswerChoiceAndText")
+        }
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 30).exists)
+        let card = revealAutoloopElement(app, "autoloop.card.63", timeout: 30)
+        if !card.exists {
+            throw XCTSkip(deviceBaselineSkip)
+        }
+        XCTAssertTrue(descendant(app, "autoloop.status").exists, "status line renders with cards")
+        XCTAssertEqual(descendant(app, "autoloop.option.63.1").label, "向后")
+        attachScreenshot(app, name: "autoloop-cards")
+        tap(descendant(app, "autoloop.option.63.1"), in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { !descendant(app, "autoloop.card.63").exists },
+                      "answered card should leave the list on device")
+        XCTAssertFalse(descendant(app, "autoloop.actionError").exists)
+        XCTAssertTrue(descendant(app, "autoloop.card.62").exists, "the other cards stay open")
+        app.terminate()
+
+        let again = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(again, "home.briefHeader", timeout: 30).exists)
+        XCTAssertTrue(revealAutoloopElement(again, "autoloop.card.62", timeout: 30).exists)
+        XCTAssertFalse(descendant(again, "autoloop.card.63").exists,
+                       "answered card must stay gone after a relaunch")
+    }
+
+    /// Readonly devices get the status line only: no cards, inputs or recent rows.
+    func testNativeE2EAutoloopReadOnlyShowsStatusOnly() throws {
+        if isDeviceFixtureMode {
+            // No control plane on device: prove the baseline really has an open card first.
+            let full = launchAutoloopApp()
+            let seeded = revealAutoloopElement(full, "autoloop.card.62", timeout: 30).exists
+            full.terminate()
+            if !seeded {
+                throw XCTSkip(deviceBaselineSkip)
+            }
+        } else {
+            resetFixture()
+            seedAutoloopCards([
+                autoloopCard(id: 61, title: "E2E 试跑：选一个颜色", text: "蓝色还是绿色？",
+                             options: ["蓝色", "绿色"], recommend: 1),
+                autoloopCard(id: 62, title: "E2E 试跑：补一句说明", text: "这项需要你写一句说明。",
+                             options: [], recommend: nil),
+            ])
+        }
+        let app = launchAutoloopApp(token: Fixture.readonlyToken)
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 30).exists)
+        XCTAssertTrue(revealAutoloopElement(app, "autoloop.status", timeout: 20).exists,
+                      "readonly still gets the autoloop status line")
+        attachScreenshot(app, name: "autoloop-readonly")
+        // Let /me caps refresh land before counting write-gated controls.
+        Thread.sleep(forTimeInterval: 0.8)
+        for prefix in ["autoloop.card.", "autoloop.option.", "autoloop.input.",
+                       "autoloop.send.", "autoloop.recent."] {
+            XCTAssertEqual(autoloopCount(app, prefix: prefix), 0, "\(prefix) must stay hidden for readonly")
+        }
+    }
+
+    /// Hub auth failure (overview ok == false) collapses the section to a banner and
+    /// clears again once the hub accepts the key.
+    func testNativeE2EAutoloopHubAuthFailureBanner() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("autoloop hub state is driven by the simulator fixture control plane")
+        }
+        resetFixture()
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 20).exists)
+        XCTAssertTrue(revealAutoloopElement(app, "autoloop.status", timeout: 20).exists)
+        XCTAssertFalse(descendant(app, "autoloop.banner").exists)
+        XCTAssertEqual(controlRequest(method: "POST", path: "/__control/autoloop",
+                                      json: ["fail": "auth"]).status, 200)
+        XCTAssertTrue(waitForElement(app, "autoloop.banner", timeout: 20).exists,
+                      "hub auth failure should show the banner")
+        XCTAssertFalse(descendant(app, "autoloop.status").exists, "banner replaces the status line")
+        XCTAssertEqual(controlRequest(method: "POST", path: "/__control/autoloop",
+                                      json: ["fail": NSNull()]).status, 200)
+        XCTAssertTrue(waitUntil(timeout: 25) {
+            !descendant(app, "autoloop.banner").exists && descendant(app, "autoloop.status").exists
+        }, "section should recover once the hub accepts the key again")
+    }
+
+    /// `piapp://autoloop` (the route an autoloop push tap takes) pops to the workbench
+    /// and brings the section to the top even though the cards are not loaded yet; a
+    /// plain launch leaves it below the fold.
+    func testNativeE2EAutoloopDeepLinkScrollsToSection() throws {
+        try prepareAutoloopCard61()
+        // Control: on a plain launch the section sits low (nil = the lazy row is not
+        // even in the tree, far below the fold).
+        let plain = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(plain, "home.briefHeader", timeout: 30).exists)
+        let screenHeight = plain.frame.height
+        // Give the autoloop snapshot time to land before measuring the resting position.
+        _ = waitUntil(timeout: 15) { descendant(plain, "autoloop.status").exists }
+        let unscrolled = descendant(plain, "autoloop.section")
+        let unscrolledTop = unscrolled.exists ? unscrolled.frame.minY : nil
+        if let unscrolledTop {
+            XCTAssertGreaterThan(unscrolledTop, screenHeight * 0.45,
+                                 "control: without the deep link the section stays below the fold")
+        }
+        if isDeviceFixtureMode, !revealAutoloopElement(plain, "autoloop.card.61", timeout: 15).exists {
+            plain.terminate()
+            throw XCTSkip(deviceBaselineSkip)
+        }
+        plain.terminate()
+
+        let app = launchAutoloopApp(deeplink: "piapp://autoloop", startRoute: "portfolio")
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 20).exists,
+                      "deep link must pop back to the workbench root")
+        let card = descendant(app, "autoloop.card.61")
+        XCTAssertTrue(waitUntil(timeout: 20) {
+            autoloopScrolledUp(card, from: unscrolledTop, screenHeight: screenHeight)
+        }, "deep link should scroll the autoloop section up (frame: \(card.frame))")
+        attachScreenshot(app, name: "autoloop-deeplink")
+    }
+
+    /// The real `piapp://autoloop` URL reaches a running app through onOpenURL (no DEBUG
+    /// hook) and scrolls the section into view.
+    func testNativeE2EAutoloopOpenURLScrollsToSection() throws {
+        try prepareAutoloopCard61()
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 30).exists)
+        if isDeviceFixtureMode, !revealAutoloopElement(app, "autoloop.card.61", timeout: 15).exists {
+            throw XCTSkip(deviceBaselineSkip)
+        }
+        // Swipe back to the top so the scroll has visible work to do.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<4 where list.exists { list.swipeDown() }
+        Thread.sleep(forTimeInterval: 0.5)
+        let card = descendant(app, "autoloop.card.61")
+        let unscrolledTop = card.exists ? card.frame.minY : nil
+        XCUIDevice.shared.system.open(URL(string: "piapp://autoloop")!)
+        XCTAssertTrue(waitUntil(timeout: 20) {
+            autoloopScrolledUp(card, from: unscrolledTop, screenHeight: app.frame.height)
+        }, "piapp://autoloop should scroll the section up (frame: \(card.frame))")
+        attachScreenshot(app, name: "autoloop-openurl")
+    }
+
+    /// The section is the last one on the workbench, so "scrolled to top" only means as
+    /// far up as the content allows: fully on screen, in the upper 60% and clearly above
+    /// where the unscrolled list had it.
+    private func autoloopScrolledUp(_ element: XCUIElement, from unscrolledTop: CGFloat?,
+                                    screenHeight: CGFloat) -> Bool {
+        guard element.exists, element.isHittable else { return false }
+        let top = element.frame.minY
+        guard top < screenHeight * 0.6 else { return false }
+        return unscrolledTop.map { top < $0 - 40 } ?? true
+    }
+
+    private let deviceBaselineSkip = "device baseline has no autoloop card (run the fixture with PI_FIXTURE_AUTOLOOP_BASELINE=1)"
+
+    /// Simulator: seed the fake hub through the control plane. Device: no control plane,
+    /// so the opt-in fixture baseline (PI_FIXTURE_AUTOLOOP_BASELINE=1) must hold card 61.
+    private func prepareAutoloopCard61() throws {
+        if isDeviceFixtureMode { return }
+        resetFixture()
+        seedAutoloopCards([
+            autoloopCard(id: 61, title: "E2E 试跑：选一个颜色", text: "蓝色还是绿色？",
+                         options: ["蓝色", "绿色"], recommend: 1),
+        ])
+    }
+
+    private func autoloopCard(id: Int, title: String, text: String,
+                              options: [String], recommend: Int?) -> [String: Any] {
+        return [
+            "id": id, "version": 1, "kind": "ask", "state": "open", "title": title,
+            "text": text, "options": options,
+            "recommend": recommend.map { $0 as Any } ?? NSNull(),
+            "rule": "e2e", "lane": "", "tags": ["e2e"],
+            "createdAt": "2026-12-31T00:00:00Z", "decidedAt": NSNull(), "closedAt": NSNull(),
+            "choice": NSNull(), "answer": NSNull(), "by": NSNull(),
+            "link": "https://example.invalid/c/secret",
+        ]
+    }
+
+    private func seedAutoloopCards(_ cards: [[String: Any]]) {
+        let response = controlRequest(method: "POST", path: "/__control/autoloop", json: [
+            "cards": cards,
+            "recent": [],
+            "totals": ["running": 1, "queued": 2, "doneToday": 3, "attention": cards.count],
+            "spending": ["today": ["rounds": 3, "tokens": 1200, "cached": 0, "cost": 0.0125,
+                                  "missingTokens": 0, "missingCost": 0]],
+        ])
+        XCTAssertEqual(response.status, 200, "autoloop seed failed")
+    }
+
+    private func launchAutoloopApp(token: String = Fixture.token,
+                                   deeplink: String? = nil,
+                                   startRoute: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_E2E_BASE_URL"] = Fixture.baseURL
+        app.launchEnvironment["PI_E2E_TOKEN"] = token
+        if let deeplink { app.launchEnvironment["PI_E2E_DEEPLINK"] = deeplink }
+        if let startRoute { app.launchEnvironment["PI_E2E_START_ROUTE"] = startRoute }
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        return app
+    }
+
+    /// The autoloop section sits below the fold of the workbench list (lazy rows are
+    /// not in the tree until scrolled near); swipe until it is rendered and hittable.
+    @discardableResult
+    private func revealAutoloopElement(_ app: XCUIApplication, _ identifier: String,
+                                       timeout: TimeInterval) -> XCUIElement {
+        let element = descendant(app, identifier)
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists && element.isHittable { return element }
+            let list = app.collectionViews.firstMatch
+            if list.exists { list.swipeUp() } else { app.swipeUp() }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return element
+    }
+
+    /// Kept in the xcresult so device runs leave visual evidence of the section.
+    private func attachScreenshot(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func autoloopCount(_ app: XCUIApplication, prefix: String) -> Int {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).count
+    }
+
+    private func hubRequests(path: String) -> [[String: Any]] {
+        let response = controlRequest(method: "GET", path: "/__control/autoloop/requests")
+        XCTAssertEqual(response.status, 200, "hub request log unreadable")
+        let data = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any]
+        let requests = (data?["requests"] as? [[String: Any]]) ?? []
+        return requests.filter { ($0["path"] as? String) == path }
+    }
+
+    private func hubBody(_ request: [String: Any]?) -> [String: Any]? {
+        guard let raw = request?["body"] as? String else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any]
+    }
+
     // MARK: - Fixture control helpers (synchronous HTTP)
 
     @discardableResult

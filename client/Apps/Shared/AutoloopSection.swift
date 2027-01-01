@@ -36,14 +36,15 @@ struct AutoloopSection: View {
                     DSBanner(
                         icon: .warning,
                         text: settings.t(bannerKey(overview.error)),
-                        color: .piWarning,
-                        identifier: "autoloop.banner"
+                        color: .piWarning
                     )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("autoloop.section")
+            // A lone banner collapses into this container, so the container has to carry
+            // the banner's identifier itself (ok == false is banner-only by design).
+            .accessibilityIdentifier(ok ? "autoloop.section" : "autoloop.banner")
         }
     }
 

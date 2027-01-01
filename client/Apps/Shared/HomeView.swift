@@ -262,6 +262,10 @@ struct HomeView: View {
         if !path.isEmpty { path = [] }
         Task { @MainActor in
             await vm.load()
+            // `load()` only fires the autoloop refresh; the section is not rendered until
+            // that snapshot lands, and the lazy List row is addressable only afterwards.
+            await vm.refreshAutoloop()
+            try? await Task.sleep(nanoseconds: 400_000_000)
             proxy.scrollTo("autoloop", anchor: .top)
         }
     }
