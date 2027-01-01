@@ -2070,6 +2070,127 @@
           }
         }
       }
+    },
+    "/portfolio/lines/{id}/goals/{goalId}/current": {
+      "post": {
+        "operationId": "updatePortfolioGoalCurrent",
+        "summary": "Record the operator-supplied value of one manual goal (stamps lastSuccessAt, clears error; full caps)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "goalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "current"
+                ],
+                "properties": {
+                  "current": {
+                    "type": "number"
+                  },
+                  "detail": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated goal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/PortfolioGoalUpdateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: unparsable JSON, missing/non-finite `current`, `detail` over 120 chars",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Readonly"
+          },
+          "404": {
+            "description": "Line or goal not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Goal is not manual",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 16KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Ledger unreadable (`ledger_unreadable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Goal state file unreadable and could not be set aside",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./native_api_v1.schemas.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

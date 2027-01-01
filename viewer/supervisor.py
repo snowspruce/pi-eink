@@ -16,6 +16,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+import control_cards
 import work_ledger
 
 PROMPT_VERSION = "supervisor_prompt_v7"
@@ -949,6 +950,10 @@ def _trigger_once_locked(srv, now_ms=None, local_hour=None, send=None, port_for=
     hour = local_hour if local_hour is not None else time.localtime(now / 1000.0).tm_hour
     if not force and _in_quiet(hour, cfg["quietStart"], cfg["quietEnd"]):
         return {"triggered": False, "reason": "quiet"}
+    try:
+        control_cards.refresh_due(srv, now_ms=now)
+    except Exception:
+        pass
     sid = str(cfg.get("sessionId") or "")
     if not sid:
         return _unavailable(srv, "supervisor_unavailable", "sessionId missing")

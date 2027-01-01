@@ -144,6 +144,56 @@ final class ModelsTests: XCTestCase {
         XCTAssertNil(empty.historyCount)
     }
 
+    func testPortfolioGoalModelsDecodeWithOldServerDefaults() throws {
+        // Step 2 WP1a: an older server sends none of the goal keys.
+        let old = try decode(PortfolioResponse.self,
+            #"{"lines":[{"id":"core","name":"核心","next":"n","blocker":""}],"meta":{"generatedAt":1,"staleAfterDays":7,"counts":{"total":1,"attention":0,"unreadBrief":false}}}"#)
+        XCTAssertEqual(old.lines.first?.goals, [])
+        XCTAssertNil(old.lines.first?.goalsError)
+        XCTAssertEqual(old.lines.first?.autoloopRules, [])
+        XCTAssertNil(old.goalsStateError)
+        let json = #"{"lines":[{"id":"core","name":"核心","next":"n","blocker":"","goalsError":null,"autoloopRules":["e2e"],"goals":[{"id":"tenant-live","label":"已上线租户数","target":2,"targetMax":null,"unit":"个","direction":"up","method":{"type":"script","script":"tenant-live"},"verify":"scripts/gates/g_control_cards.py","risk":"high","cadenceHours":24,"current":null,"detail":null,"checkedAt":null,"error":null,"trackStatus":"unknown","freshness":"none"},{"id":"signoffs","label":"已确认租户数","target":1,"targetMax":null,"unit":"个","direction":"up","method":{"type":"manual"},"verify":"","risk":"medium","cadenceHours":24,"current":0,"detail":"等待确认","checkedAt":1798800000000,"error":"","trackStatus":"unmet","freshness":"fresh"},{"label":"no id"}]}],"meta":{"generatedAt":1,"staleAfterDays":7,"counts":{"total":1,"attention":0,"unreadBrief":false}},"goalsStateError":"state_corrupt"}"#
+        let portfolio = try decode(PortfolioResponse.self, json)
+        let line = try XCTUnwrap(portfolio.lines.first)
+        XCTAssertEqual(line.autoloopRules, ["e2e"])
+        XCTAssertNil(line.goalsError)
+        XCTAssertEqual(line.goals.map(\.id), ["tenant-live", "signoffs"])
+        let scriptGoal = line.goals[0]
+        XCTAssertEqual(scriptGoal.method, PortfolioGoalMethod(type: "script", script: "tenant-live"))
+        XCTAssertFalse(scriptGoal.method.isManual)
+        XCTAssertEqual(scriptGoal.target, 2)
+        XCTAssertNil(scriptGoal.targetMax)
+        XCTAssertNil(scriptGoal.current)
+        XCTAssertNil(scriptGoal.detail)
+        XCTAssertNil(scriptGoal.checkedAt)
+        XCTAssertEqual(scriptGoal.trackStatus, "unknown")
+        XCTAssertEqual(scriptGoal.freshness, "none")
+        let manual = line.goals[1]
+        XCTAssertTrue(manual.method.isManual)
+        XCTAssertNil(manual.method.script)
+        XCTAssertEqual(manual.current, 0)
+        XCTAssertEqual(manual.detail, "等待确认")
+        XCTAssertEqual(manual.checkedAt, 1798800000000)
+        XCTAssertNil(manual.error)
+        XCTAssertEqual(manual.trackStatus, "unmet")
+        XCTAssertEqual(manual.freshness, "fresh")
+        XCTAssertEqual(portfolio.goalsStateError, "state_corrupt")
+        // A line whose declaration failed validation: goals emptied, error carried.
+        let invalid = try decode(PortfolioResponse.self,
+            #"{"lines":[{"id":"core","name":"c","goals":[],"goalsError":"invalid_cadence","autoloopRules":[]}]}"#)
+        XCTAssertEqual(invalid.lines.first?.goals, [])
+        XCTAssertEqual(invalid.lines.first?.goalsError, "invalid_cadence")
+        let update = try decode(PortfolioGoalUpdateResponse.self,
+            #"{"ok":true,"goal":{"id":"signoffs","label":"已确认租户数","target":1,"targetMax":null,"unit":"个","direction":"up","method":{"type":"manual"},"verify":"","risk":"medium","cadenceHours":24,"current":1,"detail":null,"checkedAt":1798800000000,"error":null,"trackStatus":"met","freshness":"fresh"}}"#)
+        XCTAssertTrue(update.ok)
+        XCTAssertEqual(update.goal?.trackStatus, "met")
+        XCTAssertEqual(update.goal?.current, 1)
+        let rejected = try decode(PortfolioGoalUpdateResponse.self, #"{"ok":false,"error":"goal_not_manual"}"#)
+        XCTAssertFalse(rejected.ok)
+        XCTAssertEqual(rejected.error, "goal_not_manual")
+        XCTAssertNil(rejected.goal)
+    }
+
     func testVersionInfoDecodesProtocolAndSessions() throws {
         let json = #"{"apiVersion":"1","viewerRev":"abc123","bridgeProtocol":2,"minAppVersion":"0.1.0","sessions":[{"id":"s1","title":"Demo","cwd":"/tmp/demo","live":true,"busy":false,"protocol":2,"features":["reload","suggestPaging"],"legacy":false,"canReload":true},{"id":"s2","title":"Old","cwd":"/tmp/old","live":true,"busy":true,"protocol":null,"features":[],"legacy":true,"canReload":false}]}"#
         let info = try decode(VersionInfo.self, json)

@@ -598,7 +598,10 @@
         "projects",
         "reviewedAt",
         "derived",
-        "dirs"
+        "dirs",
+        "goals",
+        "goalsError",
+        "autoloopRules"
       ],
       "properties": {
         "id": {
@@ -643,6 +646,25 @@
           "items": {
             "type": "string"
           }
+        },
+        "goals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PortfolioGoal"
+          },
+          "description": "Valid declared goals of the line; `[]` when any declaration is invalid (then `goalsError` says why)."
+        },
+        "goalsError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "autoloopRules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -662,6 +684,13 @@
         },
         "meta": {
           "$ref": "#/$defs/PortfolioMeta"
+        },
+        "goalsStateError": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`state_corrupt` when goals-state.json had to be set aside (every goal reads unknown until values are re-entered); null otherwise."
         }
       },
       "additionalProperties": false
@@ -2649,7 +2678,10 @@
               "blocker",
               "waiting",
               "no_next",
-              "stale_review"
+              "stale_review",
+              "goal_unmet",
+              "goal_stale",
+              "goal_error"
             ]
           }
         }
@@ -3635,6 +3667,156 @@
         },
         "error": {
           "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PortfolioGoalMethod": {
+      "type": "object",
+      "description": "How a goal's current value is obtained. `manual` values come from the operator (POST …/current); `script` goals are declared but not evaluated until WP1b is switched on.",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "script"
+          ]
+        },
+        "script": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PortfolioGoal": {
+      "type": "object",
+      "description": "One declared goal of a business line (CONTROL_PLANE_STEP2_SPEC §4): the 10 declaration fields plus the stored value and the server-derived status. `trackStatus` is the static threshold only; `freshness` says whether the value is within `cadenceHours`.",
+      "required": [
+        "id",
+        "label",
+        "target",
+        "targetMax",
+        "unit",
+        "direction",
+        "method",
+        "verify",
+        "risk",
+        "cadenceHours",
+        "current",
+        "detail",
+        "checkedAt",
+        "error",
+        "trackStatus",
+        "freshness"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "target": {
+          "type": "number"
+        },
+        "targetMax": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "range"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/PortfolioGoalMethod"
+        },
+        "verify": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "risk": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "cadenceHours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 720
+        },
+        "current": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checkedAt": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trackStatus": {
+          "type": "string",
+          "enum": [
+            "met",
+            "unmet",
+            "unknown"
+          ]
+        },
+        "freshness": {
+          "type": "string",
+          "enum": [
+            "fresh",
+            "stale",
+            "error",
+            "none"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "PortfolioGoalUpdateResponse": {
+      "type": "object",
+      "required": [
+        "ok",
+        "goal"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "goal": {
+          "$ref": "#/$defs/PortfolioGoal"
         }
       },
       "additionalProperties": false

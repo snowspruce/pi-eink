@@ -52,6 +52,7 @@ EXPECTED_OPERATIONS = {
     ("/workbench", "get"),
     ("/portfolio", "get"),
     ("/portfolio/lines/{id}", "post"),
+    ("/portfolio/lines/{id}/goals/{goalId}/current", "post"),
     ("/supervisor/brief", "get"),
     ("/supervisor/read", "post"),
     ("/supervisor/run", "post"),
@@ -86,7 +87,8 @@ EXPECTED_SCHEMAS = {
     "ProjectRootsResponse", "EnterRequest", "SessionIdResponse", "SessionSummary",
     "SessionsResponse", "WorkbenchResponse", "PortfolioResponse", "PortfolioLine",
     "PortfolioLineDerived", "PortfolioCounts", "PortfolioMeta",
-    "PortfolioLineUpdateResponse", "SupervisorEvidence", "SupervisorChange",
+    "PortfolioLineUpdateResponse", "PortfolioGoalMethod", "PortfolioGoal",
+    "PortfolioGoalUpdateResponse", "SupervisorEvidence", "SupervisorChange",
     "SupervisorSuggestion", "SupervisorProjectReport", "SupervisorReport",
     "SupervisorBrief", "SupervisorReadResponse", "SupervisorRunResponse",
     "AutoloopOverview", "AutoloopCard", "AutoloopRecentCard", "AutoloopStatus",
@@ -415,6 +417,7 @@ class ValidatorSelfTest(unittest.TestCase):
         line = {"id": "core", "name": "核心", "summary": "s", "stage": "上线中",
                 "next": "", "blocker": "", "reviewedAt": 0, "derived": derived,
                 "dirs": ["demo"], "metrics": [{"label": "租户", "value": "2"}],
+                "goals": [], "goalsError": None, "autoloopRules": [],
                 "projects": [project]}
         meta = {"generatedAt": 1, "staleAfterDays": 7,
                 "counts": {"total": 1, "attention": 0, "unreadBrief": False}}
@@ -767,8 +770,17 @@ class ContractFixtureTest(unittest.TestCase):
         self.assert_schema(payload, "ErrorResponse")
 
     def test_projects_sessions_and_roots_contract(self):
-        status, payload = self.json_of("/api/v1/projects")
-        self.assertEqual(status, 200)
+        # The session files were written moments before the viewer started; under load
+        # the first scan can still miss them (gate log 20270101-210412), so give
+        # discovery a moment before judging the payload.
+        payload = {}
+        for _attempt in range(25):
+            status, payload = self.json_of("/api/v1/projects")
+            self.assertEqual(status, 200)
+            if payload["projects"]:
+                break
+            server.api.clear_api_caches()
+            time.sleep(0.2)
         self.assert_schema(payload, "ProjectsResponse")
         self.assertTrue(payload["projects"])
 

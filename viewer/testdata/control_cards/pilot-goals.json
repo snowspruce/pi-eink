@@ -1,0 +1,79 @@
+{
+  "_comment": "Approved by the owner on 2027-01-01 (CONTROL_PLANE_STEP2_SPEC §12 #1): the pilot goal lists of the two pilot lines. `g_control_cards.py --portfolio` compares a live ledger against this file (`full`). All goals are manual with a 24h cadence until WP1b lands.",
+  "lines": {
+    "ai-caiwu": [
+      {
+        "id": "pilot-bookkeeping",
+        "label": "走通自动做账 + 申报表填写的试点公司数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "家",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      {
+        "id": "review-backlog",
+        "label": "待王柯审查的批量制单/报表积压",
+        "target": 0,
+        "targetMax": null,
+        "unit": "份",
+        "direction": "down",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "medium",
+        "cadenceHours": 24
+      }
+    ],
+    "ai-crm": [
+      {
+        "id": "toflower-channels",
+        "label": "ToFlower 正式上线的渠道数（企业微信 / 服务号）",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      {
+        "id": "archive-configured",
+        "label": "会话存档已配置完成的渠道数",
+        "target": 1,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      {
+        "id": "cs-response-p50",
+        "label": "AI 客服问题反馈响应时长 p50",
+        "target": 30,
+        "targetMax": null,
+        "unit": "分钟",
+        "direction": "down",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "medium",
+        "cadenceHours": 24
+      }
+    ]
+  }
+}

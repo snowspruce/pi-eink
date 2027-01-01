@@ -18,7 +18,7 @@ batch 2/3; until then the checker exits 2 for those flags and the goal reads
 - **Baseline:** 0 / 6 线具备完整目标声明（`metrics` 非空 2 条且均为纯文本，`reviewedAt` 6/6 空），测于 2027-01-01
 - **Target:** 6/6 线各 ≥1 合法 goal；试点 `ai-caiwu`、`ai-crm` 各 ≥2 个经 owner 审核的 goal，by 2027-01-14
 - **Guardrail:** 非法 goal fail-closed（该线 `goals=[]` + `goalsError`，不拖垮其它线）；`npm run test:viewer` 全绿
-- **Method:** `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` 输出 `declared/full/violations` *(batch 2)*；审核清单 = `viewer/testdata/control_cards/pilot-goals.json`（金标，需 owner 审核）
+- **Method:** `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` 输出 `declared/full/violations/conflicts`；审核清单 = `viewer/testdata/control_cards/pilot-goals.json`（金标，owner 已于 2027-01-01 审核；`full` 只在试点线存在于台账时与它逐条比对）
 
 ### G2 — 目标可判定：script goal 能机器取数并给出判定
 

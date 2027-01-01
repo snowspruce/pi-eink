@@ -659,7 +659,113 @@ def main():
     status, _h, _raw, _run = request(base, "/api/v1/supervisor/run", "POST", token=device, body={})
     check("supervisor run disabled 409", status == 409
           and (_run or {}).get("error") == "supervisor_disabled", (status, _run))
+    # --- Step 2 WP1a: goal declarations, derived views and the manual-current
+    # endpoint (spec §9.7 ①-⑥). Goal values are stored per fixture run, so a reset
+    # clears them and this section always starts from `unknown`/`none`.
+    goals_state = eink_dir / "goals-state.json"
+    goal_current = "/api/v1/portfolio/lines/demo-line/goals/%s/current"
+
+    def demo_line():
+        status, _h, _raw, doc = request(base, "/api/v1/portfolio", token=device)
+        line = next((row for row in (doc or {}).get("lines", [])
+                     if row.get("id") == "demo-line"), {})
+        return status, doc, line, {g.get("id"): g for g in line.get("goals", [])}
+
+    status, doc_goals, line_goals, view_goals = demo_line()
+    check("portfolio line declares a script goal and a manual goal",
+          status == 200 and list(view_goals) == ["tenant-live", "signoffs"]
+          and line_goals.get("goalsError") is None
+          and line_goals.get("autoloopRules") == ["e2e"]
+          and view_goals.get("tenant-live", {}).get("method")
+          == {"type": "script", "script": "tenant-live"}, (status, line_goals))
+    validate_contract("contract portfolio schema with goals", doc_goals, "PortfolioResponse")
+    check("goal views start unknown/none with legal enums and no attention",
+          all(g.get("trackStatus") == "unknown" and g.get("freshness") == "none"
+              and g.get("current") is None and g.get("error") is None
+              for g in view_goals.values())
+          and "goal_unmet" not in line_goals.get("derived", {}).get("attentionReasons", [])
+          and not goals_state.exists(), (view_goals, goals_state.exists()))
+    status, _h, _raw, goal_set = request(
+        base, goal_current % "signoffs", "POST", token=device,
+        body={"current": 0, "detail": "等待第一租户确认"})
+    check("goal manual current 200 -> unmet + fresh",
+          status == 200 and (goal_set or {}).get("ok") is True
+          and (goal_set or {}).get("goal", {}).get("id") == "signoffs"
+          and (goal_set or {}).get("goal", {}).get("trackStatus") == "unmet"
+          and (goal_set or {}).get("goal", {}).get("freshness") == "fresh"
+          and (goal_set or {}).get("goal", {}).get("detail") == "等待第一租户确认",
+          (status, goal_set))
+    validate_contract("contract goal update schema", goal_set, "PortfolioGoalUpdateResponse")
+    status, doc_goals, line_goals, view_goals = demo_line()
+    check("goal manual current is reflected in GET /portfolio and its attention",
+          status == 200 and view_goals.get("signoffs", {}).get("current") == 0
+          and view_goals.get("signoffs", {}).get("trackStatus") == "unmet"
+          and view_goals.get("signoffs", {}).get("freshness") == "fresh"
+          and line_goals.get("derived", {}).get("attentionReasons", [])[-1:] == ["goal_unmet"],
+          (view_goals.get("signoffs"), line_goals.get("derived")))
+    state_doc = json.loads(goals_state.read_text(encoding="utf-8")) if goals_state.exists() else {}
+    check("goal state file is 0600 JSON keyed by <line>/<goal>",
+          oct(stat.S_IMODE(goals_state.stat().st_mode)) == "0o600"
+          and state_doc.get("schemaVersion") == 1
+          and list(state_doc.get("goals", {})) == ["demo-line/signoffs"]
+          and state_doc["goals"]["demo-line/signoffs"]["current"] == 0, state_doc)
+    bad_bodies = ({"current": True}, {"current": "1"}, {"current": float("nan")},
+                  {"current": float("inf")}, {"current": 2e15}, {"detail": "x" * 121},
+                  {"current": 1, "detail": 5}, {})
+    for index, bad_body in enumerate(bad_bodies, 1):
+        status, _h, _raw, goal_bad = request(
+            base, goal_current % "signoffs", "POST", token=device, body=bad_body)
+        check("goal manual current rejects invalid body #%d with 400 invalid_request" % index,
+              status == 400 and (goal_bad or {}).get("error") == "invalid_request",
+              (status, goal_bad))
+    check("rejected goal updates leave the stored value untouched",
+          json.loads(goals_state.read_text(encoding="utf-8")) == state_doc, state_doc)
+    status, _h, _raw, goal_script = request(
+        base, goal_current % "tenant-live", "POST", token=device, body={"current": 2})
+    check("goal script current 409 goal_not_manual",
+          status == 409 and (goal_script or {}).get("error") == "goal_not_manual",
+          (status, goal_script))
+    status, _h, _raw, goal_unknown = request(
+        base, goal_current % "nope", "POST", token=device, body={"current": 1})
+    check("goal unknown goal 404 goal_not_found",
+          status == 404 and (goal_unknown or {}).get("error") == "goal_not_found",
+          (status, goal_unknown))
+    status, _h, _raw, goal_noline = request(
+        base, "/api/v1/portfolio/lines/missing/goals/signoffs/current", "POST",
+        token=device, body={"current": 1})
+    check("goal unknown line 404 line_not_found",
+          status == 404 and (goal_noline or {}).get("error") == "line_not_found",
+          (status, goal_noline))
+    status, _h, _raw, goal_met = request(
+        base, goal_current % "signoffs", "POST", token=device, body={"current": 1})
+    check("goal manual current at target -> met",
+          status == 200 and (goal_met or {}).get("goal", {}).get("trackStatus") == "met",
+          (status, goal_met))
+    status, doc_goals, line_goals, view_goals = demo_line()
+    check("met goal drops goal_unmet from the line's attention",
+          view_goals.get("signoffs", {}).get("trackStatus") == "met"
+          and "goal_unmet" not in line_goals.get("derived", {}).get("attentionReasons", []),
+          (view_goals.get("signoffs"), line_goals.get("derived")))
+    # The offline validator behind `g_control_cards.py --portfolio/--state` (CI runs
+    # it on the golden sample) must accept this live ledger and state too.
+    sys.path.insert(0, str(ROOT / "scripts" / "gates"))
+    import g_control_cards  # noqa: E402
+    judged = len(g_control_cards.CHECKS)
+    declared_live = g_control_cards.validate_portfolio(eink_dir / "portfolio.json")
+    g_control_cards.validate_state(goals_state, declared_live)
+    check("g_control_cards accepts the fixture's ledger and goal state",
+          all(ok for _n, ok, _d in g_control_cards.CHECKS[judged:])
+          and bool(declared_live.get("demo-line", {}).get("goals")),
+          [n for n, ok, _d in g_control_cards.CHECKS[judged:] if not ok])
     if readonly_device_token:
+        state_before = goals_state.read_bytes()
+        status, _h, _raw, _ro_goal = request(
+            base, goal_current % "signoffs", "POST", token=readonly_device_token,
+            body={"current": 5})
+        check("readonly device goal current 403", status == 403
+              and (_ro_goal or {}).get("error") == "readonly", (status, _ro_goal))
+        check("readonly device goal current leaves the state file untouched",
+              goals_state.read_bytes() == state_before)
         status, _h, _raw, portfolio_ro = request(
             base, "/api/v1/portfolio", token=readonly_device_token)
         check("readonly device GET portfolio 200", status == 200

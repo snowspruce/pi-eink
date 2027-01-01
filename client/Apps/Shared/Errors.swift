@@ -24,6 +24,10 @@ enum APIErrorMessage {
                 if isCode("supervisor_busy") { return settings.t("error.supervisorBusy") }
                 if isCode("supervisor_unavailable") { return settings.t("error.supervisorUnavailable") }
                 if isCode("ledger_error") { return settings.t("workLedger.save.failed") }
+                if isCode("goal_not_found") { return settings.t("error.goalNotFound") }
+                if isCode("goal_not_manual") { return settings.t("error.goalNotManual") }
+                if isCode("state_unavailable") { return settings.t("error.goalStateUnavailable") }
+                if isCode("invalid_request") { return settings.t("error.invalidRequest") }
                 if status == 403, api.code == "readonly" || api.message.lowercased().contains("readonly") {
                     return settings.t("error.readonly")
                 }

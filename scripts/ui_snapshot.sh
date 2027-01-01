@@ -219,8 +219,23 @@ sleep 8
 shot autoloop_banner_dark "$DARK_BG_HEX" $OLD_DARK_BG_HEX
 autoloop_seed clear
 
+# Step 2 WP1a: the business-line detail with its goals block. `PI_E2E_START_ROUTE=ledgerLine`
+# opens the demo line directly; the goals belong to the fixture ledger, so nothing to seed.
+xcrun simctl terminate "$SIM_ID" com.wangke.pi.app >/dev/null 2>&1 || true
+SIMCTL_CHILD_PI_E2E_BASE_URL="http://127.0.0.1:8137" \
+SIMCTL_CHILD_PI_E2E_TOKEN="$TOKEN" \
+SIMCTL_CHILD_PI_E2E_START_ROUTE="ledgerLine" \
+  xcrun simctl launch "$SIM_ID" com.wangke.pi.app >/dev/null
+sleep 6
+set_appearance light
+sleep 2
+shot ledger_line_light "$LIGHT_BG_HEX"
+set_appearance dark
+sleep 2
+shot ledger_line_dark "$DARK_BG_HEX" $OLD_DARK_BG_HEX
+
 echo "UI snapshots: $OUT"
 ls -1 "$OUT"/light.png "$OUT"/dark.png "$OUT"/dark_busy.png "$OUT"/markdown_light.png "$OUT"/markdown_dark.png \
   "$OUT"/autoloop_cards_light.png "$OUT"/autoloop_cards_dark.png "$OUT"/autoloop_idle_light.png \
   "$OUT"/autoloop_idle_dark.png "$OUT"/autoloop_readonly_light.png "$OUT"/autoloop_readonly_dark.png \
-  "$OUT"/autoloop_banner_dark.png
+  "$OUT"/autoloop_banner_dark.png "$OUT"/ledger_line_light.png "$OUT"/ledger_line_dark.png

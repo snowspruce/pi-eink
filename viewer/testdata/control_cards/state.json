@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "goals": {
+    "ai-caiwu/pilot-bookkeeping": {
+      "fingerprint": "587ff3dccb8f33539393a67f5b8a2015df13ca88014bd1e5795141a80174572e",
+      "current": 1,
+      "detail": "南京乐喜多走通，第二家待选",
+      "checkedAt": 1798786800000,
+      "lastAttemptAt": 1798786800000,
+      "lastSuccessAt": 1798786800000,
+      "error": ""
+    },
+    "ai-caiwu/review-backlog": {
+      "fingerprint": "5f4a47acbf03421d5031e4cdbc0b8c29a4a114e4c4df6f51a98e1bfa9f0fb405",
+      "current": 0,
+      "detail": "",
+      "checkedAt": 1798786800000,
+      "lastAttemptAt": 1798786800000,
+      "lastSuccessAt": 1798786800000,
+      "error": ""
+    },
+    "ai-crm/toflower-channels": {
+      "fingerprint": "d815284444e1f4c54417b6380a465973cc5de73178413b3a3a5e16bc9810800d",
+      "current": 2,
+      "detail": "",
+      "checkedAt": 1798786800000,
+      "lastAttemptAt": 1798786800000,
+      "lastSuccessAt": 1798786800000,
+      "error": ""
+    },
+    "ai-crm/archive-configured": {
+      "fingerprint": "ca5e9c23ae5898a389a0d391664ee2a0665e54df3c7f507fc442c0c8ccc7105d",
+      "current": 0,
+      "detail": "缺端点/密钥",
+      "checkedAt": 1798786800000,
+      "lastAttemptAt": 1798786800000,
+      "lastSuccessAt": 1798786800000,
+      "error": ""
+    },
+    "ai-crm/cs-response-p50": {
+      "fingerprint": "9574352f34bdb0c005f8a98dc20e66061c20749f1a1c863cc9440346671c9251",
+      "current": 12,
+      "detail": "",
+      "checkedAt": 1798786800000,
+      "lastAttemptAt": 1798786800000,
+      "lastSuccessAt": 1798786800000,
+      "error": ""
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "lines": [
+    {
+      "id": "demo",
+      "name": "Demo",
+      "summary": "",
+      "stage": "",
+      "next": "n",
+      "blocker": "",
+      "dirs": [],
+      "metrics": [],
+      "goals": [
+        {
+          "id": "Bad_Id",
+          "label": "已上线租户数",
+          "target": 2,
+          "targetMax": null,
+          "unit": "个",
+          "direction": "up",
+          "method": {
+            "type": "manual"
+          },
+          "verify": "scripts/gates/g_control_cards.py",
+          "risk": "high",
+          "cadenceHours": 24
+        }
+      ],
+      "autoloopRules": [
+        "shared-rule"
+      ]
+    },
+    {
+      "id": "dup",
+      "name": "Dup",
+      "summary": "",
+      "stage": "",
+      "next": "n",
+      "blocker": "",
+      "dirs": [],
+      "metrics": [],
+      "autoloopRules": [
+        "shared-rule"
+      ]
+    },
+    {
+      "id": "none",
+      "name": "No goals",
+      "summary": "",
+      "stage": "",
+      "next": "n",
+      "blocker": "",
+      "dirs": [],
+      "metrics": []
+    }
+  ]
+}

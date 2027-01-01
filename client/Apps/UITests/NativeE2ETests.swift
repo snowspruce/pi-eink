@@ -3255,6 +3255,29 @@ final class NativeE2ETests: XCTestCase {
         XCTAssertTrue(waitForElement(app, "portfolio.briefNext", timeout: 10).exists)
         XCTAssertTrue(waitForElement(app, "portfolio.session.\(Fixture.sessionId)", timeout: 15).exists,
                       "line detail should fetch project sessions even when workbench has no matching row")
+        // Step 2 WP1a goals block: a goal without a value reads "No value"; the manual
+        // goal takes a value through its sheet and its badge turns to "Met". The row is
+        // a button, so its texts arrive as one comma-separated label.
+        XCTAssertTrue(waitForElement(app, "portfolioLine.goals", timeout: 10).exists,
+                      "line detail should show the goals block")
+        XCTAssertTrue(waitForElement(app, "portfolioLine.goal.tenant-live", timeout: 10).exists,
+                      "script goal row missing")
+        let signoffsGoal = waitForElement(app, "portfolioLine.goal.signoffs", timeout: 10)
+        let before = signoffsGoal.label.components(separatedBy: ", ")
+        XCTAssertTrue(before.contains { $0.hasPrefix("— / ≥ 1 ") } && before.contains("No value"),
+                      "manual goal should show no value against its threshold: \(signoffsGoal.label)")
+        tap(signoffsGoal, in: app)
+        let goalInput = waitForElement(app, "goal.edit.current", timeout: 15)
+        XCTAssertTrue(goalInput.exists, "goal value sheet missing")
+        tap(goalInput, in: app)
+        goalInput.typeText("1")
+        tap(waitForElement(app, "goal.edit.save", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { !descendant(app, "goal.edit.current").exists },
+                      "goal sheet should dismiss after saving")
+        let after = signoffsGoal.label.components(separatedBy: ", ")
+        XCTAssertTrue(after.contains { $0.hasPrefix("1 / ≥ 1 ") } && after.contains("Met"),
+                      "manual goal should read Met once its value reaches the target: \(signoffsGoal.label)")
+        attachScreenshot(app, name: "portfolio-goals-met")
         tap(waitForElement(app, "ledger.edit", timeout: 10), in: app)
         let ledgerInput = waitForElement(app, "ledger.edit.next", timeout: 15)
         XCTAssertTrue(ledgerInput.exists, "ledger edit input missing")
@@ -3509,17 +3532,30 @@ final class NativeE2ETests: XCTestCase {
 
     /// Wait for a supervisor state view, retrying refresh a few times if a tap landed
     /// while the simulator was busy with the previous transition (seen under full G3).
+    /// Waits for a supervisor state element, tapping refresh while waiting. `replant`
+    /// re-seeds the fixture once after 3s without the state: the viewer's supervisor
+    /// watcher ticks every 30s and, while the supervisor is enabled with a fake session,
+    /// rewrites `state.lastError` to `supervisor_unavailable` *before* it looks at
+    /// `lastTriggerAt`, so a tick between seeding and the refresh hides the seeded state.
     private func expectSupervisorState(
         _ app: XCUIApplication,
         _ identifier: String,
         timeout: TimeInterval = 15,
+        replant: (() -> Void)? = nil,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let deadline = Date().addingTimeInterval(timeout)
+        let start = Date()
+        let deadline = start.addingTimeInterval(timeout)
         var tries = 0
+        var replanted = false
         while Date() < deadline {
             if descendant(app, identifier).exists { return }
+            if !replanted, let replant, Date().timeIntervalSince(start) >= 3 {
+                replant()
+                replanted = true
+                tries = 0
+            }
             let button = descendant(app, "supervisor.refresh")
             if tries < 5, button.exists, button.isEnabled, button.isHittable {
                 tap(button, in: app)
@@ -3634,22 +3670,31 @@ final class NativeE2ETests: XCTestCase {
         // unavailable / invalid / never states (supervisor enabled but no brief yet).
         // Keep the background watcher from firing a fake trigger during this state
         // walk: with enabled=true and a fake sessionId it would poll and overwrite
-        // state.json with supervisor_unavailable once its 30s tick lands.
+        // state.json with supervisor_unavailable once its 30s tick lands. The guard
+        // only stops the trigger; the tick still rewrites `lastError`, so each seeded
+        // state is re-seeded once when a tick lands before the app's refresh.
         let watcherGuard = Int(Date().timeIntervalSince1970 * 1000) + 86_400_000
-        setSupervisorFixture([
+        let unavailableFixture: [String: Any] = [
             "brief": NSNull(),
             "config": ["enabled": true, "sessionId": "sup-1",
                        "projectCwd": "/tmp/supervisor-cwd"],
             "state": ["lastError": "supervisor_unavailable", "lastTriggerAt": watcherGuard],
-        ])
-        expectSupervisorState(app, "supervisor.unavailable")
-        setSupervisorFixture(["brief": NSNull(),
-                              "state": ["lastError": "report_invalid:probe",
-                                        "lastTriggerAt": watcherGuard]])
-        expectSupervisorState(app, "supervisor.invalid")
-        setSupervisorFixture(["brief": NSNull(),
-                              "state": ["lastTriggerAt": watcherGuard]])
-        expectSupervisorState(app, "supervisor.never")
+        ]
+        setSupervisorFixture(unavailableFixture)
+        expectSupervisorState(app, "supervisor.unavailable",
+                              replant: { self.setSupervisorFixture(unavailableFixture) })
+        let invalidFixture: [String: Any] = [
+            "brief": NSNull(),
+            "state": ["lastError": "report_invalid:probe", "lastTriggerAt": watcherGuard],
+        ]
+        setSupervisorFixture(invalidFixture)
+        expectSupervisorState(app, "supervisor.invalid",
+                              replant: { self.setSupervisorFixture(invalidFixture) })
+        let neverFixture: [String: Any] = ["brief": NSNull(),
+                                           "state": ["lastTriggerAt": watcherGuard]]
+        setSupervisorFixture(neverFixture)
+        expectSupervisorState(app, "supervisor.never",
+                              replant: { self.setSupervisorFixture(neverFixture) })
         XCTAssertTrue(descendant(app, "supervisor.run").exists)
         // disabled config: neutral state, no run button (entry is hidden in ledger).
         setSupervisorFixture([
@@ -4420,7 +4465,10 @@ final class NativeE2ETests: XCTestCase {
         let element = descendant(app, identifier)
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if element.exists && element.isHittable { return element }
+            // The workbench list re-renders when its first refresh lands after launch,
+            // so a row found at one instant can be gone at the next query (gate log
+            // 20270101-204209); hand out only a row that is still there.
+            if element.exists && element.isHittable && element.exists { return element }
             let list = app.collectionViews.firstMatch
             if list.exists {
                 if upwards { list.swipeUp() } else { list.swipeDown() }

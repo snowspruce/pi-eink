@@ -211,6 +211,19 @@ final class WorkbenchViewModel: ObservableObject {
         return line
     }
 
+    /// Store a manual goal value (Step 2 WP1a), then reload the ledger so the line's
+    /// attention reasons reflect the new `trackStatus`.
+    func updateGoalCurrent(lineId: String, goalId: String, current: Double,
+                           detail: String?) async throws -> PortfolioGoal {
+        let result = try await api.updateGoalCurrent(lineId: lineId, goalId: goalId,
+                                                     current: current, detail: detail)
+        guard result.ok, let goal = result.goal else {
+            throw APIError(kind: .invalidResponse, message: "update failed")
+        }
+        await refreshLedger()
+        return goal
+    }
+
     func markSupervisorRead() async {
         if let result = try? await api.markSupervisorRead(), result.ok {
             if var brief = supervisorBrief {

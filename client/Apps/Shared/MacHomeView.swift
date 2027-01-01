@@ -789,6 +789,10 @@ private struct MacWorkbenchDetail: View {
                 onSave: canWrite ? { id, next, blocker in
                     _ = try await workbenchVM.updatePortfolioLine(id: id, next: next, blocker: blocker)
                 } : nil,
+                onSaveGoal: canWrite ? { lineId, goalId, current, detail in
+                    _ = try await workbenchVM.updateGoalCurrent(
+                        lineId: lineId, goalId: goalId, current: current, detail: detail)
+                } : nil,
                 loadError: workbenchVM.portfolioError,
                 onRetry: { Task { await workbenchVM.refreshLedger() } }
             )

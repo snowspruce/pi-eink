@@ -368,6 +368,138 @@ public struct PortfolioLineUpdateResponse: Codable, Sendable, Equatable {
     }
 }
 
+/// How a goal's current value is obtained (CONTROL_PLANE_STEP2_SPEC §4.1). The viewer
+/// evaluates `script` goals only while WP1b is switched on; until then their value
+/// stays `unknown`. `manual` values are entered from the app.
+public struct PortfolioGoalMethod: Codable, Sendable, Equatable, Hashable {
+    public var type: String
+    public var script: String?
+
+    public init(type: String = "manual", script: String? = nil) {
+        self.type = type
+        self.script = script
+    }
+
+    private enum CodingKeys: String, CodingKey { case type, script }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.type = c.string(.type, default: "manual")
+        self.script = c.optionalString(.script)
+    }
+
+    public var isManual: Bool { type == "manual" }
+}
+
+/// One declared goal of a business line with the server-derived value
+/// (`GoalView` of `GET /portfolio`). `current` is nil until a value exists;
+/// `trackStatus` only says whether the static threshold is met, `freshness` how
+/// old the value is — the two are independent (an old value stays `unmet` + `stale`).
+public struct PortfolioGoal: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var label: String
+    public var target: Double
+    public var targetMax: Double?
+    public var unit: String
+    public var direction: String
+    public var method: PortfolioGoalMethod
+    public var verify: String
+    public var risk: String
+    public var cadenceHours: Int
+    public var current: Double?
+    public var detail: String?
+    public var checkedAt: Int?
+    public var error: String?
+    public var trackStatus: String
+    public var freshness: String
+
+    public init(
+        id: String = "",
+        label: String = "",
+        target: Double = 0,
+        targetMax: Double? = nil,
+        unit: String = "",
+        direction: String = "up",
+        method: PortfolioGoalMethod = PortfolioGoalMethod(),
+        verify: String = "",
+        risk: String = "low",
+        cadenceHours: Int = 24,
+        current: Double? = nil,
+        detail: String? = nil,
+        checkedAt: Int? = nil,
+        error: String? = nil,
+        trackStatus: String = "unknown",
+        freshness: String = "none"
+    ) {
+        self.id = id
+        self.label = label
+        self.target = target
+        self.targetMax = targetMax
+        self.unit = unit
+        self.direction = direction
+        self.method = method
+        self.verify = verify
+        self.risk = risk
+        self.cadenceHours = cadenceHours
+        self.current = current
+        self.detail = detail
+        self.checkedAt = checkedAt
+        self.error = error
+        self.trackStatus = trackStatus
+        self.freshness = freshness
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, target, targetMax, unit, direction, method, verify, risk, cadenceHours
+        case current, detail, checkedAt, error, trackStatus, freshness
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.string(.id)
+        self.label = c.string(.label)
+        self.target = c.double(.target)
+        self.targetMax = c.optionalDouble(.targetMax)
+        self.unit = c.string(.unit)
+        self.direction = c.string(.direction, default: "up")
+        self.method = (try? c.decode(PortfolioGoalMethod.self, forKey: .method)) ?? PortfolioGoalMethod()
+        self.verify = c.string(.verify)
+        self.risk = c.string(.risk, default: "low")
+        self.cadenceHours = c.int(.cadenceHours, default: 24)
+        self.current = c.optionalDouble(.current)
+        // Empty strings mean "no value" on a few server paths; normalise to nil so
+        // views can rely on a nil check.
+        self.detail = c.optionalString(.detail).flatMap { $0.isEmpty ? nil : $0 }
+        self.checkedAt = c.optionalInt(.checkedAt)
+        self.error = c.optionalString(.error).flatMap { $0.isEmpty ? nil : $0 }
+        self.trackStatus = c.string(.trackStatus, default: "unknown")
+        self.freshness = c.string(.freshness, default: "none")
+    }
+}
+
+/// Response of `POST /portfolio/lines/{id}/goals/{goalId}/current`.
+public struct PortfolioGoalUpdateResponse: Codable, Sendable, Equatable {
+    public var ok: Bool
+    public var goal: PortfolioGoal?
+    public var error: String?
+
+    public init(ok: Bool = false, goal: PortfolioGoal? = nil, error: String? = nil) {
+        self.ok = ok
+        self.goal = goal
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey { case ok, goal, error }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = c.bool(.ok, default: false)
+        self.goal = try? c.decode(PortfolioGoal.self, forKey: .goal)
+        let err = c.string(.error)
+        self.error = err.isEmpty ? nil : err
+    }
+}
+
 /// One declared business line (stage/next/blocker/metrics) with the main projects
 /// whose directories it claims. Declaration lives in `~/.pi/eink/portfolio.json`.
 public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiable {
@@ -382,6 +514,12 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
     public var metrics: [PortfolioMetric]
     public var dirs: [String]
     public var projects: [Project]
+    /// Step 2 WP1a goal declarations with their derived views; empty on older servers.
+    public var goals: [PortfolioGoal]
+    /// Line-level declaration error (`goals` is then emptied by the server); nil when valid.
+    public var goalsError: String?
+    /// Autoloop rule names whose cards map to this line; empty = no mapping.
+    public var autoloopRules: [String]
 
     public init(
         id: String = "",
@@ -394,7 +532,10 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
         derived: PortfolioLineDerived? = nil,
         metrics: [PortfolioMetric] = [],
         dirs: [String] = [],
-        projects: [Project] = []
+        projects: [Project] = [],
+        goals: [PortfolioGoal] = [],
+        goalsError: String? = nil,
+        autoloopRules: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -407,10 +548,14 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
         self.metrics = metrics
         self.dirs = dirs
         self.projects = projects
+        self.goals = goals
+        self.goalsError = goalsError
+        self.autoloopRules = autoloopRules
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, summary, stage, next, blocker, reviewedAt, derived, metrics, dirs, projects
+        case goals, goalsError, autoloopRules
     }
 
     public init(from decoder: Decoder) throws {
@@ -426,6 +571,10 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
         self.metrics = container.lossyArray(PortfolioMetric.self, forKey: .metrics)
         self.dirs = container.lossyArray(String.self, forKey: .dirs)
         self.projects = container.lossyArray(Project.self, forKey: .projects)
+        // A goal without an id cannot be addressed (rows, update endpoint): drop it.
+        self.goals = container.lossyArray(PortfolioGoal.self, forKey: .goals).filter { !$0.id.isEmpty }
+        self.goalsError = container.optionalString(.goalsError)
+        self.autoloopRules = container.lossyArray(String.self, forKey: .autoloopRules)
     }
 
     /// Live sessions across the line's projects (`Project.sessionIds` is live-only).
@@ -454,20 +603,26 @@ public struct PortfolioLine: Codable, Sendable, Equatable, Hashable, Identifiabl
 public struct PortfolioResponse: Codable, Sendable, Equatable {
     public var lines: [PortfolioLine]
     public var meta: PortfolioMeta?
+    /// Set when the viewer's goal state file is unreadable (every goal then `unknown`);
+    /// absent on older servers and when the state is healthy.
+    public var goalsStateError: String?
 
-    public init(lines: [PortfolioLine] = [], meta: PortfolioMeta? = nil) {
+    public init(lines: [PortfolioLine] = [], meta: PortfolioMeta? = nil,
+                goalsStateError: String? = nil) {
         self.lines = lines
         self.meta = meta
+        self.goalsStateError = goalsStateError
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lines, meta
+        case lines, meta, goalsStateError
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.lines = container.lossyArray(PortfolioLine.self, forKey: .lines)
         self.meta = try? container.decode(PortfolioMeta.self, forKey: .meta)
+        self.goalsStateError = container.optionalString(.goalsStateError)
     }
 }
 

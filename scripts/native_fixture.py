@@ -86,7 +86,16 @@ PORTFOLIO_LINES = [
      "stage": "上线中", "next": "完成第二租户上线", "blocker": "",
      "reviewedAt": 1798461900000,
      "dirs": ["demo", "missing-dir"],
-     "metrics": [{"label": "租户", "value": "2"}]},
+     "metrics": [{"label": "租户", "value": "2"}],
+     "goals": [
+         {"id": "tenant-live", "label": "已上线租户数", "target": 2, "targetMax": None, "unit": "个",
+          "direction": "up", "method": {"type": "script", "script": "tenant-live"},
+          "verify": "scripts/gates/g_control_cards.py", "risk": "high", "cadenceHours": 24},
+         {"id": "signoffs", "label": "已确认租户数", "target": 1, "targetMax": None, "unit": "个",
+          "direction": "up", "method": {"type": "manual"},
+          "verify": "scripts/gates/g_control_cards.py", "risk": "medium", "cadenceHours": 24},
+     ],
+     "autoloopRules": ["e2e"]},
     {"id": "alpha-line", "name": "Alpha Line", "summary": "", "stage": "开发中",
      "next": "", "blocker": "盈利模式未定", "reviewedAt": 0, "dirs": ["alpha"]},
 ]
@@ -463,6 +472,15 @@ class Fixture:
         portfolio_file = self.eink_dir / "portfolio.json"
         portfolio_file.write_text(
             json.dumps({"lines": fixture_lines}, ensure_ascii=False, indent=2))
+        # Goal values start empty on every reset. Script evaluation is off by default
+        # (spec §4.0 WP1b), so the fixture script is placed but never run.
+        for stale_state in self.eink_dir.glob("goals-state.json*"):
+            stale_state.unlink()
+        script_dir = self.eink_dir / "goals-scripts" / "demo-line"
+        script_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (script_dir / "tenant-live.sh").write_text(
+            "#!/bin/bash\nprintf '%s\\n' '{\"current\": 2, \"detail\": \"fixture\"}'\n",
+            encoding="utf-8")
         supervisor_dir = self.eink_dir / "supervisor"
         shutil.rmtree(supervisor_dir, ignore_errors=True)
         supervisor_dir.mkdir(parents=True, exist_ok=True)

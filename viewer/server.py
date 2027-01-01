@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit
 
 import api
 import autoloop
+import control_cards
 import e2ee
 import push
 import supervisor
@@ -7408,6 +7409,7 @@ def main():
     # missing credential never stops the viewer from serving pages.
     push.start_watcher(_server_module())
     supervisor.start_watcher(_server_module())
+    control_cards.start_watcher(_server_module())
     autoloop.start_watcher(_server_module())
     # A restart can fail to bind for a while: the previous instance left sockets in
     # CLOSE_WAIT, and launchd's KeepAlive then restarts in a tight loop - during which the

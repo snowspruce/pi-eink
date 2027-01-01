@@ -296,6 +296,22 @@ public final class APIClient: @unchecked Sendable {
         return try await perform(request, as: PortfolioLineUpdateResponse.self)
     }
 
+    /// Record the operator-supplied value of a `manual` goal. The server stores it,
+    /// re-derives `trackStatus`/`freshness` and returns the updated goal view.
+    public func updateGoalCurrent(lineId: String, goalId: String, current: Double,
+                                  detail: String?) async throws -> PortfolioGoalUpdateResponse {
+        struct Body: Encodable { let current: Double; let detail: String? }
+        let path = "portfolio/lines/" + Self.escapePathComponent(lineId)
+            + "/goals/" + Self.escapePathComponent(goalId) + "/current"
+        let request = try makeRequest(
+            method: "POST",
+            path: path,
+            body: try encodeBody(Body(current: current, detail: detail)),
+            contentType: "application/json"
+        )
+        return try await perform(request, as: PortfolioGoalUpdateResponse.self)
+    }
+
     public func supervisorBrief() async throws -> SupervisorBrief {
         let request = try makeRequest(method: "GET", path: "supervisor/brief")
         return try await perform(request, as: SupervisorBrief.self)

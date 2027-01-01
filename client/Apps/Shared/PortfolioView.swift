@@ -122,6 +122,7 @@ struct PortfolioLineDetailView: View {
     @Environment(\.appScale) private var scale
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
+    @State private var goalEditing: PortfolioGoal?
     @State private var fetchedSessions: [SessionSummary] = []
     @State private var sessionsLoading = false
     @State private var sessionsError: Error?
@@ -217,6 +218,34 @@ struct PortfolioLineDetailView: View {
                     .listRowBackground(Color.piBackground)
                     .listRowSeparator(.hidden)
                     .listRowInsets(cardInsets)
+                }
+
+                // Step 2 WP1a: declared goals with their derived status. Hidden when the
+                // line declares none (older servers send no goal keys at all).
+                if !line.goals.isEmpty || line.goalsError != nil {
+                    Section {
+                        if let goalsError = line.goalsError {
+                            PortfolioGoalErrorRow(code: goalsError)
+                                .listRowBackground(Color.piBackground)
+                                .listRowSeparatorTint(Color.piSeparator)
+                                .listRowInsets(cardInsets)
+                                .accessibilityIdentifier("portfolioLine.goals.error")
+                        }
+                        ForEach(line.goals) { goal in
+                            PortfolioGoalRow(
+                                goal: goal,
+                                onUpdate: canEdit && goal.method.isManual ? { goalEditing = goal } : nil
+                            )
+                            .listRowBackground(Color.piBackground)
+                            .listRowSeparatorTint(Color.piSeparator)
+                            .listRowInsets(EdgeInsets(top: DSSpacing.md, leading: DSSpacing.gutter,
+                                                      bottom: DSSpacing.md, trailing: DSSpacing.gutter))
+                            .accessibilityIdentifier("portfolioLine.goal.\(goal.id)")
+                        }
+                    } header: {
+                        DSSectionHeader(title: "\(settings.t("portfolio.goals")) · \(line.goals.count)")
+                            .accessibilityIdentifier("portfolioLine.goals")
+                    }
                 }
 
                 if let bp = briefProject {
@@ -360,6 +389,14 @@ struct PortfolioLineDetailView: View {
             }
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 280)
+        }
+        .sheet(item: $goalEditing) { goal in
+            GoalCurrentSheet(goal: goal) { current, detail in
+                _ = try await vm.updateGoalCurrent(lineId: line.id, goalId: goal.id,
+                                                   current: current, detail: detail)
+            }
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 260)
         }
         .task {
             await vm.refreshPortfolio()
@@ -957,6 +994,232 @@ private struct WorkLedgerEditSheet: View {
     }
 }
 
+/// Text helpers for goal rows/sheets (CONTROL_PLANE_STEP2_SPEC §4.5): `current / target unit`
+/// with the value's age, the threshold as a field label, and status/freshness vocabulary.
+enum PortfolioGoalFormatting {
+    /// Integral values print without a fraction; the server caps |x| at 1e15.
+    static func number(_ value: Double) -> String {
+        value == value.rounded() ? String(format: "%.0f", value) : String(format: "%.2f", value)
+    }
+
+    static func threshold(_ goal: PortfolioGoal) -> String {
+        let unit = goal.unit.isEmpty ? "" : " " + goal.unit
+        if goal.direction == "down" { return "≤ " + number(goal.target) + unit }
+        if goal.direction == "range", let targetMax = goal.targetMax {
+            return number(goal.target) + "–" + number(targetMax) + unit
+        }
+        return "≥ " + number(goal.target) + unit
+    }
+
+    static func valueLine(_ goal: PortfolioGoal, language: String) -> String {
+        var text = (goal.current.map(number) ?? "—") + " / " + threshold(goal)
+        if let checkedAt = goal.checkedAt, checkedAt > 0 {
+            // A value set moments ago (or a few ms ahead of the device clock) would read
+            // "0 sec. ago"; only an age of a minute or more carries information.
+            if abs(AppFormatting.nowMilliseconds() - checkedAt) >= 60_000 {
+                let age = AppFormatting.sessionTime(String(checkedAt), language: language)
+                if !age.isEmpty { text += " · " + age }
+            }
+        }
+        return text
+    }
+
+    static func statusKey(_ trackStatus: String) -> String {
+        switch trackStatus {
+        case "met": return "portfolio.goal.status.met"
+        case "unmet": return "portfolio.goal.status.unmet"
+        default: return "portfolio.goal.status.unknown"
+        }
+    }
+
+    static func statusColor(_ trackStatus: String) -> Color {
+        switch trackStatus {
+        case "met": return .piSuccess
+        case "unmet": return .piWarning
+        default: return .piTextSecondary
+        }
+    }
+
+    /// Only the states worth a caption; `fresh`/`none` speak for themselves.
+    static func freshnessKey(_ freshness: String) -> String? {
+        switch freshness {
+        case "stale": return "portfolio.goal.freshness.stale"
+        case "error": return "portfolio.goal.freshness.error"
+        default: return nil
+        }
+    }
+}
+
+/// One goal row shared by the iOS detail list and the macOS inline detail: label,
+/// `current / target unit` (+ value age), note, status badge. A non-nil `onUpdate`
+/// (manual goal on a writable device) makes the row a button that opens the sheet.
+struct PortfolioGoalRow: View {
+    let goal: PortfolioGoal
+    var onUpdate: (() -> Void)? = nil
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        let row = DSListRow(
+            title: goal.label,
+            subtitle: PortfolioGoalFormatting.valueLine(goal, language: settings.effectiveLanguage),
+            detail: goal.detail,
+            detailIdentifier: "portfolioLine.goal.\(goal.id).detail",
+            showsChevron: onUpdate != nil
+        ) {
+            VStack(alignment: .trailing, spacing: DSSpacing.xxs) {
+                StatusBadge(
+                    text: settings.t(PortfolioGoalFormatting.statusKey(goal.trackStatus)),
+                    color: PortfolioGoalFormatting.statusColor(goal.trackStatus)
+                )
+                .accessibilityIdentifier("portfolioLine.goal.\(goal.id).status")
+                if goal.trackStatus != "unknown",
+                   let freshnessKey = PortfolioGoalFormatting.freshnessKey(goal.freshness) {
+                    Text(settings.t(freshnessKey))
+                        .font(piFont(10, weight: .semibold, design: .monospaced, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        if let onUpdate {
+            Button(action: onUpdate) { row }
+                .buttonStyle(.plain)
+                .accessibilityHint(settings.t("portfolio.goal.update"))
+        } else {
+            row
+        }
+    }
+}
+
+/// A line whose goal declarations failed validation: the server emptied `goals` and
+/// named the failing constraint; the rest of the line is unaffected.
+struct PortfolioGoalErrorRow: View {
+    let code: String
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DSSpacing.xs) {
+            DSIconView(icon: .warning, size: .small)
+                .foregroundStyle(Color.piWarning)
+                .padding(.top, DSSpacing.xxs)
+            Text(String(format: settings.t("portfolio.goals.error"), code))
+                .font(piFont(13, scale: scale))
+                .foregroundStyle(Color.piWarning)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, DSSpacing.xs)
+        .frame(minHeight: DSHitTarget.minimum, alignment: .leading)
+    }
+}
+
+/// Step 2 WP1a: enter the current value of a `manual` goal (number + optional note).
+/// Validates locally before sending; server errors map through `APIErrorMessage`.
+private struct GoalCurrentSheet: View {
+    let goal: PortfolioGoal
+    let onSave: (Double, String?) async throws -> Void
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.appScale) private var scale
+    @Environment(\.dismiss) private var dismiss
+    @State private var currentText: String
+    @State private var detailText: String
+    @State private var errorText = ""
+    @State private var saving = false
+
+    static let detailMaxChars = 120
+    static let numberLimit = 1e15
+
+    init(goal: PortfolioGoal, onSave: @escaping (Double, String?) async throws -> Void) {
+        self.goal = goal
+        self.onSave = onSave
+        _currentText = State(initialValue: goal.current.map(PortfolioGoalFormatting.number) ?? "")
+        _detailText = State(initialValue: goal.detail ?? "")
+    }
+
+    var body: some View {
+        DSSheetScaffold(
+            title: goal.label,
+            cancelTitle: settings.t("common.cancel"),
+            cancelIdentifier: "goal.edit.cancel",
+            doneTitle: settings.t("common.save"),
+            doneIdentifier: "goal.edit.save",
+            onDone: { save() }
+        ) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DSSpacing.lg) {
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        Text(settings.t("portfolio.goal.target") + " " + PortfolioGoalFormatting.threshold(goal))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                        DSInputField(
+                            text: $currentText,
+                            placeholder: settings.t("portfolio.goal.current.placeholder"),
+                            error: errorText.isEmpty ? nil : errorText,
+                            errorIdentifier: "goal.edit.error",
+                            identifier: "goal.edit.current"
+                        )
+                        #if os(iOS)
+                        .keyboardType(.decimalPad)
+                        #endif
+                    }
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        Text(settings.t("portfolio.goal.detail"))
+                            .font(piFont(12, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextSecondary)
+                        DSInputField(
+                            text: $detailText,
+                            placeholder: settings.t("portfolio.goal.detail.placeholder"),
+                            identifier: "goal.edit.detail"
+                        )
+                    }
+                    if saving {
+                        HStack(spacing: DSSpacing.sm) {
+                            ProgressView().controlSize(.small)
+                            Text(settings.t("common.loading"))
+                                .font(piFont(12, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
+                        }
+                    }
+                }
+                .padding(DSSpacing.gutter)
+            }
+        }
+    }
+
+    private func save() {
+        guard !saving else { return }
+        // Decimal-pad locales (fr, de, …) type `,` as the decimal separator.
+        let raw = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        // Counted in grapheme clusters here; the server counts code points and caps at
+        // the same 120, so a long combining sequence only ever fails there with a 400.
+        let detail = detailText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(raw), value.isFinite, abs(value) <= Self.numberLimit else {
+            errorText = settings.t("portfolio.goal.invalidNumber")
+            return
+        }
+        guard detail.count <= Self.detailMaxChars else {
+            errorText = settings.t("portfolio.goal.detailTooLong")
+            return
+        }
+        saving = true
+        errorText = ""
+        Task { @MainActor in
+            do {
+                try await onSave(value, detail.isEmpty ? nil : detail)
+                dismiss()
+            } catch {
+                let message = APIErrorMessage.describe(error, settings: settings)
+                errorText = message.isEmpty ? settings.t("workLedger.save.failed") : message
+                saving = false
+            }
+        }
+    }
+}
+
 #if os(macOS)
 /// macOS sheet opened from the workbench business-lines entry (or an exception card):
 /// lists all lines, then shows one line's facts/projects inline; choosing a project
@@ -968,11 +1231,14 @@ struct PortfolioListSheet: View {
     let onOpenProject: (Project) -> Void
     let onOpenBrief: () -> Void
     let onSave: ((String, String, String) async throws -> Void)?
+    /// Step 2 WP1a: `(lineId, goalId, current, detail)`; nil on read-only devices.
+    let onSaveGoal: ((String, String, Double, String?) async throws -> Void)?
     let loadError: Error?
     let onRetry: (() -> Void)?
     @State private var selectedId: String?
     @State private var filter: WorkLedgerFilter
     @State private var editTarget: PortfolioLine?
+    @State private var goalTarget: PortfolioGoal?
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -987,6 +1253,7 @@ struct PortfolioListSheet: View {
         onOpenProject: @escaping (Project) -> Void,
         onOpenBrief: @escaping () -> Void = {},
         onSave: ((String, String, String) async throws -> Void)? = nil,
+        onSaveGoal: ((String, String, Double, String?) async throws -> Void)? = nil,
         loadError: Error? = nil,
         onRetry: (() -> Void)? = nil
     ) {
@@ -996,6 +1263,7 @@ struct PortfolioListSheet: View {
         self.onOpenProject = onOpenProject
         self.onOpenBrief = onOpenBrief
         self.onSave = onSave
+        self.onSaveGoal = onSaveGoal
         self.loadError = loadError
         self.onRetry = onRetry
         _selectedId = State(initialValue: initialLineId)
@@ -1044,6 +1312,15 @@ struct PortfolioListSheet: View {
             }
             .environmentObject(settings)
             .sheetSizing(minWidth: 420, minHeight: 280)
+        }
+        .sheet(item: $goalTarget) { goal in
+            GoalCurrentSheet(goal: goal) { current, detail in
+                if let onSaveGoal, let lineId = selectedId {
+                    try await onSaveGoal(lineId, goal.id, current, detail)
+                }
+            }
+            .environmentObject(settings)
+            .sheetSizing(minWidth: 420, minHeight: 260)
         }
     }
 
@@ -1252,6 +1529,30 @@ struct PortfolioListSheet: View {
                             .accessibilityIdentifier("ledger.edit")
                         }
                     }
+                }
+                // Step 2 WP1a: same rows as the iOS detail page, inline (no list chrome).
+                if !line.goals.isEmpty || line.goalsError != nil {
+                    DSSectionHeader(
+                        title: "\(settings.t("portfolio.goals")) · \(line.goals.count)")
+                        .accessibilityIdentifier("portfolioLine.goals")
+                    VStack(spacing: .zero) {
+                        if let goalsError = line.goalsError {
+                            PortfolioGoalErrorRow(code: goalsError)
+                                .padding(.horizontal, DSSpacing.gutter)
+                                .accessibilityIdentifier("portfolioLine.goals.error")
+                        }
+                        ForEach(line.goals) { goal in
+                            PortfolioGoalRow(
+                                goal: goal,
+                                onUpdate: onSaveGoal != nil && goal.method.isManual
+                                    ? { goalTarget = goal } : nil
+                            )
+                            .padding(.horizontal, DSSpacing.gutter)
+                            .accessibilityIdentifier("portfolioLine.goal.\(goal.id)")
+                        }
+                    }
+                    .padding(.vertical, DSSpacing.xs)
+                    .dsSurface(Color.piSurface, cornerRadius: DSRadius.card)
                 }
                 DSSectionHeader(
                     title: "\(settings.t("portfolio.projects")) · \(line.projects.count)")

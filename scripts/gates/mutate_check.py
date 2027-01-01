@@ -84,6 +84,7 @@ def main():
         "pair": ROOT / "client" / "Apps" / "Shared" / "PairView.swift",
         "autoloop": ROOT / "viewer" / "autoloop.py",
         "supervisor": ROOT / "viewer" / "supervisor.py",
+        "control_cards": ROOT / "viewer" / "control_cards.py",
     }
     originals = {k: p.read_bytes() for k, p in files.items()}
     results = []
@@ -127,6 +128,20 @@ def main():
         fixture = None
         files["supervisor"].write_bytes(originals["supervisor"])
         results.append(("G1-archive", "brief publish no longer archives", rc != 0, rc, out))
+
+        # --- G1: break the trackStatus threshold -> the manual-current checks must fail
+        mutated = originals["control_cards"].decode().replace(
+            'return "met" if current >= goal["target"] else "unmet"',
+            'return "met" if current > goal["target"] else "unmet"', 1)
+        assert mutated != originals["control_cards"].decode()
+        files["control_cards"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g1_api_e2e.py"),
+                       "--state-file", str(STATE)], timeout=180)
+        stop_fixture(fixture)
+        fixture = None
+        files["control_cards"].write_bytes(originals["control_cards"])
+        results.append(("G1-goals", "trackStatus up-threshold made strict", rc != 0, rc, out))
 
         # --- E2EE: disable per-session rid replay rejection -> e2ee tests must fail
         mutated = originals["e2ee"].decode().replace(

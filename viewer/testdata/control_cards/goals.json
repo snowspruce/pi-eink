@@ -1,0 +1,388 @@
+{
+  "cases": [
+    {
+      "name": "valid up",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      }
+    },
+    {
+      "name": "valid down",
+      "goal": {
+        "id": "review-backlog",
+        "label": "待审查积压",
+        "target": 0,
+        "targetMax": null,
+        "unit": "份",
+        "direction": "down",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "medium",
+        "cadenceHours": 24
+      }
+    },
+    {
+      "name": "valid range",
+      "goal": {
+        "id": "latency",
+        "label": "响应时长",
+        "target": 5,
+        "targetMax": 30,
+        "unit": "分钟",
+        "direction": "range",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      }
+    },
+    {
+      "name": "valid manual minimal",
+      "goal": {
+        "id": "minimal",
+        "label": "最小声明",
+        "target": 1,
+        "targetMax": null,
+        "unit": "",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "risk": "low"
+      }
+    },
+    {
+      "name": "valid script",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "script",
+          "script": "tenant-live"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      }
+    },
+    {
+      "name": "unknown keys ignored",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24,
+        "extra": "x",
+        "note": 1
+      },
+      "strip": [
+        "extra",
+        "note"
+      ]
+    },
+    {
+      "name": "invalid id",
+      "goal": {
+        "id": "Tenant_Live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "invalid_id"
+    },
+    {
+      "name": "missing target",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "invalid_target"
+    },
+    {
+      "name": "range missing targetMax",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "range",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "invalid_target_max"
+    },
+    {
+      "name": "up with targetMax",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": 9,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "invalid_target_max"
+    },
+    {
+      "name": "bool target",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": true,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "invalid_target"
+    },
+    {
+      "name": "NaN target",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": "NaN",
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "numeric": true,
+      "ok": false,
+      "error": "invalid_target"
+    },
+    {
+      "name": "Inf target",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": "Infinity",
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "numeric": true,
+      "ok": false,
+      "error": "invalid_target"
+    },
+    {
+      "name": "target over limit",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2000000000000000.0,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "invalid_target"
+    },
+    {
+      "name": "manual with script",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual",
+          "script": "tenant-live"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "manual_with_script"
+    },
+    {
+      "name": "cadence non-integer",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24.5
+      },
+      "ok": false,
+      "error": "invalid_cadence"
+    },
+    {
+      "name": "cadence out of range",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 721
+      },
+      "ok": false,
+      "error": "invalid_cadence"
+    },
+    {
+      "name": "invalid risk",
+      "goal": {
+        "id": "tenant-live",
+        "label": "已上线租户数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "critical",
+        "cadenceHours": 24
+      },
+      "ok": false,
+      "error": "invalid_risk"
+    },
+    {
+      "name": "duplicate id blanks the line",
+      "line": {
+        "goals": [
+          {
+            "id": "tenant-live",
+            "label": "已上线租户数",
+            "target": 2,
+            "targetMax": null,
+            "unit": "个",
+            "direction": "up",
+            "method": {
+              "type": "manual"
+            },
+            "verify": "scripts/gates/g_control_cards.py",
+            "risk": "high",
+            "cadenceHours": 24
+          },
+          {
+            "id": "tenant-live",
+            "label": "重复",
+            "target": 3,
+            "targetMax": null,
+            "unit": "个",
+            "direction": "up",
+            "method": {
+              "type": "manual"
+            },
+            "verify": "scripts/gates/g_control_cards.py",
+            "risk": "high",
+            "cadenceHours": 24
+          }
+        ]
+      },
+      "ok": false,
+      "error": "duplicate_goal_id"
+    },
+    {
+      "name": "goals not a list",
+      "line": {
+        "goals": {
+          "id": "x"
+        }
+      },
+      "ok": false,
+      "error": "goals_not_list"
+    }
+  ]
+}

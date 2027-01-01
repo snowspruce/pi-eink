@@ -1,6 +1,6 @@
 # 控制平面 Step 2：可验证控制底座（spec v2，审查修正版）
 
-> 状态：v2 已拍板（§12 四项于 2027-01-01 全部选定）；批次 1（WP0 + WP4 + WP2）已实现，批次 2/3（WP1a/WP1b/WP3）待开工。日期：2027-01-01。
+> 状态：v2 已拍板（§12 四项于 2027-01-01 全部选定）；批次 1（WP0 + WP4 + WP2）与批次 2 的 WP1a（声明 + manual 当前值 + 派生 + App「目标」区块）已实现（2027-01-01）；批次 2 的 WP1b（脚本取数，默认关闭）与批次 3（WP3）待开工。日期：2027-01-01。
 > v1 → v2：经 kimi-k3.1-pro 独立审查（6 Critical / 17 Important / 5 Minor，判定 With fixes）后全文修订，逐条对照见 §15。
 > 依据：`docs/research/2027-01-01-control-plane-step2.md`（基线与判定）。
 > 上游：会话 `01a2ba57` 第 34 轮「五层控制平面」+ 第 35 轮对 `AUTOLOOP_SPEC.md` 的评价。
@@ -186,7 +186,7 @@
 3. `viewer/test_supervisor.py` 增：归档写入/`O_EXCL`/0600/保留 30/`historyCount`/同 `generatedAt` 不覆盖。
 4. PiKit：新 App × 旧 server 缺省表逐字段解码测试。
 5. `scripts/gates/g_control_cards.py`（新，离线校验器）：`--portfolio <path>`（必需）+ `--state <path>` + `--daily <dir>` + `--cards <path>` + `--supervisor <dir>`；golden 模式（CI）与 `--slo` 模式（7/30 天窗口，独立 scheduled runner，不进 CI）。
-6. CI 接线：`scripts/ci_local.sh` 显式新增 `run g_control_cards python3 scripts/gates/g_control_cards.py --supervisor viewer/testdata/control_cards/supervisor-history`（批次 1 金标；`--portfolio … --state …` 随批次 2 接入）；fixture 的真实 `~/.pi/eink`（临时 HOME）由 **G1 在归档断言之后调用同一校验器**（`validate_supervisor`）——不能放在 G1 结束之后：G1 后半段的 `/__control/reset` 会重建 `supervisor/` 并清掉归档（2027-01-01 首跑门禁因此变红）。
+6. CI 接线：`scripts/ci_local.sh` 显式新增 `run g_control_cards python3 scripts/gates/g_control_cards.py --supervisor viewer/testdata/control_cards/supervisor-history`（批次 1 金标；批次 2 起同一行加 `--portfolio viewer/testdata/control_cards/portfolio.json --state viewer/testdata/control_cards/state.json`，金标 13/13）；fixture 的真实 `~/.pi/eink`（临时 HOME）由 **G1 在归档断言之后调用同一校验器**（`validate_supervisor`）——不能放在 G1 结束之后：G1 后半段的 `/__control/reset` 会重建 `supervisor/` 并清掉归档（2027-01-01 首跑门禁因此变红）。
 7. G1 新增断言（逐条）：① `GET /portfolio` demo-line `goals` 长度 2 且 schema 通过；② `GoalView.trackStatus/freshness` 枚举合法；③ manual current 写入 200 并反映在 `GET /portfolio`；④ 非 manual goal 写入 409 `goal_not_manual`；⑤ NaN/Inf 400；⑥ readonly 写入 403 且状态不变；⑦ `GET /autoloop` 卡键集合 20、recent 12；⑧ `audit.log` 行数 == 请求数且无 `Bearer `/原文；⑨ `X-Request-Id` 与审计一致；⑩ brief 发布后 `history/` 新增且 `historyCount` 递增。
 8. `scripts/native_fixture.py`：demo-line 带 1 个 script goal（fixture 专用脚本 `workdir/goals-scripts/demo-line/tenant-live.sh`，输出固定 JSON）+ 1 个 manual goal + `autoloopRules`（批次 2）。「1 张带 `result` 的 recent 卡与 1 张 open 卡」由用例经控制面 `/__control/autoloop {cards, recent}` 预置，**不改 fixture 默认基线**（默认带 open 卡会让十余条依赖「无卡」状态的 E2E 与快图全部漂移）；真机基线 `DEVICE_AUTOLOOP_RECENT` 带 `result`。另增 `/__control/supervisor/publish`：按 pi 扩展的方式植入 `incoming-<pid>.json` + `state.lastPromptId` + `snapshot.json`，由 viewer watcher 在下一轮（30s）真实发布并归档。
 9. G3 新增：`portfolioLine.goals` 区块存在；有 open 卡时 `autoloop.recent.<id>.result` 可见。
@@ -215,7 +215,7 @@
 
 | # | 问题 | 决定 | 落点 |
 |---|---|---|---|
-| 1 | 试点业务线定为 `ai-caiwu`（苏河汇）与 `ai-crm`？ | **两条一起**；试点 goal 清单（金标 `viewer/testdata/control_cards/pilot-goals.json`）仍需 owner 审核后生效 | 批次 2 WP1a |
+| 1 | 试点业务线定为 `ai-caiwu`（苏河汇）与 `ai-crm`？ | **两条一起**；试点 goal 清单已于 2027-01-01 经 owner 对话框逐条审核通过（`ai-caiwu` 2 条：做账+申报表试点 ≥2 家、待审查积压 = 0；`ai-crm` 3 条：ToFlower 渠道上线 ≥2、会话存档配置完成 = 1、AI 客服响应 p50 ≤30 分钟；全部 `manual`、24h），并选定直接写入生产台账；金标 `viewer/testdata/control_cards/pilot-goals.json` | 批次 2 WP1a |
 | 2 | 接受 WP1b 的威胁模型——只防「声明注入命令」，不防有 shell 权限的 agent，也不是只读沙箱 | **接受，默认关闭**；先做 WP1a 验证指标，之后人工审核脚本并显式置 `scriptEvaluation:true` 才执行 | 批次 2（WP1a 之后） |
 | 3 | 审计只存决策文本的 sha256 + 字节数、不存原文，并明确「不声称不可抵赖」？ | **只存哈希**（保持 spec 默认，批次 1 已按此实现，无需改动） | 已落地 `viewer/autoloop.py` |
 | 4 | 批准 §3 目标矩阵落为 `docs/GOALS.md`（并补 `docs/PRINCIPLES.md`）？ | **批准** | `docs/GOALS.md`（G1–G8 + 两个子系统目标）、`docs/PRINCIPLES.md`（P1–P9）；`elemental.py check` OK |

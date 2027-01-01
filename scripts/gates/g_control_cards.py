@@ -6,10 +6,16 @@ the checked-in sample under `viewer/testdata/control_cards/` or on a live
 `~/.pi/eink`; `--slo` judges the 30-day window from a live directory and refuses
 to pass on a cold start (no complete day yet).
 
+    g_control_cards.py --portfolio <ledger.json> [--state <goals-state.json>]
     g_control_cards.py --supervisor <dir> [--slo] [--days 30] [--min-ratio 0.9]
 
-`--portfolio` / `--state` / `--daily` / `--cards` (project goals, card snapshots)
-arrive with Step 2 batch 2/3; asking for one now exits 2 without judging anything.
+`--portfolio` reports `declared=<lines with a valid goal>/<lines>`, `full=<pilot
+lines equal to pilot-goals.json>/2`, `violations=<lines whose goals failed
+validation>` and `conflicts=<autoloop rules claimed by more than one line>`; only
+the last two (and a pilot mismatch) fail the run. `--state` additionally requires
+every stored value to belong to a declared goal under its current fingerprint.
+`--daily` / `--cards` (daily snapshots, card mapping) arrive with Step 2 batch 3;
+asking for one now exits 2 without judging anything.
 """
 
 import argparse
@@ -28,13 +34,16 @@ sys.path.insert(0, str(ROOT / "viewer"))
 # 8 alphanumerics of the prompt id, which in production is `p<ms>-<pid>`.
 ARCHIVE_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})T(\d{6})\.(\d{1,13})\.([0-9A-Za-z]{1,8})\.json$")
 HISTORY_KEEP = 30
+PILOT_LINES = ("ai-caiwu", "ai-crm")
+PILOT_GOLDEN = ROOT / "viewer" / "testdata" / "control_cards" / "pilot-goals.json"
+STATE_KEYS = ("fingerprint", "current", "detail", "checkedAt", "lastAttemptAt", "lastSuccessAt", "error")
 CHECKS = []
 
 
 def check(name, condition, detail=""):
     CHECKS.append((name, bool(condition), detail))
     print("[%s] %s%s" % ("PASS" if condition else "FAIL", name,
-                         (" — " + str(detail)) if detail and not condition else ""))
+                         (" — " + str(detail)) if detail and not condition else ""), flush=True)
     return bool(condition)
 
 
@@ -43,6 +52,88 @@ def read_json(path):
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def validate_portfolio(portfolio_path):
+    """Judge the goal declarations of the ledger at `portfolio_path` → declared goals
+    per line id (what `validate_state` needs)."""
+    import control_cards  # noqa: PLC0415 - imported lazily; reads nothing on import
+
+    declared, ledger_error = control_cards.ledger_declarations(portfolio_path)
+    check("portfolio: ledger is readable and has lines", not ledger_error and bool(declared),
+          ledger_error or portfolio_path)
+    declared = declared if isinstance(declared, dict) else {}
+    line_ids = list(declared)
+    broken = {line_id: declared[line_id]["goalsError"]
+              for line_id in line_ids if declared[line_id]["goalsError"]}
+    check("portfolio: every declared goal passes the §4.1 constraints (fail-closed per line)",
+          not broken, broken)
+    owners = {}
+    for line_id in line_ids:
+        for rule in declared[line_id]["autoloopRules"]:
+            owners.setdefault(rule, []).append(line_id)
+    conflicts = {rule: sorted(set(lines)) for rule, lines in owners.items() if len(set(lines)) > 1}
+    check("portfolio: no autoloop rule is claimed by more than one line", not conflicts, conflicts)
+    # A pilot line present in the ledger must equal the owner-approved list (compare
+    # both sides after the same parser, not raw JSON); an absent one only lowers `full`.
+    golden = read_json(PILOT_GOLDEN)
+    golden = golden.get("lines", {}) if isinstance(golden, dict) else {}
+    mismatched = {}
+    for line_id in PILOT_LINES:
+        if line_id not in declared:
+            continue
+        expected = []
+        for raw in golden.get(line_id) or []:
+            parsed, _err = control_cards.parse_goal(raw)
+            expected.append(parsed)
+        if declared[line_id]["goals"] != expected:
+            mismatched[line_id] = "differs from pilot-goals.json"
+    check("portfolio: pilot lines present in the ledger equal the owner-approved pilot-goals.json",
+          not mismatched, mismatched)
+    with_goals = [line_id for line_id in line_ids if declared[line_id]["goals"]]
+    print("portfolio: declared=%d/%d full=%d/%d violations=%d conflicts=%d"
+          % (len(with_goals), len(line_ids),
+             sum(1 for line_id in PILOT_LINES
+                 if declared.get(line_id, {}).get("goals") and line_id not in mismatched),
+             len(PILOT_LINES), len(broken), len(conflicts)))
+    return declared
+
+
+def validate_state(state_path, declared):
+    """Judge stored goal values against the declarations `validate_portfolio` returned."""
+    import control_cards  # noqa: PLC0415 - imported lazily; reads nothing on import
+
+    state = read_json(state_path)
+    check("state: goals-state.json is JSON with schemaVersion 1 and a goals object",
+          isinstance(state, dict) and state.get("schemaVersion") == control_cards.STATE_VERSION
+          and isinstance(state.get("goals"), dict), state_path)
+    goals = state.get("goals") if isinstance(state, dict) and isinstance(state.get("goals"), dict) else {}
+    problems = {}
+    for key, entry in goals.items():
+        line_id, _sep, goal_id = key.partition("/")
+        goal = next((g for g in (declared.get(line_id) or {}).get("goals", []) if g["id"] == goal_id),
+                    None)
+        if goal is None:
+            problems[key] = "no such declared goal"
+            continue
+        if not isinstance(entry, dict) or set(entry) != set(STATE_KEYS):
+            problems[key] = "entry keys differ from %s" % (STATE_KEYS,)
+            continue
+        if entry["fingerprint"] != control_cards.fingerprint(goal):
+            problems[key] = "fingerprint differs from the declaration"
+        elif entry["current"] is not None and not control_cards.is_number(entry["current"]):
+            problems[key] = "current is not a finite number"
+        elif not (entry["detail"] is None or (isinstance(entry["detail"], str)
+                                              and len(entry["detail"]) <= control_cards.MAX_DETAIL_CHARS)):
+            problems[key] = "detail is not a string of at most %d chars" % control_cards.MAX_DETAIL_CHARS
+        elif not isinstance(entry["error"], str) or not (
+                all(isinstance(entry[k], int) and entry[k] >= 0 for k in STATE_KEYS[3:6])
+                and entry["lastAttemptAt"] >= entry["lastSuccessAt"]):
+            problems[key] = "error/timestamps are malformed"
+    check("state: every stored value belongs to a declared goal under its current fingerprint",
+          not problems, problems)
+    print("state: entries=%d violations=%d" % (len(goals), len(problems)))
+    return problems
 
 
 def validate_supervisor(root, slo, days_limit, min_ratio):
@@ -126,13 +217,20 @@ def main():
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--min-ratio", type=float, default=0.9)
     args = parser.parse_args()
-    if any((args.portfolio, args.state, args.daily, args.cards)):
-        print("g_control_cards: --portfolio/--state/--daily/--cards arrive with "
-              "Step 2 batch 2/3 (nothing judged)", file=sys.stderr)
+    if any((args.daily, args.cards)):
+        print("g_control_cards: --daily/--cards arrive with Step 2 batch 3 "
+              "(nothing judged)", file=sys.stderr)
         return 2
-    if not args.supervisor:
-        parser.error("--supervisor <dir> is required")
-    if validate_supervisor(Path(args.supervisor), args.slo, args.days, args.min_ratio) != 0:
+    if args.state and not args.portfolio:
+        parser.error("--state requires --portfolio")
+    if not args.portfolio and not args.supervisor:
+        parser.error("--portfolio <path> or --supervisor <dir> is required")
+    if args.portfolio:
+        declared = validate_portfolio(Path(args.portfolio))
+        if args.state:
+            validate_state(Path(args.state), declared)
+    if args.supervisor and validate_supervisor(
+            Path(args.supervisor), args.slo, args.days, args.min_ratio) != 0:
         return 1
     failed = [name for name, ok, _d in CHECKS if not ok]
     if failed:

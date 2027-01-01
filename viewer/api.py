@@ -26,6 +26,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 import autoloop
+import control_cards
 import e2ee
 import supervisor
 import work_ledger
@@ -2007,6 +2008,15 @@ def _portfolio_lines(srv) -> list:
     return lines
 
 
+def _portfolio_declarations(srv) -> dict:
+    """Goal declarations per ledger line (CONTROL_PLANE_STEP2_SPEC §4), keyed by line id."""
+    path = getattr(srv, "PORTFOLIO_FILE", None)
+    if not path:
+        return {}
+    declared, _err = control_cards.ledger_declarations(path)
+    return declared
+
+
 def _portfolio_dir_key(srv, entry: str, roots: list) -> str:
     """Resolve a declared dir (relative to a project root, or absolute) to a real path."""
     raw = os.path.expanduser(entry.strip())
@@ -2036,6 +2046,8 @@ def _portfolio(srv, caps: str = "full") -> dict:
     stale_days = work_ledger.DEFAULT_STALE_DAYS
     lines = []
     attention_total = 0
+    declared = _portfolio_declarations(srv)
+    goal_views, goals_state_error = control_cards.views(srv, declared, now_ms=now_ms)
     for line in _portfolio_lines(srv):
         projects = []
         for entry in line.get("dirs") or []:
@@ -2048,6 +2060,11 @@ def _portfolio(srv, caps: str = "full") -> dict:
         derived = work_ledger.derive_line(
             line, projects, all_sessions, now_ms=now_ms, stale_days=stale_days
         )
+        decl = declared.get(line["id"]) or {}
+        views_for_line = goal_views.get(line["id"], [])
+        for reason in control_cards.goal_reasons(views_for_line):
+            if reason not in derived["attentionReasons"]:
+                derived["attentionReasons"].append(reason)
         if derived["attentionReasons"]:
             attention_total += 1
         lines.append({
@@ -2060,6 +2077,9 @@ def _portfolio(srv, caps: str = "full") -> dict:
             "reviewedAt": line["reviewedAt"],
             "metrics": line["metrics"],
             "dirs": line["dirs"],
+            "goals": views_for_line,
+            "goalsError": decl.get("goalsError"),
+            "autoloopRules": decl.get("autoloopRules") or [],
             "derived": derived,
             "projects": projects,
         })
@@ -2069,6 +2089,7 @@ def _portfolio(srv, caps: str = "full") -> dict:
         unread_brief = False
     return {
         "lines": lines,
+        "goalsStateError": goals_state_error,
         "meta": {
             "generatedAt": now_ms,
             "staleAfterDays": stale_days,
@@ -3881,6 +3902,29 @@ def _post_portfolio_line(handler, srv, line_id: str) -> None:
     _send_json(handler, 200, {"ok": True, "line": enriched})
 
 
+def _post_portfolio_goal_current(handler, srv, line_id: str, goal_id: str) -> None:
+    """Operator value for one `manual` goal (CONTROL_PLANE_STEP2_SPEC §4.4 error table)."""
+    body, err = _read_json_body(handler, control_cards.BODY_MAX)
+    if err == 413:
+        _send_json(handler, 413, {"ok": False, "error": "too_large"})
+        return
+    if err:
+        _send_json(handler, 400, {"ok": False, "error": "invalid_request"})
+        return
+    detail = body.get("detail")
+    if "current" not in body or (detail is not None and not isinstance(detail, str)):
+        _send_json(handler, 400, {"ok": False, "error": "invalid_request"})
+        return
+    try:
+        view = control_cards.set_manual_current(
+            srv, line_id, goal_id, body.get("current"), detail,
+            now_ms=int(time.time() * 1000))
+    except control_cards.ControlCardError as exc:
+        _send_json(handler, exc.status, {"ok": False, "error": exc.code})
+        return
+    _send_json(handler, 200, {"ok": True, "goal": view})
+
+
 def _post_autoloop_card(handler, srv, card_id: str, action: str, ident=None) -> None:
     # One request id ties the response header to the audit line; every return path
     # of this handler writes exactly one line (CONTROL_PLANE_STEP2_SPEC §5).
@@ -3941,6 +3985,10 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
         return
     if len(parts) == 3 and parts[0] == "portfolio" and parts[1] == "lines":
         _post_portfolio_line(handler, srv, parts[2])
+        return
+    if len(parts) == 6 and parts[0] == "portfolio" and parts[1] == "lines" \
+            and parts[3] == "goals" and parts[5] == "current":
+        _post_portfolio_goal_current(handler, srv, parts[2], parts[4])
         return
     if len(parts) == 4 and parts[0] == "autoloop" and parts[1] == "cards" \
             and parts[3] in ("answer", "resolve"):
