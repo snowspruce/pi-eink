@@ -2942,6 +2942,10 @@
               "type": "null"
             }
           ]
+        },
+        "historyCount": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false
@@ -3304,7 +3308,10 @@
         "closedAt",
         "choice",
         "answer",
-        "by"
+        "by",
+        "result",
+        "lineId",
+        "lineName"
       ],
       "properties": {
         "id": {
@@ -3405,6 +3412,15 @@
               "type": "null"
             }
           ]
+        },
+        "result": {
+          "type": "string"
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "lineName": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -3420,7 +3436,10 @@
         "by",
         "choice",
         "decidedAt",
-        "closedAt"
+        "closedAt",
+        "result",
+        "lineId",
+        "lineName"
       ],
       "properties": {
         "id": {
@@ -3477,6 +3496,15 @@
               "type": "null"
             }
           ]
+        },
+        "result": {
+          "type": "string"
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "lineName": {
+          "type": "string"
         }
       },
       "additionalProperties": false

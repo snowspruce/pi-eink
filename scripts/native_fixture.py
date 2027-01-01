@@ -54,9 +54,9 @@ DEVICE_AUTOLOOP_CARDS = [
 ]
 DEVICE_AUTOLOOP_RECENT = [
     dict(hub_card(60, "E2E 已决：旧卡二", "", []), state="closed", by="本人",
-         closedAt="2026-12-30T10:00:00Z"),
+         closedAt="2026-12-30T10:00:00Z", result="已处理：旧卡二"),
     dict(hub_card(59, "E2E 已决：旧卡一", "", ["同意", "拒绝"]), state="decided", by="本人",
-         choice=0, decidedAt="2026-12-30T09:00:00Z"),
+         choice=0, decidedAt="2026-12-30T09:00:00Z", result="已按「同意」执行"),
 ]
 SID = "01a20000-0000-7000-8000-000000000001"
 SID2 = "01a20000-0000-7000-8000-000000000002"
@@ -1006,6 +1006,38 @@ class Fixture:
                         state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2),
                                               encoding="utf-8")
             return handler_reply(handler, 200, {"ok": True})
+        if path == "/__control/supervisor/publish" and handler.command == "POST":
+            # Plant a finished report the way the pi extension does (incoming file +
+            # state pointer) by re-stamping the seeded brief; the viewer's watcher
+            # publishes and archives it on its next poll. The snapshot is the one
+            # the trigger would have written: it vouches for the brief's refs.
+            sup_dir = self.eink_dir / "supervisor"
+            brief_path = sup_dir / "brief.json"
+            with self.lock:
+                try:
+                    brief = json.loads(brief_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    brief = None
+                if not isinstance(brief, dict):
+                    return handler_reply(handler, 409, {"ok": False, "error": "no brief seeded"})
+                prompt_id = "publish-%d" % int(time.time() * 1000)
+                brief["generatedAt"] = int(time.time() * 1000) - 60_000
+                state_path = sup_dir / "state.json"
+                try:
+                    state = json.loads(state_path.read_text(encoding="utf-8") or "{}")
+                except (OSError, ValueError):
+                    state = {}
+                state["lastPromptId"] = prompt_id
+                state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+                (sup_dir / "snapshot.json").write_text(json.dumps({
+                    "generatedAt": brief["generatedAt"], "watchlist": [],
+                    "projects": [{"lineId": "demo-line", "name": "Demo Line",
+                                  "git": {"lastCommit": {"sha": "abc1234"}, "branch": "fixture"},
+                                  "sessions": {}}],
+                }), encoding="utf-8")
+                (sup_dir / ("incoming-%s.json" % prompt_id)).write_text(
+                    json.dumps(brief, ensure_ascii=False), encoding="utf-8")
+            return handler_reply(handler, 200, {"ok": True, "promptId": prompt_id})
         if path == "/__control/queue/run" and handler.command == "POST":
             with self.lock:
                 items = list(self.queue)

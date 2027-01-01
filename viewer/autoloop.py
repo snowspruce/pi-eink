@@ -10,10 +10,15 @@ new open cards are pushed through `push.notify` (`kind=autoloop`, `PI_AUTOLOOP`)
 Push state is persisted in `~/.pi/eink/autoloop-notified.json` so cards created
 while the viewer was down (or the hub was unreachable) are caught up on recovery
 instead of being swallowed by a fresh baseline.
+
+Every decision request that reaches the POST handler also writes one line to
+`~/.pi/eink/audit.log` (device attribution: the hub itself only records `by="本人"`).
+The line carries hashes and byte counts of the submitted text, never the text.
 """
 
 import copy
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -21,6 +26,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -47,9 +53,19 @@ ERROR_CODES = ("disabled", "invalid_url", "owner_key_missing", "hub_auth_failed"
                "hub_unreachable", "hub_bad_response")
 CARD_KEYS = ("id", "version", "kind", "state", "title", "text", "options", "recommend",
              "rule", "lane", "tags", "createdAt", "decidedAt", "closedAt", "choice",
-             "answer", "by")
+             "answer", "by", "result", "lineId", "lineName")
 RECENT_KEYS = ("id", "kind", "state", "title", "rule", "by", "choice",
-               "decidedAt", "closedAt")
+               "decidedAt", "closedAt", "result", "lineId", "lineName")
+# Step 2 (CONTROL_PLANE_STEP2_SPEC §5): `result` is the only former hub field that
+# reaches the App, as a bounded summary; `link/ref/about/fyi` stay out.
+OPEN_CARDS_MAX = 50
+CARD_TEXT_MAX = 2000
+RESULT_MAX = 160
+RESPONSE_MAX_BYTES = 256 * 1024
+AUDIT_MAX_BYTES = 5 * 1024 * 1024
+AUDIT_BACKUPS = 3
+AUDIT_RETRY_MAX = 500
+_AUDIT_LOCK = threading.Lock()
 
 _CARD_ID_RE = re.compile(r"^[1-9][0-9]{0,18}$")
 _LOCK = threading.RLock()
@@ -69,6 +85,16 @@ def config_path(srv) -> Path:
 def state_path(srv) -> Path:
     path = getattr(srv, "AUTOLOOP_STATE", None)
     return Path(path) if path else Path.home() / ".pi/eink/autoloop-notified.json"
+
+
+def audit_path(srv) -> Path:
+    """`~/.pi/eink/audit.log`; it lives beside the autoloop state file so a patched
+    state path (tests, fixture) keeps the log hermetic."""
+    return state_path(srv).parent / "audit.log"
+
+
+def audit_retry_path(srv) -> Path:
+    return state_path(srv).parent / "audit-retry.json"
 
 
 def _key(srv) -> str:
@@ -238,7 +264,7 @@ def _card_view(raw):
         "kind": _text(raw.get("kind")),
         "state": _text(raw.get("state")),
         "title": _text(raw.get("title")),
-        "text": _text(raw.get("text")),
+        "text": push.clip_text(_text(raw.get("text")), CARD_TEXT_MAX),
         "options": _str_list(raw.get("options")),
         "recommend": _opt_int(raw.get("recommend")),
         "rule": _text(raw.get("rule")),
@@ -250,7 +276,15 @@ def _card_view(raw):
         "choice": _opt_int(raw.get("choice")),
         "answer": _opt_text(raw.get("answer")),
         "by": _opt_text(raw.get("by")),
+        "result": _result_view(raw.get("result")),
+        # Filled in by WP3 (rule → business line); empty means "unattributed".
+        "lineId": "",
+        "lineName": "",
     }
+
+
+def _result_view(value) -> str:
+    return push.clip_text(_text(value).strip(), RESULT_MAX)
 
 
 def _recent_view(raw):
@@ -269,12 +303,16 @@ def _recent_view(raw):
         "choice": _opt_int(raw.get("choice")),
         "decidedAt": _opt_text(raw.get("decidedAt")),
         "closedAt": _opt_text(raw.get("closedAt")),
+        "result": _result_view(raw.get("result")),
+        "lineId": "",
+        "lineName": "",
     }
 
 
 def _build_snapshot(payload: dict, fetched_at) -> dict:
     raw_cards = payload.get("cards") if isinstance(payload.get("cards"), list) else []
-    cards = [c for c in (_card_view(item) for item in raw_cards) if c is not None]
+    cards = [c for c in (_card_view(item) for item in raw_cards[:OPEN_CARDS_MAX])
+             if c is not None]
     raw_recent = payload.get("recentCards") if isinstance(payload.get("recentCards"), list) else []
     recent = [c for c in (_recent_view(item) for item in raw_recent[:RECENT_LIMIT])
               if c is not None]
@@ -312,8 +350,21 @@ def overview(srv, caps: str = "full") -> dict:
     out = {"enabled": bool(snap["enabled"]), "ok": snap["ok"], "error": snap["error"],
            "cards": [], "recent": [], "status": snap["status"]}
     if snap["enabled"] and caps == "full":
-        out["cards"] = snap["cards"]
-        out["recent"] = snap["recent"]
+        out["cards"] = [dict(card) for card in snap["cards"]]
+        out["recent"] = [dict(item) for item in snap["recent"]]
+        _fit_response(out)
+    return out
+
+
+def _fit_response(out: dict) -> dict:
+    """Bound `GET /autoloop` by bytes, not only by characters: CJK text costs three
+    bytes per character, so the per-field limits alone cannot cap the body. Trimming
+    works on the response copies; the snapshot keeps the fuller text."""
+    for cut in (CARD_TEXT_MAX, 1000, 500, 250, 125, 0):
+        if len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= RESPONSE_MAX_BYTES:
+            break
+        for card in out["cards"]:
+            card["text"] = push.clip_text(card["text"], cut)
     return out
 
 
@@ -561,6 +612,7 @@ def _loop(srv, cfg) -> None:
     while True:
         try:
             poll_once(srv, cfg)
+            audit_retry_flush(srv)
         except Exception:
             pass
         time.sleep(cfg["poll_secs"])
@@ -609,6 +661,15 @@ def _is_enabled(srv) -> bool:
     return bool(load_config(srv).get("enabled"))
 
 
+def _utf8_encodable(text: str) -> bool:
+    """JSON accepts lone surrogates (U+D800); UTF-8 and the hub do not."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _validate_body(action: str, body):
     """Strict viewer-side validation before anything is forwarded to the hub."""
     if not isinstance(body, dict):
@@ -627,14 +688,14 @@ def _validate_body(action: str, body):
         if not isinstance(text, str):
             return None
         stripped = text.strip()
-        if not stripped or len(text) > TEXT_MAX:
+        if not stripped or len(text) > TEXT_MAX or not _utf8_encodable(stripped):
             return None
         return {"text": stripped}
     reason = body.get("reason")
     if not isinstance(reason, str):
         return None
     stripped = reason.strip()
-    if not stripped or len(reason) > REASON_MAX:
+    if not stripped or len(reason) > REASON_MAX or not _utf8_encodable(stripped):
         return None
     return {"reason": stripped}
 
@@ -662,20 +723,29 @@ def _reconcile(srv, cfg, card_id: str) -> bool:
     return True
 
 
-def decide(srv, card_id, action: str, body):
-    """Validate and forward one answer/resolve → (http_status, response_body)."""
+def decide(srv, card_id, action: str, body, ident=None, request_id=None):
+    """Validate and forward one answer/resolve → (http_status, response_body).
+
+    Exactly one audit line is written per call, whatever the outcome."""
+    code, payload, event = _decide(srv, card_id, action, body)
+    audit(srv, request_id, ident, card_id, action, event, body, code)
+    return code, payload
+
+
+def _decide(srv, card_id, action: str, body):
+    """The decision itself → (http_status, response_body, audit_event)."""
     if action not in ("answer", "resolve"):
-        return 404, {"ok": False, "error": "not_found"}
+        return 404, {"ok": False, "error": "not_found"}, "autoloop.rejected"
     if not _CARD_ID_RE.match(str(card_id or "")):
-        return 400, {"ok": False, "error": "invalid_request"}
+        return 400, {"ok": False, "error": "invalid_request"}, "autoloop.rejected"
     upstream = _validate_body(action, body)
     if upstream is None:
-        return 400, {"ok": False, "error": "invalid_request"}
+        return 400, {"ok": False, "error": "invalid_request"}, "autoloop.rejected"
     if not _is_enabled(srv):
-        return 404, {"ok": False, "error": "not_found"}
+        return 404, {"ok": False, "error": "not_found"}, "autoloop.rejected"
     cfg = load_config(srv)
     if not cfg["enabled"]:
-        return 404, {"ok": False, "error": "not_found"}
+        return 404, {"ok": False, "error": "not_found"}, "autoloop.rejected"
     card_num = int(card_id)
     path = "/v1/cards/%s/%s" % (card_id, action)
     try:
@@ -685,22 +755,150 @@ def decide(srv, card_id, action: str, body):
             if _reconcile(srv, cfg, card_id):
                 _log(srv, "autoloop_reconciled", {"card": card_num, "action": action})
                 refresh_now(srv)
-                return 200, {"ok": True, "changed": True, "state": None}
-            return 502, {"ok": False, "error": "hub_unreachable"}
-        return 502, {"ok": False, "error": exc.error}
+                return 200, {"ok": True, "changed": True, "state": None}, "autoloop.reconciled"
+            return 502, {"ok": False, "error": "hub_unreachable"}, "autoloop.hub_error"
+        return 502, {"ok": False, "error": exc.error}, "autoloop.hub_error"
     if status == 200 and isinstance(payload, dict):
         if payload.get("changed") is True:
             state = payload.get("state")
             _log(srv, "autoloop_answered", {"card": card_num, "action": action})
             refresh_now(srv)
-            return 200, {"ok": True, "changed": True,
-                         "state": state if isinstance(state, str) else None}
-        return 409, {"ok": False, "error": "already_answered"}
+            return (200, {"ok": True, "changed": True,
+                          "state": state if isinstance(state, str) else None},
+                    "autoloop." + action)
+        return 409, {"ok": False, "error": "already_answered"}, "autoloop.rejected"
     if status == 404:
-        return 404, {"ok": False, "error": "card_not_found"}
+        return 404, {"ok": False, "error": "card_not_found"}, "autoloop.rejected"
     if status == 400:
-        return 400, {"ok": False, "error": "invalid_request"}
+        return 400, {"ok": False, "error": "invalid_request"}, "autoloop.rejected"
     if status == 401:
         _log(srv, "autoloop_auth_failed", {"card": card_num, "action": action})
-        return 502, {"ok": False, "error": "hub_auth_failed"}
-    return 502, {"ok": False, "error": "hub_bad_response"}
+        return 502, {"ok": False, "error": "hub_auth_failed"}, "autoloop.hub_error"
+    return 502, {"ok": False, "error": "hub_bad_response"}, "autoloop.hub_error"
+
+
+# ----------------------------------------------------------------------- audit
+
+AUDIT_FIELDS = ("ts", "event", "requestId", "device", "card", "action", "choice",
+                "textSha256", "textBytes", "reasonSha256", "reasonBytes", "httpStatus")
+
+
+def new_request_id() -> str:
+    return str(uuid.uuid4())
+
+
+def _digest(text):
+    """(sha256, byte length) of the canonical text; the text itself is never stored."""
+    # `surrogatepass` keeps hashing a rejected lone surrogate instead of raising:
+    # the audit line must exist whatever the text was.
+    raw = (text or "").strip().encode("utf-8", "surrogatepass")
+    return hashlib.sha256(raw).hexdigest(), len(raw)
+
+
+def audit_record(request_id, ident, card_id, action, event, body, http_status) -> dict:
+    """Device attribution + request reconciliation for one decision request.
+
+    No credentials and no decision text: only hashes and byte counts (spec §5)."""
+    payload = body if isinstance(body, dict) else {}
+    device = ident if isinstance(ident, dict) else {}
+    choice = payload.get("choice")
+    if isinstance(choice, bool) or not isinstance(choice, int):
+        choice = None
+    text_sha = text_bytes = reason_sha = reason_bytes = None
+    if action == "answer" and isinstance(payload.get("text"), str):
+        text_sha, text_bytes = _digest(payload["text"])
+    if action == "resolve" and isinstance(payload.get("reason"), str):
+        reason_sha, reason_bytes = _digest(payload["reason"])
+    card_match = _CARD_ID_RE.match(str(card_id or ""))
+    return {
+        "ts": int(time.time() * 1000),
+        "event": event,
+        "requestId": request_id,
+        "device": {"id": device.get("id"), "name": device.get("name"),
+                   "caps": device.get("caps")},
+        "card": int(card_id) if card_match else None,
+        "action": action,
+        "choice": choice,
+        "textSha256": text_sha,
+        "textBytes": text_bytes,
+        "reasonSha256": reason_sha,
+        "reasonBytes": reason_bytes,
+        "httpStatus": http_status,
+    }
+
+
+def audit(srv, request_id, ident, card_id, action, event, body, http_status) -> None:
+    _audit_write_record(srv, audit_record(request_id, ident, card_id, action, event,
+                                          body, http_status))
+
+
+def audit_bad_request(srv, request_id, ident, card_id, action, http_status) -> None:
+    """Requests that never reach `decide` (unparsable / oversize body) are audited too."""
+    audit(srv, request_id, ident, card_id, action, "autoloop.bad_request", None,
+          http_status)
+
+
+def _audit_append(srv, record: dict) -> bool:
+    line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+    try:
+        path = audit_path(srv)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _AUDIT_LOCK:
+            _rotate_audit(path)
+            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as fh:
+                fh.write(line)
+        return True
+    except Exception:
+        return False
+
+
+def _rotate_audit(path: Path) -> None:
+    """Current file + `AUDIT_BACKUPS` generations; the oldest generation is dropped."""
+    if not path.exists() or path.stat().st_size < AUDIT_MAX_BYTES:
+        return
+    for index in range(AUDIT_BACKUPS - 1, 0, -1):
+        src = Path("%s.%d" % (path, index))
+        if src.exists():
+            os.replace(str(src), "%s.%d" % (path, index + 1))
+    os.replace(str(path), "%s.1" % path)
+
+
+def _audit_write_record(srv, record: dict) -> None:
+    """Auditing must never break the decision: a failed write is logged and queued
+    for the watcher to replay."""
+    if _audit_append(srv, record):
+        # The write path works again: replay what an earlier failure queued here, so
+        # lines are not stranded while autoloop is disabled and its watcher is off.
+        if audit_retry_path(srv).exists():
+            try:
+                audit_retry_flush(srv)
+            except Exception:
+                pass
+        return
+    # `event` is the log record's own key, so the audited event travels as `auditEvent`.
+    _log(srv, "audit_error", {"requestId": record.get("requestId"),
+                              "auditEvent": record.get("event")})
+    try:
+        queued = _read_json(audit_retry_path(srv))
+        items = queued.get("pending") if isinstance(queued, dict) else None
+        items = [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+        items.append(record)
+        _write_atomic(audit_retry_path(srv), {"pending": items[-AUDIT_RETRY_MAX:]})
+    except Exception:
+        pass
+
+
+def audit_retry_flush(srv) -> int:
+    """Watcher hook: replay queued audit lines → number of lines written."""
+    queued = _read_json(audit_retry_path(srv))
+    items = queued.get("pending") if isinstance(queued, dict) else None
+    if not isinstance(items, list) or not items:
+        return 0
+    items = [item for item in items if isinstance(item, dict)]
+    remaining = [item for item in items if not _audit_append(srv, item)]
+    try:
+        _write_atomic(audit_retry_path(srv), {"pending": remaining})
+    except Exception:
+        pass
+    return len(items) - len(remaining)

@@ -200,9 +200,18 @@ def provider_token(cfg: dict, now: float = 0) -> str:
 # ----------------------------------------------------------------- payloads
 
 
-def _clip(value, limit: int) -> str:
-    text = str(value or "").replace("\r", " ").replace("\n", " ").strip()
+def clip_text(value, limit: int) -> str:
+    """Truncate to at most `limit` characters; a cut is marked with an ellipsis."""
+    text = str(value or "")
+    if limit <= 0:
+        return ""
     return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _clip(value, limit: int) -> str:
+    # Push alerts are single-line; the shared helper itself keeps newlines.
+    text = str(value or "").replace("\r", " ").replace("\n", " ").strip()
+    return clip_text(text, limit)
 
 
 def _fits(payload: dict) -> dict:

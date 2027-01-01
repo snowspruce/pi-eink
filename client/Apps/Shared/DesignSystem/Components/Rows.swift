@@ -15,11 +15,18 @@ struct DSSectionHeader: View {
     }
 }
 
-/// Standard selectable/content row: optional icon, title, subtitle, trailing content.
-/// Designed to be wrapped in a Button/NavigationLink; visual height stays 44pt.
+/// Standard selectable/content row: optional icon, title, subtitle, an optional
+/// outcome/detail line, trailing content. Designed to be wrapped in a
+/// Button/NavigationLink; visual height stays 44pt unless the lines need more.
 struct DSListRow<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
+    /// Third line for an outcome/summary (13pt secondary, at most two lines).
+    var detail: String? = nil
+    /// Identifier for the detail line. Rows usually expose one combined element, so
+    /// a row that wants the line addressable keeps its children
+    /// (`accessibilityElement(children: .contain)`) and passes this.
+    var detailIdentifier: String? = nil
     var icon: DSIcon? = nil
     var iconColor: Color = .piTextSecondary
     /// Destructive/danger rows pass `.piDanger`; everything else stays primary text.
@@ -33,6 +40,8 @@ struct DSListRow<Trailing: View>: View {
     init(
         title: String,
         subtitle: String? = nil,
+        detail: String? = nil,
+        detailIdentifier: String? = nil,
         icon: DSIcon? = nil,
         iconColor: Color = .piTextSecondary,
         titleColor: Color = .piTextPrimary,
@@ -43,6 +52,8 @@ struct DSListRow<Trailing: View>: View {
     ) {
         self.title = title
         self.subtitle = subtitle
+        self.detail = detail
+        self.detailIdentifier = detailIdentifier
         self.icon = icon
         self.iconColor = iconColor
         self.titleColor = titleColor
@@ -69,6 +80,13 @@ struct DSListRow<Trailing: View>: View {
                         .foregroundStyle(Color.piTextSecondary)
                         .lineLimit(1)
                 }
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(piFont(13, scale: scale))
+                        .foregroundStyle(Color.piTextSecondary)
+                        .lineLimit(2)
+                        .accessibilityIdentifier(detailIdentifier ?? "")
+                }
             }
             Spacer(minLength: 0)
             trailing()
@@ -86,6 +104,8 @@ extension DSListRow where Trailing == EmptyView {
     init(
         title: String,
         subtitle: String? = nil,
+        detail: String? = nil,
+        detailIdentifier: String? = nil,
         icon: DSIcon? = nil,
         iconColor: Color = .piTextSecondary,
         titleColor: Color = .piTextPrimary,
@@ -96,6 +116,8 @@ extension DSListRow where Trailing == EmptyView {
         self.init(
             title: title,
             subtitle: subtitle,
+            detail: detail,
+            detailIdentifier: detailIdentifier,
             icon: icon,
             iconColor: iconColor,
             titleColor: titleColor,

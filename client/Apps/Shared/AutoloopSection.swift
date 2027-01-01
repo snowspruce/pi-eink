@@ -7,17 +7,20 @@ import PiKit
 ///   unavailable / disabled / ok == nil → hidden (parent checks `isVisible`)
 ///   ok == false → banner only
 ///   readonly (`canWrite == false`) → status line only
-///   full caps → decision cards (+ status); with no open cards → status + recent
+///   full caps → "等你拍板" cards section (status + cards) + "最近决策" section
+///               (recent rows with their outcome, rendered whether or not cards are
+///               open); with no open cards the status line leads the recent section
 ///
-/// On iOS the section owns its `Section` so every part is a regular list row with
-/// the same chrome as the neighbouring Home sections (header + monospaced count,
-/// monospaced status meta, cards, `DSListRow` recent decisions with separators).
+/// On iOS each part is a regular list row with the same chrome as the neighbouring
+/// Home sections (header + monospaced count, monospaced status meta, cards,
+/// `DSListRow` recent decisions with separators).
 struct AutoloopSection: View {
     @ObservedObject var vm: WorkbenchViewModel
     let canWrite: Bool
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Cards answered in this instance stay hidden until the snapshot catches up
     /// (ids are never reopened by the hub, so the set needs no cleanup).
@@ -25,6 +28,8 @@ struct AutoloopSection: View {
     @State private var pendingCardId: Int?
     @State private var textDrafts: [Int: String] = [:]
     @State private var actionError: String?
+    /// Recent decisions show five rows until "more" expands the whole snapshot.
+    @State private var showAllRecent = false
 
     /// Same insets as the Home cards/rows; banners keep the banner-row insets.
     fileprivate static let rowInsets = EdgeInsets(
@@ -59,58 +64,70 @@ struct AutoloopSection: View {
                 .id("autoloop")
             } else {
                 #if os(iOS)
-                if let spec = headerSpec(overview) {
+                // The status meta row leads whichever section comes first, so it is
+                // also the scroll target of `piapp://autoloop` in every state.
+                let cards = canWrite ? visibleCards(overview) : []
+                if !cards.isEmpty {
                     Section {
-                        rows(overview)
+                        leadingRows(overview)
+                        ForEach(cards) { card in
+                            cardView(card)
+                                .autoloopRow()
+                        }
                     } header: {
-                        sectionHeader(spec)
+                        sectionHeader("autoloop.section.title", count: cards.count)
+                    }
+                    if !overview.recent.isEmpty {
+                        Section {
+                            recentRows(overview)
+                        } header: {
+                            sectionHeader("autoloop.recent.title", count: overview.recent.count)
+                        }
+                    }
+                } else if canWrite, !overview.recent.isEmpty {
+                    Section {
+                        leadingRows(overview)
+                        recentRows(overview)
+                    } header: {
+                        sectionHeader("autoloop.recent.title", count: overview.recent.count)
                     }
                 } else {
                     Section {
-                        rows(overview)
+                        leadingRows(overview)
                     }
                 }
                 #else
                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                    if let spec = headerSpec(overview) {
-                        sectionHeader(spec)
+                    let cards = visibleCards(overview)
+                    if canWrite, !cards.isEmpty {
+                        sectionHeader("autoloop.section.title", count: cards.count)
+                    } else if canWrite, !overview.recent.isEmpty {
+                        sectionHeader("autoloop.recent.title", count: overview.recent.count)
                     }
-                    rows(overview)
+                    leadingRows(overview)
+                    if canWrite {
+                        ForEach(cards) { card in
+                            cardView(card)
+                        }
+                        recentRows(overview)
+                    }
                 }
                 #endif
             }
         }
     }
 
-    // MARK: - Rows
-
-    /// Open cards → "等你拍板" + open count; idle → "最近决策" + shown count;
-    /// readonly keeps the bare status line (no header, nothing to decide).
-    private func headerSpec(_ overview: AutoloopOverview) -> (key: String, count: Int)? {
-        guard canWrite else { return nil }
-        let visible = visibleCards(overview)
-        if !visible.isEmpty {
-            return ("autoloop.section.title", visible.count)
-        }
-        let recent = recentItems(overview)
-        if !recent.isEmpty {
-            return ("autoloop.recent.title", recent.count)
-        }
-        return nil
-    }
-
-    private func sectionHeader(_ spec: (key: String, count: Int)) -> some View {
+    private func sectionHeader(_ key: String, count: Int) -> some View {
         WorkbenchSectionHeader(
-            title: settings.t(spec.key),
-            count: spec.count,
-            countAccessibilityLabel: String(format: settings.t("home.workbench.count"), spec.count)
+            title: settings.t(key),
+            count: count,
+            countAccessibilityLabel: String(format: settings.t("home.workbench.count"), count)
         )
     }
 
+    /// Status meta (always) + the last action error; shared by every state.
     @ViewBuilder
-    private func rows(_ overview: AutoloopOverview) -> some View {
-        // The status meta leads in every state, so it is also the scroll target of
-        // `piapp://autoloop`.
+    private func leadingRows(_ overview: AutoloopOverview) -> some View {
         if let status = overview.status {
             statusLine(status)
                 .autoloopRow()
@@ -125,27 +142,50 @@ struct AutoloopSection: View {
             )
             .autoloopRow(insets: AutoloopSection.bannerInsets)
         }
-        let visible = visibleCards(overview)
-        if canWrite && !visible.isEmpty {
-            ForEach(visible) { card in
-                cardView(card)
-                    .autoloopRow()
-            }
-        } else if canWrite {
-            let recent = recentItems(overview)
-            ForEach(Array(recent.enumerated()), id: \.element.id) { item in
-                recentRow(item.element)
-                    .autoloopRow(separator: item.offset == recent.count - 1 ? .hidden : .visible)
-            }
+    }
+
+    /// Recent decisions and their outcome, five rows at a time; "more" expands to
+    /// the whole snapshot (the hub keeps ten).
+    @ViewBuilder
+    private func recentRows(_ overview: AutoloopOverview) -> some View {
+        let expands = overview.recent.count > Self.recentLimit
+        let items = showAllRecent ? overview.recent : Array(overview.recent.prefix(Self.recentLimit))
+        ForEach(Array(items.enumerated()), id: \.element.id) { item in
+            recentRow(item.element)
+                .autoloopRow(separator: expands || item.offset < items.count - 1 ? .visible : .hidden)
         }
+        if expands {
+            moreRecentRow(hiddenCount: overview.recent.count - items.count)
+                .autoloopRow()
+        }
+    }
+
+    /// Same shape as the `需要你` overflow row: 12pt medium accent label + chevron.
+    private func moreRecentRow(hiddenCount: Int) -> some View {
+        Button {
+            piWithAnimation(reduceMotion) {
+                showAllRecent.toggle()
+            }
+        } label: {
+            HStack(spacing: DSSpacing.sm) {
+                Text(showAllRecent
+                     ? settings.t("autoloop.recent.less")
+                     : String(format: settings.t("autoloop.recent.more"), hiddenCount))
+                    .font(piFont(12, weight: .medium, scale: scale))
+                    .foregroundStyle(Color.piAccent)
+                Spacer(minLength: 0)
+                DSIconView(icon: showAllRecent ? .chevronUp : .chevronDown, size: .tiny)
+                    .foregroundStyle(Color.piAccent)
+            }
+            .frame(minHeight: DSHitTarget.minimum)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("autoloop.recent.more")
     }
 
     private func visibleCards(_ overview: AutoloopOverview) -> [AutoloopCard] {
         overview.cards.filter { !decidedLocal.contains($0.id) }
-    }
-
-    private func recentItems(_ overview: AutoloopOverview) -> [AutoloopRecentCard] {
-        Array(overview.recent.prefix(Self.recentLimit))
     }
 
     // MARK: - Card
@@ -303,12 +343,22 @@ struct AutoloopSection: View {
             .accessibilityIdentifier("autoloop.status")
     }
 
+    /// Title, then the rule / line name as context, then the outcome the hub
+    /// reported. Children stay visible so the outcome (`…result`) is its own
+    /// element for tests and VoiceOver.
     private func recentRow(_ item: AutoloopRecentCard) -> some View {
         let title = item.title.isEmpty ? settings.t("autoloop.section.title") : item.title
         let time = item.decidedAtOrClosedAt.map {
             AppFormatting.sessionTime($0, language: settings.effectiveLanguage)
         }
-        return DSListRow(title: title) {
+        let meta = [item.rule, item.lineName].filter { !$0.isEmpty }.joined(separator: " · ")
+        return DSListRow(
+            title: title,
+            subtitle: meta.isEmpty ? nil : meta,
+            detail: item.result.isEmpty ? nil : item.result,
+            detailIdentifier: "autoloop.recent.\(item.id).result"
+        ) {
+            // Rows carry up to three lines; the time stays on the title line.
             if let time {
                 Text(time)
                     .font(piFont(11, design: .monospaced, scale: scale))
@@ -316,10 +366,11 @@ struct AutoloopSection: View {
                     .foregroundStyle(Color.piTextSecondary)
                     .lineLimit(1)
                     .fixedSize()
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, DSSpacing.xxs)
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, time].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("autoloop.recent.\(item.id)")
     }
 

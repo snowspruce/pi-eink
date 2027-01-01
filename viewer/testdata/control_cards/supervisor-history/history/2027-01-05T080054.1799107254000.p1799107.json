@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": 1799107200000,
+  "windowStart": 1799020800000,
+  "windowEnd": 1799107200000,
+  "overallGoal": "Sample goal 1",
+  "summary": "Sample supervisor brief 1",
+  "projects": [],
+  "openLoops": [
+    "sample loop 1"
+  ]
+}

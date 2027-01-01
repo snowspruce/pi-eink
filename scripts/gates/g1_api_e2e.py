@@ -643,6 +643,19 @@ def main():
     validate_contract("contract supervisor read schema", read, "SupervisorReadResponse")
     status, _h, _raw, brief2 = request(base, "/api/v1/supervisor/brief", token=device)
     check("supervisor brief read state persists", (brief2 or {}).get("read") is True, brief2)
+    # --- Step 2 WP4: plant a finished report the way the pi extension does; the
+    # viewer's watcher publishes + archives it on its next 30s poll. Checked after
+    # the autoloop section (later sections reset the fixture, which wipes it).
+    eink_dir = workdir / ".pi" / "eink"
+    history_dir = eink_dir / "supervisor" / "history"
+
+    def archives():
+        return sorted(history_dir.glob("*.json")) if history_dir.is_dir() else []
+    archives_before = archives()
+    check("supervisor brief historyCount equals the retained archives",
+          (brief2 or {}).get("historyCount") == len(archives_before),
+          ((brief2 or {}).get("historyCount"), archives_before))
+    control(control_url, "/__control/supervisor/publish", "POST", body={})
     status, _h, _raw, _run = request(base, "/api/v1/supervisor/run", "POST", token=device, body={})
     check("supervisor run disabled 409", status == 409
           and (_run or {}).get("error") == "supervisor_disabled", (status, _run))
@@ -666,15 +679,24 @@ def main():
     check("autoloop overview 200 enabled", status == 200
           and (ov or {}).get("enabled") is True, (status, ov))
     validate_contract("contract autoloop overview schema", ov, "AutoloopOverview")
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     control(control_url, "/__control/autoloop", "POST", body={
         "cards": [{
             "id": 56, "version": 1, "kind": "ask", "state": "open",
             "title": "E2E 试跑：选一个颜色", "text": "蓝色还是绿色？",
             "options": ["蓝色", "绿色"], "recommend": 1, "rule": "e2e",
             "lane": "", "tags": ["e2e"],
-            "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "createdAt": now_iso,
             "decidedAt": None, "closedAt": None, "choice": None, "answer": None,
             "by": None, "link": "https://example.invalid/c/secret",
+            "result": "must not reach the open-card view as anything but a summary",
+        }],
+        "recent": [{
+            "id": 55, "version": 1, "kind": "ask", "state": "decided",
+            "title": "E2E 已决：带结果", "text": "", "options": [], "recommend": None,
+            "rule": "e2e.done", "lane": "", "tags": [], "createdAt": now_iso,
+            "decidedAt": now_iso, "closedAt": None, "choice": 0, "answer": None,
+            "by": "本人", "result": "已按推荐执行", "ref": "must-not-leak",
         }],
     })
     deadline = time.time() + 12
@@ -692,8 +714,17 @@ def main():
     check("autoloop card whitelist hides link", card is not None and "link" not in card,
           card)
     validate_contract("contract autoloop overview with card", ov2, "AutoloopOverview")
-    status, _h, _raw, ans = request(base, "/api/v1/autoloop/cards/56/answer", "POST",
-                                    token=device, body={"choice": 1})
+    # Step 2 WP2: every request that reaches the handler writes one audit line and
+    # gets an `X-Request-Id`; the readonly 403 below is refused earlier (not audited).
+    audit_path = eink_dir / "audit.log"
+
+    def audit_lines():
+        return audit_path.read_text(encoding="utf-8").splitlines() if audit_path.exists() else []
+    audit_before = len(audit_lines())
+    request_ids = []
+    status, h_ans, _raw, ans = request(base, "/api/v1/autoloop/cards/56/answer", "POST",
+                                      token=device, body={"choice": 1})
+    request_ids.append(h_ans.get("x-request-id"))
     check("autoloop answer 200 decided", status == 200
           and (ans or {}).get("ok") is True and (ans or {}).get("changed") is True
           and (ans or {}).get("state") == "decided", (status, ans))
@@ -706,10 +737,27 @@ def main():
     check("autoloop hub request carries owner bearer",
           bool(answers) and answers[0].get("authorization")
           == "Bearer " + str(state.get("hubOwnerKey") or ""), answers[:1])
-    status, _h, _raw, again = request(base, "/api/v1/autoloop/cards/56/answer", "POST",
-                                      token=device, body={"choice": 0})
+    status, h_again, _raw, again = request(base, "/api/v1/autoloop/cards/56/answer", "POST",
+                                           token=device, body={"choice": 0})
+    request_ids.append(h_again.get("x-request-id"))
     check("autoloop second answer 409 already_answered", status == 409
           and (again or {}).get("error") == "already_answered", (status, again))
+    status, h_bad, _raw, bad = request(base, "/api/v1/autoloop/cards/56/answer", "POST",
+                                       token=device, body={"choice": "second"})
+    request_ids.append(h_bad.get("x-request-id"))
+    check("autoloop non-integer choice 400", status == 400
+          and (bad or {}).get("error") == "invalid_request", (status, bad))
+    status, h_missing, _raw, missing = request(
+        base, "/api/v1/autoloop/cards/999999/answer", "POST", token=device, body={"choice": 0})
+    request_ids.append(h_missing.get("x-request-id"))
+    check("autoloop unknown card 404", status == 404
+          and (missing or {}).get("error") == "card_not_found", (status, missing))
+    status, h_big, _raw, big = request(
+        base, "/api/v1/autoloop/cards/56/answer", "POST", token=device,
+        body={"text": "x" * 20000})
+    request_ids.append(h_big.get("x-request-id"))
+    check("autoloop oversized body 413", status == 413
+          and (big or {}).get("error") == "too_large", (status, big))
     if readonly_device_token:
         status, _h, _raw, ro_ans = request(
             base, "/api/v1/autoloop/cards/56/answer", "POST",
@@ -720,6 +768,94 @@ def main():
         check("readonly autoloop overview hides cards", status == 200
               and (ro_ov or {}).get("cards") == []
               and (ro_ov or {}).get("status") is not None, (status, ro_ov))
+    audit_raw = audit_lines()[audit_before:]
+    audit = []
+    for line in audit_raw:
+        try:
+            audit.append(json.loads(line))
+        except ValueError:
+            audit.append({})
+    check("autoloop audit: one line per request that reached the handler",
+          len(audit_raw) == 5, audit_raw)
+    check("autoloop audit: X-Request-Id pairs every response with its record",
+          all(request_ids) and [r.get("requestId") for r in audit] == request_ids,
+          (request_ids, [r.get("requestId") for r in audit]))
+    check("autoloop audit: event per outcome",
+          [r.get("event") for r in audit]
+          == ["autoloop.answer", "autoloop.rejected", "autoloop.rejected",
+              "autoloop.rejected", "autoloop.bad_request"], audit)
+    check("autoloop audit: no bearer, owner key or raw text",
+          all("Bearer " not in line and str(state.get("hubOwnerKey") or "") not in line
+              and "xxxxx" not in line for line in audit_raw), audit_raw)
+    check("autoloop audit: structured fields, file 0600",
+          all({"ts", "event", "requestId", "device", "card", "action", "httpStatus"}
+              <= set(r) for r in audit)
+          and audit_path.exists()
+          and stat.S_IMODE(audit_path.stat().st_mode) == 0o600, audit)
+    deadline = time.time() + 12
+    ov3 = {}
+    recent = []
+    while time.time() < deadline:
+        status, _h, _raw, ov3 = request(base, "/api/v1/autoloop", token=device)
+        recent = (ov3 or {}).get("recent") or []
+        if len(recent) >= 2:
+            break
+        time.sleep(0.5)
+    card_keys = {"id", "version", "kind", "state", "title", "text", "options", "recommend",
+                 "rule", "lane", "tags", "createdAt", "decidedAt", "closedAt", "choice",
+                 "answer", "by", "result", "lineId", "lineName"}
+    recent_keys = {"id", "kind", "state", "title", "rule", "by", "choice", "decidedAt",
+                   "closedAt", "result", "lineId", "lineName"}
+    check("autoloop recent lists the seeded and the answered card", len(recent) == 2,
+          recent)
+    check("autoloop card view is the 20-key set",
+          card is not None and set(card) == card_keys, sorted(set(card or {}) ^ card_keys))
+    check("autoloop recent view is the 12-key set",
+          bool(recent) and all(set(r) == recent_keys for r in recent),
+          [sorted(set(r) ^ recent_keys) for r in recent])
+    seeded = next((r for r in recent if r.get("id") == 55), {})
+    check("autoloop recent carries the outcome summary only",
+          seeded.get("result") == "已按推荐执行" and "ref" not in seeded
+          and "must-not-leak" not in json.dumps(ov3, ensure_ascii=False), seeded)
+    # --- Step 2 WP4 (planted above): the published brief is archived and counted
+    deadline = time.time() + 40
+    archives_after = archives_before
+    while time.time() < deadline:
+        archives_after = archives()
+        if len(archives_after) > len(archives_before):
+            break
+        time.sleep(1.0)
+    status, _h, _raw, brief3 = request(base, "/api/v1/supervisor/brief", token=device)
+    check("supervisor publish archives the brief",
+          len(archives_after) == len(archives_before) + 1,
+          (len(archives_before), len(archives_after)))
+    archived = {}
+    if archives_after:
+        try:
+            archived = json.loads(archives_after[-1].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            archived = {}
+    check("supervisor archive is the published report, 0600",
+          bool(archives_after)
+          and archived.get("generatedAt") == (brief3.get("report") or {}).get("generatedAt")
+          and stat.S_IMODE(archives_after[-1].stat().st_mode) == 0o600,
+          (archived.get("generatedAt"), (brief3.get("report") or {}).get("generatedAt")))
+    check("supervisor historyCount increments after publish",
+          (brief3 or {}).get("historyCount") == len(archives_after)
+          == len(archives_before) + 1, ((brief3 or {}).get("historyCount"), archives_after))
+    validate_contract("contract supervisor brief schema after publish", brief3,
+                      "SupervisorBrief")
+    # The offline validator behind `g_control_cards.py --supervisor` (CI runs it on
+    # the golden sample) must accept this live directory too; later sections reset
+    # the fixture and wipe it, so it runs here.
+    sys.path.insert(0, str(ROOT / "scripts" / "gates"))
+    import g_control_cards  # noqa: E402
+    judged = len(g_control_cards.CHECKS)
+    g_control_cards.validate_supervisor(eink_dir / "supervisor", False, 30, 0.9)
+    check("g_control_cards accepts the fixture's supervisor directory",
+          all(ok for _n, ok, _d in g_control_cards.CHECKS[judged:]),
+          [n for n, ok, _d in g_control_cards.CHECKS[judged:] if not ok])
+
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)

@@ -138,6 +138,10 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(brief.report?.openLoops, ["watch core"])
         let empty = try decode(SupervisorBrief.self, #"{"state":"never","generatedAt":null,"read":true,"report":null,"error":null}"#)
         XCTAssertNil(empty.report)
+        // Step 2: archived-brief count; servers predating the field omit it.
+        let archived = try decode(SupervisorBrief.self, #"{"state":"ready","generatedAt":5,"read":false,"historyCount":12,"report":null,"error":null}"#)
+        XCTAssertEqual(archived.historyCount, 12)
+        XCTAssertNil(empty.historyCount)
     }
 
     func testVersionInfoDecodesProtocolAndSessions() throws {

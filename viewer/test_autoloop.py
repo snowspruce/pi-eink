@@ -4,6 +4,7 @@ Same temp HOME / real `server.Handler` pattern as test_api.py plus a tiny stub h
 that records every request; the real hub on 127.0.0.1:3350 is never contacted.
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -98,6 +99,21 @@ def api_request(port, path, method="GET", token=None, body=None, headers=None, t
     status = res.status
     conn.close()
     return status, data
+
+
+def api_raw(port, path, data, token=None):
+    """Raw POST (malformed / oversize bodies) → (status, headers, body)."""
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    hdrs = {"User-Agent": "AutoloopTest/1.0", "Content-Type": "application/json"}
+    if token is not None:
+        hdrs["Authorization"] = "Bearer " + token
+    conn.request("POST", path, body=data, headers=hdrs)
+    res = conn.getresponse()
+    out = (res.status, {k.lower(): v for k, v in res.getheaders()}, res.read())
+    conn.close()
+    return out
 
 
 def iso_ago(seconds: float) -> str:
@@ -241,12 +257,16 @@ class AutoloopUnit(AutoloopHarness):
         self.assertEqual(len(out["cards"]), 1)
         card = out["cards"][0]
         self.assertEqual(set(card), set(autoloop.CARD_KEYS))
-        for forbidden in ("link", "ref", "about", "result", "fyi", "extra_field"):
+        # Step 2 (CONTROL_PLANE_STEP2_SPEC §5): `result` is exposed as a summary;
+        # everything that identifies or links the hub card stays out.
+        for forbidden in ("link", "ref", "about", "fyi", "extra_field"):
             self.assertNotIn(forbidden, card)
+        self.assertEqual(card["result"], "r")
         self.assertEqual(card["id"], 56)
         self.assertEqual(card["recommend"], 1)
         self.assertEqual(len(out["recent"]), autoloop.RECENT_LIMIT)
         self.assertEqual(set(out["recent"][0]), set(autoloop.RECENT_KEYS))
+        self.assertEqual(out["recent"][0]["result"], "r")
         status = out["status"]
         self.assertEqual(set(status), {"running", "queued", "doneToday", "openCards",
                                        "costToday", "costMissing", "updatedAt"})
@@ -626,6 +646,276 @@ class AutoloopApi(AutoloopHarness):
             status, payload = self.post("/api/v1/autoloop/cards/56/answer", {"choice": 0})
         self.assertEqual(status, 502, payload)
         self.assertEqual(payload, {"ok": False, "error": "hub_unreachable"})
+
+
+def audit_lines(path):
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+
+
+class AutoloopStep2Unit(AutoloopHarness):
+    """WP2 primitives: shared clip helper, key sets, response cap, audit storage."""
+
+    def test_key_sets_are_20_and_12(self):
+        self.assertEqual(len(autoloop.CARD_KEYS), 20)
+        self.assertEqual(len(autoloop.RECENT_KEYS), 12)
+        self.assertTrue({"result", "lineId", "lineName"} <= set(autoloop.CARD_KEYS))
+        self.assertTrue({"result", "lineId", "lineName"} <= set(autoloop.RECENT_KEYS))
+        for forbidden in ("link", "ref", "about", "fyi"):
+            self.assertNotIn(forbidden, autoloop.CARD_KEYS)
+            self.assertNotIn(forbidden, autoloop.RECENT_KEYS)
+
+    def test_clip_text_is_shared_and_marks_the_cut(self):
+        self.assertEqual(push.clip_text(None, 5), "")
+        self.assertEqual(push.clip_text("abcde", 5), "abcde")
+        self.assertEqual(push.clip_text("abcdef", 5), "abcd…")
+        # push alerts still flatten newlines; the public helper keeps them.
+        self.assertEqual(push._clip("a\nb", 10), "a b")
+        self.assertEqual(push.clip_text("a\nb", 10), "a\nb")
+        self.assertEqual(push._clip("a\nbcdefg", 5), "a bc…")
+        # A zero budget is the last resort of `_fit_response`: it must shrink.
+        self.assertEqual(push.clip_text("abcd", 0), "")
+        self.assertEqual(push.clip_text("abcd", -1), "")
+        self.assertEqual(push.clip_text("abcd", 1), "…")
+
+    def test_digest_never_raises_and_a_good_write_replays_the_queue(self):
+        # JSON accepts lone surrogates; hashing them must not turn into a 500.
+        # Built at runtime: a surrogate escape in source breaks the module import.
+        lone = chr(0xD800)
+        sha, size = autoloop._digest(lone)
+        self.assertEqual((len(sha), size), (64, 3))
+        autoloop.audit(self.srv, "r0", None, 56, "answer", "autoloop.rejected",
+                       {"text": lone}, 400)
+        self.assertEqual([r["requestId"] for r in audit_lines(autoloop.audit_path(self.srv))],
+                         ["r0"])
+        # Queued by a failed write, replayed by the next successful one even
+        # without a watcher (autoloop disabled).
+        (self.root / "audit.log").unlink()
+        (self.root / "audit.log").mkdir()
+        autoloop.audit(self.srv, "r1", None, 56, "answer", "autoloop.answer",
+                       {"choice": 1}, 200)
+        (self.root / "audit.log").rmdir()
+        self.assertTrue(autoloop.audit_retry_path(self.srv).exists())
+        autoloop.audit(self.srv, "r2", None, 56, "answer", "autoloop.answer",
+                       {"choice": 1}, 200)
+        # The new line lands first; the replayed one follows it.
+        self.assertEqual([r["requestId"] for r in audit_lines(autoloop.audit_path(self.srv))],
+                         ["r2", "r1"])
+        self.assertEqual(json.loads(autoloop.audit_retry_path(self.srv).read_text(
+            encoding="utf-8"))["pending"], [])
+
+    def test_overview_caps_text_cards_and_result_length(self):
+        payload = hub_state(
+            cards=[card_row(56, text="文" * 3000, result="r" * 400)],
+            recent=[card_row(55, result="结" * 400)])
+        snap = autoloop._build_snapshot(payload, 1700000000)
+        self.assertEqual(len(snap["cards"][0]["text"]), autoloop.CARD_TEXT_MAX)
+        self.assertEqual(snap["cards"][0]["result"], "r" * 159 + "…")
+        self.assertEqual(len(snap["recent"][0]["result"]), autoloop.RESULT_MAX)
+        self.assertEqual(snap["recent"][0]["lineId"], "")
+        self.assertEqual(snap["recent"][0]["lineName"], "")
+
+    def test_overview_caps_open_cards_and_total_bytes(self):
+        cards = [card_row(index, text="字" * 2000) for index in range(1, 61)]
+        recent = [card_row(1000 + index, result="果" * 160) for index in range(10)]
+        payload = hub_state(cards=cards, recent=recent)
+        self.write_config()
+        autoloop._commit(self.srv, autoloop._next_gen(self.srv),
+                         autoloop._build_snapshot(payload, 1700000000))
+        out = autoloop.overview(self.srv, "full")
+        self.assertEqual(len(out["cards"]), autoloop.OPEN_CARDS_MAX)
+        size = len(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+        self.assertLessEqual(size, autoloop.RESPONSE_MAX_BYTES, size)
+        # The byte cap trims the response copies only; the snapshot keeps its text.
+        self.assertLess(len(out["cards"][0]["text"]), 2000)
+        self.assertEqual(len(autoloop.snapshot(self.srv)["cards"][0]["text"]), 2000)
+
+    def test_audit_append_creates_0600_file(self):
+        self.assertTrue(autoloop._audit_append(self.srv, {"event": "autoloop.answer"}))
+        path = autoloop.audit_path(self.srv)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(audit_lines(path), [{"event": "autoloop.answer"}])
+
+    def test_audit_rotates_at_cap_keeping_three_backups(self):
+        # ~49-byte lines; a 700-byte cap rotates every 15 lines, so 70 lines means four
+        # rotations and the oldest generation (lines 0-14) is dropped.
+        with mock.patch.object(autoloop, "AUDIT_MAX_BYTES", 700):
+            for index in range(70):
+                self.assertTrue(autoloop._audit_append(
+                    self.srv, {"event": "t", "n": index, "pad": "x" * 20}))
+        names = sorted(p.name for p in self.root.glob("audit.log*"))
+        self.assertEqual(names, ["audit.log", "audit.log.1", "audit.log.2", "audit.log.3"])
+        records = []
+        for name in ("audit.log.3", "audit.log.2", "audit.log.1", "audit.log"):
+            records += audit_lines(self.root / name)
+        numbers = [r["n"] for r in records]
+        self.assertEqual(numbers, list(range(15, 70)))
+        self.assertLessEqual((self.root / "audit.log").stat().st_size, 700)
+
+    def test_audit_failure_is_queued_logged_and_flushed_by_the_watcher(self):
+        # A directory in place of the log makes every append fail, like a full disk.
+        (self.root / "audit.log").mkdir()
+        autoloop.audit(self.srv, "r1", None, 56, "answer", "autoloop.answer",
+                       {"choice": 1}, 200)
+        autoloop.audit(self.srv, "r2", None, 56, "answer", "autoloop.rejected",
+                       {"choice": 1}, 409)
+        queued = json.loads(autoloop.audit_retry_path(self.srv).read_text(encoding="utf-8"))
+        self.assertEqual([r["requestId"] for r in queued["pending"]], ["r1", "r2"])
+        log = (server.TOKEN_FILE.parent / "push.log").read_text(encoding="utf-8")
+        self.assertEqual(log.count('"event":"audit_error"'), 2)
+        # Nothing to flush while the disk is still "full".
+        self.assertEqual(autoloop.audit_retry_flush(self.srv), 0)
+        (self.root / "audit.log").rmdir()
+        self.assertEqual(autoloop.audit_retry_flush(self.srv), 2)
+        self.assertEqual(autoloop.audit_retry_flush(self.srv), 0)
+        self.assertEqual(json.loads(autoloop.audit_retry_path(self.srv).read_text(
+            encoding="utf-8"))["pending"], [])
+        self.assertEqual([r["requestId"] for r in audit_lines(autoloop.audit_path(self.srv))],
+                         ["r1", "r2"])
+
+
+class AutoloopStep2Api(AutoloopApi):
+    """WP2 over HTTP: 20/12-key views and one audit line per request."""
+
+    def audit(self):
+        return audit_lines(autoloop.audit_path(server))
+
+    def test_views_carry_result_line_fields_and_pass_the_schema(self):
+        self.write_config()
+        StubHub.state_payload = hub_state(
+            cards=[card_row(56, text="字" * 3000, result="r" * 400)],
+            recent=[card_row(55, result="结" * 400, link="https://x.invalid/c/secret")])
+        autoloop.poll_once(server)
+        status, payload = self.get("/api/v1/autoloop")
+        self.assertEqual(status, 200)
+        card, recent = payload["cards"][0], payload["recent"][0]
+        self.assertEqual(set(card), set(autoloop.CARD_KEYS))
+        self.assertEqual(set(recent), set(autoloop.RECENT_KEYS))
+        self.assertEqual(len(card["text"]), autoloop.CARD_TEXT_MAX)
+        self.assertEqual(card["result"], "r" * 159 + "…")
+        self.assertEqual(recent["result"], "结" * 159 + "…")
+        self.assertEqual((recent["lineId"], recent["lineName"]), ("", ""))
+        self.assertEqual(SchemaValidator().validate(payload, "AutoloopOverview"), [])
+
+    def test_one_audit_line_per_request_with_matching_request_id(self):
+        self.write_config()
+        StubHub.state_payload = hub_state(cards=[card_row(56)])
+        autoloop.poll_once(server)
+        seen = []
+
+        def post(path, body, want_status, want_event):
+            status, headers, raw = api_raw(self.viewer.port, "/api/v1" + path,
+                                           json.dumps(body).encode("utf-8"), token=TOKEN)
+            self.assertEqual(status, want_status, raw)
+            self.assertIn("x-request-id", headers)
+            seen.append((headers["x-request-id"], want_status, want_event))
+
+        def raw(data, want_status, want_event):
+            status, headers, raw_body = api_raw(self.viewer.port,
+                                                "/api/v1/autoloop/cards/56/answer", data,
+                                                token=TOKEN)
+            self.assertEqual(status, want_status, raw_body)
+            seen.append((headers["x-request-id"], want_status, want_event))
+
+        StubHub.post_response = (200, {"changed": True, "state": "decided"})
+        post("/autoloop/cards/56/answer", {"choice": 1}, 200, "autoloop.answer")
+        post("/autoloop/cards/56/answer", {"text": "  改绿色  "}, 200, "autoloop.answer")
+        StubHub.post_response = (200, {"changed": True, "state": "closed"})
+        post("/autoloop/cards/56/resolve", {"reason": "用颜色二"}, 200, "autoloop.resolve")
+        StubHub.post_response = (200, {"changed": False, "state": "decided"})
+        post("/autoloop/cards/56/answer", {"choice": 1}, 409, "autoloop.rejected")
+        post("/autoloop/cards/56/answer", {"choice": 1, "text": "x"}, 400, "autoloop.rejected")
+        StubHub.post_response = (200, {"changed": True})
+        post("/autoloop/cards/abc/answer", {"choice": 1}, 400, "autoloop.rejected")
+        StubHub.post_response = (401, {"error": "要本人自己的密钥"})
+        post("/autoloop/cards/56/answer", {"choice": 1}, 502, "autoloop.hub_error")
+        raw(b'{"choice": 1, "text": "' + b"x" * (autoloop.BODY_MAX) + b'"}', 413,
+            "autoloop.bad_request")
+        raw(b"{not json", 400, "autoloop.bad_request")
+        StubHub.post_response = (200, {"changed": True})
+        StubHub.post_delay = 0.4
+        StubHub.state_payload = hub_state(cards=[card_row(56)])  # still open: not applied
+        with mock.patch.object(autoloop, "HUB_TIMEOUT", 0.15):
+            post("/autoloop/cards/56/answer", {"choice": 0}, 502, "autoloop.hub_error")
+        StubHub.post_delay = 0
+        self.config.write_text(json.dumps({"enabled": False}))
+        post("/autoloop/cards/56/answer", {"choice": 1}, 404, "autoloop.rejected")
+        self.write_config()
+
+        lines = self.audit()
+        self.assertEqual(len(lines), len(seen), json.dumps(lines, ensure_ascii=False))
+        self.assertEqual([(entry["requestId"], entry["httpStatus"], entry["event"]) for entry in lines], seen)
+        self.assertEqual(len({entry["requestId"] for entry in lines}), len(seen))
+        first, second, third = lines[0], lines[1], lines[2]
+        self.assertEqual(first["device"], {"id": "master", "name": "master", "caps": "full"})
+        self.assertEqual((first["card"], first["action"], first["choice"]), (56, "answer", 1))
+        self.assertIsNone(first["textSha256"])
+        canonical = "改绿色".encode()
+        self.assertEqual(second["textSha256"], hashlib.sha256(canonical).hexdigest())
+        self.assertEqual(second["textBytes"], len(canonical))
+        self.assertIsNone(second["choice"])
+        self.assertEqual(third["reasonSha256"],
+                         hashlib.sha256("用颜色二".encode()).hexdigest())
+        self.assertEqual(third["event"], "autoloop.resolve")
+        self.assertIsNone(lines[5]["card"])  # unparsable card id
+        self.assertEqual([entry["httpStatus"] for entry in lines[6:9]], [502, 413, 400])
+        for line in lines:
+            for key in ("ts", "event", "requestId", "device", "card", "action", "choice",
+                        "textSha256", "textBytes", "reasonSha256", "reasonBytes",
+                        "httpStatus"):
+                self.assertIn(key, line)
+        text = autoloop.audit_path(server).read_text(encoding="utf-8")
+        self.assertNotIn("Bearer ", text)
+        self.assertNotIn("改绿色", text)
+        self.assertNotIn("用颜色二", text)
+        self.assertNotIn(OWNER_KEY, text)
+
+    def test_lone_surrogate_text_is_rejected_400_and_audited(self):
+        self.write_config()
+        StubHub.state_payload = hub_state(cards=[card_row(56)])
+        autoloop.poll_once(server)
+        StubHub.post_response = (200, {"changed": True, "state": "decided"})
+        before = len(self.audit())
+        posts = len([r for r in StubHub.requests if r["method"] == "POST"])
+        # `\ud800` is valid JSON but not UTF-8: refused before the hub, and the
+        # request still gets its one audit line instead of a 500 with none.
+        for path, body in (("answer", b'{"text": "\\ud800"}'),
+                           ("resolve", b'{"reason": "\\udfff"}')):
+            status, headers, raw = api_raw(self.viewer.port,
+                                           "/api/v1/autoloop/cards/56/" + path, body,
+                                           token=TOKEN)
+            self.assertEqual(status, 400, raw)
+            self.assertEqual(json.loads(raw)["error"], "invalid_request")
+            self.assertIn("x-request-id", headers)
+        self.assertEqual(len([r for r in StubHub.requests if r["method"] == "POST"]), posts)
+        lines = self.audit()[before:]
+        self.assertEqual([(r["event"], r["httpStatus"]) for r in lines],
+                         [("autoloop.rejected", 400), ("autoloop.rejected", 400)])
+        self.assertEqual((len(lines[0]["textSha256"]), lines[0]["textBytes"]), (64, 3))
+        self.assertEqual((len(lines[1]["reasonSha256"]), lines[1]["reasonBytes"]), (64, 3))
+        self.assertNotIn("ud800", json.dumps(lines))
+
+    def test_timeout_reconciled_success_is_audited_as_reconciled(self):
+        self.write_config()
+        autoloop.poll_once(server)
+        StubHub.post_delay = 0.4
+        StubHub.state_payload = hub_state(cards=[])
+        with mock.patch.object(autoloop, "HUB_TIMEOUT", 0.15):
+            status, headers, raw = api_raw(self.viewer.port, "/api/v1/autoloop/cards/56/answer",
+                                           b'{"choice": 0}', token=TOKEN)
+        self.assertEqual(status, 200, raw)
+        lines = self.audit()
+        self.assertEqual([(entry["event"], entry["httpStatus"], entry["requestId"]) for entry in lines],
+                         [("autoloop.reconciled", 200, headers["x-request-id"])])
+
+    def test_readonly_post_is_refused_before_the_handler_and_not_audited(self):
+        self.write_config()
+        status, payload = self.post("/api/v1/autoloop/cards/56/answer", {"choice": 0},
+                                    token=READONLY_TOKEN)
+        self.assertEqual(status, 403)
+        self.assertEqual(self.audit(), [])
 
 
 if __name__ == "__main__":

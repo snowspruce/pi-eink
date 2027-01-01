@@ -42,6 +42,7 @@ MAX_ZCODE_SESSIONS = 5
 MAX_ZCODE_MEMORIES = 8
 MAX_ZCODE_TEXT = 300
 ALLOWED_EVIDENCE_KINDS = ("ledger", "session", "commit", "file", "test", "git", "memory")
+HISTORY_KEEP = 30
 _STATE_LOCK = threading.RLock()
 _TRIGGER_LOCK = threading.RLock()
 PENDING_REPORT_TIMEOUT_MS = 10 * 60 * 1000
@@ -67,6 +68,65 @@ def incoming_path(srv, prompt_id):
 
 def brief_path(srv):
     return _dir(srv) / "brief.json"
+
+
+def history_dir(srv):
+    return _dir(srv) / "history"
+
+
+def history_count(srv):
+    """Retained brief archives (0 when there is no history directory)."""
+    try:
+        return len([p for p in history_dir(srv).iterdir()
+                    if p.is_file() and p.suffix == ".json"])
+    except OSError:
+        return 0
+
+
+def _log_event(srv, event: str, fields: dict) -> None:
+    """`push.log` event. Callers without a token-file state dir (unit-test stubs) skip
+    it so nothing is written into the real ~/.pi/eink."""
+    if getattr(srv, "TOKEN_FILE", None) is None:
+        return
+    import push
+    push.log_event(srv, event, fields)
+
+
+def _prune_history(history: Path, keep: Path) -> None:
+    """Keep the newest HISTORY_KEEP archives by filename; the one just written stays."""
+    files = sorted(p for p in history.glob("*.json") if p.is_file())
+    for stale in files[:-HISTORY_KEEP] if len(files) > HISTORY_KEEP else []:
+        if stale != keep:
+            stale.unlink(missing_ok=True)
+
+
+def _archive_brief(srv, report, received_ms: int, prompt_id) -> int:
+    """Archive a published brief (CONTROL_PLANE_STEP2_SPEC §7). Never raises and never
+    blocks the publish: a failure is only a `push.log` event. → retained count."""
+    try:
+        history = history_dir(srv)
+        history.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%dT%H%M%S", time.localtime(received_ms / 1000.0))
+        # ASCII only, as `g_control_cards.py` names the suffix `p<ms>` in production.
+        safe_id = "".join(ch for ch in str(prompt_id or "")
+                          if ch.isascii() and ch.isalnum())[:8]
+        path = history / ("%s.%d.%s.json" % (stamp, int(received_ms), safe_id))
+        data = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
+        # O_EXCL: an equal generatedAt may publish again but never overwrites an archive.
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        dir_fd = os.open(str(history), os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+        _prune_history(history, keep=path)
+    except Exception as exc:
+        _log_event(srv, "supervisor_archive_error", {"error": type(exc).__name__})
+    return history_count(srv)
 
 
 def snapshot_path(srv):
@@ -146,6 +206,7 @@ def brief_payload(srv):
             "read": bool(read),
             "report": brief,
             "error": state.get("lastError") or None,
+            "historyCount": history_count(srv),
         }
     err = str(state.get("lastError") or "")
     cfg = load_config(srv)
@@ -158,7 +219,7 @@ def brief_payload(srv):
     else:
         status = "never"
     return {"state": status, "generatedAt": None, "read": True,
-            "report": None, "error": err or None}
+            "report": None, "error": err or None, "historyCount": history_count(srv)}
 
 
 def is_unread(srv):
@@ -1064,6 +1125,7 @@ def process_incoming(srv, prompt_id, now_ms=None):
         state["lastErrorDetail"] = ""
         _clear_pending_fields(state)
         _save_state(srv, state)
+    _archive_brief(srv, report, now, prompt_id)
     try:
         incoming.unlink()
     except OSError:

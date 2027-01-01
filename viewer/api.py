@@ -74,9 +74,9 @@ def _send_bytes(handler, code: int, body: bytes, ctype: str, cache: str = "no-st
         handler.close_connection = True
 
 
-def _send_json(handler, code: int, payload) -> None:
+def _send_json(handler, code: int, payload, extra=()) -> None:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    _send_bytes(handler, code, body, "application/json; charset=utf-8")
+    _send_bytes(handler, code, body, "application/json; charset=utf-8", extra=extra)
 
 
 def _error(handler, code: int, msg: str, ok: bool = True) -> None:
@@ -3881,16 +3881,23 @@ def _post_portfolio_line(handler, srv, line_id: str) -> None:
     _send_json(handler, 200, {"ok": True, "line": enriched})
 
 
-def _post_autoloop_card(handler, srv, card_id: str, action: str) -> None:
+def _post_autoloop_card(handler, srv, card_id: str, action: str, ident=None) -> None:
+    # One request id ties the response header to the audit line; every return path
+    # of this handler writes exactly one line (CONTROL_PLANE_STEP2_SPEC §5).
+    request_id = autoloop.new_request_id()
+    extra = (("X-Request-Id", request_id),)
     body, err = _read_json_body(handler, autoloop.BODY_MAX)
     if err == 413:
-        _send_json(handler, 413, {"ok": False, "error": "too_large"})
+        autoloop.audit_bad_request(srv, request_id, ident, card_id, action, 413)
+        _send_json(handler, 413, {"ok": False, "error": "too_large"}, extra=extra)
         return
     if err or body is None:
-        _send_json(handler, 400, {"ok": False, "error": "invalid_request"})
+        autoloop.audit_bad_request(srv, request_id, ident, card_id, action, 400)
+        _send_json(handler, 400, {"ok": False, "error": "invalid_request"}, extra=extra)
         return
-    code, payload = autoloop.decide(srv, card_id, action, body)
-    _send_json(handler, code, payload)
+    code, payload = autoloop.decide(srv, card_id, action, body, ident=ident,
+                                    request_id=request_id)
+    _send_json(handler, code, payload, extra=extra)
 
 
 def _post_supervisor_read(handler, srv) -> None:
@@ -3937,7 +3944,7 @@ def _handle_post(handler, srv, parts, q, ident) -> None:
         return
     if len(parts) == 4 and parts[0] == "autoloop" and parts[1] == "cards" \
             and parts[3] in ("answer", "resolve"):
-        _post_autoloop_card(handler, srv, parts[2], parts[3])
+        _post_autoloop_card(handler, srv, parts[2], parts[3], ident)
         return
     if parts == ["supervisor", "read"]:
         _post_supervisor_read(handler, srv)

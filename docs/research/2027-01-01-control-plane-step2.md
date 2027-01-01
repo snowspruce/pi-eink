@@ -2,8 +2,8 @@
 
 > 日期：2027-01-01（v2，按 kimi-k3.1-pro 独立审查修正数字与口径）。方法：只读测量现有系统（rung 2），未改代码/配置。
 > 来源会话：pi `01a2ba57-6b62-715c-8cff-a19d4b4d7bd5` 第 29–36 轮（2026-12-29 ~ 12-31）。
-> 注：本仓库目前没有 `PRINCIPLES.md` / `GOALS.md`（`elemental.py check` → FAIL：0 principles / 0 goals）。
-> 本记录用 `AGENTS.md` 的不变量与已定决策代替原则，目标矩阵为草案，待批准后落为 `docs/GOALS.md`。
+> 注：本记录写于仓库尚无 `PRINCIPLES.md` / `GOALS.md` 时（当时 `elemental.py check` → FAIL），用 `AGENTS.md` 的不变量与已定决策代替原则。
+> 2027-01-01 更新：目标矩阵已获批准并落为 `docs/GOALS.md`（G1–G8 与本记录 §目标矩阵同名同义），原则落为 `docs/PRINCIPLES.md`。
 
 ## 1. 待检验的主张
 
@@ -47,7 +47,7 @@
 
 ## 5. 判定
 
-**Verdict: Adapt.**
+**Verdict:** Adapt
 
 会话第 34–35 轮的规划与对 AUTOLOOP_SPEC 的评价成立（方向正确、定位准确：卡片接入是五层控制平面第 3 层的一条通道，是第一步）。后续顺序按**范围与前置依赖**调整（只有「暂缓自动修复」被基线直接支持；其余后置项是范围选择，不是基线证明了其价值低）：
 

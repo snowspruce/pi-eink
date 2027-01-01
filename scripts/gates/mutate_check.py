@@ -82,6 +82,8 @@ def main():
         "composer": ROOT / "client" / "Apps" / "Shared" / "ComposerView.swift",
         "color": ROOT / "client" / "Apps" / "Shared" / "DesignSystem" / "Tokens" / "Color+DS.swift",
         "pair": ROOT / "client" / "Apps" / "Shared" / "PairView.swift",
+        "autoloop": ROOT / "viewer" / "autoloop.py",
+        "supervisor": ROOT / "viewer" / "supervisor.py",
     }
     originals = {k: p.read_bytes() for k, p in files.items()}
     results = []
@@ -99,6 +101,32 @@ def main():
         fixture = None
         files["api"].write_bytes(originals["api"])
         results.append(("G1", "api.py cursor=0", rc != 0, rc, out))
+
+        # --- G1: break one audit field -> the audit pairing check must fail
+        mutated = originals["autoloop"].decode().replace(
+            '        "requestId": request_id,\n', '', 1)
+        assert mutated != originals["autoloop"].decode()
+        files["autoloop"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g1_api_e2e.py"),
+                       "--state-file", str(STATE)], timeout=180)
+        stop_fixture(fixture)
+        fixture = None
+        files["autoloop"].write_bytes(originals["autoloop"])
+        results.append(("G1-audit", "audit requestId field dropped", rc != 0, rc, out))
+
+        # --- G1: publish a brief without archiving -> historyCount check must fail
+        mutated = originals["supervisor"].decode().replace(
+            "    _archive_brief(srv, report, now, prompt_id)\n", "", 1)
+        assert mutated != originals["supervisor"].decode()
+        files["supervisor"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g1_api_e2e.py"),
+                       "--state-file", str(STATE)], timeout=180)
+        stop_fixture(fixture)
+        fixture = None
+        files["supervisor"].write_bytes(originals["supervisor"])
+        results.append(("G1-archive", "brief publish no longer archives", rc != 0, rc, out))
 
         # --- E2EE: disable per-session rid replay rejection -> e2ee tests must fail
         mutated = originals["e2ee"].decode().replace(

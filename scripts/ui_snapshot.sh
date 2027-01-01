@@ -140,18 +140,23 @@ def card(cid, title, text="", options=(), recommend=None, rule=""):
 
 spending = {"today": {"rounds": 7, "tokens": 1200, "cached": 0, "cost": 0.4213,
                       "missingTokens": 0, "missingCost": 0}}
+# Step 2: `result` is the outcome line of a recent row; the sixth entry stays behind
+# the "更多" expand row (five shown by default).
 recent = [
     dict(card(70, "自动关闭：库存同步失败已重试 3 次", rule="stock.sync"),
-         state="closed", by="系统", closedAt=iso(0.2)),
+         state="closed", by="系统", closedAt=iso(0.2),
+         result="重试 3 次仍失败，已转人工处理并在群内通知"),
     dict(card(69, "周五促销改价：全场 8 折", options=["同意", "拒绝"], recommend=0,
-              rule="promo.price"), state="decided", by="本人", choice=0, decidedAt=iso(1.5)),
+              rule="promo.price"), state="decided", by="本人", choice=0, decidedAt=iso(1.5),
+         result="已按「同意」改价，19:00 生效"),
     dict(card(68, "补一句说明：客户回访话术", rule="cs.script"),
-         state="decided", by="本人", decidedAt=iso(3)),
+         state="decided", by="本人", decidedAt=iso(3), result="话术已发到客户回访群"),
     dict(card(67, "自动关闭：发票识别置信度低，已转人工", rule="invoice.ocr"),
          state="closed", by="系统", closedAt=iso(5)),
     dict(card(66, "夜间批量发布：是否继续", options=["继续", "停止"], recommend=0,
-              rule="release.night"), state="decided", by="本人", choice=0, decidedAt=iso(20)),
-    dict(card(65, "第六条：超出显示上限，不应出现", rule="e2e.overflow"),
+              rule="release.night"), state="decided", by="本人", choice=0, decidedAt=iso(20),
+         result="已继续：0.1.12 (118) 发布成功，appcast 已更新"),
+    dict(card(65, "第六条：收在「更多」后面", rule="e2e.overflow"),
          state="closed", by="系统", closedAt=iso(30)),
 ]
 states = {
@@ -160,7 +165,8 @@ states = {
              "供应商 **上海暖熹文具** 的发票金额识别置信度低。\n\n- 已重试 2 次\n- 影响：12 月第 14 号凭证",
              ["跳过这张，继续", "停下来等我处理"], recommend=0, rule="invoice.unknown-vendor"),
         card(72, "补一句备注", "这项需要你写一句说明。", rule="ops.daily-note"),
-    ], "recent": [], "totals": {"running": 1, "queued": 2, "doneToday": 7, "attention": 2},
+    ], "recent": recent[:1],
+        "totals": {"running": 1, "queued": 2, "doneToday": 7, "attention": 2},
         "spending": spending},
     "idle": {"cards": [], "recent": recent,
              "totals": {"running": 0, "queued": 0, "doneToday": 7, "attention": 0},

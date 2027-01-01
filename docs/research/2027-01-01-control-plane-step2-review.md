@@ -1,5 +1,9 @@
 <!-- 独立审查原文（kimi-k3.1-pro，2027-01-01，只读）。审查对象：CONTROL_PLANE_STEP2_SPEC.md v1 与研究记录 v1。逐条修法见 CONTROL_PLANE_STEP2_SPEC.md §15；基线数字以研究记录 v2 为准（本原文中的复算值已并入）。 -->
 
+> 仓库登记（2027-01-01，非审查原文）：审查原文判定为「With fixes」，对应 adapt（采纳并按 spec §15 修订）。
+
+**Verdict:** adapt
+
 ### Strengths
 
 - **§1、§8：边界清楚。** 明确不重造 autoloop、不执行 `verify`/部署/回滚、不在 pi-eink 单方面实现 scoped token；S1 采用 timebox，未把跨仓库执行回执硬塞进 Step 2。
@@ -189,7 +193,7 @@
 - 试点业务线及具体业务 target 是否合适：属于 §11 的业务拍板，未替用户决定。
 - 导出快照之后的实时 hub/viewer 状态：按调整后的要求未再探测，结论仅覆盖 `/tmp/pi-step2-review/README.md` 所载 2027-01-01T01:06:31+0800 快照。
 - 卡片 `result` 文本是否真实完成业务动作：它是 hub/agent 回执，未做独立生产验证。
-- 真机 UI、IME、VoiceOver 及 G0–G8 是否通过：本次全程只读，未运行测试或门禁。
+- 真机 UI、IME、VoiceOver 及 `scripts/native_gate.sh` 全部机门是否通过：本次全程只读，未运行测试或门禁。
 - 桌面上完成信号在复杂排队/崩溃场景下能否可靠一一对应：静态证明 watcher 有 stop 信号，但关联正确率需 S1 的隔离实验验证。
 
 ### Assessment

@@ -4113,8 +4113,9 @@ final class NativeE2ETests: XCTestCase {
         // the list is scrolled near it, and rows that scrolled away are dropped again.
         XCTAssertTrue(revealAutoloopElement(app, "autoloop.card.57", timeout: 10).exists,
                       "both open cards render")
-        XCTAssertEqual(autoloopCount(app, prefix: "autoloop.recent."), 0,
-                       "recent decisions hide while cards are open")
+        XCTAssertFalse(descendant(app, "autoloop.recent.56").exists,
+                       "open cards are not listed as recent decisions")
+        XCTAssertFalse(descendant(app, "autoloop.recent.57").exists)
 
         let option = revealAutoloopElement(app, "autoloop.option.56.1", timeout: 10, upwards: false)
         XCTAssertTrue(option.exists, "scrolled back to the first card\n\(app.debugDescription)")
@@ -4150,6 +4151,38 @@ final class NativeE2ETests: XCTestCase {
                       "answered cards should be listed under recent decisions")
         XCTAssertTrue(descendant(app, "autoloop.recent.56").exists)
         XCTAssertTrue(descendant(app, "autoloop.status").exists)
+    }
+
+    /// Step 2 (WP2): recent decisions carry the outcome the hub reported and stay
+    /// listed while a card is still open.
+    func testNativeE2EAutoloopRecentResultVisibleBesideOpenCards() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("autoloop hub state is driven by the simulator fixture control plane")
+        }
+        resetFixture()
+        seedAutoloopCards([
+            autoloopCard(id: 56, title: "E2E 试跑：选一个颜色", text: "蓝色还是绿色？",
+                         options: ["蓝色", "绿色"], recommend: 1),
+        ], recent: [
+            autoloopRecentCard(id: 55, title: "E2E 已决：带结果", rule: "e2e-rule",
+                               result: "已按推荐执行，群已回复"),
+            autoloopRecentCard(id: 54, title: "E2E 已决：无结果", rule: "", result: ""),
+        ])
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 20).exists)
+        XCTAssertTrue(revealAutoloopElement(app, "autoloop.card.56", timeout: 20).exists,
+                      "open card missing\n\(app.debugDescription)")
+        // The recent section follows the open cards.
+        let result = revealAutoloopElement(app, "autoloop.recent.55.result", timeout: 15)
+        XCTAssertTrue(result.exists,
+                      "recent result should render while a card is open\n\(app.debugDescription)")
+        XCTAssertEqual(result.label, "已按推荐执行，群已回复")
+        XCTAssertTrue(descendant(app, "autoloop.recent.55").exists)
+        XCTAssertTrue(descendant(app, "autoloop.card.56").exists,
+                      "the open card is still listed")
+        XCTAssertFalse(descendant(app, "autoloop.recent.54.result").exists,
+                       "a decision without an outcome gets no result line")
+        attachScreenshot(app, name: "autoloop-recent-result")
     }
 
     /// Control-free device flow: the opt-in fixture baseline (PI_FIXTURE_AUTOLOOP_BASELINE=1)
@@ -4339,10 +4372,24 @@ final class NativeE2ETests: XCTestCase {
         ]
     }
 
-    private func seedAutoloopCards(_ cards: [[String: Any]]) {
+    /// A decided card as the hub lists it under `recentCards`, with the Step 2
+    /// outcome summary.
+    private func autoloopRecentCard(id: Int, title: String, rule: String,
+                                    result: String) -> [String: Any] {
+        var card = autoloopCard(id: id, title: title, text: "", options: [], recommend: nil)
+        card["state"] = "decided"
+        card["rule"] = rule
+        card["by"] = "本人"
+        card["choice"] = 0
+        card["decidedAt"] = "2026-12-31T00:00:00Z"
+        card["result"] = result
+        return card
+    }
+
+    private func seedAutoloopCards(_ cards: [[String: Any]], recent: [[String: Any]] = []) {
         let response = controlRequest(method: "POST", path: "/__control/autoloop", json: [
             "cards": cards,
-            "recent": [],
+            "recent": recent,
             "totals": ["running": 1, "queued": 2, "doneToday": 3, "attention": cards.count],
             "spending": ["today": ["rounds": 3, "tokens": 1200, "cached": 0, "cost": 0.0125,
                                   "missingTokens": 0, "missingCost": 0]],

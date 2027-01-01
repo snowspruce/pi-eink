@@ -579,15 +579,18 @@ public struct SupervisorBrief: Codable, Sendable, Equatable {
     public var read: Bool
     public var report: SupervisorReport?
     public var error: String?
+    /// Retained brief archives; nil when the server predates the archive (Step 2 WP4).
+    public var historyCount: Int?
 
     public init(state: String = "never", generatedAt: Int? = nil, read: Bool = true,
-                report: SupervisorReport? = nil, error: String? = nil) {
+                report: SupervisorReport? = nil, error: String? = nil,
+                historyCount: Int? = nil) {
         self.state = state; self.generatedAt = generatedAt; self.read = read
-        self.report = report; self.error = error
+        self.report = report; self.error = error; self.historyCount = historyCount
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, generatedAt, read, report, error
+        case state, generatedAt, read, report, error, historyCount
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -598,6 +601,7 @@ public struct SupervisorBrief: Codable, Sendable, Equatable {
         self.report = try? c.decode(SupervisorReport.self, forKey: .report)
         let err = c.string(.error)
         self.error = err.isEmpty ? nil : err
+        self.historyCount = c.optionalInt(.historyCount)
     }
 }
 
@@ -2341,7 +2345,7 @@ public struct FileContent: Codable, Sendable, Equatable, Hashable {
 // MARK: - agent-autoloop cards
 
 /// One open decision card mirrored from the local agent-autoloop hub.
-/// Field whitelist matches the viewer's 17-key `AutoloopCard` (no link/ref/about/result).
+/// Field whitelist matches the viewer's 20-key `AutoloopCard` (no link/ref/about/fyi).
 public struct AutoloopCard: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var id: Int
     public var version: Int
@@ -2361,13 +2365,19 @@ public struct AutoloopCard: Codable, Sendable, Equatable, Hashable, Identifiable
     public var choice: Int?
     public var answer: String?
     public var by: String?
+    /// Outcome summary (≤160 chars); empty on servers predating Step 2.
+    public var result: String
+    /// Business line attribution (WP3); empty = unattributed.
+    public var lineId: String
+    public var lineName: String
 
     public init(id: Int, version: Int = 0, kind: String = "ask", state: String = "open",
                 title: String = "", text: String = "", options: [String] = [],
                 recommend: Int? = nil, rule: String = "", lane: String = "",
                 tags: [String] = [], createdAt: String = "", decidedAt: String? = nil,
                 closedAt: String? = nil, choice: Int? = nil, answer: String? = nil,
-                by: String? = nil) {
+                by: String? = nil, result: String = "", lineId: String = "",
+                lineName: String = "") {
         self.id = id
         self.version = version
         self.kind = kind
@@ -2385,11 +2395,14 @@ public struct AutoloopCard: Codable, Sendable, Equatable, Hashable, Identifiable
         self.choice = choice
         self.answer = answer
         self.by = by
+        self.result = result
+        self.lineId = lineId
+        self.lineName = lineName
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, version, kind, state, title, text, options, recommend, rule, lane, tags
-        case createdAt, decidedAt, closedAt, choice, answer, by
+        case createdAt, decidedAt, closedAt, choice, answer, by, result, lineId, lineName
     }
 
     public init(from decoder: Decoder) throws {
@@ -2416,10 +2429,14 @@ public struct AutoloopCard: Codable, Sendable, Equatable, Hashable, Identifiable
         self.choice = c.optionalInt(.choice)
         self.answer = c.optionalString(.answer)
         self.by = c.optionalString(.by)
+        // Step 2 fields default for servers that predate them.
+        self.result = c.string(.result)
+        self.lineId = c.string(.lineId)
+        self.lineName = c.string(.lineName)
     }
 }
 
-/// Decided/closed card summary shown in the recent list (9 keys, no body).
+/// Decided/closed card summary shown in the recent list (12 keys, no body).
 public struct AutoloopRecentCard: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var id: Int
     public var kind: String
@@ -2430,10 +2447,15 @@ public struct AutoloopRecentCard: Codable, Sendable, Equatable, Hashable, Identi
     public var choice: Int?
     public var decidedAt: String?
     public var closedAt: String?
+    /// What happened after the decision (≤160 chars); empty when the hub has none.
+    public var result: String
+    public var lineId: String
+    public var lineName: String
 
     public init(id: Int, kind: String = "", state: String = "", title: String = "",
                 rule: String = "", by: String? = nil, choice: Int? = nil,
-                decidedAt: String? = nil, closedAt: String? = nil) {
+                decidedAt: String? = nil, closedAt: String? = nil,
+                result: String = "", lineId: String = "", lineName: String = "") {
         self.id = id
         self.kind = kind
         self.state = state
@@ -2443,10 +2465,14 @@ public struct AutoloopRecentCard: Codable, Sendable, Equatable, Hashable, Identi
         self.choice = choice
         self.decidedAt = decidedAt
         self.closedAt = closedAt
+        self.result = result
+        self.lineId = lineId
+        self.lineName = lineName
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, state, title, rule, by, choice, decidedAt, closedAt
+        case result, lineId, lineName
     }
 
     public init(from decoder: Decoder) throws {
@@ -2465,6 +2491,9 @@ public struct AutoloopRecentCard: Codable, Sendable, Equatable, Hashable, Identi
         self.choice = c.optionalInt(.choice)
         self.decidedAt = c.optionalString(.decidedAt)
         self.closedAt = c.optionalString(.closedAt)
+        self.result = c.string(.result)
+        self.lineId = c.string(.lineId)
+        self.lineName = c.string(.lineName)
     }
 
     /// Decision time falls back to closedAt because notice cards only set closedAt.

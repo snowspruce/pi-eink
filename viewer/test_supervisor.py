@@ -4,6 +4,7 @@ import pathlib
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -554,6 +555,79 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(set(item), {"lineId", "status", "progress", "changeRefs",
                                      "riskCount", "suggestionTitles"})
 
+
+
+class SupervisorArchiveTests(unittest.TestCase):
+    """WP4 (CONTROL_PLANE_STEP2_SPEC §7): every successful publish is archived."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="pi-supervisor-archive-")
+        self.root = pathlib.Path(self.tmp.name)
+        self.srv = SimpleNamespace(
+            SUPERVISOR_DIR=self.root / "supervisor",
+            SUPERVISOR_CONFIG=self.root / "supervisor.json",
+            PORTFOLIO_FILE=self.root / "portfolio.json",
+            ZCODE_DIR=self.root / "no-zcode",
+            TOKEN_FILE=self.root / "eink" / "token",
+        )
+        self.srv.PORTFOLIO_FILE.write_text(json.dumps({"lines": [{"id": "ai-crm", "name": "AI CRM"}]}))
+        self.srv.SUPERVISOR_CONFIG.write_text(json.dumps({"enabled": True}), encoding="utf-8")
+        supervisor.write_json(self.srv, "snapshot.json", snapshot_fixture())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def publish(self, prompt_id, now_ms, generated_at=1798461900000):
+        report = report_fixture()
+        report["generatedAt"] = generated_at
+        supervisor.write_json_path(supervisor.incoming_path(self.srv, prompt_id), report)
+        return supervisor.process_incoming(self.srv, prompt_id, now_ms=now_ms)
+
+    def archives(self):
+        history = supervisor.history_dir(self.srv)
+        return sorted(history.glob("*.json")) if history.is_dir() else []
+
+    def test_publish_archives_the_report_as_0600_and_counts_it(self):
+        self.assertEqual(supervisor.brief_payload(self.srv)["historyCount"], 0)
+        self.assertTrue(self.publish("prompt-ab12cd34", now_ms=1798461900123))
+        stamp = time.strftime("%Y-%m-%dT%H%M%S", time.localtime(1798461900123 / 1000.0))
+        files = self.archives()
+        self.assertEqual([p.name for p in files],
+                         ["%s.1798461900123.promptab.json" % stamp])
+        self.assertEqual(json.loads(files[0].read_text(encoding="utf-8")),
+                         supervisor.brief_payload(self.srv)["report"])
+        self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(supervisor.brief_payload(self.srv)["historyCount"], 1)
+
+    def test_same_generated_at_publishes_never_overwrite_an_archive(self):
+        self.assertTrue(self.publish("prompt-aaaaaaaa", now_ms=1798461900000))
+        first = self.archives()[0]
+        before = first.read_bytes()
+        self.assertTrue(self.publish("prompt-bbbbbbbb", now_ms=1798461900400))
+        files = self.archives()
+        self.assertEqual(len(files), 2)
+        self.assertEqual(first.read_bytes(), before)
+        self.assertEqual(supervisor.brief_payload(self.srv)["historyCount"], 2)
+
+    def test_history_keeps_only_the_latest_30(self):
+        for index in range(35):
+            self.assertTrue(self.publish("prompt-%08d" % index,
+                                         now_ms=1798461900000 + index * 1000))
+        files = self.archives()
+        self.assertEqual(len(files), 30)
+        # The newest 30 stay: the first retained archive is the 6th publish (index 5).
+        self.assertIn(".%d.prompt" % (1798461900000 + 5 * 1000), files[0].name)
+        self.assertIn(".%d.prompt" % (1798461900000 + 34 * 1000), files[-1].name)
+        self.assertEqual(supervisor.brief_payload(self.srv)["historyCount"], 30)
+
+    def test_archive_failure_does_not_block_publish_and_is_logged(self):
+        (self.srv.SUPERVISOR_DIR / "history").write_text("not a directory", encoding="utf-8")
+        self.assertTrue(self.publish("prompt-cccccccc", now_ms=1798461900000))
+        self.assertEqual(supervisor.brief_payload(self.srv)["state"], "ready")
+        self.assertEqual(supervisor.brief_payload(self.srv)["historyCount"], 0)
+        log = (self.srv.TOKEN_FILE.parent / "push.log").read_text(encoding="utf-8")
+        self.assertIn('"event":"supervisor_archive_error"', log)
+        self.assertNotIn("AI CRM progressing", log)
 
 
 class SupervisorBrevityTest(unittest.TestCase):

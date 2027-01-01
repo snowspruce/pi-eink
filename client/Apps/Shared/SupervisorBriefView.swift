@@ -214,6 +214,7 @@ struct SupervisorBriefView: View {
                         .foregroundStyle(Color.piSuccess)
                         .accessibilityIdentifier("supervisor.message")
                 }
+                archiveLine(brief)
                 if let report = brief.report {
                     let goal = report.overallGoal?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     let summary = report.summary.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -273,6 +274,17 @@ struct SupervisorBriefView: View {
             await vm.refreshSupervisorBrief()
             markReadIfNeeded()
         }
+    }
+
+    /// Step 2: every successful publish is archived (30 kept). Servers predating
+    /// the count omit it, which reads as unknown rather than zero.
+    private func archiveLine(_ brief: SupervisorBrief) -> some View {
+        Text(brief.historyCount.map { String(format: settings.t("supervisor.history.count"), $0) }
+             ?? settings.t("supervisor.history.unknown"))
+            .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+            .monospacedDigit()
+            .foregroundStyle(Color.piTextSecondary)
+            .accessibilityIdentifier("supervisor.history")
     }
 
     private func goalCard(_ text: String) -> some View {

@@ -57,6 +57,9 @@ fi
 run viewer_tests bash -c 'cd viewer && python3 -m unittest discover -p "test_*.py"'
 run ruff_check bash -c 'ruff check viewer/'
 run g8_design_system python3 scripts/gates/g8_design_system.py
+# Step 2 control-plane data (golden sample; --portfolio/--state arrive with batch 2)
+run g_control_cards python3 scripts/gates/g_control_cards.py \
+  --supervisor viewer/testdata/control_cards/supervisor-history
 
 # --- job: bridge extension ------------------------------------------------
 run bridge_tests npm test

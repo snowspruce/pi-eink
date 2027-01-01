@@ -1856,10 +1856,30 @@
                   "$ref": "./native_api_v1.schemas.json#/$defs/AutoloopActionResponse"
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
             }
           },
           "400": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1868,13 +1888,56 @@
             "$ref": "#/components/responses/Readonly"
           },
           "404": {
-            "description": "autoloop disabled or card not found"
+            "description": "autoloop disabled or card not found",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Card already answered/closed"
+            "description": "Card already answered/closed",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           },
           "502": {
-            "description": "Hub unreachable/failed"
+            "description": "Hub unreachable/failed",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 16 KB",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           }
         }
       }
@@ -1922,10 +1985,30 @@
                   "$ref": "./native_api_v1.schemas.json#/$defs/AutoloopActionResponse"
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
             }
           },
           "400": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1934,13 +2017,56 @@
             "$ref": "#/components/responses/Readonly"
           },
           "404": {
-            "description": "autoloop disabled or card not found"
+            "description": "autoloop disabled or card not found",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Card already answered/closed"
+            "description": "Card already answered/closed",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           },
           "502": {
-            "description": "Hub unreachable/failed"
+            "description": "Hub unreachable/failed",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 16 KB",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Audit request id: the same value identifies the line this request wrote to ~/.pi/eink/audit.log (absent on 403, which is refused before the handler)",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
           }
         }
       }

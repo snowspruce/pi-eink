@@ -322,3 +322,18 @@ viewer 入口先校验（不合法不转发 hub，直接 400 `{"ok":false,"error
 | Important：验收 #5 `launchctl stop` 不可靠、#6 grep 误命中、#3 真机属人工 | §9#5/#6/#3 改写 |
 | Important：recent 20 vs UI 5 | API 裁 10 + 9 键摘要、UI `prefix(5)` |
 | Minor：行号偏差、协议副本过期、估算偏低 | §2 全部对照运行副本修正、§11 估 ~3 天 |
+
+## 14. Step 2 修订（`docs/CONTROL_PLANE_STEP2_SPEC.md` 批次 1，2027-01-01）
+
+批次 1 = WP0（门禁先行）+ WP4（简报归档）+ WP2（决定 → 结果闭环与审计）。下表逐条覆盖前文口径；未列出的条目不变。
+
+| 项 | Step 1 口径 | Step 2 批次 1 起 |
+|---|---|---|
+| D1 审计 | 「审计落 hub 事件日志」 | viewer 补 `~/.pi/eink/audit.log`（JSON lines，0600，5MB + 3 备份）：每个到达处理器（含 400/404/409/413/502）写一行，字段 `ts,event,requestId,device,card,action,choice,textSha256|reasonSha256,textBytes|reasonBytes,httpStatus`；**不落原文**，只做设备归因与请求对账；写失败记 `push.log audit_error` 并经 `audit-retry.json` 由 watcher 重放（主写恢复后下一次成功写入也会顺手重放）；无法 UTF-8 编码的文本（孤立代理字符）400 拒绝并照常审计 |
+| D4 透出 | `link/ref/about/result/fyi` 不透出；CardView 17 键 | `link/ref/about/fyi` 仍不透出；**`result` 以 ≤160 字摘要透出**（超出截断加 `…`）；CardView **20 键**（+`result,lineId,lineName`）、RecentCardView **12 键**（+同三项） |
+| `lineId/lineName` | — | 键已占位、当前恒为 `""`；WP3（批次 2）按 `autoloopRules` 填充 |
+| 负载上限 | — | open 卡 ≤50、open `text` ≤2000 字、`GET /autoloop` 响应 ≤256KB（超限按 2000/1000/500/250/125/0 逐级缩短响应副本的 `text`，快照不裁） |
+| 请求标识 | — | 每个请求一个 UUID `requestId`，写审计并经响应头 `X-Request-Id` 返回；body >16KB → 413 `too_large`；只读 403 在处理器前被拒、不写审计 |
+| §6.2 recent 展示 | recent 只在没有 open 卡时显示，`prefix(5)` | recent **独立于** open 卡：iOS 为「等你拍板 N」（status + 卡片）与「最近决策 N」（recent 行）两个 List 分区，状态行始终领跑第一个分区并保持 `piapp://autoloop` 锚点；默认 5 条，「更多 N 条」展开到全部 10 条；每行 = 标题 / `rule · lineName` / 结果行（13pt secondary，`lineLimit(2)`），identifier `autoloop.recent.<id>` / `autoloop.recent.<id>.result`；readonly 仍只显示状态行 |
+| §8 测试计划 #1 / §9 验收 #6 | 递归键集合 == 17 键（无 `link/ref/about/result/fyi`） | 键集合 == 20 / 12（无 `link/ref/about/fyi`）；`viewer/test_autoloop.py` 逐条对账审计行数、`requestId`、无 `Bearer`/原文/owner key、最大负载 ≤256KB |
+| 门禁 | Step 1：单测 + G1 基本映射 + XCUITest 作答 | G1 增 ⑦ 键集合 20/12、⑧ 审计行数 == 到达处理器的请求数且无 `Bearer`/原文、⑨ `X-Request-Id` 与审计一致、⑩ 简报发布后归档 +1 且 `historyCount` 递增（fixture `/__control/supervisor/publish` 植入）；XCUITest 增「有 open 卡时 recent 结果仍可见」；`mutate_check.py` 增「审计字段改坏 → G1 红」「发布不归档 → G1 红」 |

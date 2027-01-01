@@ -45,6 +45,37 @@ final class AutoloopTests: XCTestCase {
         XCTAssertEqual(overview.status?.updatedAt, 1798600000)
     }
 
+    /// Step 2 (CONTROL_PLANE_STEP2_SPEC §5): outcome summary + line attribution on both
+    /// views, defaulting for servers that predate the fields.
+    func testOverviewDecodeStep2FieldsAndDefaultsForOldServers() throws {
+        let json = """
+        {"enabled":true,"ok":true,"error":null,
+         "cards":[{"id":56,"kind":"ask","state":"open","title":"选一个颜色",
+                   "result":"已按推荐执行","lineId":"ai-crm","lineName":"AI CRM"}],
+         "recent":[{"id":26,"kind":"ask","state":"done","title":"群里回复草稿",
+                    "result":"已发到群里","lineId":"","lineName":""}],
+         "status":null}
+        """
+        let overview = try decode(AutoloopOverview.self, json)
+        XCTAssertEqual(overview.cards[0].result, "已按推荐执行")
+        XCTAssertEqual(overview.cards[0].lineId, "ai-crm")
+        XCTAssertEqual(overview.cards[0].lineName, "AI CRM")
+        XCTAssertEqual(overview.recent[0].result, "已发到群里")
+        XCTAssertEqual(overview.recent[0].lineName, "")
+
+        let legacy = try decode(AutoloopOverview.self, """
+            {"enabled":true,"ok":true,"error":null,
+             "cards":[{"id":56,"kind":"ask","state":"open","title":"t","result":null}],
+             "recent":[{"id":26,"kind":"ask","state":"done","title":"r"}],
+             "status":null}
+            """)
+        XCTAssertEqual(legacy.cards[0].result, "")
+        XCTAssertEqual(legacy.cards[0].lineId, "")
+        XCTAssertEqual(legacy.cards[0].lineName, "")
+        XCTAssertEqual(legacy.recent[0].result, "")
+        XCTAssertEqual(legacy.recent[0].lineName, "")
+    }
+
     func testOverviewDisabledShapeAndMinimalPayloadDecode() throws {
         let disabled = try decode(
             AutoloopOverview.self,
