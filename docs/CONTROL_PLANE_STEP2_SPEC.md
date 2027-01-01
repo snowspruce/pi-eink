@@ -216,6 +216,28 @@
 7. `scripts/ci_local.sh` → `CI LOCAL OK`；`scripts/native_gate.sh` → 单份全绿日志。
 8. 真机（G5 人工，不声称机器证明）：业务线详情目标区块；autoloop recent 结果与业务线名；manual 更新当前值。
 
+**验收台账（2027-01-02，批次 4 上线后；全部可复跑，命令见各条）**：
+
+| # | 状态 | 证据与缺口 |
+|---|---|---|
+| 1 | **部分达成：`declared=2/6`** | `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` → `declared=2/6 full=2/2 violations=0 conflicts=0`（试点两线 5 个 goal 与 `pilot-goals.json` 一致）。其余 4 条线等 owner 选定草案（见下），截止 2027-01-14。 |
+| 2 | **窗口未到，不可判** | `--daily ~/.pi/eink/goals-daily` → `ai-caiwu days=1 script=0/0 manual=0/2`、`ai-crm days=1 script=0/0 manual=0/3`；`--slo` 按设计 fail-closed（rc=1）。前置未满足：还没有 script goal、开关关闭、manual 当前值未填（生产 `goals-state.json` 尚不存在）。窗口自「首个成功取数日」起连续 7 个日快照，最早也要在 owner 声明 script goal + 审核脚本 + 打开开关之后。WP1b 执行器本身已验证：单测 18 + HTTP 1、G1 黑盒 6 条、mutate `WP1b-boundary`。 |
+| 3 | **机器部分达成** | G1 `autoloop recent view is the 12-key set` / `autoloop recent carries the outcome summary only` PASS；XCUITest `testNativeE2EAutoloopRecentResultVisibleBesideOpenCards` passed（含在 G3 62 tests 0 failures 内）。真机项未做（见 8）。 |
+| 4 | **达成** | `viewer/test_autoloop.py` 逐请求对账（viewer 756 绿）；G1 `autoloop audit: …` 五条 PASS（含 `no bearer, owner key or raw text`）；线上 `grep -q "Bearer " ~/.pi/eink/audit.log*` 无命中。 |
+| 5 | **单日达成，30 天窗口积累中** | `--cards ~/.pi/eink/autoloop-history.jsonl` → `cards: mapped=6 ruleBearing=6 unclassified=4 conflicts=0 days=1 latency.decided=0.85 min (n=3)`，全 PASS。窗口自 2027-01-02 起算，需持续到 2027-01-16。 |
+| 6 | **窗口未开始** | 线上 `--supervisor ~/.pi/eink/supervisor` → 6/7，唯一 FAIL 是 `history/` 目录尚不存在：归档功能（批次 1，2027-01-01 晚上线）之后还没有过一次触发的简报（最近一次成功 2027-01-01 08:01，早于上线），首个应触发 slot = 2027-01-02 08:00。`python3 scripts/eval_supervisor.py` → 15/15；归档逻辑由单测 + G1 `supervisor publish archives the brief`（mutate `G1-archive` 证红）覆盖。30 天截止 = 首个归档日起算（预计 2027-02-01）。 |
+| 7 | **达成** | `scripts/native_gate.sh`（`/tmp/pi-native-gate-logs/20270102-015439`）→ ALL GATES GREEN；`scripts/ci_local.sh`（`/tmp/pi-ci-local/20270102-021613`）→ CI LOCAL OK；`python3 scripts/gates/mutate_check.py` → 15/15 变红。 |
+| 8 | **未做（真机人工）** | 手机仍是批次 1 的开发签名包，未从 TestFlight 重装 0.1.12 (23)；业务线详情目标区块 / recent 结果与业务线名 / manual 更新当前值只有模拟器证据（G3 + `ui_snapshot`）。 |
+
+**其余 4 条线的 goal 草案（2027-01-02 已向 owner 发起对话框，未获回答；未写入生产台账——取值属业务口径，须 owner 选定）**：
+
+| 线 | 草案（全部 `manual`、`cadenceHours=24`） |
+|---|---|
+| `heiyunshan` 黑云杉 | ①「官网当日可正常访问」target 1 项 up；②「未决的冒烟/测试卡片」target 0 张 down（对应其 autoloop 规则「审批卡片测试 / ZCode 冒烟」）。备选：只声明 ①。 |
+| `ai-photo` AI Photo | ①「芬芬设计需求待处理积压」target 0 份 down；②「设计需求交付时长 p50」target 120 分钟 down。备选：只声明 ①。 |
+| `ai-shop` AI Shop | ①「盈利模式已定」target 1 项 up（把台账阻塞变成可判定目标）；②「上线的租户网店数」target 1 家 up。备选：只声明 ①。 |
+| `startup` 机会引擎 | 「已完成深度分析并给出结论的机会数」target 5 个 up。备选：再加「定时扫描当日有产出」target 1 次 up。 |
+
 ## 11. 回滚
 
 - `goals` / `autoloopRules` / `result` / `lineId` / `lineName` / `mappingErrors` / `historyCount` 均为增量字段：旧 App 忽略，新 App 对旧 server 按 §4.4 缺省表处理。
