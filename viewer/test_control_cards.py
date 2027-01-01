@@ -2,11 +2,14 @@
 derived status, manual current values and the HTTP error table."""
 import datetime
 import json
+import os
 import pathlib
+import shutil
 import stat
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from unittest import mock
@@ -342,12 +345,7 @@ class ManualCurrentTests(unittest.TestCase):
         self.assertEqual(control_cards.load_config(self.srv),
                          {"scriptEvaluation": False, "watcher": False})
         self.assertEqual(control_cards.refresh_due(self.srv, NOW),
-                         {"refreshed": 0, "reason": "script_evaluation_disabled"})
-        self.assertIsNone(control_cards.start_watcher(self.srv))
-        self.srv.GOALS_CONFIG = self.root / "goals.json"
-        self.srv.GOALS_CONFIG.write_text(json.dumps({"scriptEvaluation": True}), encoding="utf-8")
-        self.assertEqual(control_cards.refresh_due(self.srv, NOW),
-                         {"refreshed": 0, "reason": "script_evaluator_unavailable"})
+                         {"refreshed": 0, "failed": 0, "reason": "script_evaluation_disabled"})
 
     def test_autoloop_rules_dedupe_within_a_line(self):
         """A rule listed twice by one line is one claim: runtime mapping and the
@@ -407,6 +405,346 @@ class ManualCurrentTests(unittest.TestCase):
         # Every parsed line is present; one without goals is an empty list.
         self.assertEqual({key: len(value) for key, value in doc["lines"].items()},
                          {"demo-line": 2, "plain": 0})
+
+
+class ScriptEvaluationTests(unittest.TestCase):
+    """WP1b (spec §4.2): `script` goals only run once `goals.json` switches the
+    evaluator on, under the execution contract — exact path, fixed interpreter,
+    whitelisted environment, killed process group, bounded output, first-line JSON."""
+
+    HOUR = 3600_000
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="pi-goals-script-")
+        self.root = pathlib.Path(self._tmp.name)
+        self.srv = srv_with(self.root, DEMO_PORTFOLIO)
+        self.srv.GOALS_SCRIPTS = self.root / "eink" / "goals-scripts"
+        self.srv.GOALS_CONFIG = self.root / "eink" / "goals.json"
+
+    def tearDown(self):
+        # A watcher started by a test is a daemon loop on this case's own paths;
+        # joining it would only wait out the timeout.
+        self._tmp.cleanup()
+
+    def enable(self, watcher=False):
+        self.srv.GOALS_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        self.srv.GOALS_CONFIG.write_text(
+            json.dumps({"scriptEvaluation": True, "watcher": watcher}), encoding="utf-8")
+
+    def install(self, body, name="tenant-live", line_id="demo-line", root_mode=0o700):
+        """Write a script for `line_id` (default: the demo line's declared one)."""
+        root = self.srv.GOALS_SCRIPTS
+        line_dir = root / line_id
+        line_dir.mkdir(parents=True, exist_ok=True)
+        root.chmod(root_mode)
+        target = line_dir / name
+        target.write_text("#!/bin/bash\n" + body + "\n", encoding="utf-8")
+        return target
+
+    def refresh(self, now=NOW):
+        return control_cards.refresh_due(self.srv, now_ms=now)
+
+    def view(self, goal_id="tenant-live"):
+        declared, _err = control_cards.ledger_declarations(self.srv.PORTFOLIO_FILE)
+        views, _state_error = control_cards.views(self.srv, declared, now_ms=NOW)
+        return next(item for item in views["demo-line"] if item["id"] == goal_id)
+
+    def test_disabled_by_default_never_runs_a_script(self):
+        self.install('touch "$HOME/ran"; printf \'%s\\n\' \'{"current": 2}\'')
+        self.assertEqual(self.refresh(), {"refreshed": 0, "failed": 0,
+                                          "reason": "script_evaluation_disabled"})
+        self.assertFalse((self.srv.GOALS_SCRIPTS / "demo-line" / "ran").exists())
+        self.assertFalse(control_cards.state_path(self.srv).exists())
+
+    def test_success_records_the_value_under_a_whitelisted_environment(self):
+        self.enable()
+        target = self.install(
+            'env | LC_ALL=C sort > "$HOME/env.txt"\n'
+            'printf \'%s\\n\' \'{"current": 2, "detail": "两个租户已上线"}\'')
+        with mock.patch.object(control_cards.subprocess, "Popen",
+                               wraps=control_cards.subprocess.Popen) as popen, \
+                mock.patch.dict(os.environ, {"BASH_ENV": "/nonexistent", "EINK_APNS_ENV": "production",
+                                             "TERM": "xterm", "TMPDIR": "/tmp"}):
+            self.assertEqual(self.refresh(), {"refreshed": 1, "failed": 0, "reason": None})
+        # The interpreter is fixed and the script is its only argument, in its own session.
+        self.assertEqual(popen.call_args.args[0],
+                         ["/bin/bash", "--noprofile", "--norc", str(target)])
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
+        self.assertEqual(popen.call_args.kwargs["cwd"], str(target.parent))
+        view = self.view()
+        self.assertEqual((view["current"], view["detail"], view["trackStatus"], view["freshness"],
+                          view["error"], view["checkedAt"]),
+                         (2, "两个租户已上线", "met", "fresh", None, NOW))
+        env = dict(line.split("=", 1) for line in
+                   (target.parent / "env.txt").read_text(encoding="utf-8").splitlines() if "=" in line)
+        self.assertEqual(env["PATH"], "/usr/bin:/bin")
+        self.assertEqual((env["LANG"], env["LC_ALL"]), ("C.UTF-8", "C.UTF-8"))
+        self.assertEqual(env["HOME"], str(target.parent))
+        # bash itself only adds PWD / SHLVL / `_`; nothing of the viewer leaks in.
+        self.assertLessEqual(set(env), {"PATH", "LANG", "LC_ALL", "HOME", "PWD", "SHLVL", "_"}, env)
+        self.assertEqual(control_cards.state_path(self.srv).stat().st_mode & 0o777, 0o600)
+        self.assertEqual(control_cards.goal_reasons([view]), [])
+
+    def test_viewer_shell_hooks_are_not_inherited(self):
+        self.enable()
+        bootstrap = self.root / "bootstrap.sh"
+        bootstrap.write_text('touch "%s/ran"\n' % self.root, encoding="utf-8")
+        self.install('printf \'%s\\n\' \'{"current": 1}\'')
+        with mock.patch.dict(os.environ, {"BASH_ENV": str(bootstrap), "ENV": str(bootstrap),
+                                          "SHELLOPTS": "xtrace", "BASHOPTS": "extglob"}):
+            self.assertEqual(self.refresh()["refreshed"], 1)
+        self.assertFalse((self.root / "ran").exists())
+        self.assertEqual(self.view()["current"], 1)
+
+    def test_missing_script_is_an_error_not_a_crash(self):
+        self.enable()
+        self.srv.GOALS_SCRIPTS.mkdir(parents=True, mode=0o700)
+        self.assertEqual(self.refresh(), {"refreshed": 0, "failed": 1, "reason": None})
+        view = self.view()
+        self.assertEqual((view["current"], view["error"], view["freshness"], view["trackStatus"]),
+                         (None, "script_missing", "error", "unknown"))
+        self.assertEqual(control_cards.goal_reasons([view]), ["goal_error"])
+
+    def test_symlinks_and_escaped_directories_are_rejected(self):
+        self.enable()
+        root = self.srv.GOALS_SCRIPTS
+        body = 'touch "$HOME/../ran"; printf \'%s\\n\' \'{"current": 2}\''
+        other = root / "other-line"
+        other.mkdir(parents=True)
+        root.chmod(0o700)
+        (other / "tenant-live").write_text("#!/bin/bash\n" + body + "\n", encoding="utf-8")
+        line_dir = root / "demo-line"
+
+        def linked_file():
+            line_dir.mkdir()
+            (line_dir / "tenant-live").symlink_to(other / "tenant-live")
+
+        def linked_sibling():
+            line_dir.symlink_to(other)
+
+        def linked_outside():
+            (self.root / "tenant-live").write_text("#!/bin/bash\n" + body + "\n", encoding="utf-8")
+            line_dir.symlink_to(self.root, target_is_directory=True)
+
+        for index, (code, arrange) in enumerate((("script_symlink", linked_file),
+                                                  ("script_escapes_line", linked_sibling),
+                                                  ("script_escapes_root", linked_outside))):
+            with self.subTest(code=code):
+                if line_dir.is_symlink():
+                    line_dir.unlink()
+                elif line_dir.exists():
+                    shutil.rmtree(line_dir)
+                arrange()
+                # Each case is its own attempt, past the failure backoff window.
+                result = self.refresh(NOW + index * control_cards.SCRIPT_RETRY_MS)
+                self.assertEqual((result["refreshed"], result["failed"]), (0, 1), result)
+                self.assertEqual(self.view()["error"], code)
+        self.assertFalse((root / "ran").exists(), "no rejected script may run")
+
+    def test_unsafe_scripts_directory_is_rejected(self):
+        self.enable()
+        self.install('touch "$HOME/ran"', root_mode=0o755)
+        self.assertEqual(self.refresh()["failed"], 1)
+        self.assertEqual(self.view()["error"], "scripts_dir_unsafe")
+        # The owner matters as much as the mode: a directory owned by somebody
+        # else is refused even when it is 0700.
+        self.install('touch "$HOME/ran"', root_mode=0o700)
+        with mock.patch.object(control_cards.os, "getuid", return_value=os.getuid() + 1):
+            self.assertEqual(self.refresh(NOW + control_cards.SCRIPT_RETRY_MS)["failed"], 1)
+        self.assertEqual(self.view()["error"], "scripts_dir_unsafe")
+        self.assertFalse((self.srv.GOALS_SCRIPTS / "demo-line" / "ran").exists())
+
+    def test_non_regular_script_is_rejected(self):
+        self.enable()
+        root = self.srv.GOALS_SCRIPTS
+        root.mkdir(parents=True, mode=0o700)
+        root.chmod(0o700)
+        target = root / "demo-line" / "tenant-live"
+        target.parent.mkdir()
+        os.mkfifo(target)
+        self.assertEqual(self.refresh()["failed"], 1)
+        self.assertEqual(self.view()["error"], "script_not_regular")
+        target.unlink()
+        target.mkdir()
+        self.assertEqual(self.refresh(NOW + control_cards.SCRIPT_RETRY_MS)["failed"], 1)
+        self.assertEqual(self.view()["error"], "script_not_regular")
+
+    def test_script_replaced_between_check_and_open_is_rejected(self):
+        self.enable()
+        target = self.install('printf \'%s\\n\' \'{"current": 2}\'')
+        goal = control_cards.ledger_declarations(self.srv.PORTFOLIO_FILE)[0]["demo-line"]["goals"][0]
+        checked = os.lstat(target)
+        # `fstat` on the opened file reports another inode than the `lstat` before it.
+        swapped = os.stat_result((checked.st_mode, checked.st_ino + 1, checked.st_dev) + (0,) * 7)
+        with mock.patch.object(control_cards.os, "fstat", return_value=swapped), \
+                self.assertRaises(control_cards.ScriptError) as ctx:
+            control_cards.resolve_script(self.srv, "demo-line", goal)
+        self.assertEqual(ctx.exception.code, "script_changed")
+
+    def test_start_failure_is_an_error(self):
+        self.enable()
+        self.install('printf \'%s\\n\' \'{"current": 2}\'')
+        with mock.patch.object(control_cards.subprocess, "Popen", side_effect=OSError("nope")):
+            self.assertEqual(self.refresh(), {"refreshed": 0, "failed": 1, "reason": None})
+        self.assertEqual(self.view()["error"], "script_start_failed")
+
+    def test_refresh_reasons_when_the_ledger_or_state_is_unavailable(self):
+        self.enable()
+        self.install('touch "$HOME/ran"')
+        self.srv.PORTFOLIO_FILE.write_text("{not json", encoding="utf-8")
+        self.assertEqual(self.refresh()["reason"], "ledger_unreadable")
+        self.srv.PORTFOLIO_FILE.write_text(json.dumps({"lines": []}), encoding="utf-8")
+        self.assertEqual(self.refresh()["reason"], "no_declarations")
+        self.srv.PORTFOLIO_FILE.write_text(json.dumps(DEMO_PORTFOLIO), encoding="utf-8")
+        with mock.patch.object(control_cards, "load_state", return_value=({}, "state_unavailable")):
+            self.assertEqual(self.refresh(), {"refreshed": 0, "failed": 0,
+                                              "reason": "state_unavailable"})
+        self.assertFalse((self.srv.GOALS_SCRIPTS / "demo-line" / "ran").exists())
+        self.assertFalse(control_cards.state_path(self.srv).exists())
+
+    def test_timeout_kills_the_whole_process_group(self):
+        self.enable()
+        self.install('(sleep 300 & echo $! > "$HOME/child.pid"); sleep 300')
+        with mock.patch.object(control_cards, "SCRIPT_TIMEOUT", 1.0):
+            started = time.monotonic()
+            self.assertEqual(self.refresh(), {"refreshed": 0, "failed": 1, "reason": None})
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(self.view()["error"], "script_timeout")
+        child = int((self.srv.GOALS_SCRIPTS / "demo-line" / "child.pid").read_text().strip())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+
+    def test_output_is_bounded(self):
+        self.enable()
+        self.install('printf \'%s\\n\' \'{"current": 2}\'\n'
+                     'for i in $(seq 1 20000); do echo "noise-$i"; done')
+        started = time.monotonic()
+        self.assertEqual(self.refresh()["failed"], 1)
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(self.view()["error"], "output_too_large")
+        # stderr is diagnostic only: filling it to the cap closes that pipe (the
+        # writer gets EPIPE) and the run still succeeds on its stdout line.
+        self.install('yes warn >&2\nprintf \'%s\\n\' \'{"current": 3}\'')
+        self.assertEqual(self.refresh(NOW + control_cards.SCRIPT_RETRY_MS),
+                         {"refreshed": 1, "failed": 0, "reason": None})
+        self.assertEqual(self.view()["current"], 3)
+        self.assertNotIn("warn", control_cards.state_path(self.srv).read_text(encoding="utf-8"))
+
+    def test_output_contract_on_the_first_line(self):
+        self.enable()
+        too_long = json.dumps({"current": 2, "detail": "x" * 121})
+        cases = [("bad_json", "echo not-json"),
+                 ("bad_output", "echo '{\"current\": true}'"),
+                 ("bad_output", "echo '{\"current\": \"2\"}'"),
+                 ("bad_output", "echo '{\"current\": NaN}'"),
+                 ("bad_output", "echo '{\"current\": 1e16}'"),
+                 ("bad_output", "echo '{}'"),
+                 ("bad_output", "echo '%s'" % too_long),
+                 ("bad_json", "echo; echo '{\"current\": 2}'")]
+        for code, body in cases:
+            with self.subTest(body=body):
+                self.install(body)
+                self.assertEqual(self.refresh()["failed"], 1, body)
+                self.assertEqual(self.view()["error"], code)
+                control_cards.state_path(self.srv).unlink()
+        # Later lines are ignored.
+        self.install('printf \'%s\\n\' \'{"current": 5}\' "trailing" ""')
+        self.assertEqual(self.refresh()["refreshed"], 1)
+        self.assertEqual(self.view()["current"], 5)
+
+    def test_nonzero_exit_keeps_the_previous_value(self):
+        self.enable()
+        self.install('printf \'%s\\n\' \'{"current": 2, "detail": "ok"}\'')
+        self.assertEqual(self.refresh()["refreshed"], 1)
+        self.install('printf \'%s\\n\' \'{"current": 9}\'; exit 3')
+        later = NOW + 25 * self.HOUR   # stale, hence due
+        self.assertEqual(self.refresh(later), {"refreshed": 0, "failed": 1, "reason": None})
+        view = control_cards.views(
+            self.srv, control_cards.ledger_declarations(self.srv.PORTFOLIO_FILE)[0], now_ms=later
+        )[0]["demo-line"][0]
+        # The old value survives the failure (still `met`), flagged by error and staleness.
+        self.assertEqual((view["current"], view["trackStatus"], view["error"], view["freshness"]),
+                         (2, "met", "nonzero_exit", "stale"))
+        self.assertEqual(control_cards.goal_reasons([view]), ["goal_stale"])
+        entry = control_cards.load_state(self.srv)[0]["demo-line/tenant-live"]
+        self.assertEqual((entry["checkedAt"], entry["lastAttemptAt"], entry["lastSuccessAt"]),
+                         (NOW, later, NOW))
+
+    def test_due_logic_and_failure_backoff(self):
+        self.enable()
+        self.install('printf \'%s\\n\' \'{"current": 2}\'')
+        self.assertEqual(self.refresh(NOW)["refreshed"], 1)
+        # Fresh inside its 24h cadence: nothing to do.
+        self.assertEqual(self.refresh(NOW + self.HOUR), {"refreshed": 0, "failed": 0, "reason": None})
+        self.assertEqual(self.refresh(NOW + 25 * self.HOUR)["refreshed"], 1)
+        self.install('exit 7')
+        failed_at = NOW + 50 * self.HOUR
+        self.assertEqual(self.refresh(failed_at)["failed"], 1)
+        # A failed attempt is not retried before the backoff window.
+        self.assertEqual(self.refresh(failed_at + 60_000), {"refreshed": 0, "failed": 0, "reason": None})
+        self.assertEqual(self.refresh(failed_at + control_cards.SCRIPT_RETRY_MS)["failed"], 1)
+
+    def test_declaration_change_invalidates_and_re_evaluates(self):
+        self.enable()
+        self.install('printf \'%s\\n\' \'{"current": 2}\'')
+        self.assertEqual(self.refresh()["refreshed"], 1)
+        document = json.loads(self.srv.PORTFOLIO_FILE.read_text(encoding="utf-8"))
+        document["lines"][0]["goals"][0]["target"] = 5
+        self.srv.PORTFOLIO_FILE.write_text(json.dumps(document), encoding="utf-8")
+        view = self.view()
+        self.assertEqual((view["current"], view["trackStatus"], view["freshness"]),
+                         (None, "unknown", "none"))
+        self.assertEqual(self.refresh(NOW + 60_000)["refreshed"], 1)
+        self.assertEqual((self.view()["trackStatus"], self.view()["freshness"]), ("unmet", "fresh"))
+
+    def test_runs_serially_without_holding_the_state_lock(self):
+        self.enable()
+        self.install('sleep 0.8; printf \'%s\\n\' \'{"current": 2}\'')
+        results = []
+        worker = threading.Thread(target=lambda: results.append(self.refresh()))
+        worker.start()
+        time.sleep(0.2)
+        try:
+            # A second pass does not pile up, and the manual endpoint is not blocked.
+            self.assertEqual(self.refresh(), {"refreshed": 0, "failed": 0, "reason": "busy"})
+            started = time.monotonic()
+            control_cards.set_manual_current(self.srv, "demo-line", "signoffs", 1, "", NOW)
+            self.assertLess(time.monotonic() - started, 0.4)
+        finally:
+            worker.join(timeout=10)
+        self.assertEqual(results, [{"refreshed": 1, "failed": 0, "reason": None}])
+
+    def test_watcher_evaluates_only_while_both_switches_are_on(self):
+        self.enable(watcher=False)
+        target = self.install('echo x >> "$HOME/runs"; printf \'%s\\n\' \'{"current": 2}\'')
+        runs = target.parent / "runs"
+        with mock.patch.object(control_cards, "WATCHER_SECS", 0.05):
+            thread = control_cards.start_watcher(self.srv)
+            self.assertIs(thread, control_cards.start_watcher(self.srv))
+            # Ticks pass with the watcher off: nothing is evaluated.
+            time.sleep(0.3)
+            self.assertFalse(runs.exists())
+            self.enable(watcher=True)
+            deadline = time.monotonic() + 5
+            while self.view()["current"] is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(self.view()["current"], 2)
+            self.assertEqual(runs.read_text(encoding="utf-8").splitlines(), ["x"])
+            # `watcher` off again: the value stays, later ticks evaluate nothing.
+            self.enable(watcher=False)
+            control_cards.state_path(self.srv).unlink()
+            time.sleep(0.3)
+            self.assertIsNone(self.view()["current"])
+            self.assertEqual(runs.read_text(encoding="utf-8").splitlines(), ["x"])
+            self.assertTrue(thread.is_alive())
+
 
 class Viewer:
     def __init__(self):
@@ -469,8 +807,14 @@ class GoalHttpApi(unittest.TestCase):
         self.devices.write_text(json.dumps({"devices": [
             {"id": "fixture-readonly", "name": "Readonly Device", "token": READONLY_TOKEN,
              "caps": "readonly", "createdAt": 1700000002000}]}), encoding="utf-8")
+        self.scripts = self.root / "goals-scripts"
+        self.scripts_config = self.root / "goals.json"
+        shutil.rmtree(self.scripts, ignore_errors=True)
+        self.scripts_config.unlink(missing_ok=True)
         self._patches = [mock.patch.object(server, "PORTFOLIO_FILE", self.portfolio),
-                         mock.patch.object(server, "GOALS_STATE", self.state, create=True)]
+                         mock.patch.object(server, "GOALS_STATE", self.state, create=True),
+                         mock.patch.object(server, "GOALS_SCRIPTS", self.scripts, create=True),
+                         mock.patch.object(server, "GOALS_CONFIG", self.scripts_config, create=True)]
         for patch in self._patches:
             patch.start()
 
@@ -501,6 +845,25 @@ class GoalHttpApi(unittest.TestCase):
         self.assertEqual(line["derived"]["attentionReasons"], LEDGER_REASONS)
         readonly = self.portfolio_line(token=READONLY_TOKEN)
         self.assertEqual([item["id"] for item in readonly["goals"]], ["tenant-live", "signoffs"])
+
+    def test_script_goal_value_reaches_the_portfolio_once_evaluated(self):
+        (self.scripts / "demo-line").mkdir(parents=True, mode=0o700)
+        self.scripts.chmod(0o700)
+        (self.scripts / "demo-line" / "tenant-live").write_text(
+            "#!/bin/bash\nprintf '%s\\n' '{\"current\": 2}'\n", encoding="utf-8")
+        before = self.portfolio_line()["goals"][0]
+        self.assertEqual((before["current"], before["trackStatus"], before["freshness"]),
+                         (None, "unknown", "none"))
+        self.scripts_config.write_text(json.dumps({"scriptEvaluation": True}), encoding="utf-8")
+        self.assertEqual(control_cards.refresh_due(server, now_ms=NOW)["refreshed"], 1)
+        after = self.portfolio_line()["goals"][0]
+        self.assertEqual((after["current"], after["trackStatus"], after["freshness"], after["error"]),
+                         (2, "met", "fresh", None))
+        self.assertEqual(after["checkedAt"], NOW)
+        self.assertEqual(self.portfolio_line()["derived"]["attentionReasons"], LEDGER_REASONS)
+        readonly = next(item for item in self.portfolio_line(token=READONLY_TOKEN)["goals"]
+                        if item["id"] == "tenant-live")
+        self.assertEqual((readonly["current"], readonly["trackStatus"]), (2, "met"))
 
     def test_manual_current_round_trip_and_attention(self):
         status, payload = api(self.viewer.port, CURRENT % "signoffs", "POST",

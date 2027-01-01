@@ -998,6 +998,74 @@ def main():
           all(ok for _n, ok, _d in g_control_cards.CHECKS[judged:]),
           [n for n, ok, _d in g_control_cards.CHECKS[judged:] if not ok])
 
+    # --- Step 2 WP1b: script goals are sampled only while goals.json switches the
+    # evaluator on. The fixture's goal watcher ticks every second (EINK_GOALS_WATCHER_SECS),
+    # so the switches are read without restarting the viewer.
+    goals_state_path = eink_dir / "goals-state.json"
+    runs_path = eink_dir / "goals-scripts" / "demo-line" / "runs"
+
+    def script_goal(document):
+        line = next((item for item in (document or {}).get("lines", [])
+                     if item.get("id") == "demo-line"), {})
+        return next((goal for goal in line.get("goals", []) if goal.get("id") == "tenant-live"), {})
+
+    def sampled(document):
+        view = script_goal(document)
+        return view if view.get("current") is not None or view.get("error") else {}
+
+    def runs():
+        return len(runs_path.read_text(encoding="utf-8").splitlines()) if runs_path.exists() else 0
+
+    status, _h, _raw, pf_off = request(base, "/api/v1/portfolio", token=device)
+    stored_off = {}
+    if goals_state_path.exists():
+        stored_off = json.loads(goals_state_path.read_text(encoding="utf-8")).get("goals", {})
+    view_off = script_goal(pf_off)
+    check("script goal is not sampled while the evaluator is off",
+          status == 200 and view_off.get("current") is None and view_off.get("freshness") == "none"
+          and "demo-line/tenant-live" not in stored_off and runs() == 0, (view_off, runs()))
+    (eink_dir / "goals.json").write_text(
+        json.dumps({"scriptEvaluation": True, "watcher": True}), encoding="utf-8")
+    view_on = {}
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        status, _h, _raw, pf_on = request(base, "/api/v1/portfolio", token=device)
+        view_on = sampled(pf_on) if status == 200 else {}
+        if view_on:
+            break
+        time.sleep(0.5)
+    check("switching the evaluator on samples the script goal exactly once",
+          (view_on.get("current"), view_on.get("trackStatus"), view_on.get("freshness"),
+           view_on.get("error"), runs()) == (2, "met", "fresh", None, 1), (view_on, runs()))
+    validate_contract("contract portfolio after script evaluation", pf_on, "PortfolioResponse")
+    stored_on = {}
+    if goals_state_path.exists():
+        stored_on = json.loads(goals_state_path.read_text(encoding="utf-8")).get("goals", {})
+    entry = stored_on.get("demo-line/tenant-live") or {}
+    check("script value is stored under the declaration fingerprint, file 0600",
+          goals_state_path.exists()
+          and stat.S_IMODE(goals_state_path.stat().st_mode) == 0o600
+          and bool(entry.get("fingerprint")) and entry.get("error") == ""
+          and entry.get("lastAttemptAt") == entry.get("lastSuccessAt"), (entry,))
+    judged = len(g_control_cards.CHECKS)
+    g_control_cards.validate_state(goals_state_path,
+                                   g_control_cards.validate_portfolio(eink_dir / "portfolio.json"))
+    check("g_control_cards accepts the sampled script value",
+          all(ok for _n, ok, _d in g_control_cards.CHECKS[judged:]),
+          [n for n, ok, _d in g_control_cards.CHECKS[judged:] if not ok])
+    # Both switches off again: the stored value stays readable and nothing re-runs.
+    (eink_dir / "goals.json").write_text(
+        json.dumps({"scriptEvaluation": False, "watcher": False}), encoding="utf-8")
+    # Drop only the script entry so the goal is due again; manual values stay.
+    state_doc = json.loads(goals_state_path.read_text(encoding="utf-8"))
+    state_doc["goals"].pop("demo-line/tenant-live", None)
+    goals_state_path.write_text(json.dumps(state_doc, ensure_ascii=False), encoding="utf-8")
+    time.sleep(3)
+    status, _h, _raw, pf_back = request(base, "/api/v1/portfolio", token=device)
+    check("switching the evaluator off stops sampling",
+          status == 200 and script_goal(pf_back).get("current") is None and runs() == 1,
+          (script_goal(pf_back), runs()))
+
     # --- snapshot contract
     status, _h, _raw, snap = request(base, "/api/v1/sessions/%s/snapshot?limit=50" % sid,
                                      token=device)

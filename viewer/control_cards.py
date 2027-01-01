@@ -3,8 +3,9 @@
 Declarations live in the work ledger (`~/.pi/eink/portfolio.json`, line fields
 `goals` + `autoloopRules`); values live in `~/.pi/eink/goals-state.json`. Status
 is derived here and only here — the App never re-derives (CONTROL_PLANE_STEP2_SPEC
-§4). WP1a ships `manual` values; `script` goals stay `unknown` until WP1b's
-evaluator is switched on in `~/.pi/eink/goals.json`.
+§4). `manual` values come from the operator; `script` values come from the WP1b
+evaluator, which only runs once `~/.pi/eink/goals.json` switches it on and under
+the execution contract of spec §4.2.
 """
 import datetime
 import hashlib
@@ -12,6 +13,10 @@ import json
 import math
 import os
 import re
+import selectors
+import signal
+import stat
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -389,9 +394,45 @@ def set_manual_current(srv, line_id, goal_id, current, detail, now_ms=None) -> d
 
 
 # ------------------------------------------------------------------ WP1b hooks
+# Execution contract (spec §4.2): the declaration cannot inject a command — this is
+# not a read-only sandbox. A placed script is still arbitrary code.
+
+SCRIPT_TIMEOUT = 30.0            # seconds; the whole process group is killed
+SCRIPT_OUTPUT_MAX = 64 * 1024    # bytes read per stream, then the pipe is closed
+SCRIPT_RETRY_MS = 15 * 60 * 1000  # a failed attempt waits this long before a retry
+
+
+def _watcher_secs() -> float:
+    """Poll interval of the goal watcher; the deterministic fixture shortens it."""
+    try:
+        value = float(os.environ.get("EINK_GOALS_WATCHER_SECS") or 15 * 60)
+    except ValueError:
+        return 15 * 60
+    return value if value > 0 else 15 * 60
+
+
+WATCHER_SECS = _watcher_secs()
+SCRIPT_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+_REFRESH_LOCK = threading.Lock()  # one evaluation pass at a time; never held across `_LOCK`
+_WATCHERS = {}
+_WATCHERS_LOCK = threading.Lock()
+
+
+class ScriptError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def scripts_root(srv) -> Path:
+    path = getattr(srv, "GOALS_SCRIPTS", None)
+    # Only a real path counts: test doubles expose arbitrary attributes.
+    return Path(path) if isinstance(path, (str, Path)) else Path.home() / ".pi/eink/goals-scripts"
+
 
 def load_config(srv) -> dict:
-    """`~/.pi/eink/goals.json`: both switches default off and are read per call."""
+    """`~/.pi/eink/goals.json`: both switches default off and are read per call
+    (switching off therefore takes effect without a restart)."""
     config = {"scriptEvaluation": False, "watcher": False}
     try:
         data = json.loads(config_path(srv).read_text(encoding="utf-8"))
@@ -403,17 +444,256 @@ def load_config(srv) -> dict:
     return config
 
 
+def resolve_script(srv, line_id, goal):
+    """Path of a goal's script once every contract check passed → (path, line dir).
+
+    The scripts root must belong to the viewer's user and admit nobody else. The
+    script itself is looked up by its raw path (no symlink, a regular file), and
+    after `realpath` it must sit exactly in `goals-scripts/<lineId>/` — a symlinked
+    line directory cannot point elsewhere. It is opened once more and compared by
+    inode to narrow the window before bash reads it."""
+    root = scripts_root(srv)
+    try:
+        root_st = os.lstat(root)
+    except OSError:
+        raise ScriptError("script_missing") from None
+    if not stat.S_ISDIR(root_st.st_mode) or root_st.st_uid != os.getuid() \
+            or root_st.st_mode & 0o077:
+        raise ScriptError("scripts_dir_unsafe")
+    name = goal["method"]["script"]
+    line_dir = root / line_id
+    target = line_dir / name
+    try:
+        st = os.lstat(target)
+    except OSError:
+        raise ScriptError("script_missing") from None
+    if stat.S_ISLNK(st.st_mode):
+        raise ScriptError("script_symlink")
+    if not stat.S_ISREG(st.st_mode):
+        raise ScriptError("script_not_regular")
+    try:
+        rel = Path(os.path.realpath(target)).relative_to(Path(os.path.realpath(root)))
+    except ValueError:
+        raise ScriptError("script_escapes_root") from None
+    if rel.parts != (line_id, name):
+        raise ScriptError("script_escapes_line")
+    try:
+        fd = os.open(str(target), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            fst = os.fstat(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        raise ScriptError("script_missing") from None
+    if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+        raise ScriptError("script_changed")
+    return target, line_dir
+
+
+def _drain(proc, limit, timeout):
+    """Read both pipes up to `limit` bytes each (closing a full one), until EOF or
+    the deadline → (stdout, stderr, timed_out, stdout overflowed)."""
+    chunks = {proc.stdout: [], proc.stderr: []}
+    sizes = {proc.stdout: 0, proc.stderr: 0}
+    overflowed = set()
+    open_streams = set(chunks)
+    selector = selectors.DefaultSelector()
+    for stream in open_streams:
+        os.set_blocking(stream.fileno(), False)
+        selector.register(stream, selectors.EVENT_READ)
+    deadline = time.monotonic() + timeout
+    timed_out = False
+    try:
+        while open_streams:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            for key, _events in selector.select(timeout=remaining):
+                try:
+                    data = os.read(key.fd, 65536)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    data = b""
+                stream = key.fileobj
+                if not data:
+                    selector.unregister(stream)
+                    open_streams.discard(stream)
+                    continue
+                room = limit - sizes[stream]
+                if room > 0:
+                    chunks[stream].append(data[:room])
+                    sizes[stream] += min(len(data), room)
+                if len(data) > room:
+                    # 读满即断开: the writer gets EPIPE instead of blocking on us.
+                    overflowed.add(stream)
+                    selector.unregister(stream)
+                    open_streams.discard(stream)
+                    stream.close()
+    finally:
+        selector.close()
+    if timed_out:
+        _kill_group(proc)
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        timed_out = True
+    for stream in (proc.stdout, proc.stderr):
+        # EOF'd and overflowed pipes were dropped from `open_streams` already;
+        # closing again is a no-op, skipping would leak the descriptor.
+        try:
+            stream.close()
+        except OSError:
+            pass
+    out = b"".join(chunks.pop(proc.stdout))
+    err = b"".join(chunks.pop(proc.stderr))
+    return out, err, timed_out, proc.stdout in overflowed
+
+
+def _kill_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def run_script(srv, line_id, goal, timeout=None) -> dict:
+    """One evaluation → `{"ok": True, "current", "detail"}` or `{"ok": False, "error"}`."""
+    try:
+        target, line_dir = resolve_script(srv, line_id, goal)
+    except ScriptError as exc:
+        return {"ok": False, "error": exc.code}
+    env = dict(SCRIPT_ENV, HOME=str(line_dir))
+    try:
+        # Fixed interpreter with a path `resolve_script` just checked: the script is
+        # owner-placed code and running it is the feature (spec §4.2).
+        proc = subprocess.Popen(  # noqa: S603 - fixed argv /bin/bash, validated script path
+            ["/bin/bash", "--noprofile", "--norc", str(target)],
+                                cwd=str(line_dir), env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                start_new_session=True)
+    except OSError:
+        return {"ok": False, "error": "script_start_failed"}
+    out, _err, timed_out, too_large = _drain(proc, SCRIPT_OUTPUT_MAX,
+                                              SCRIPT_TIMEOUT if timeout is None else timeout)
+    if timed_out:
+        return {"ok": False, "error": "script_timeout"}
+    if too_large:
+        return {"ok": False, "error": "output_too_large"}
+    if proc.returncode != 0:
+        return {"ok": False, "error": "nonzero_exit"}
+    first = out.split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
+    try:
+        payload = json.loads(first)
+    except ValueError:
+        return {"ok": False, "error": "bad_json"}
+    if not isinstance(payload, dict) or not is_number(payload.get("current")):
+        return {"ok": False, "error": "bad_output"}
+    detail = payload.get("detail", "")
+    if not isinstance(detail, str) or len(detail) > MAX_DETAIL_CHARS:
+        return {"ok": False, "error": "bad_output"}
+    return {"ok": True, "current": payload["current"], "detail": detail.strip()}
+
+
+def _due(goal, entry, now_ms: int) -> bool:
+    """Due unless a fresh successful value exists; a failed attempt backs off."""
+    view = goal_view(goal, entry, now_ms)
+    if view["freshness"] == "fresh" and not view["error"]:
+        return False
+    if view["error"] and isinstance(entry, dict):
+        last_attempt = _ms(entry.get("lastAttemptAt"))
+        if last_attempt is not None and now_ms - last_attempt < SCRIPT_RETRY_MS:
+            return False
+    return True
+
+
 def refresh_due(srv, now_ms=None) -> dict:
-    """Evaluate due `script` goals. WP1a: the evaluator is off, so nothing runs."""
+    """Evaluate due `script` goals one after another when the switch is on.
+
+    Scripts run without `_LOCK` (a manual value can be saved meanwhile); the state
+    file is re-read and written under `_LOCK` after each run. Only one pass runs at
+    a time — a second caller gets `busy` instead of waiting on a subprocess."""
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
     if not load_config(srv)["scriptEvaluation"]:
-        return {"refreshed": 0, "reason": "script_evaluation_disabled"}
-    return {"refreshed": 0, "reason": "script_evaluator_unavailable"}
+        return {"refreshed": 0, "failed": 0, "reason": "script_evaluation_disabled"}
+    path = getattr(srv, "PORTFOLIO_FILE", None)
+    declared, err = ({}, "ledger_unreadable") if not isinstance(path, (str, Path)) \
+        else ledger_declarations(path)
+    if err:
+        return {"refreshed": 0, "failed": 0, "reason": "ledger_unreadable"}
+    if not declared:
+        return {"refreshed": 0, "failed": 0, "reason": "no_declarations"}
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        return {"refreshed": 0, "failed": 0, "reason": "busy"}
+    try:
+        goals_state, state_error = load_state(srv)
+        if state_error == "state_unavailable":
+            return {"refreshed": 0, "failed": 0, "reason": "state_unavailable"}
+        due = [(line_id, goal) for line_id, decl in declared.items()
+               for goal in decl["goals"] if goal["method"]["type"] == "script"
+               and _due(goal, goals_state.get("%s/%s" % (line_id, goal["id"])), now)]
+        refreshed = failed = 0
+        reason = None
+        for line_id, goal in due:
+            result = run_script(srv, line_id, goal)
+            with _LOCK:
+                goals_state, state_error = load_state(srv)
+                if state_error == "state_unavailable":
+                    reason = "state_unavailable"
+                    break
+                key = "%s/%s" % (line_id, goal["id"])
+                old = goals_state.get(key)
+                # A kept value must come from the same declaration.
+                base = old if isinstance(old, dict) and old.get("fingerprint") == fingerprint(goal) \
+                    else {}
+                if result["ok"]:
+                    entry = {"fingerprint": fingerprint(goal), "current": result["current"],
+                             "detail": result["detail"], "checkedAt": now, "lastAttemptAt": now,
+                             "lastSuccessAt": now, "error": ""}
+                else:
+                    entry = {"fingerprint": fingerprint(goal), "current": base.get("current"),
+                             "detail": base.get("detail") or "", "checkedAt": base.get("checkedAt") or 0,
+                             "lastAttemptAt": now, "lastSuccessAt": base.get("lastSuccessAt") or 0,
+                             "error": result["error"]}
+                goals_state[key] = entry
+                save_state(srv, goals_state)
+            if result["ok"]:
+                refreshed += 1
+            else:
+                failed += 1
+        return {"refreshed": refreshed, "failed": failed, "reason": reason}
+    finally:
+        _REFRESH_LOCK.release()
 
 
 def start_watcher(srv):
-    """WP1b's 15-minute poller. WP1a ships no evaluator, so there is nothing to start;
-    `watcher: true` in `goals.json` only takes effect once WP1b lands."""
-    return None
+    """The 15-minute poller, one thread per state path (started once by
+    `server.main()`). It only evaluates while both switches are on in `goals.json`,
+    which is read on every tick — so switching the watcher on needs no restart, and
+    switching it off stops the evaluation within one tick."""
+    ident = str(state_path(srv))
+    with _WATCHERS_LOCK:
+        running = _WATCHERS.get(ident)
+        if running is not None and running.is_alive():
+            return running
+
+    def loop():
+        while True:
+            config = load_config(srv)
+            if config["watcher"] and config["scriptEvaluation"]:
+                try:
+                    refresh_due(srv)
+                except Exception:
+                    pass
+            time.sleep(WATCHER_SECS)
+
+    thread = threading.Thread(target=loop, name="eink-goals-watcher", daemon=True)
+    thread.start()
+    with _WATCHERS_LOCK:
+        _WATCHERS[ident] = thread
+    return thread
 
 
 # ------------------------------------------------------------------ daily snapshot

@@ -31,8 +31,9 @@ as "met".
 - **Baseline:** 0%（无 script goal），测于 2027-01-01
 - **Target:** 试点两线分别 ≥90%，连续 7 个日快照，by 2027-01-26（窗口自首个完整成功日起算）
 - **Guardrail:** 取数失败保留上次 `current` 并标 `error`；单脚本 ≤30s；空历史 fail-closed；WP1b 开关默认关闭，人工审核脚本并显式置 `scriptEvaluation:true` 才执行
-- **Method:** `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json --state ~/.pi/eink/goals-state.json --daily ~/.pi/eink/goals-daily --slo`（`--daily` 自 batch 3 起可用；`--slo` 要连续 7 个日快照、每个试点线 ≥90% script goal 可判定，WP1b 未开工前必然不过）
-- **Progress:** 2027-01-02 首个线上日快照（`days=1`）：`ai-caiwu script=0/0 manual=0/2`、`ai-crm script=0/0 manual=0/3`——WP1b 未开工、没有 script goal，manual 当前值尚未填写；not yet measurable
+- **Method:** `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json --state ~/.pi/eink/goals-state.json --daily ~/.pi/eink/goals-daily --slo`（`--daily` 自 batch 3 起可用；`--slo` 要连续 7 个日快照、每个试点线 ≥90% script goal 可判定；没有 script goal 时 fail-closed 必然不过）
+- **Progress:** 2027-01-02 首个线上日快照（`days=1`）：`ai-caiwu script=0/0 manual=0/2`、`ai-crm script=0/0 manual=0/3`——没有 script goal，manual 当前值尚未填写；not yet measurable
+- **Progress:** 2027-01-02（批次 4）WP1b 执行器已实现并部署，**默认关闭**（生产 `~/.pi/eink/goals.json` 不存在 = 关闭，5 个 goal 全为 manual）：脚本取数要走 `goals-scripts/<lineId>/<script>` + 人工审核后显式开开关，契约见 spec §4.2；要有 script goal 并打开开关后才开始计数，窗口 = 首个成功取数日起连续 7 个日快照
 
 ### G3 — 拍板结果在 App 可见
 
@@ -83,6 +84,7 @@ as "met".
 - **Target:** 完成 Spike S1 并记录 adopt/adapt/reject 结论（隔离 dummy profile，不得用真实生产规则试跑）；可可靠关联 → 设「回执率 ≥80%」目标，否则保持观察（milestone）
 - **Guardrail:** 任何会产生真实动作的测试须单独获批；结果闭环只依赖卡片 `result`，不依赖回执率
 - **Method:** 只读 `GET http://127.0.0.1:3350/v1/runs`（owner key 经环境变量注入请求头，永不打印）按 `agent` 前缀 `zcode-desktop` 过滤；结论记入 `docs/CONTROL_PLANE_STEP2_SPEC.md` §8
+- **Progress:** 2027-01-02 Spike S1 完成 → **reject：Step 3 不设「回执率 ≥80%」目标，G8 保持观察**。依据（静态阅读 + 只读 DB 聚合，未做会产生真实动作的 dummy 实测）：`zcode-desktop-send` 只记 `sessionId/sentAt/promptHead`，`zcode-desktop-watch` 按「新出现的 assistant `stop` 消掉最早的发送标记」做位置配对；全库 `turn_usage` 有 ≈6.5% 的轮次（cancelled 461 + error 648 / 16988）不以 `stop` 收尾、`session_input` 另有 137 条被丢弃，这些 run 的标记只会误报或被错误消费。可靠关联的钥匙在 ZCode DB（4 个绑定会话 36 条 `session_input` ↔ 36 条 `turn_usage` 一一对应），缺的只是发送端没记 input id——Step 3 若要做，先补桥 `/send` 返回 `inputId` 或按 `sentAt` 定位，并以 ≥50 次真实 run 证明关联率 ≥95%
 
 ## Subsystem goals
 

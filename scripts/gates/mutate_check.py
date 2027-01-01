@@ -25,8 +25,16 @@ def run(cmd, cwd=None, env=None, timeout=300):
     merged = os.environ.copy()
     if env:
         merged.update(env)
-    proc = subprocess.run(cmd, cwd=cwd, env=merged, text=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    try:
+        proc = subprocess.run(cmd, cwd=cwd, env=merged, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        # A gate that never finished proves nothing: report it as "not caught"
+        # instead of aborting the whole run and losing the earlier results.
+        partial = exc.stdout or b""
+        if isinstance(partial, bytes):
+            partial = partial.decode("utf-8", "replace")
+        return 0, partial + "\n<timed out after %ss: mutation not proven>" % timeout
     return proc.returncode, proc.stdout
 
 
@@ -92,7 +100,7 @@ def main():
     try:
         # --- G1: break snapshot cursor type -> schema gate must fail
         mutated = originals["api"].decode().replace(
-            'content["cursor"] = str(seq)', 'content["cursor"] = 0', 1)
+            'out["cursor"] = str(seq)', 'out["cursor"] = 0', 1)
         assert mutated != originals["api"].decode()
         files["api"].write_text(mutated)
         fixture, state = start_fixture()
@@ -159,13 +167,25 @@ def main():
 
         # --- E2EE: disable per-session rid replay rejection -> e2ee tests must fail
         mutated = originals["e2ee"].decode().replace(
-            "        if rid in session.rids:\n            return False\n", "", 1)
+            "        if rid in session.rids or len(session.rids) >= RID_MAX:\n",
+            "        if len(session.rids) >= RID_MAX:\n", 1)
         assert mutated != originals["e2ee"].decode()
         files["e2ee"].write_text(mutated)
         rc, out = run([sys.executable, "-m", "unittest", "test_e2ee"],
                       cwd=str(ROOT / "viewer"), timeout=120)
         files["e2ee"].write_bytes(originals["e2ee"])
         results.append(("E2EE", "replay rid check disabled", rc != 0, rc, out))
+
+        # --- WP1b: let a script sit outside its line directory -> the boundary tests must fail
+        mutated = originals["control_cards"].decode().replace(
+            "    if rel.parts != (line_id, name):\n", "    if False:\n", 1)
+        assert mutated != originals["control_cards"].decode()
+        files["control_cards"].write_text(mutated)
+        rc, out = run([sys.executable, "-m", "unittest", "test_control_cards.ScriptEvaluationTests"],
+                      cwd=str(ROOT / "viewer"), timeout=300)
+        files["control_cards"].write_bytes(originals["control_cards"])
+        results.append(("WP1b-boundary", "script path no longer confined to its line directory",
+                        rc != 0, rc, out))
 
         # fixture with original viewer for G2/G3
         fixture, state = start_fixture()
@@ -187,7 +207,8 @@ def main():
         files["client"].write_bytes(originals["client"])
         results.append(("G2", "APIClient snapshot path broken", rc != 0, rc, out))
 
-        # --- G3: break approval button identifier -> XCUITest must fail
+        # --- G3: break approval button identifier -> the XCUITest flow that taps it must fail
+        # (the whole PiAppUITests target needs ~19 min; one flow keeps the case inside its budget)
         mutated = originals["cards"].decode().replace(
             '.accessibilityIdentifier("approval.approve")',
             '.accessibilityIdentifier("approval.approve.broken")', 1)
@@ -204,7 +225,7 @@ def main():
             "-scheme", "PiApp-iOS",
             "-destination", "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5",
             "-derivedDataPath", "/tmp/pi-native-gate-dd-ui",
-            "-only-testing:PiAppUITests", "CODE_SIGNING_ALLOWED=NO",
+            "-only-testing:PiAppUITests/NativeE2ETests/testNativeE2EFlow", "CODE_SIGNING_ALLOWED=NO",
         ], cwd=str(ROOT), timeout=600)
         files["cards"].write_bytes(originals["cards"])
         stop_fixture(fixture)

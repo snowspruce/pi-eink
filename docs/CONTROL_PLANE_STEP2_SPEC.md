@@ -1,6 +1,6 @@
 # 控制平面 Step 2：可验证控制底座（spec v2，审查修正版）
 
-> 状态：v2 已拍板（§12 四项于 2027-01-01 全部选定）；批次 1（WP0 + WP4 + WP2）、批次 2 的 WP1a（声明 + manual 当前值 + 派生 + App「目标」区块）与批次 3（WP3：卡片 ↔ 业务线映射 + 每日快照 + App 入口）已实现（2027-01-01）；批次 2 的 WP1b（脚本取数，默认关闭）待开工。日期：2027-01-01。
+> 状态：v2 已拍板（§12 四项于 2027-01-01 全部选定）；批次 1（WP0 + WP4 + WP2）、批次 2 的 WP1a（声明 + manual 当前值 + 派生 + App「目标」区块）与批次 3（WP3：卡片 ↔ 业务线映射 + 每日快照 + App 入口）已实现（2027-01-01）；批次 4 的 WP1b（脚本取数，默认关闭）与 Spike S1 已完成（2027-01-02，Spike 结论见 §8）。日期：2027-01-02。
 > v1 → v2：经 kimi-k3.1-pro 独立审查（6 Critical / 17 Important / 5 Minor，判定 With fixes）后全文修订，逐条对照见 §15。
 > 依据：`docs/research/2027-01-01-control-plane-step2.md`（基线与判定）。
 > 上游：会话 `01a2ba57` 第 34 轮「五层控制平面」+ 第 35 轮对 `AUTOLOOP_SPEC.md` 的评价。
@@ -49,8 +49,8 @@
 ### 4.0 分期与开关
 
 - **WP1a（默认交付）**：声明 + `manual` 当前值 + 状态派生 + App 展示。试点先用 manual 填值，验证指标是否稳定、是否值得承担脚本成本。
-- **WP1b（默认关闭）**：`script` 取数执行。开关文件 `~/.pi/eink/goals.json`：`{"scriptEvaluation": false, "watcher": false}`，启动时读一次（重启生效）。人工审核脚本并显式置 `true` 后才执行。
-- 执行入口：supervisor 触发前调用 `control_cards.refresh_due(srv)`（默认）；`watcher: true` 时另起 15 分钟轮询线程。`control_cards.start_watcher(srv)` 在 `server.main()` 启动一次。
+- **WP1b（默认关闭）**：`script` 取数执行。开关文件 `~/.pi/eink/goals.json`：`{"scriptEvaluation": false, "watcher": false}`，**每次求值前读取**（v2 原定「启动时读一次、重启生效」，实现改为逐次读取：关掉无需重启、下一轮即停，这对紧急停止更安全；打开后由下一次触发生效）。文件缺失/损坏/非对象/任一键不是字面 `true` 一律按关闭。人工审核脚本并显式置 `true` 后才执行。
+- 执行入口：supervisor 触发前调用 `control_cards.refresh_due(srv)`（只看 `scriptEvaluation`）；常驻线程 `control_cards.start_watcher(srv)` 在 `server.main()` 启动一次，每 15 分钟（`EINK_GOALS_WATCHER_SECS`，fixture 置 1 秒）一轮，仅当 `scriptEvaluation` 与 `watcher` 同时为 true 才求值。到期规则：距上次成功超过 `cadenceHours`，或声明指纹变了；失败后 15 分钟内不重试。
 
 ### 4.1 声明（`portfolio.json`，line 增量字段）
 
@@ -80,7 +80,7 @@
 
 - `lineId` 新增校验 `^[a-z0-9][a-z0-9-]{0,40}$`（现有 6 条线均满足）；不满足的线不得声明 goal/script。
 - 非法 goal（任一约束不满足）→ 整线 `goals=[]` 并带 line 级 `goalsError`；`autoloopRules` 非法 → 当空数组。未知键忽略。旧 App 忽略新增键。
-- 错误分层：`goalsError`（line 级，仅解析/校验失败）；`GoalView.error`（goal 级，取数失败原因，如 `script_missing` / `script_unsafe` / `timeout` / `bad_output` / `nonzero_exit`）。
+- 错误分层：`goalsError`（line 级，仅解析/校验失败）；`GoalView.error`（goal 级，取数失败原因；实现错误码共 13 个：`script_missing` / `scripts_dir_unsafe` / `script_symlink` / `script_not_regular` / `script_escapes_root` / `script_escapes_line` / `script_changed` / `script_start_failed` / `script_timeout` / `output_too_large` / `nonzero_exit` / `bad_json` / `bad_output`；v2 草拟的 `script_unsafe` / `timeout` 已拆成前述精确码）。
 
 ### 4.2 WP1b 执行边界（准确命名：声明不能注入命令；不是只读沙箱）
 
@@ -93,6 +93,8 @@
 4. 进程：`start_new_session=True`；超时 30s 时 `os.killpg` 杀整个进程组。
 5. 输出：stdout/stderr 各最多读取 64KB，读满即断开；stdout **首行**必须是 JSON `{"current": <有限数值>, "detail": "<≤120 字>"}`，其它行忽略。
 6. 并发：单 worker 串行；同一 goal 不并发；**不持** HTTP 请求锁或状态锁等待子进程（状态写入时才短锁）。
+
+实现落点（2027-01-02）：`viewer/control_cards.py` 的 `resolve_script`（契约 1）/ `run_script`（2–5）/ `refresh_due`（6 + 到期与退避）/ `start_watcher`（§4.0 常驻线程）；stdout 读满 64KB 判 `output_too_large`，stderr 读满只断开不影响结果（stderr 只作诊断、不入库）。脚本作者须知：以 EOF 为结束信号，**不得留下占用 stdout/stderr 的后台子进程**（需要后台任务时重定向到文件或 `/dev/null`），否则按 30 s 超时处理；`refresh_due` 的 `reason` 区分 `ledger_unreadable`（台账不可解析）与 `no_declarations`（台账缺失或没有可解析的线）。负例见 `viewer/test_control_cards.py::ScriptEvaluationTests`（18 例 + HTTP 层 1 例，覆盖契约 1–6 与全部 13 个错误码），黑盒链路见 G1「WP1b」六条断言。
 
 ### 4.3 状态文件与派生
 
@@ -183,6 +185,12 @@
 2. 用隔离的 dummy profile/session 验证：多消息排队时 send ↔ stop 如何关联、崩溃场景是否一一对应。
 判定：可可靠关联 → Step 3 设「桌面 command run 回执率 ≥80%」并把 run 结果接进 App；否则 G8 保持观察指标，结果闭环只依赖卡片 `result`。
 
+**结论（2027-01-02；静态阅读 + 只读 DB 聚合。隔离 dummy 实测未做——`/open`+`/send` 会在桌面端产生真实会话动作，须单独获批）**：
+- 现有工具链给不出逐次回执：`zcode-desktop-send` 只把 `sessionId / sentAt / promptHead[:160]` 写进 `sent/<label>-<id>.json`，桥 `/send` 返回值里只用了 `sessionId`；`zcode-desktop-watch` 的规则是「每出现一条新的 assistant `stop` 就消掉最早的一条发送标记」——纯位置配对，只能当「卡住」看门狗。
+- 位置配对为什么不可靠（只读 `~/.zcode/cli/db/db.sqlite`，全库计数）：`turn_usage` 的结局是 `completed 15879 / cancelled 461 / error 648`（≈6.5% 的轮次不以 `stop` 收尾），`session_input` 另有 `discarded 137`（会话恢复时丢弃）、`cancelled 268`、`admitted 54`（未提升）——这些 run 永远等不到 `stop`，其标记要么误报「卡住」，要么被之后无关轮次的 `stop` 错误消费。
+- 钥匙在 ZCode 自己的表里：4 个绑定会话 36 条 `session_input`（`sendText`：`startNow` 27 + `queue` 9）↔ 36 条 `turn_usage` **一一对应**（`session_input.promoted_message_id == turn_usage.user_message_id`，排队投递也各成一轮），每条带 `started_at / completed_at / model_request_count / computed_total_tokens / error_type`。缺的只是发送端没记下 input id。
+- **判定：走「否则」分支——G8 保持观察指标，结果闭环只依赖卡片 `result`；Step 3 不设「桌面 command run 回执率 ≥80%」。** Step 3 若要做，前置二选一：(A) 桥 `/send` 返回 `inputId`，发送端落进标记（跨仓库改动）；(B) 不改桥，按 `sessionId + sentAt±δ` 在 `session_input` 定位（`payload` 是否含 prompt 原文未核实）。任一方案先以 ≥50 次真实 run（须含取消/出错）证明关联率 ≥95%，再把回执率立为验收项。
+
 ## 9. 门禁先行与测试
 
 **WP0（先红后绿）**
@@ -192,10 +200,10 @@
 4. PiKit：新 App × 旧 server 缺省表逐字段解码测试。
 5. `scripts/gates/g_control_cards.py`（新，离线校验器）：`--portfolio <path>`（必需）+ `--state <path>` + `--daily <dir>` + `--cards <path>` + `--supervisor <dir>`；golden 模式（CI）与 `--slo` 模式（7/30 天窗口，独立 scheduled runner，不进 CI）。
 6. CI 接线：`scripts/ci_local.sh` 显式新增 `run g_control_cards python3 scripts/gates/g_control_cards.py --supervisor viewer/testdata/control_cards/supervisor-history`（批次 1 金标；批次 2 起同一行加 `--portfolio viewer/testdata/control_cards/portfolio.json --state viewer/testdata/control_cards/state.json`，金标 13/13）；fixture 的真实 `~/.pi/eink`（临时 HOME）由 **G1 在归档断言之后调用同一校验器**（`validate_supervisor`）——不能放在 G1 结束之后：G1 后半段的 `/__control/reset` 会重建 `supervisor/` 并清掉归档（2027-01-01 首跑门禁因此变红）。
-7. G1 新增断言（逐条）：① `GET /portfolio` demo-line `goals` 长度 2 且 schema 通过；② `GoalView.trackStatus/freshness` 枚举合法；③ manual current 写入 200 并反映在 `GET /portfolio`；④ 非 manual goal 写入 409 `goal_not_manual`；⑤ NaN/Inf 400；⑥ readonly 写入 403 且状态不变；⑦ `GET /autoloop` 卡键集合 20、recent 12；⑧ `audit.log` 行数 == 请求数且无 `Bearer `/原文；⑨ `X-Request-Id` 与审计一致；⑩ brief 发布后 `history/` 新增且 `historyCount` 递增。
-8. `scripts/native_fixture.py`：demo-line 带 1 个 script goal（fixture 专用脚本 `workdir/goals-scripts/demo-line/tenant-live.sh`，输出固定 JSON）+ 1 个 manual goal + `autoloopRules`（批次 2）。「1 张带 `result` 的 recent 卡与 1 张 open 卡」由用例经控制面 `/__control/autoloop {cards, recent}` 预置，**不改 fixture 默认基线**（默认带 open 卡会让十余条依赖「无卡」状态的 E2E 与快图全部漂移）；真机基线 `DEVICE_AUTOLOOP_RECENT` 带 `result`。另增 `/__control/supervisor/publish`：按 pi 扩展的方式植入 `incoming-<pid>.json` + `state.lastPromptId` + `snapshot.json`，由 viewer watcher 在下一轮（30s）真实发布并归档。
+7. G1 新增断言（逐条）：① `GET /portfolio` demo-line `goals` 长度 2 且 schema 通过；② `GoalView.trackStatus/freshness` 枚举合法；③ manual current 写入 200 并反映在 `GET /portfolio`；④ 非 manual goal 写入 409 `goal_not_manual`；⑤ NaN/Inf 400；⑥ readonly 写入 403 且状态不变；⑦ `GET /autoloop` 卡键集合 20、recent 12；⑧ `audit.log` 行数 == 请求数且无 `Bearer `/原文；⑨ `X-Request-Id` 与审计一致；⑩ brief 发布后 `history/` 新增且 `historyCount` 递增。⑪ WP1b（2027-01-02，靠常驻 watcher 黑盒验证）：开关文件缺失时不采样（脚本计数为 0）→ 写入 `{"scriptEvaluation":true,"watcher":true}` 后 20 s 内恰采样一次（`current=2`、`met`、`fresh`）且过 contract 校验 → 状态文件按声明指纹落值、0600、`validate_state` 通过 → 关掉开关并删掉该条状态后 3 s 内不再采样。
+8. `scripts/native_fixture.py`：demo-line 带 1 个 script goal（fixture 专用脚本 `<临时 HOME>/.pi/eink/goals-scripts/demo-line/tenant-live`——文件名即 `script` 名、不带扩展名，与 `id` 规则一致；首行输出固定 JSON，并把每次运行记到 `$HOME/runs`）+ 1 个 manual goal + `autoloopRules`（批次 2）。「1 张带 `result` 的 recent 卡与 1 张 open 卡」由用例经控制面 `/__control/autoloop {cards, recent}` 预置，**不改 fixture 默认基线**（默认带 open 卡会让十余条依赖「无卡」状态的 E2E 与快图全部漂移）；真机基线 `DEVICE_AUTOLOOP_RECENT` 带 `result`。另增 `/__control/supervisor/publish`：按 pi 扩展的方式植入 `incoming-<pid>.json` + `state.lastPromptId` + `snapshot.json`，由 viewer watcher 在下一轮（30s）真实发布并归档。
 9. G3 新增：`portfolioLine.goals` 区块存在；有 open 卡时 `autoloop.recent.<id>.result` 可见。
-10. `mutate_check.py` 增「改坏 `trackStatus` 派生 → G1 红」「改坏审计字段 → G1 红」。
+10. `mutate_check.py` 增「改坏 `trackStatus` 派生 → G1 红」「改坏审计字段 → G1 红」「脚本逃出本线目录不再被拒（`WP1b-boundary`）→ `test_control_cards.ScriptEvaluationTests` 红」。
 
 ## 10. 验收标准（全部机器可判定）
 
@@ -211,7 +219,7 @@
 ## 11. 回滚
 
 - `goals` / `autoloopRules` / `result` / `lineId` / `lineName` / `mappingErrors` / `historyCount` 均为增量字段：旧 App 忽略，新 App 对旧 server 按 §4.4 缺省表处理。
-- 停脚本取数：`~/.pi/eink/goals.json` 置 `scriptEvaluation:false` 并重启；全部 script goal 转 `unknown`，其它功能不受影响。
+- 停脚本取数：`~/.pi/eink/goals.json` 置 `scriptEvaluation:false`，**无需重启**（开关逐次读取，下一轮触发即停）；已取到的值保留并按 `cadenceHours` 自然变为 `stale`（不会立刻变 `unknown`），其它功能不受影响。
 - **审计与历史不删除**：回滚只停止新增写入并保留只读历史；需要隔离时 rename（如 `audit.log.quarantine-<ts>`），不默认删除。
 - `goals-state.json` 损坏恢复见 §4.3（保留 `.corrupt-*` 副本）；schema 升级按版本号迁移，不靠 revert 代码。
 - 代码回滚 = revert 提交；hub 侧零改动。
@@ -221,7 +229,7 @@
 | # | 问题 | 决定 | 落点 |
 |---|---|---|---|
 | 1 | 试点业务线定为 `ai-caiwu`（苏河汇）与 `ai-crm`？ | **两条一起**；试点 goal 清单已于 2027-01-01 经 owner 对话框逐条审核通过（`ai-caiwu` 2 条：做账+申报表试点 ≥2 家、待审查积压 = 0；`ai-crm` 3 条：ToFlower 渠道上线 ≥2、会话存档配置完成 = 1、AI 客服响应 p50 ≤30 分钟；全部 `manual`、24h），并选定直接写入生产台账；金标 `viewer/testdata/control_cards/pilot-goals.json` | 批次 2 WP1a |
-| 2 | 接受 WP1b 的威胁模型——只防「声明注入命令」，不防有 shell 权限的 agent，也不是只读沙箱 | **接受，默认关闭**；先做 WP1a 验证指标，之后人工审核脚本并显式置 `scriptEvaluation:true` 才执行 | 批次 2（WP1a 之后） |
+| 2 | 接受 WP1b 的威胁模型——只防「声明注入命令」，不防有 shell 权限的 agent，也不是只读沙箱 | **接受，默认关闭**；先做 WP1a 验证指标，之后人工审核脚本并显式置 `scriptEvaluation:true` 才执行（执行器已于批次 4 实现，2027-01-02；生产开关保持关闭、无脚本） | 批次 2（WP1a 之后）→ 批次 4 WP1b |
 | 3 | 审计只存决策文本的 sha256 + 字节数、不存原文，并明确「不声称不可抵赖」？ | **只存哈希**（保持 spec 默认，批次 1 已按此实现，无需改动） | 已落地 `viewer/autoloop.py` |
 | 4 | 批准 §3 目标矩阵落为 `docs/GOALS.md`（并补 `docs/PRINCIPLES.md`）？ | **批准** | `docs/GOALS.md`（G1–G8 + 两个子系统目标）、`docs/PRINCIPLES.md`（P1–P9）；`elemental.py check` OK |
 

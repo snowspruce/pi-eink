@@ -473,13 +473,22 @@ class Fixture:
         portfolio_file.write_text(
             json.dumps({"lines": fixture_lines}, ensure_ascii=False, indent=2))
         # Goal values start empty on every reset. Script evaluation is off by default
-        # (spec §4.0 WP1b), so the fixture script is placed but never run.
+        # (spec §4.0 WP1b): the fixture script is placed where the contract expects it
+        # (`goals-scripts/<lineId>/<script>`, owner-only root) and runs only once G1
+        # writes `goals.json` with `scriptEvaluation: true`.
         for stale_state in self.eink_dir.glob("goals-state.json*"):
             stale_state.unlink()
-        script_dir = self.eink_dir / "goals-scripts" / "demo-line"
+        (self.eink_dir / "goals.json").unlink(missing_ok=True)
+        scripts_root = self.eink_dir / "goals-scripts"
+        scripts_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        scripts_root.chmod(0o700)
+        script_dir = scripts_root / "demo-line"
         script_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        (script_dir / "tenant-live.sh").write_text(
-            "#!/bin/bash\nprintf '%s\\n' '{\"current\": 2, \"detail\": \"fixture\"}'\n",
+        # `$HOME` is the line directory: the counter lets G1 prove the script ran
+        # exactly once and only while the switches were on.
+        (script_dir / "tenant-live").write_text(
+            "#!/bin/bash\necho x >> \"$HOME/runs\"\n"
+            "printf '%s\\n' '{\"current\": 2, \"detail\": \"fixture\"}'\n",
             encoding="utf-8")
         supervisor_dir = self.eink_dir / "supervisor"
         shutil.rmtree(supervisor_dir, ignore_errors=True)
@@ -1245,6 +1254,7 @@ class Fixture:
             "EINK_BIND": self.bind_host,
             "EINK_PORT": str(self.viewer_port),
             "EINK_NO_PIN": "1",
+            "EINK_GOALS_WATCHER_SECS": "1",
             "EINK_PROJECT_ROOTS": str(self.home / "projects"),
             "PI_SUBAGENTS_TEMP_ROOT": str(self.subagent_root),
             "PYTHONUNBUFFERED": "1",
