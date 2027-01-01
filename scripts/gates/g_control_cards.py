@@ -289,21 +289,23 @@ def validate_cards(path, portfolio_path):
         card = row.get("card")
         if isinstance(card, dict) and "id" in card:
             latest[card["id"]] = card
-    # With a ledger the declaration is the truth (recorded `lineId` must agree); without
-    # one the recorded attribution is all there is.
+    # With a ledger the declaration is the truth: a card maps when its rule has exactly
+    # one owner, whatever the row recorded (the mapping may have been written after the
+    # row, or changed since — the next snapshot re-records such a card). Without a
+    # ledger the recorded attribution is all there is. A contested rule is never
+    # attributed, recorded or not.
     def expected_line(card):
         if not card.get("rule"):
             return ""
         claimed = owners.get(card["rule"], [])
-        return claimed[0] if len(claimed) == 1 else (card.get("lineId") or "" if not owners else "")
+        if len(claimed) == 1:
+            return claimed[0]
+        return (card.get("lineId") or "") if not owners else ""
 
     rule_bearing = [c for c in latest.values() if c.get("rule")]
-    mapped = [c for c in rule_bearing if expected_line(c)]
+    unmapped = [c for c in rule_bearing if not expected_line(c)]
     wrong = sorted("%s:%s" % (c.get("id"), c.get("rule")) for c in latest.values()
                    if c.get("rule") in conflicts and c.get("lineId"))
-    stale = sorted("%s:%s" % (c.get("id"), c.get("rule")) for c in latest.values()
-                   if owners and c.get("rule") in owners
-                   and (c.get("lineId") or "") != expected_line(c))
     latencies = sorted(minutes for minutes in (
         _epoch_minutes(c["decidedAt"]) - _epoch_minutes(c["createdAt"])
         for c in latest.values() if c.get("decidedAt") and c.get("createdAt"))
@@ -311,16 +313,14 @@ def validate_cards(path, portfolio_path):
     p50 = latencies[len(latencies) // 2] if latencies else None
     print("cards: mapped=%d ruleBearing=%d unclassified=%d conflicts=%d days=%d "
           "latency.decided=%s (n=%d)" % (
-              len(mapped), len(rule_bearing), len(latest) - len(rule_bearing),
-              len(conflicts), len(days),
+              len(rule_bearing) - len(unmapped), len(rule_bearing),
+              len(latest) - len(rule_bearing), len(conflicts), len(days),
               ("%.2f min" % p50) if p50 is not None else "n/a", len(latencies)))
     check("cards: every rule-bearing card maps to exactly one business line",
-          len(mapped) == len(rule_bearing),
-          ["%s:%s" % (c.get("id"), c.get("rule")) for c in rule_bearing if not c.get("lineId")][:5])
+          not unmapped,
+          ["%s:%s" % (c.get("id"), c.get("rule")) for c in unmapped][:5])
     check("cards: no rule is claimed by more than one line", not conflicts, conflicts)
-    check("cards: contested rules stay unattributed and attributed cards match the ledger",
-          not wrong and not stale, {"attributed despite conflict": wrong[:5],
-                                   "line differs from ledger": stale[:5]})
+    check("cards: contested rules stay unattributed", not wrong, wrong[:5])
     return 0
 
 

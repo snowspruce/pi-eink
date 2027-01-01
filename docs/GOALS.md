@@ -55,7 +55,7 @@ as "met".
 - **Baseline:** 0 / 14（近 20 张中 14 张带 `rule`，`tags` 20/20 空），测于 2027-01-01
 - **Target:** 100%，by 2027-01-16
 - **Guardrail:** 一条规则被多条线声明 → 该规则的所有卡片 `lineId=""`，响应顶层带 `mappingErrors:[{rule,lines}]`，`--cards` 与 G1 判红（不错误归因）；未分类卡照常显示
-- **Method:** `python3 scripts/gates/g_control_cards.py --cards ~/.pi/eink/autoloop-history.jsonl` 输出 `mapped/ruleBearing/unclassified/conflicts/days`（取每日卡片快照，每张卡以最后一行为准）
+- **Method:** `python3 scripts/gates/g_control_cards.py --cards ~/.pi/eink/autoloop-history.jsonl` 输出 `mapped/ruleBearing/unclassified/conflicts/days`（取每日卡片快照，每张卡以最后一行为准；有台账时按当前台账现判归属，历史行记录的 `lineId` 与现台账不同不判红）
 
 ### G6 — 主管简报每日归档，成功率可回溯
 

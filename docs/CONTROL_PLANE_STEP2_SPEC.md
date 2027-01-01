@@ -162,7 +162,7 @@
 - App 接线：open 卡与 recent 行都显示 `lineName`；点击 → iOS `path.append(.portfolioLine(id:name:))`，macOS 打开 **`PortfolioListSheet`**（`portfolioInitialLineId`）。回调需穿过 `WorkbenchHomeView` 与 macOS detail（见 §14 的 `WorkbenchView.swift`）。
 - **实现说明（2027-01-01，批次 3）**：
   - 快照去重口径：每个本地日 00:10 之后的首轮轮询只为「与文件内该卡最后一行不同」的卡各写一行，最后写一行日标记（`schemaVersion/date/capturedAt/recentCount/appended`）收尾——只有标记能宣告当天完成，中途崩溃下一轮会补（卡行 = `card` = 12 个元数据键，不含正文/回答/结果；标题 ≤120 字）——状态没变的卡不重复占行，状态变化（如 open → decided）会再占一行，校验取每卡最后一行。hub 当天始终不可达则不写、下一轮补；超过 90 天的行在写入时原子重写清掉。
-  - 归属在写快照时按当时台账解析并存进 `card.lineId/lineName`；冲突规则的卡留空，由 `--cards` 的 `conflicts` 与 `--portfolio` 的 `conflicts` 一起判红；同一条线重复列出同一规则在 `parse_autoloop_rules` 里折叠成一次声明，运行时与校验器读同一份结果。
+  - 归属在写快照时按当时台账解析并存进 `card.lineId/lineName`；冲突规则的卡留空，由 `--cards` 的 `conflicts` 与 `--portfolio` 的 `conflicts` 一起判红；同一条线重复列出同一规则在 `parse_autoloop_rules` 里折叠成一次声明，运行时与校验器读同一份结果。映射晚于快照写入或之后调整时，下一日快照因 `lineId` 与上一行不同而重写该卡；`--cards` 的 `mapped` 按当前台账现判，不把历史行与现台账的差异判红（2027-01-02 首个线上快照先于映射写入，据此修正）。
   - 同一时刻另写 goal 日快照 `~/.pi/eink/goals-daily/<date>.json`（每线 goal 的派生视图，G2 取数源）；卡片快照挂在 autoloop 轮询循环里每轮检查，goal 快照由 60s 一拍的后台线程检查，互不依赖。
   - App：open 卡不整卡可点（卡内已有选项按钮与输入框），归属入口是卡片头部右上角的业务线胶囊（`StatusBadge` + chevron，44pt，`autoloop.card.<id>.line`）；recent 行归属时整行可点并带 `DSListRow` chevron；回调 `onOpenPortfolioLine(lineId, lineName)` 经 `WorkbenchHomeView` 穿到 `HomeView`（push）与 macOS `MacHomeView`（打开 `PortfolioListSheet` 到该线）。`mappingErrors` 非空时在状态行下显示一条警告横幅（`autoloop.mappingConflict`，只读设备同样可见）。
 
