@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "date": "2027-01-03",
+  "capturedAt": 1793655060000,
+  "ledgerError": null,
+  "goalsStateError": null,
+  "lines": {
+    "startup": [
+      {
+        "id": "week-plan",
+        "label": "本周计划完成数",
+        "target": 3,
+        "targetMax": null,
+        "unit": "项",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "low",
+        "cadenceHours": 168,
+        "current": null,
+        "detail": null,
+        "checkedAt": null,
+        "error": null,
+        "trackStatus": "unknown",
+        "freshness": "none"
+      }
+    ],
+    "heiyunshan": [
+      {
+        "id": "supervisor-brief",
+        "label": "主管简报连续成功天数",
+        "target": 7,
+        "targetMax": null,
+        "unit": "天",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "low",
+        "cadenceHours": 24,
+        "current": null,
+        "detail": null,
+        "checkedAt": null,
+        "error": null,
+        "trackStatus": "unknown",
+        "freshness": "none"
+      }
+    ],
+    "ai-crm": [
+      {
+        "id": "toflower-channels",
+        "label": "ToFlower 正式上线的渠道数（企业微信 / 服务号）",
+        "target": 2,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24,
+        "current": 2,
+        "detail": null,
+        "checkedAt": 1798786800000,
+        "error": null,
+        "trackStatus": "met",
+        "freshness": "fresh"
+      },
+      {
+        "id": "archive-configured",
+        "label": "会话存档已配置完成的渠道数",
+        "target": 1,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24,
+        "current": 0,
+        "detail": "缺端点/密钥",
+        "checkedAt": 1798786800000,
+        "error": null,
+        "trackStatus": "unmet",
+        "freshness": "fresh"
+      },
+      {
+        "id": "cs-response-p50",
+        "label": "AI 客服问题反馈响应时长 p50",
+        "target": 30,
+        "targetMax": null,
+        "unit": "分钟",
+        "direction": "down",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "medium",
+        "cadenceHours": 24,
+        "current": 12,
+        "detail": null,
+        "checkedAt": 1798786800000,
+        "error": null,
+        "trackStatus": "met",
+        "freshness": "fresh"
+      }
+    ],
+    "ai-photo": [
+      {
+        "id": "deliveries",
+        "label": "本周交付套数",
+        "target": 5,
+        "targetMax": null,
+        "unit": "套",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "low",
+        "cadenceHours": 168,
+        "current": null,
+        "detail": null,
+        "checkedAt": null,
+        "error": null,
+        "trackStatus": "unknown",
+        "freshness": "none"
+      }
+    ],
+    "ai-caiwu": [
+      {
+        "id": "pilot-bookkeeping",
+        "label": "走通自动做账 + 申报表填写的试点公司数",
+        "target": 2,
+        "targetMax": null,
+        "unit": "家",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24,
+        "current": 1,
+        "detail": "南京乐喜多走通，第二家待选",
+        "checkedAt": 1798786800000,
+        "error": null,
+        "trackStatus": "unmet",
+        "freshness": "fresh"
+      },
+      {
+        "id": "review-backlog",
+        "label": "待王柯审查的批量制单/报表积压",
+        "target": 0,
+        "targetMax": null,
+        "unit": "份",
+        "direction": "down",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "medium",
+        "cadenceHours": 24,
+        "current": 0,
+        "detail": null,
+        "checkedAt": 1798786800000,
+        "error": null,
+        "trackStatus": "met",
+        "freshness": "fresh"
+      }
+    ],
+    "ai-shop": [
+      {
+        "id": "profit-model",
+        "label": "盈利模式已定的渠道数",
+        "target": 1,
+        "targetMax": null,
+        "unit": "个",
+        "direction": "up",
+        "method": {
+          "type": "manual"
+        },
+        "verify": "scripts/gates/g_control_cards.py",
+        "risk": "high",
+        "cadenceHours": 24,
+        "current": null,
+        "detail": null,
+        "checkedAt": null,
+        "error": null,
+        "trackStatus": "unknown",
+        "freshness": "none"
+      }
+    ]
+  }
+}

@@ -923,6 +923,42 @@ def main():
     check("autoloop recent carries the outcome summary only",
           seeded.get("result") == "已按推荐执行" and "ref" not in seeded
           and "must-not-leak" not in json.dumps(ov3, ensure_ascii=False), seeded)
+    # --- Step 2 WP3: cards are attributed by exact rule name from the ledger.
+    answered = next((r for r in recent if r.get("id") == 56), {})
+    check("autoloop card maps its rule to the declaring line",
+          (card or {}).get("lineId") == "demo-line"
+          and (card or {}).get("lineName") == "Demo Line"
+          and (ov2 or {}).get("mappingErrors") == [], card)
+    check("autoloop recent keeps the line and leaves unknown rules blank",
+          answered.get("lineId") == "demo-line" and answered.get("lineName") == "Demo Line"
+          and (seeded.get("lineId"), seeded.get("lineName")) == ("", "")
+          and (ov3 or {}).get("mappingErrors") == [], (answered, seeded))
+    # A second line claiming the same rule: reported in ledger order, cards blank.
+    ledger_path = eink_dir / "portfolio.json"
+    ledger_bytes = ledger_path.read_bytes()
+    contested = json.loads(ledger_bytes.decode("utf-8"))
+    for raw_line in contested.get("lines", []):
+        if raw_line.get("id") == "alpha-line":
+            raw_line["autoloopRules"] = ["e2e"]
+    ledger_path.write_text(json.dumps(contested, ensure_ascii=False, indent=2), encoding="utf-8")
+    status, _h, _raw, ov_conflict = request(base, "/api/v1/autoloop", token=device)
+    contested_card = next((r for r in (ov_conflict or {}).get("recent", [])
+                           if r.get("id") == 56), {})
+    conflicts = (ov_conflict or {}).get("mappingErrors") or []
+    check("autoloop rule claimed by two lines is reported and left unattributed",
+          status == 200
+          and len(conflicts) == 1 and conflicts[0].get("rule") == "e2e"
+          and sorted(conflicts[0].get("lines") or []) == ["alpha-line", "demo-line"]
+          and (contested_card.get("lineId"), contested_card.get("lineName")) == ("", ""),
+          (conflicts, contested_card))
+    validate_contract("contract autoloop overview with mapping errors", ov_conflict,
+                      "AutoloopOverview")
+    ledger_path.write_bytes(ledger_bytes)
+    status, _h, _raw, ov_restored = request(base, "/api/v1/autoloop", token=device)
+    check("autoloop mapping follows the ledger again once the conflict is gone",
+          (ov_restored or {}).get("mappingErrors") == []
+          and any(r.get("id") == 56 and r.get("lineId") == "demo-line"
+                  for r in (ov_restored or {}).get("recent", [])), ov_restored)
     # --- Step 2 WP4 (planted above): the published brief is archived and counted
     deadline = time.time() + 40
     archives_after = archives_before

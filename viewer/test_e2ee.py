@@ -824,7 +824,7 @@ class E2eeHttpTest(unittest.TestCase):
                     self.assertEqual((status, inner), (200, 200))
                     self.assertEqual(json.loads(res["body"]), {
                         "enabled": False, "ok": False, "error": "disabled",
-                        "cards": [], "recent": [], "status": None})
+                        "cards": [], "recent": [], "status": None, "mappingErrors": []})
                     status, inner, res = client.rpc(
                         "POST", "/api/v1/autoloop/cards/56/answer",
                         body={"choice": 0})

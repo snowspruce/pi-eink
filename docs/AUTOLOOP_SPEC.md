@@ -331,7 +331,9 @@ viewer 入口先校验（不合法不转发 hub，直接 400 `{"ok":false,"error
 |---|---|---|
 | D1 审计 | 「审计落 hub 事件日志」 | viewer 补 `~/.pi/eink/audit.log`（JSON lines，0600，5MB + 3 备份）：每个到达处理器（含 400/404/409/413/502）写一行，字段 `ts,event,requestId,device,card,action,choice,textSha256|reasonSha256,textBytes|reasonBytes,httpStatus`；**不落原文**，只做设备归因与请求对账；写失败记 `push.log audit_error` 并经 `audit-retry.json` 由 watcher 重放（主写恢复后下一次成功写入也会顺手重放）；无法 UTF-8 编码的文本（孤立代理字符）400 拒绝并照常审计 |
 | D4 透出 | `link/ref/about/result/fyi` 不透出；CardView 17 键 | `link/ref/about/fyi` 仍不透出；**`result` 以 ≤160 字摘要透出**（超出截断加 `…`）；CardView **20 键**（+`result,lineId,lineName`）、RecentCardView **12 键**（+同三项） |
-| `lineId/lineName` | — | 键已占位、当前恒为 `""`；WP3（批次 2）按 `autoloopRules` 填充 |
+| `lineId/lineName` | — | 批次 1 起键已占位；Step 2 批次 3（WP3）起出响应时按台账 `autoloopRules` 精确匹配填充（未映射/冲突/系统卡恒 `""`） |
+| `mappingErrors` | — | 批次 3 起顶层恒在（`[{"rule","lines"}]`，条目按规则名排序、`lines` 按台账顺序；无冲突 `[]`）：一条规则被多条线声明时其卡片全部不归属并列在这里，G1 与 `g_control_cards.py --cards/--portfolio` 判红；App 在状态行下显示警告横幅 |
+| 每日快照 | — | 批次 3 起 viewer 每本地日 00:10 后首轮轮询把 hub `recentCards` 追加到 `~/.pi/eink/autoloop-history.jsonl`（0600、90 天、状态有变化的卡各一行 + 日标记收尾、不含正文/回答/结果；`--cards` 对没有卡片行的历史判红）；同日 goal 快照 `~/.pi/eink/goals-daily/<date>.json` |
 | 负载上限 | — | open 卡 ≤50、open `text` ≤2000 字、`GET /autoloop` 响应 ≤256KB（超限按 2000/1000/500/250/125/0 逐级缩短响应副本的 `text`，快照不裁） |
 | 请求标识 | — | 每个请求一个 UUID `requestId`，写审计并经响应头 `X-Request-Id` 返回；body >16KB → 413 `too_large`；只读 403 在处理器前被拒、不写审计 |
 | §6.2 recent 展示 | recent 只在没有 open 卡时显示，`prefix(5)` | recent **独立于** open 卡：iOS 为「等你拍板 N」（status + 卡片）与「最近决策 N」（recent 行）两个 List 分区，状态行始终领跑第一个分区并保持 `piapp://autoloop` 锚点；默认 5 条，「更多 N 条」展开到全部 10 条；每行 = 标题 / `rule · lineName` / 结果行（13pt secondary，`lineLimit(2)`），identifier `autoloop.recent.<id>` / `autoloop.recent.<id>.result`；readonly 仍只显示状态行 |

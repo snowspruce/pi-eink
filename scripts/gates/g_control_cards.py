@@ -7,6 +7,8 @@ the checked-in sample under `viewer/testdata/control_cards/` or on a live
 to pass on a cold start (no complete day yet).
 
     g_control_cards.py --portfolio <ledger.json> [--state <goals-state.json>]
+    g_control_cards.py --daily <goals-daily dir> [--slo]
+    g_control_cards.py --cards <autoloop-history.jsonl> [--portfolio <ledger.json>]
     g_control_cards.py --supervisor <dir> [--slo] [--days 30] [--min-ratio 0.9]
 
 `--portfolio` reports `declared=<lines with a valid goal>/<lines>`, `full=<pilot
@@ -14,13 +16,18 @@ lines equal to pilot-goals.json>/2`, `violations=<lines whose goals failed
 validation>` and `conflicts=<autoloop rules claimed by more than one line>`; only
 the last two (and a pilot mismatch) fail the run. `--state` additionally requires
 every stored value to belong to a declared goal under its current fingerprint.
-`--daily` / `--cards` (daily snapshots, card mapping) arrive with Step 2 batch 3;
-asking for one now exits 2 without judging anything.
+`--daily` checks the daily goal snapshots and reports judgeability per pilot line
+(script and manual apart); with `--slo` the last 7 consecutive days of each pilot
+line's script goals must be >= 90% judgeable, and no script goal cannot pass.
+`--cards` takes the last line per card of the daily card history: every rule-bearing
+card must map to exactly one line, contested rules stay unattributed, and the
+decided-only latency p50 is reported.
 """
 
 import argparse
 import datetime
 import json
+import math
 import re
 import stat
 import sys
@@ -136,6 +143,187 @@ def validate_state(state_path, declared):
     return problems
 
 
+def _is_number(value) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def _judgeable(view, method_type):
+    """G2 for one method: a finite `current`, `fresh`, and the last fetch succeeded."""
+    if view.get("method", {}).get("type") != method_type:
+        return None
+    return bool(_is_number(view.get("current")) and view.get("freshness") == "fresh"
+                and not view.get("error") and view.get("trackStatus") in ("met", "unmet"))
+
+
+def _consecutive_seven(dates) -> bool:
+    if len(dates) != 7:
+        return False
+    try:
+        first = datetime.date.fromisoformat(dates[0])
+    except ValueError:
+        return False
+    return [(first + datetime.timedelta(days=i)).isoformat() for i in range(7)] == list(dates)
+
+
+def validate_daily(daily_dir, slo):
+    """Goal snapshots `goals-daily/<date>.json` (G2). Golden mode judges structure and
+    reports judgeability per pilot line; `--slo` also needs the last 7 consecutive days
+    of each pilot line's script goals at >= 90% (a line without script goals cannot pass)."""
+    import control_cards  # noqa: PLC0415 - imported lazily; reads nothing on import
+
+    directory = Path(daily_dir)
+    present = directory.is_dir()
+    files = sorted(p for p in directory.glob("*.json") if len(p.stem) == 10) if present else []
+    check("daily: goals-daily holds at least one <date>.json snapshot", bool(files), str(daily_dir))
+    stray = sorted(p.name for p in directory.iterdir()
+                   if not (p.suffix == ".json" and len(p.stem) == 10)) if present else []
+    check("daily: only YYYY-MM-DD.json files live in the directory", not stray, stray[:5])
+    per_line = {}
+    bad = []
+    for path in files:
+        doc = read_json(path)
+        views = doc.get("lines") if isinstance(doc, dict) else None
+        sound = (isinstance(doc, dict) and doc.get("schemaVersion") == control_cards.DAILY_VERSION
+                 and doc.get("date") == path.stem and isinstance(views, dict)
+                 and all(isinstance(items, list) for items in views.values())
+                 and all(isinstance(v, dict) and tuple(v) == control_cards.VIEW_KEYS
+                         for items in views.values() for v in items))
+        if not sound:
+            bad.append(path.name)
+            continue
+        for line_id, items in views.items():
+            per_line.setdefault(line_id, []).append((path.stem, items))
+    check("daily: every snapshot is schemaVersion 1, dated like its file, with full goal views",
+          not bad, bad[:5])
+    for line_id in PILOT_LINES:
+        days = sorted(per_line.get(line_id, []))
+        counts = {"script": [0, 0], "manual": [0, 0]}
+        for _date, items in days:
+            for view in items:
+                for method_type in counts:
+                    verdict = _judgeable(view, method_type)
+                    if verdict is not None:
+                        counts[method_type][1] += 1
+                        counts[method_type][0] += int(verdict)
+        print("daily: %s days=%d script=%d/%d manual=%d/%d" % (
+            line_id, len(days), counts["script"][0], counts["script"][1],
+            counts["manual"][0], counts["manual"][1]))
+        if not slo:
+            continue
+        recent = days[-7:]
+        shortfalls = []
+        for date, items in recent:
+            script = [v for v in items if v.get("method", {}).get("type") == "script"]
+            good = sum(1 for v in script if _judgeable(v, "script"))
+            if not script or good / len(script) < 0.9:
+                shortfalls.append((date, "%d/%d" % (good, len(script))))
+        check("daily SLO: %s has 7 consecutive days with >=90%% judgeable script goals" % line_id,
+              _consecutive_seven([date for date, _items in recent]) and not shortfalls,
+              shortfalls[:3] or {"days": len(recent)})
+    return 0
+
+
+def _rule_owners(portfolio_path):
+    import control_cards  # noqa: PLC0415 - imported lazily; reads nothing on import
+    import work_ledger  # noqa: PLC0415
+
+    if not portfolio_path:
+        return {}
+    lines, document, error = work_ledger.load_ledger(portfolio_path)
+    if error or document is None:
+        return {}
+    owners = {}
+    for line_id, decl in control_cards.declarations(document, lines).items():
+        for rule in decl["autoloopRules"]:
+            owners.setdefault(rule, []).append(line_id)
+    return owners
+
+
+def _epoch_minutes(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.timestamp() / 60.0
+
+
+def validate_cards(path, portfolio_path):
+    """`autoloop-history.jsonl` (G5/G7): the last line per card wins; every rule-bearing
+    card maps to exactly one line, contested rules stay unattributed, latency is reported."""
+    try:
+        raw_lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        check("cards: history file is readable", False, str(path))
+        return 1
+    rows, malformed = [], 0
+    for line in raw_lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            row = None
+        if isinstance(row, dict):
+            rows.append(row)
+        else:
+            malformed += 1
+    check("cards: every history line is a JSON object", not malformed, {"malformed": malformed})
+    # Fail-closed on a cold start: markers without cards (or an empty file) measure
+    # nothing, so they must not read as "mapped == ruleBearing".
+    check("cards: history holds at least one card row",
+          any(isinstance(row.get("card"), dict) for row in rows), {"rows": len(rows)})
+    owners = _rule_owners(portfolio_path)
+    conflicts = {rule: lines for rule, lines in owners.items() if len(lines) > 1}
+    latest, days = {}, set()
+    for row in rows:
+        if row.get("date"):
+            days.add(row["date"])
+        card = row.get("card")
+        if isinstance(card, dict) and "id" in card:
+            latest[card["id"]] = card
+    # With a ledger the declaration is the truth (recorded `lineId` must agree); without
+    # one the recorded attribution is all there is.
+    def expected_line(card):
+        if not card.get("rule"):
+            return ""
+        claimed = owners.get(card["rule"], [])
+        return claimed[0] if len(claimed) == 1 else (card.get("lineId") or "" if not owners else "")
+
+    rule_bearing = [c for c in latest.values() if c.get("rule")]
+    mapped = [c for c in rule_bearing if expected_line(c)]
+    wrong = sorted("%s:%s" % (c.get("id"), c.get("rule")) for c in latest.values()
+                   if c.get("rule") in conflicts and c.get("lineId"))
+    stale = sorted("%s:%s" % (c.get("id"), c.get("rule")) for c in latest.values()
+                   if owners and c.get("rule") in owners
+                   and (c.get("lineId") or "") != expected_line(c))
+    latencies = sorted(minutes for minutes in (
+        _epoch_minutes(c["decidedAt"]) - _epoch_minutes(c["createdAt"])
+        for c in latest.values() if c.get("decidedAt") and c.get("createdAt"))
+        if minutes is not None and minutes >= 0)
+    p50 = latencies[len(latencies) // 2] if latencies else None
+    print("cards: mapped=%d ruleBearing=%d unclassified=%d conflicts=%d days=%d "
+          "latency.decided=%s (n=%d)" % (
+              len(mapped), len(rule_bearing), len(latest) - len(rule_bearing),
+              len(conflicts), len(days),
+              ("%.2f min" % p50) if p50 is not None else "n/a", len(latencies)))
+    check("cards: every rule-bearing card maps to exactly one business line",
+          len(mapped) == len(rule_bearing),
+          ["%s:%s" % (c.get("id"), c.get("rule")) for c in rule_bearing if not c.get("lineId")][:5])
+    check("cards: no rule is claimed by more than one line", not conflicts, conflicts)
+    check("cards: contested rules stay unattributed and attributed cards match the ledger",
+          not wrong and not stale, {"attributed despite conflict": wrong[:5],
+                                   "line differs from ledger": stale[:5]})
+    return 0
+
+
 def validate_supervisor(root, slo, days_limit, min_ratio):
     history = root / "history"
     check("supervisor: history directory present under %s" % root, history.is_dir(), root)
@@ -217,18 +405,20 @@ def main():
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--min-ratio", type=float, default=0.9)
     args = parser.parse_args()
-    if any((args.daily, args.cards)):
-        print("g_control_cards: --daily/--cards arrive with Step 2 batch 3 "
-              "(nothing judged)", file=sys.stderr)
-        return 2
     if args.state and not args.portfolio:
         parser.error("--state requires --portfolio")
-    if not args.portfolio and not args.supervisor:
-        parser.error("--portfolio <path> or --supervisor <dir> is required")
+    if not (args.portfolio or args.supervisor or args.daily or args.cards):
+        parser.error("--portfolio <path> or --supervisor <dir> or --daily <dir> "
+                     "or --cards <path> is required")
     if args.portfolio:
         declared = validate_portfolio(Path(args.portfolio))
         if args.state:
             validate_state(Path(args.state), declared)
+    if args.daily:
+        validate_daily(Path(args.daily), args.slo)
+    if args.cards and validate_cards(Path(args.cards),
+                                     Path(args.portfolio) if args.portfolio else None) != 0:
+        return 1
     if args.supervisor and validate_supervisor(
             Path(args.supervisor), args.slo, args.days, args.min_ratio) != 0:
         return 1

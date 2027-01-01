@@ -1012,7 +1012,12 @@ private struct MacWorkbenchDetail: View {
                 }
 
                 if AutoloopSection.isVisible(workbenchVM.autoloop) {
-                    AutoloopSection(vm: workbenchVM, canWrite: canWrite)
+                    AutoloopSection(vm: workbenchVM, canWrite: canWrite,
+                                    onOpenPortfolioLine: { id, _ in
+                                        portfolioInitialLineId = id
+                                        portfolioSheetToken = UUID()
+                                        showPortfolioSheet = true
+                                    })
                         .id("autoloop")
                 }
 

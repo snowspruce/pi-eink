@@ -92,7 +92,7 @@ EXPECTED_SCHEMAS = {
     "SupervisorSuggestion", "SupervisorProjectReport", "SupervisorReport",
     "SupervisorBrief", "SupervisorReadResponse", "SupervisorRunResponse",
     "AutoloopOverview", "AutoloopCard", "AutoloopRecentCard", "AutoloopStatus",
-    "AutoloopActionResponse",
+    "AutoloopActionResponse", "AutoloopMappingError",
     "PortfolioMetric", "Message", "MessageBlock", "MessagePage", "SessionInput",
     "SessionInputsResponse", "PostMessageRequest",
     "BackgroundTaskDetails", "SubagentNotifyDetails", "SubagentNotifyRunDetails", "SubagentDetail",

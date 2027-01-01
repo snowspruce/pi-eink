@@ -4,6 +4,7 @@ Same temp HOME / real `server.Handler` pattern as test_api.py plus a tiny stub h
 that records every request; the real hub on 127.0.0.1:3350 is never contacted.
 """
 
+import datetime
 import hashlib
 import json
 import os
@@ -203,7 +204,8 @@ class AutoloopUnit(AutoloopHarness):
     def test_missing_config_is_disabled_shape(self):
         out = autoloop.overview(self.srv, "full")
         self.assertEqual(out, {"enabled": False, "ok": False, "error": "disabled",
-                               "cards": [], "recent": [], "status": None})
+                               "cards": [], "recent": [], "status": None,
+                               "mappingErrors": []})
         self.assertIsNone(autoloop.start_watcher(self.srv))
 
     def test_invalid_url_disables_before_anything_sent(self):
@@ -504,7 +506,8 @@ class AutoloopApi(AutoloopHarness):
         status, payload = self.get("/api/v1/autoloop")
         self.assertEqual(status, 200)
         self.assertEqual(payload, {"enabled": False, "ok": False, "error": "disabled",
-                                   "cards": [], "recent": [], "status": None})
+                                   "cards": [], "recent": [], "status": None,
+                                   "mappingErrors": []})
         self.assertEqual(SchemaValidator().validate(payload, "AutoloopOverview"), [])
 
     def test_first_poll_pending_http_shape(self):
@@ -916,6 +919,198 @@ class AutoloopStep2Api(AutoloopApi):
                                     token=READONLY_TOKEN)
         self.assertEqual(status, 403)
         self.assertEqual(self.audit(), [])
+
+
+STEP3_LEDGER = [
+    {"id": "demo-line", "name": "Demo Line", "autoloopRules": ["e2e", "shared"]},
+    {"id": "alpha-line", "name": "Alpha Line", "autoloopRules": ["shared", "alpha-rule"]},
+    {"id": "gamma-line", "name": "Gamma Line"},
+]
+
+
+def local_stamp(*args):
+    return datetime.datetime(*args).timestamp()
+
+
+class AutoloopStep3Unit(AutoloopHarness):
+    """WP3 primitives: rule → business line mapping and the daily card snapshot."""
+
+    def write_ledger(self, lines=STEP3_LEDGER):
+        path = self.root / "portfolio.json"
+        path.write_text(json.dumps({"lines": lines}, ensure_ascii=False), encoding="utf-8")
+        self.srv.PORTFOLIO_FILE = path
+        return path
+
+    def commit(self, cards, recent):
+        self.write_config()
+        autoloop._commit(self.srv, autoloop._next_gen(self.srv),
+                         autoloop._build_snapshot(hub_state(cards=cards, recent=recent),
+                                                  1700000000))
+
+    def test_line_map_reports_owners_names_and_conflicts(self):
+        path = self.write_ledger()
+        owners, names, conflicts = autoloop.line_map(path)
+        self.assertEqual(owners, {"e2e": ["demo-line"], "shared": ["demo-line", "alpha-line"],
+                                  "alpha-rule": ["alpha-line"]})
+        self.assertEqual(names["gamma-line"], "Gamma Line")
+        self.assertEqual(conflicts, [{"rule": "shared", "lines": ["demo-line", "alpha-line"]}])
+        # No ledger at all: nothing is attributed and nothing conflicts.
+        self.assertEqual(autoloop.line_map(self.root / "missing.json"), ({}, {}, []))
+
+    def test_one_line_listing_a_rule_twice_owns_it_once(self):
+        """Runtime and `g_control_cards --portfolio` must read the same ledger the
+        same way: a repeated rule inside one line is one claim, not a conflict."""
+        path = self.write_ledger([
+            {"id": "solo", "name": "Solo", "autoloopRules": ["e2e", "e2e", " solo-rule "]},
+        ])
+        owners, names, conflicts = autoloop.line_map(path)
+        self.assertEqual(owners, {"e2e": ["solo"], "solo-rule": ["solo"]})
+        self.assertEqual(conflicts, [])
+        self.commit(cards=[card_row(56, rule="e2e")], recent=[])
+        out = autoloop.overview(self.srv, "full")
+        self.assertEqual((out["cards"][0]["lineId"], out["mappingErrors"]), ("solo", []))
+
+    def test_line_name_is_bounded_on_every_served_view(self):
+        path = self.write_ledger([{"id": "long", "name": "名" * 300, "autoloopRules": ["e2e"]}])
+        self.commit(cards=[card_row(56, rule="e2e")], recent=[card_row(55, rule="e2e")])
+        out = autoloop.overview(self.srv, "full")
+        # `clip_text` keeps room for its ellipsis, like every other bounded field.
+        clipped = "名" * (autoloop.LINE_NAME_MAX - 1) + "…"
+        self.assertEqual(out["cards"][0]["lineName"], clipped)
+        self.assertEqual(out["recent"][0]["lineName"], clipped)
+        autoloop.daily_snapshot(self.srv, now=local_stamp(2027, 1, 2, 0, 10, 0))
+        rows = audit_lines(autoloop.history_path(self.srv))
+        self.assertEqual(rows[0]["card"]["lineName"], clipped)
+        self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))["lines"][0]["name"]),
+                         300, "the ledger itself is untouched")
+
+    def test_overview_attributes_cards_by_rule(self):
+        self.write_ledger()
+        self.commit(
+            cards=[card_row(56, rule="e2e"), card_row(57, rule="shared"),
+                   card_row(58, rule="unknown-rule")],
+            recent=[card_row(55, rule="e2e"), card_row(54, rule=None)])
+        out = autoloop.overview(self.srv, "full")
+        self.assertEqual([(c["rule"], c["lineId"], c["lineName"]) for c in out["cards"]],
+                         [("e2e", "demo-line", "Demo Line"), ("shared", "", ""),
+                          ("unknown-rule", "", "")])
+        self.assertEqual([(r["rule"], r["lineId"], r["lineName"]) for r in out["recent"]],
+                         [("e2e", "demo-line", "Demo Line"), ("", "", "")])
+        self.assertEqual(out["mappingErrors"],
+                         [{"rule": "shared", "lines": ["demo-line", "alpha-line"]}])
+        # The stored snapshot stays unattributed; mapping is derived per response.
+        self.assertEqual(autoloop.snapshot(self.srv)["cards"][0]["lineId"], "")
+
+    def test_overview_without_ledger_leaves_every_line_empty(self):
+        self.commit(cards=[card_row(56, rule="e2e")], recent=[card_row(55, rule="e2e")])
+        out = autoloop.overview(self.srv, "full")
+        self.assertEqual([(c["lineId"], c["lineName"]) for c in out["cards"]], [("", "")])
+        self.assertEqual(out["mappingErrors"], [])
+
+    def test_readonly_overview_hides_cards_but_still_reports_conflicts(self):
+        self.write_ledger()
+        self.commit(cards=[card_row(56, rule="e2e")], recent=[card_row(55, rule="e2e")])
+        out = autoloop.overview(self.srv, "readonly")
+        self.assertEqual(out["cards"], [])
+        self.assertEqual(out["recent"], [])
+        self.assertEqual(out["mappingErrors"],
+                         [{"rule": "shared", "lines": ["demo-line", "alpha-line"]}])
+
+    def test_daily_snapshot_waits_for_0010_and_runs_once_a_day(self):
+        self.write_ledger()
+        self.commit(cards=[], recent=[
+            card_row(55, rule="e2e", createdAt="2027-01-01T16:00:00Z"),
+            card_row(54, rule="alpha-rule")])
+        path = autoloop.history_path(self.srv)
+        early = autoloop.daily_snapshot(self.srv, now=local_stamp(2027, 1, 2, 0, 9, 59))
+        self.assertEqual((early["written"], early["reason"]), (False, "before_0010"))
+        self.assertFalse(path.exists())
+        due = local_stamp(2027, 1, 2, 0, 10, 0)
+        first = autoloop.daily_snapshot(self.srv, now=due)
+        self.assertEqual((first["written"], first["date"], first["appended"]),
+                         (True, "2027-01-02", 2))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        records = audit_lines(path)
+        # Card rows land first and the day marker last: a crash mid-write leaves the
+        # day unclosed (and retried) instead of closed with its rows missing.
+        self.assertTrue(all(r.get("card") for r in records[:-1]), records)
+        marker = records[-1]
+        self.assertEqual((marker["schemaVersion"], marker["date"], marker["recentCount"]),
+                         (1, "2027-01-02", 2))
+        card = records[0]["card"]
+        self.assertEqual((card["id"], card["rule"], card["lineId"], card["lineName"]),
+                         (55, "e2e", "demo-line", "Demo Line"))
+        # Decision latency (G7) needs the hub's creation time on the stored row.
+        self.assertEqual(card["createdAt"], "2027-01-01T16:00:00Z")
+        self.assertEqual(tuple(card), autoloop.HISTORY_CARD_KEYS)
+        # The served recent view stays the 12 public keys.
+        self.assertEqual(set(autoloop.overview(self.srv, "full")["recent"][0]),
+                         set(autoloop.RECENT_KEYS))
+        # The same day never writes again, whatever the hub does meanwhile.
+        again = autoloop.daily_snapshot(self.srv, now=due + 3600)
+        self.assertEqual((again["written"], again["reason"]), (False, "done"))
+        # Next day only cards whose state changed are appended again.
+        self.commit(cards=[], recent=[
+            card_row(55, rule="e2e", state="decided", decidedAt=iso_ago(60), by="本人", choice=0),
+            card_row(54, rule="alpha-rule")])
+        second = autoloop.daily_snapshot(self.srv, now=local_stamp(2027, 1, 3, 0, 10, 0))
+        self.assertEqual((second["written"], second["appended"]), (True, 1))
+        rows = audit_lines(path)
+        self.assertEqual([r["date"] for r in rows if not r.get("card")],
+                         ["2027-01-02", "2027-01-03"])
+        decided = [r["card"] for r in rows if r.get("card") and r["card"]["id"] == 55][-1]
+        self.assertEqual((decided["state"], decided["by"], decided["choice"]), ("decided", "本人", 0))
+
+    def test_daily_snapshot_retries_until_the_hub_answers(self):
+        self.write_config()
+        due = local_stamp(2027, 1, 2, 0, 10, 0)
+        self.assertEqual(autoloop.daily_snapshot(self.srv, now=due)["reason"], "hub_unavailable")
+        self.assertFalse(autoloop.history_path(self.srv).exists())
+
+    def test_daily_snapshot_keeps_90_days(self):
+        path = autoloop.history_path(self.srv)
+        stale = {"schemaVersion": 1, "date": "2026-09-01", "capturedAt": 1,
+                 "card": {"id": 1, "rule": "r", "state": "closed"}}
+        edge = dict(stale, date="2026-10-04", card=dict(stale["card"], id=2))
+        path.write_text("".join(json.dumps(r) + "\n" for r in (stale, edge)), encoding="utf-8")
+        self.commit(cards=[], recent=[card_row(55, rule="e2e")])
+        autoloop.daily_snapshot(self.srv, now=local_stamp(2027, 1, 2, 0, 10, 0))
+        rows = audit_lines(path)
+        self.assertEqual([r.get("card", {}).get("id") for r in rows if r.get("card")][0], 2)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+
+class AutoloopStep3Api(AutoloopApi):
+    """WP3 over HTTP: `lineId/lineName` on the views and `mappingErrors` on the body."""
+
+    def test_autoloop_http_attributes_lines_and_reports_conflicts(self):
+        ledger = server.PORTFOLIO_FILE
+        saved = ledger.read_bytes() if ledger.exists() else None
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        ledger.write_text(json.dumps({"lines": STEP3_LEDGER}, ensure_ascii=False),
+                          encoding="utf-8")
+        try:
+            self.write_config()
+            StubHub.state_payload = hub_state(
+                cards=[card_row(56, rule="e2e")],
+                recent=[card_row(55, rule="shared"), card_row(54, rule=None)])
+            autoloop.poll_once(server)
+            status, payload = self.get("/api/v1/autoloop")
+            self.assertEqual(status, 200)
+            self.assertEqual((payload["cards"][0]["lineId"], payload["cards"][0]["lineName"]),
+                             ("demo-line", "Demo Line"))
+            self.assertEqual([r["lineId"] for r in payload["recent"]], ["", ""])
+            self.assertEqual(payload["mappingErrors"],
+                             [{"rule": "shared", "lines": ["demo-line", "alpha-line"]}])
+            self.assertEqual(SchemaValidator().validate(payload, "AutoloopOverview"), [])
+            _status, readonly = self.get("/api/v1/autoloop", token=READONLY_TOKEN)
+            self.assertEqual((readonly["cards"], readonly["recent"]), ([], []))
+            self.assertEqual(readonly["mappingErrors"], payload["mappingErrors"])
+        finally:
+            if saved is None:
+                ledger.unlink(missing_ok=True)
+            else:
+                ledger.write_bytes(saved)
 
 
 if __name__ == "__main__":

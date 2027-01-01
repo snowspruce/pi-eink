@@ -141,13 +141,14 @@ def card(cid, title, text="", options=(), recommend=None, rule=""):
 spending = {"today": {"rounds": 7, "tokens": 1200, "cached": 0, "cost": 0.4213,
                       "missingTokens": 0, "missingCost": 0}}
 # Step 2: `result` is the outcome line of a recent row; the sixth entry stays behind
-# the "更多" expand row (five shown by default).
+# the "更多" expand row (five shown by default). Rule `e2e` is the fixture ledger's
+# demo-line rule (Step 2 WP3): those rows carry the business-line name and link.
 recent = [
     dict(card(70, "自动关闭：库存同步失败已重试 3 次", rule="stock.sync"),
          state="closed", by="系统", closedAt=iso(0.2),
          result="重试 3 次仍失败，已转人工处理并在群内通知"),
     dict(card(69, "周五促销改价：全场 8 折", options=["同意", "拒绝"], recommend=0,
-              rule="promo.price"), state="decided", by="本人", choice=0, decidedAt=iso(1.5),
+              rule="e2e"), state="decided", by="本人", choice=0, decidedAt=iso(1.5),
          result="已按「同意」改价，19:00 生效"),
     dict(card(68, "补一句说明：客户回访话术", rule="cs.script"),
          state="decided", by="本人", decidedAt=iso(3), result="话术已发到客户回访群"),
@@ -164,7 +165,7 @@ states = {
         card(71, "发票识别失败，是否跳过这张凭证继续记账？",
              "供应商 **上海暖熹文具** 的发票金额识别置信度低。\n\n- 已重试 2 次\n- 影响：12 月第 14 号凭证",
              ["跳过这张，继续", "停下来等我处理"], recommend=0, rule="invoice.unknown-vendor"),
-        card(72, "补一句备注", "这项需要你写一句说明。", rule="ops.daily-note"),
+        card(72, "补一句备注", "这项需要你写一句说明。", rule="e2e"),
     ], "recent": recent[:1],
         "totals": {"running": 1, "queued": 2, "doneToday": 7, "attention": 2},
         "spending": spending},

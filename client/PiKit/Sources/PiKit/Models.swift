@@ -2655,6 +2655,34 @@ public struct AutoloopRecentCard: Codable, Sendable, Equatable, Hashable, Identi
     public var decidedAtOrClosedAt: String? { decidedAt ?? closedAt }
 }
 
+/// A rule claimed by more than one business line (`GET /api/v1/autoloop`
+/// `mappingErrors`, Step 2 WP3). Cards of a contested rule stay unattributed until the
+/// ledger declares the rule for one line only.
+public struct AutoloopMappingError: Codable, Sendable, Equatable, Hashable {
+    public var rule: String
+    public var lines: [String]
+
+    public init(rule: String, lines: [String]) {
+        self.rule = rule
+        self.lines = lines
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case rule, lines
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rule = c.string(.rule)
+        guard !rule.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .rule, in: c,
+                                                   debugDescription: "mapping error needs a rule")
+        }
+        self.rule = rule
+        self.lines = c.stringArray(.lines)
+    }
+}
+
 /// Lightweight hub runtime line (one row under the card section).
 public struct AutoloopStatus: Codable, Sendable, Equatable, Hashable {
     public var running: Int
@@ -2702,20 +2730,24 @@ public struct AutoloopOverview: Codable, Sendable, Equatable {
     public var cards: [AutoloopCard]
     public var recent: [AutoloopRecentCard]
     public var status: AutoloopStatus?
+    /// Rules claimed by several lines (Step 2 WP3); empty for servers that predate it.
+    public var mappingErrors: [AutoloopMappingError]
 
     public init(enabled: Bool = false, ok: Bool? = nil, error: String? = nil,
                 cards: [AutoloopCard] = [], recent: [AutoloopRecentCard] = [],
-                status: AutoloopStatus? = nil) {
+                status: AutoloopStatus? = nil,
+                mappingErrors: [AutoloopMappingError] = []) {
         self.enabled = enabled
         self.ok = ok
         self.error = error
         self.cards = cards
         self.recent = recent
         self.status = status
+        self.mappingErrors = mappingErrors
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, ok, error, cards, recent, status
+        case enabled, ok, error, cards, recent, status, mappingErrors
     }
 
     public init(from decoder: Decoder) throws {
@@ -2726,6 +2758,7 @@ public struct AutoloopOverview: Codable, Sendable, Equatable {
         self.error = err?.isEmpty == true ? nil : err
         self.cards = c.lossyArray(AutoloopCard.self, forKey: .cards)
         self.recent = c.lossyArray(AutoloopRecentCard.self, forKey: .recent)
+        self.mappingErrors = c.lossyArray(AutoloopMappingError.self, forKey: .mappingErrors)
         if let value = try? c.decodeIfPresent(AutoloopStatus.self, forKey: .status) {
             self.status = value
         } else {

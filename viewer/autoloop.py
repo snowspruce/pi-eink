@@ -14,6 +14,12 @@ instead of being swallowed by a fresh baseline.
 Every decision request that reaches the POST handler also writes one line to
 `~/.pi/eink/audit.log` (device attribution: the hub itself only records `by="本人"`).
 The line carries hashes and byte counts of the submitted text, never the text.
+
+Step 2 WP3 (CONTROL_PLANE_STEP2_SPEC §6): cards are attributed to business lines by
+exact rule name from the ledger's `autoloopRules` (a rule claimed by two lines is a
+conflict and stays unattributed), and once a day the hub's recent cards are appended
+to `~/.pi/eink/autoloop-history.jsonl` so 30-day coverage does not depend on the hub's
+20-card window.
 """
 
 import copy
@@ -30,7 +36,9 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import control_cards
 import push
+import work_ledger
 
 DEFAULTS = {
     "enabled": False,
@@ -61,11 +69,21 @@ RECENT_KEYS = ("id", "kind", "state", "title", "rule", "by", "choice",
 OPEN_CARDS_MAX = 50
 CARD_TEXT_MAX = 2000
 RESULT_MAX = 160
+LINE_NAME_MAX = 120
 RESPONSE_MAX_BYTES = 256 * 1024
 AUDIT_MAX_BYTES = 5 * 1024 * 1024
 AUDIT_BACKUPS = 3
 AUDIT_RETRY_MAX = 500
 _AUDIT_LOCK = threading.Lock()
+# Daily card snapshot (spec §6): one marker per local day plus one line per card
+# whenever its state changed. Text, answers and results are never stored.
+HISTORY_VERSION = 1
+HISTORY_AT_MINUTE = 10
+HISTORY_KEEP_DAYS = 90
+HISTORY_TITLE_MAX = 120
+HISTORY_CARD_KEYS = ("id", "kind", "state", "rule", "title", "createdAt", "decidedAt",
+                     "closedAt", "by", "choice", "lineId", "lineName")
+_HISTORY_LOCK = threading.Lock()
 
 _CARD_ID_RE = re.compile(r"^[1-9][0-9]{0,18}$")
 _LOCK = threading.RLock()
@@ -95,6 +113,16 @@ def audit_path(srv) -> Path:
 
 def audit_retry_path(srv) -> Path:
     return state_path(srv).parent / "audit-retry.json"
+
+
+def history_path(srv) -> Path:
+    return state_path(srv).parent / "autoloop-history.jsonl"
+
+
+def ledger_path(srv):
+    """The work ledger declaring `autoloopRules`; `None` when the host has none."""
+    path = getattr(srv, "PORTFOLIO_FILE", None)
+    return path if isinstance(path, (str, Path)) else None
 
 
 def _key(srv) -> str:
@@ -306,7 +334,17 @@ def _recent_view(raw):
         "result": _result_view(raw.get("result")),
         "lineId": "",
         "lineName": "",
+        # Internal only (never served; `overview()` drops it): the daily snapshot
+        # needs the hub's creation time to compute decision latency (G7).
+        "createdAt": _opt_text(raw.get("createdAt")),
     }
+
+
+def _recent_public(view: dict) -> dict:
+    """Response copy of a recent view: the served `RECENT_KEYS` only."""
+    out = dict(view)
+    out.pop("createdAt", None)
+    return out
 
 
 def _build_snapshot(payload: dict, fetched_at) -> dict:
@@ -341,17 +379,46 @@ def _build_snapshot(payload: dict, fetched_at) -> dict:
             "recent": recent, "status": status, "fetched_at": int(fetched_at)}
 
 
+def line_map(path):
+    """Ledger `autoloopRules` → ({rule: [line ids]}, {line id: name}, [conflicts]).
+
+    Exact rule-name match only. A rule claimed by more than one line is reported as a
+    conflict; callers must leave such cards unattributed rather than guess."""
+    if not path:
+        return {}, {}, []
+    lines, document, _err = work_ledger.load_ledger(path)
+    names = {line["id"]: line["name"] for line in lines}
+    owners = {}
+    for line_id, decl in control_cards.declarations(document, lines).items():
+        for rule in decl["autoloopRules"]:
+            owners.setdefault(rule, []).append(line_id)
+    conflicts = [{"rule": rule, "lines": list(ids)} for rule, ids in sorted(owners.items())
+                 if len(ids) > 1]
+    return owners, names, conflicts
+
+
+def _attribute(view, owners, names) -> dict:
+    """Fill `lineId`/`lineName` from the card's rule; empty when unattributed."""
+    claimed = owners.get(view["rule"], []) if view["rule"] else []
+    line_id = claimed[0] if len(claimed) == 1 else ""
+    view["lineId"] = line_id
+    view["lineName"] = push.clip_text(names.get(line_id, ""), LINE_NAME_MAX) if line_id else ""
+    return view
+
+
 def overview(srv, caps: str = "full") -> dict:
     """Response body for `GET /api/v1/autoloop`; readonly devices see status only."""
     snap = snapshot(srv)
     if snap is None:
         cfg = load_config(srv)
         snap = _initial_snapshot() if cfg["enabled"] else _disabled_snapshot(cfg)
+    owners, names, conflicts = line_map(ledger_path(srv))
     out = {"enabled": bool(snap["enabled"]), "ok": snap["ok"], "error": snap["error"],
-           "cards": [], "recent": [], "status": snap["status"]}
+           "cards": [], "recent": [], "status": snap["status"], "mappingErrors": conflicts}
     if snap["enabled"] and caps == "full":
-        out["cards"] = [dict(card) for card in snap["cards"]]
-        out["recent"] = [dict(item) for item in snap["recent"]]
+        out["cards"] = [_attribute(dict(card), owners, names) for card in snap["cards"]]
+        out["recent"] = [_attribute(_recent_public(item), owners, names)
+                         for item in snap["recent"]]
         _fit_response(out)
     return out
 
@@ -450,6 +517,127 @@ def _parse_iso(value):
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=datetime.timezone.utc)
     return parsed.timestamp()
+
+
+def daily_snapshot_due(now) -> bool:
+    local = time.localtime(now)
+    return local.tm_hour * 60 + local.tm_min >= HISTORY_AT_MINUTE
+
+
+def _local_date(now) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(now))
+
+
+def _history_read(path: Path) -> list:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _history_line(row) -> str:
+    return json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def _history_append(path: Path, rows: list) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(_history_line(row))
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _history_rewrite(path: Path, rows: list) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp.%d" % os.getpid())
+    try:
+        fd = _open_exclusive(tmp)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(_history_line(row))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _open_exclusive(tmp: Path) -> int:
+    """0600 write fd on a fresh temp file; a leftover from a crashed rewrite of a
+    reused pid is replaced rather than aborting the day's snapshot."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        return os.open(str(tmp), flags, 0o600)
+    except FileExistsError:
+        os.unlink(str(tmp))
+        return os.open(str(tmp), flags, 0o600)
+
+
+def daily_snapshot(srv, now=None) -> dict:
+    """Once per local day, after 00:10: append the hub's recent cards to the history.
+
+    The day counts as captured only when the hub answered (otherwise the next poll
+    retries). A card gets a new line only when its state changed since its last one,
+    so an idle day adds just the day marker."""
+    now = time.time() if now is None else now
+    today = _local_date(now)
+    if not daily_snapshot_due(now):
+        return {"written": False, "reason": "before_0010", "date": today}
+    with _HISTORY_LOCK:
+        path = history_path(srv)
+        rows = _history_read(path)
+        # Only the marker closes a day; card rows carry the date too.
+        if any(row.get("date") == today and not row.get("card") for row in rows):
+            return {"written": False, "reason": "done", "date": today}
+        snap = snapshot(srv)
+        if not snap or not snap.get("ok"):
+            return {"written": False, "reason": "hub_unavailable", "date": today}
+        owners, names, _conflicts = line_map(ledger_path(srv))
+        latest = {}
+        for row in rows:
+            card = row.get("card")
+            if isinstance(card, dict):
+                latest[card.get("id")] = card
+        recent = snap.get("recent") or []
+        captured = int(now * 1000)
+        fresh = []
+        for view in recent:
+            card = {key: view.get(key) for key in HISTORY_CARD_KEYS}
+            card["title"] = push.clip_text(card["title"], HISTORY_TITLE_MAX)
+            _attribute(card, owners, names)
+            if latest.get(card["id"]) != card:
+                fresh.append({"schemaVersion": HISTORY_VERSION, "date": today,
+                              "capturedAt": captured, "card": card})
+        marker = {"schemaVersion": HISTORY_VERSION, "date": today, "capturedAt": captured,
+                  "recentCount": len(recent), "appended": len(fresh)}
+        cutoff = (datetime.date.fromisoformat(today)
+                  - datetime.timedelta(days=HISTORY_KEEP_DAYS)).isoformat()
+        kept = [row for row in rows if str(row.get("date", "")) >= cutoff]
+        # Card rows before the marker: a crash mid-append leaves the day unclosed
+        # (the marker is what marks it done) and the next poll writes it again.
+        if len(kept) != len(rows):
+            _history_rewrite(path, kept + fresh + [marker])
+        else:
+            _history_append(path, fresh + [marker])
+        return {"written": True, "date": today, "appended": len(fresh), "file": path.name}
 
 
 def _write_atomic(path: Path, data: dict) -> None:
@@ -613,6 +801,7 @@ def _loop(srv, cfg) -> None:
         try:
             poll_once(srv, cfg)
             audit_retry_flush(srv)
+            daily_snapshot(srv)
         except Exception:
             pass
         time.sleep(cfg["poll_secs"])

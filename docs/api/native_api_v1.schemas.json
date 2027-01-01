@@ -3584,6 +3584,26 @@
       },
       "additionalProperties": false
     },
+    "AutoloopMappingError": {
+      "type": "object",
+      "description": "A rule claimed by more than one business line; its cards stay unattributed.",
+      "required": [
+        "rule",
+        "lines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "AutoloopOverview": {
       "type": "object",
       "required": [
@@ -3592,7 +3612,8 @@
         "error",
         "cards",
         "recent",
-        "status"
+        "status",
+        "mappingErrors"
       ],
       "properties": {
         "enabled": {
@@ -3639,6 +3660,12 @@
               "type": "null"
             }
           ]
+        },
+        "mappingErrors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutoloopMappingError"
+          }
         }
       },
       "additionalProperties": false

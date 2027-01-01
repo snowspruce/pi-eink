@@ -7410,6 +7410,7 @@ def main():
     push.start_watcher(_server_module())
     supervisor.start_watcher(_server_module())
     control_cards.start_watcher(_server_module())
+    control_cards.start_daily_watcher(_server_module())
     autoloop.start_watcher(_server_module())
     # A restart can fail to bind for a while: the previous instance left sockets in
     # CLOSE_WAIT, and launchd's KeepAlive then restarts in a tight loop - during which the

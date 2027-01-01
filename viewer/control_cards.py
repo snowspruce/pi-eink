@@ -6,6 +6,7 @@ is derived here and only here — the App never re-derives (CONTROL_PLANE_STEP2_
 §4). WP1a ships `manual` values; `script` goals stay `unknown` until WP1b's
 evaluator is switched on in `~/.pi/eink/goals.json`.
 """
+import datetime
 import hashlib
 import json
 import math
@@ -36,6 +37,12 @@ FRESHNESS = ("fresh", "stale", "error", "none")
 ATTENTION_REASONS = ("goal_unmet", "goal_stale", "goal_error")
 STATE_VERSION = 1
 BODY_MAX = 16_384
+# Daily goal snapshot (spec §3 G2): one file per local day shortly after 00:10, kept
+# 90 days, so judgeability can be judged over consecutive days instead of "now".
+DAILY_VERSION = 1
+DAILY_AT_MINUTE = 10
+DAILY_KEEP_DAYS = 90
+DAILY_SECS = 60
 GOAL_KEYS = ("id", "label", "target", "targetMax", "unit", "direction", "method",
              "verify", "risk", "cadenceHours")
 VIEW_KEYS = GOAL_KEYS + ("current", "detail", "checkedAt", "error", "trackStatus",
@@ -176,7 +183,9 @@ def parse_autoloop_rules(raw_line) -> list:
         cleaned = entry.strip()
         if not cleaned or len(cleaned) > MAX_RULE_CHARS:
             return []
-        out.append(cleaned)
+        # One line naming a rule twice still claims it once (never a conflict).
+        if cleaned not in out:
+            out.append(cleaned)
     return out
 
 
@@ -405,3 +414,80 @@ def start_watcher(srv):
     """WP1b's 15-minute poller. WP1a ships no evaluator, so there is nothing to start;
     `watcher: true` in `goals.json` only takes effect once WP1b lands."""
     return None
+
+
+# ------------------------------------------------------------------ daily snapshot
+
+_DAILY_WATCHERS = {}
+_DAILY_LOCK = threading.Lock()
+
+
+def daily_dir(srv) -> Path:
+    return state_path(srv).parent / "goals-daily"
+
+
+def daily_snapshot_due(now) -> bool:
+    local = time.localtime(now)
+    return local.tm_hour * 60 + local.tm_min >= DAILY_AT_MINUTE
+
+
+def daily_snapshot(srv, now=None) -> dict:
+    """Once per local day, after 00:10: write `goals-daily/<date>.json` with every
+    declared goal's view (the G2 data source) and prune files older than 90 days."""
+    now = time.time() if now is None else now
+    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    if not daily_snapshot_due(now):
+        return {"written": False, "reason": "before_0010", "date": today}
+    path = daily_dir(srv) / (today + ".json")
+    with _LOCK:
+        if path.exists():
+            return {"written": False, "reason": "done", "date": today}
+        # Owner-only like `supervisor/`: `_atomic_write_json` would create the
+        # directory with the default mode.
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError:
+            pass
+        ledger = getattr(srv, "PORTFOLIO_FILE", None)
+        if isinstance(ledger, (str, Path)):
+            declared, ledger_error = ledger_declarations(ledger)
+        else:
+            declared, ledger_error = {}, "ledger_unreadable"
+        views_by_line, state_error = views(srv, declared, now_ms=int(now * 1000))
+        document = {"schemaVersion": DAILY_VERSION, "date": today, "capturedAt": int(now * 1000),
+                    "ledgerError": ledger_error, "goalsStateError": state_error,
+                    "lines": views_by_line}
+        work_ledger._atomic_write_json(path, document)
+        cutoff = (datetime.date.fromisoformat(today)
+                  - datetime.timedelta(days=DAILY_KEEP_DAYS)).isoformat()
+        for old in path.parent.glob("*.json"):
+            if len(old.stem) == 10 and old.stem < cutoff:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        return {"written": True, "date": today, "file": path.name,
+                "goals": sum(len(items) for items in views_by_line.values())}
+
+
+def start_daily_watcher(srv):
+    """Background thread that writes the daily goal snapshot; one per state path."""
+    ident = str(state_path(srv))
+    with _DAILY_LOCK:
+        running = _DAILY_WATCHERS.get(ident)
+        if running is not None and running.is_alive():
+            return running
+
+    def loop():
+        while True:
+            try:
+                daily_snapshot(srv)
+            except Exception:
+                pass
+            time.sleep(DAILY_SECS)
+
+    thread = threading.Thread(target=loop, name="eink-goals-daily", daemon=True)
+    thread.start()
+    with _DAILY_LOCK:
+        _DAILY_WATCHERS[ident] = thread
+    return thread

@@ -54,9 +54,14 @@ final class AutoloopTests: XCTestCase {
                    "result":"已按推荐执行","lineId":"ai-crm","lineName":"AI CRM"}],
          "recent":[{"id":26,"kind":"ask","state":"done","title":"群里回复草稿",
                     "result":"已发到群里","lineId":"","lineName":""}],
-         "status":null}
+         "status":null,
+         "mappingErrors":[{"rule":"e2e","lines":["alpha-line","demo-line"]},
+                          {"lines":["no-rule"]}]}
         """
         let overview = try decode(AutoloopOverview.self, json)
+        XCTAssertEqual(overview.mappingErrors, [AutoloopMappingError(rule: "e2e",
+                                                                     lines: ["alpha-line", "demo-line"])],
+                       "an entry without a rule is dropped on its own")
         XCTAssertEqual(overview.cards[0].result, "已按推荐执行")
         XCTAssertEqual(overview.cards[0].lineId, "ai-crm")
         XCTAssertEqual(overview.cards[0].lineName, "AI CRM")
@@ -74,6 +79,7 @@ final class AutoloopTests: XCTestCase {
         XCTAssertEqual(legacy.cards[0].lineName, "")
         XCTAssertEqual(legacy.recent[0].result, "")
         XCTAssertEqual(legacy.recent[0].lineName, "")
+        XCTAssertTrue(legacy.mappingErrors.isEmpty, "old servers send no mappingErrors")
     }
 
     func testOverviewDisabledShapeAndMinimalPayloadDecode() throws {

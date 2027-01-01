@@ -1,5 +1,6 @@
 """Project control cards (CONTROL_PLANE_STEP2_SPEC §4): declarations, state file,
 derived status, manual current values and the HTTP error table."""
+import datetime
 import json
 import pathlib
 import stat
@@ -24,6 +25,12 @@ TESTDATA = pathlib.Path(__file__).parent / "testdata" / "control_cards"
 TOKEN = "a" * 32
 READONLY_TOKEN = "d" * 43
 NOW = 1798790400000
+
+
+def local_stamp(*args):
+    """Local-time epoch seconds, for the once-a-day snapshot checks."""
+    return datetime.datetime(*args).timestamp()
+
 # The demo line has no `next` and no `reviewedAt`, so its ledger reasons never
 # depend on the wall clock; goal reasons are appended after them.
 LEDGER_REASONS = ["no_next", "stale_review"]
@@ -342,6 +349,64 @@ class ManualCurrentTests(unittest.TestCase):
         self.assertEqual(control_cards.refresh_due(self.srv, NOW),
                          {"refreshed": 0, "reason": "script_evaluator_unavailable"})
 
+    def test_autoloop_rules_dedupe_within_a_line(self):
+        """A rule listed twice by one line is one claim: runtime mapping and the
+        `--portfolio` validator both read the list through this parser."""
+        parse = control_cards.parse_autoloop_rules
+        self.assertEqual(parse({"autoloopRules": ["b", "a", " b "]}), ["b", "a"])
+        self.assertEqual(parse({"autoloopRules": ["a", 1]}), [])
+        self.assertEqual(parse({"autoloopRules": [""]}), [])
+        self.assertEqual(parse({"autoloopRules": ["x"] * 21}), [])
+
+    def test_daily_goal_snapshot_writes_one_file_per_local_day(self):
+        early = control_cards.daily_snapshot(self.srv, now=local_stamp(2027, 1, 2, 0, 9))
+        self.assertEqual((early["written"], early["reason"]), (False, "before_0010"))
+        self.assertFalse(control_cards.daily_dir(self.srv).exists())
+        due = local_stamp(2027, 1, 2, 0, 10)
+        self.set("signoffs", 1)
+        first = control_cards.daily_snapshot(self.srv, now=due + 60)
+        path = control_cards.daily_dir(self.srv) / "2027-01-02.json"
+        self.assertEqual((first["written"], first["goals"], first["file"]), (True, 2, path.name))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        # Like `supervisor/`: the directory itself is not listable by other users.
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((doc["schemaVersion"], doc["date"], doc["goalsStateError"]),
+                         (1, "2027-01-02", None))
+        self.assertEqual([(g["id"], g["trackStatus"], g["freshness"]) for g in doc["lines"]["demo-line"]],
+                         [("tenant-live", "unknown", "none"), ("signoffs", "met", "fresh")])
+        # One file per day: a later value on the same day is not re-recorded.
+        self.set("signoffs", 0)
+        again = control_cards.daily_snapshot(self.srv, now=due + 3600)
+        self.assertEqual((again["written"], again["reason"]), (False, "done"))
+        reread = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(reread["lines"]["demo-line"][1]["trackStatus"], "met")
+        # Files older than 90 days are pruned on the next write.
+        daily = control_cards.daily_dir(self.srv)
+        (daily / "2026-09-01.json").write_text("{}")
+        (daily / "2026-10-05.json").write_text("{}")
+        control_cards.daily_snapshot(self.srv, now=local_stamp(2027, 1, 3, 0, 10))
+        self.assertEqual(sorted(p.name for p in daily.glob("*.json")),
+                         ["2026-10-05.json", "2027-01-02.json", "2027-01-03.json"])
+
+    def test_daily_goal_snapshot_records_an_unreadable_ledger(self):
+        self.srv.PORTFOLIO_FILE.write_text("{", encoding="utf-8")
+        done = control_cards.daily_snapshot(self.srv, now=local_stamp(2027, 1, 2, 0, 10))
+        self.assertEqual((done["written"], done["goals"]), (True, 0))
+        doc = json.loads((control_cards.daily_dir(self.srv) / "2027-01-02.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual((doc["lines"], doc["ledgerError"]), ({}, "ledger_unreadable"))
+
+    def test_daily_snapshot_lists_every_ledger_line(self):
+        document = json.loads(self.srv.PORTFOLIO_FILE.read_text(encoding="utf-8"))
+        document["lines"].append({"id": "plain", "name": "Plain Line"})
+        self.srv.PORTFOLIO_FILE.write_text(json.dumps(document), encoding="utf-8")
+        control_cards.daily_snapshot(self.srv, now=local_stamp(2027, 1, 2, 0, 10))
+        doc = json.loads((control_cards.daily_dir(self.srv) / "2027-01-02.json").read_text(
+            encoding="utf-8"))
+        # Every parsed line is present; one without goals is an empty list.
+        self.assertEqual({key: len(value) for key, value in doc["lines"].items()},
+                         {"demo-line": 2, "plain": 0})
 
 class Viewer:
     def __init__(self):

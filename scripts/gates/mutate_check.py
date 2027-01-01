@@ -82,9 +82,9 @@ def main():
         "composer": ROOT / "client" / "Apps" / "Shared" / "ComposerView.swift",
         "color": ROOT / "client" / "Apps" / "Shared" / "DesignSystem" / "Tokens" / "Color+DS.swift",
         "pair": ROOT / "client" / "Apps" / "Shared" / "PairView.swift",
-        "autoloop": ROOT / "viewer" / "autoloop.py",
         "supervisor": ROOT / "viewer" / "supervisor.py",
         "control_cards": ROOT / "viewer" / "control_cards.py",
+        "autoloop": ROOT / "viewer" / "autoloop.py",
     }
     originals = {k: p.read_bytes() for k, p in files.items()}
     results = []
@@ -142,6 +142,20 @@ def main():
         fixture = None
         files["control_cards"].write_bytes(originals["control_cards"])
         results.append(("G1-goals", "trackStatus up-threshold made strict", rc != 0, rc, out))
+
+        # --- G1: attribute contested rules to the first claimant -> conflict check must fail
+        mutated = originals["autoloop"].decode().replace(
+            'line_id = claimed[0] if len(claimed) == 1 else ""',
+            'line_id = claimed[0] if claimed else ""', 1)
+        assert mutated != originals["autoloop"].decode()
+        files["autoloop"].write_text(mutated)
+        fixture, state = start_fixture()
+        rc, out = run([sys.executable, str(ROOT / "scripts" / "gates" / "g1_api_e2e.py"),
+                       "--state-file", str(STATE)], timeout=180)
+        stop_fixture(fixture)
+        fixture = None
+        files["autoloop"].write_bytes(originals["autoloop"])
+        results.append(("G1-mapping", "contested rule attributed to the first line", rc != 0, rc, out))
 
         # --- E2EE: disable per-session rid replay rejection -> e2ee tests must fail
         mutated = originals["e2ee"].decode().replace(

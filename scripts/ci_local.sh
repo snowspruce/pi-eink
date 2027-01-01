@@ -57,10 +57,13 @@ fi
 run viewer_tests bash -c 'cd viewer && python3 -m unittest discover -p "test_*.py"'
 run ruff_check bash -c 'ruff check viewer/'
 run g8_design_system python3 scripts/gates/g8_design_system.py
-# Step 2 control-plane data (golden sample: goal declarations, stored values, brief archive)
+# Step 2 control-plane data (golden sample: goal declarations, stored values, daily
+# snapshots, card history, brief archive)
 run g_control_cards python3 scripts/gates/g_control_cards.py \
   --portfolio viewer/testdata/control_cards/portfolio.json \
   --state viewer/testdata/control_cards/state.json \
+  --daily viewer/testdata/control_cards/goals-daily \
+  --cards viewer/testdata/control_cards/autoloop-history.jsonl \
   --supervisor viewer/testdata/control_cards/supervisor-history
 
 # --- job: bridge extension ------------------------------------------------

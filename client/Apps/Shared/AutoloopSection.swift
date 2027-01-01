@@ -11,12 +11,18 @@ import PiKit
 ///               (recent rows with their outcome, rendered whether or not cards are
 ///               open); with no open cards the status line leads the recent section
 ///
+/// Cards and recent rows attributed to a business line (Step 2 WP3: `lineId`/`lineName`
+/// from the ledger's `autoloopRules`) link to that line; a rule the ledger declares for
+/// several lines leaves its cards unattributed and shows one warning banner instead.
+///
 /// On iOS each part is a regular list row with the same chrome as the neighbouring
 /// Home sections (header + monospaced count, monospaced status meta, cards,
 /// `DSListRow` recent decisions with separators).
 struct AutoloopSection: View {
     @ObservedObject var vm: WorkbenchViewModel
     let canWrite: Bool
+    /// `(lineId, lineName)` of the card / recent row the user tapped.
+    var onOpenPortfolioLine: (String, String) -> Void = { _, _ in }
 
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.appScale) private var scale
@@ -125,7 +131,8 @@ struct AutoloopSection: View {
         )
     }
 
-    /// Status meta (always) + the last action error; shared by every state.
+    /// Status meta (always), the last action error, then a rule-contested warning;
+    /// shared by every state.
     @ViewBuilder
     private func leadingRows(_ overview: AutoloopOverview) -> some View {
         if let status = overview.status {
@@ -142,6 +149,26 @@ struct AutoloopSection: View {
             )
             .autoloopRow(insets: AutoloopSection.bannerInsets)
         }
+        if !overview.mappingErrors.isEmpty {
+            DSBanner(
+                icon: .warning,
+                text: mappingConflictText(overview.mappingErrors),
+                color: .piWarning,
+                identifier: "autoloop.mappingConflict"
+            )
+            .autoloopRow(insets: AutoloopSection.bannerInsets)
+        }
+    }
+
+    /// One line per contested rule; line ids resolve to ledger names when loaded.
+    private func mappingConflictText(_ errors: [AutoloopMappingError]) -> String {
+        let names = Dictionary(vm.portfolio.map { ($0.id, $0.name) },
+                               uniquingKeysWith: { first, _ in first })
+        return errors.map { error in
+            String(format: settings.t("autoloop.mapping.conflict"), error.rule,
+                   error.lines.map { names[$0] ?? $0 }.joined(separator: ", "))
+        }
+        .joined(separator: "\n")
     }
 
     /// Recent decisions and their outcome, five rows at a time; "more" expands to
@@ -193,17 +220,24 @@ struct AutoloopSection: View {
     private func cardView(_ card: AutoloopCard) -> some View {
         DSCard(padding: DSSpacing.gutter, cornerRadius: DSRadius.card) {
             VStack(alignment: .leading, spacing: DSSpacing.md) {
-                VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                    if !card.rule.isEmpty {
-                        Text(card.rule)
-                            .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
-                            .foregroundStyle(Color.piTextSecondary)
-                            .lineLimit(1)
+                HStack(alignment: .top, spacing: DSSpacing.sm) {
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        if !card.rule.isEmpty {
+                            Text(card.rule)
+                                .font(piFont(11, weight: .medium, design: .monospaced, scale: scale))
+                                .foregroundStyle(Color.piTextSecondary)
+                                .lineLimit(1)
+                        }
+                        Text(card.title.isEmpty ? settings.t("autoloop.section.title") : card.title)
+                            .font(piFont(15, weight: .semibold, scale: scale))
+                            .foregroundStyle(Color.piTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(card.title.isEmpty ? settings.t("autoloop.section.title") : card.title)
-                        .font(piFont(15, weight: .semibold, scale: scale))
-                        .foregroundStyle(Color.piTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if !card.lineId.isEmpty {
+                        lineLink(card.lineId, name: card.lineName,
+                                 identifier: "autoloop.card.\(card.id).line")
+                    }
                 }
                 if !card.text.isEmpty {
                     MarkdownTextView(text: card.text, scale: scale)
@@ -241,6 +275,26 @@ struct AutoloopSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("autoloop.card.\(card.id)")
+    }
+
+    /// Business-line link at the card's top trailing edge: a `StatusBadge` capsule plus
+    /// the overflow row's chevron, 44pt target like every tappable control.
+    private func lineLink(_ lineId: String, name: String, identifier: String) -> some View {
+        Button {
+            onOpenPortfolioLine(lineId, name)
+        } label: {
+            HStack(spacing: DSSpacing.xs) {
+                StatusBadge(text: name, color: .piAccent)
+                DSIconView(icon: .chevronRight, size: .tiny)
+                    .foregroundStyle(Color.piAccent)
+            }
+            .lineLimit(1)
+            .frame(minHeight: DSHitTarget.minimum, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(settings.t("autoloop.line.hint"))
+        .accessibilityIdentifier(identifier)
     }
 
     /// Card actions stay auto-width compact buttons (DESIGN.md): one trailing row
@@ -345,18 +399,21 @@ struct AutoloopSection: View {
 
     /// Title, then the rule / line name as context, then the outcome the hub
     /// reported. Children stay visible so the outcome (`…result`) is its own
-    /// element for tests and VoiceOver.
+    /// element for tests and VoiceOver. An attributed row opens its business line: it
+    /// becomes one plain-style button that carries the row identifier itself (a button
+    /// without one borrows a child's, which would shadow the outcome line).
     private func recentRow(_ item: AutoloopRecentCard) -> some View {
         let title = item.title.isEmpty ? settings.t("autoloop.section.title") : item.title
         let time = item.decidedAtOrClosedAt.map {
             AppFormatting.sessionTime($0, language: settings.effectiveLanguage)
         }
         let meta = [item.rule, item.lineName].filter { !$0.isEmpty }.joined(separator: " · ")
-        return DSListRow(
+        let row = DSListRow(
             title: title,
             subtitle: meta.isEmpty ? nil : meta,
             detail: item.result.isEmpty ? nil : item.result,
-            detailIdentifier: "autoloop.recent.\(item.id).result"
+            detailIdentifier: "autoloop.recent.\(item.id).result",
+            showsChevron: !item.lineId.isEmpty
         ) {
             // Rows carry up to three lines; the time stays on the title line.
             if let time {
@@ -370,8 +427,22 @@ struct AutoloopSection: View {
                     .padding(.top, DSSpacing.xxs)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("autoloop.recent.\(item.id)")
+        return Group {
+            if item.lineId.isEmpty {
+                row
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("autoloop.recent.\(item.id)")
+            } else {
+                Button {
+                    onOpenPortfolioLine(item.lineId, item.lineName)
+                } label: {
+                    row
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(settings.t("autoloop.line.hint"))
+                .accessibilityIdentifier("autoloop.recent.\(item.id)")
+            }
+        }
     }
 
     private func bannerKey(_ error: String?) -> String {

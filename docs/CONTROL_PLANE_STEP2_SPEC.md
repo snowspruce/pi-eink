@@ -1,6 +1,6 @@
 # 控制平面 Step 2：可验证控制底座（spec v2，审查修正版）
 
-> 状态：v2 已拍板（§12 四项于 2027-01-01 全部选定）；批次 1（WP0 + WP4 + WP2）与批次 2 的 WP1a（声明 + manual 当前值 + 派生 + App「目标」区块）已实现（2027-01-01）；批次 2 的 WP1b（脚本取数，默认关闭）与批次 3（WP3）待开工。日期：2027-01-01。
+> 状态：v2 已拍板（§12 四项于 2027-01-01 全部选定）；批次 1（WP0 + WP4 + WP2）、批次 2 的 WP1a（声明 + manual 当前值 + 派生 + App「目标」区块）与批次 3（WP3：卡片 ↔ 业务线映射 + 每日快照 + App 入口）已实现（2027-01-01）；批次 2 的 WP1b（脚本取数，默认关闭）待开工。日期：2027-01-01。
 > v1 → v2：经 kimi-k3.1-pro 独立审查（6 Critical / 17 Important / 5 Minor，判定 With fixes）后全文修订，逐条对照见 §15。
 > 依据：`docs/research/2027-01-01-control-plane-step2.md`（基线与判定）。
 > 上游：会话 `01a2ba57` 第 34 轮「五层控制平面」+ 第 35 轮对 `AUTOLOOP_SPEC.md` 的评价。
@@ -160,6 +160,11 @@
 - `rule=null` 的系统卡 → `lineId=""`，归「未分类」，不进入 G5 分母。
 - **每日卡片快照**：viewer 每日本地时间 00:10 把 hub `recentCards` 按 `id` 去重追加到 `~/.pi/eink/autoloop-history.jsonl`（0600，保留 90 天）；它是 G5「近 30 天」与 G7 的取数来源（hub `recentCards` 只有 20 条，不能证明 30 天覆盖）。
 - App 接线：open 卡与 recent 行都显示 `lineName`；点击 → iOS `path.append(.portfolioLine(id:name:))`，macOS 打开 **`PortfolioListSheet`**（`portfolioInitialLineId`）。回调需穿过 `WorkbenchHomeView` 与 macOS detail（见 §14 的 `WorkbenchView.swift`）。
+- **实现说明（2027-01-01，批次 3）**：
+  - 快照去重口径：每个本地日 00:10 之后的首轮轮询只为「与文件内该卡最后一行不同」的卡各写一行，最后写一行日标记（`schemaVersion/date/capturedAt/recentCount/appended`）收尾——只有标记能宣告当天完成，中途崩溃下一轮会补（卡行 = `card` = 12 个元数据键，不含正文/回答/结果；标题 ≤120 字）——状态没变的卡不重复占行，状态变化（如 open → decided）会再占一行，校验取每卡最后一行。hub 当天始终不可达则不写、下一轮补；超过 90 天的行在写入时原子重写清掉。
+  - 归属在写快照时按当时台账解析并存进 `card.lineId/lineName`；冲突规则的卡留空，由 `--cards` 的 `conflicts` 与 `--portfolio` 的 `conflicts` 一起判红；同一条线重复列出同一规则在 `parse_autoloop_rules` 里折叠成一次声明，运行时与校验器读同一份结果。
+  - 同一时刻另写 goal 日快照 `~/.pi/eink/goals-daily/<date>.json`（每线 goal 的派生视图，G2 取数源）；卡片快照挂在 autoloop 轮询循环里每轮检查，goal 快照由 60s 一拍的后台线程检查，互不依赖。
+  - App：open 卡不整卡可点（卡内已有选项按钮与输入框），归属入口是卡片头部右上角的业务线胶囊（`StatusBadge` + chevron，44pt，`autoloop.card.<id>.line`）；recent 行归属时整行可点并带 `DSListRow` chevron；回调 `onOpenPortfolioLine(lineId, lineName)` 经 `WorkbenchHomeView` 穿到 `HomeView`（push）与 macOS `MacHomeView`（打开 `PortfolioListSheet` 到该线）。`mappingErrors` 非空时在状态行下显示一条警告横幅（`autoloop.mappingConflict`，只读设备同样可见）。
 
 ## 7. WP4 — supervisor 简报归档（第一天上线，为 G6 积累窗口）
 

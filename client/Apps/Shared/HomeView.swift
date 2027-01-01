@@ -66,6 +66,9 @@ struct HomeView: View {
                 onOpenSupervisorBrief: {
                     path.append(.supervisorBrief)
                 },
+                onOpenPortfolioLine: { id, name in
+                    path.append(.portfolioLine(id: id, name: name))
+                },
                 canWrite: app.canWrite
             )
             .safeAreaInset(edge: .top, spacing: 0) { workbenchHeader }

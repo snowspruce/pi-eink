@@ -248,6 +248,8 @@ struct WorkbenchHomeView: View {
     let onOpenProjects: () -> Void
     var onOpenPortfolioList: (WorkLedgerFilter) -> Void = { _ in }
     var onOpenSupervisorBrief: () -> Void = {}
+    /// Opens one business line (autoloop card / recent row → line detail).
+    var onOpenPortfolioLine: (String, String) -> Void = { _, _ in }
     var showsProjectsEntry: Bool = true
     var canWrite: Bool = true
 
@@ -578,7 +580,8 @@ struct WorkbenchHomeView: View {
             if AutoloopSection.isVisible(vm.autoloop) {
                 // Brings its own Section: header, status meta, cards and recent
                 // decisions are separate list rows.
-                AutoloopSection(vm: vm, canWrite: canWrite)
+                AutoloopSection(vm: vm, canWrite: canWrite,
+                                onOpenPortfolioLine: onOpenPortfolioLine)
             }
 
             if attentionSectionCount == 0 && vm.focus == nil && vm.recent.isEmpty {

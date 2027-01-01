@@ -4230,6 +4230,55 @@ final class NativeE2ETests: XCTestCase {
         attachScreenshot(app, name: "autoloop-recent-result")
     }
 
+    /// Step 2 (WP3): a card whose rule the ledger maps to one business line names that
+    /// line and links to its detail; a mapped recent row links too, an unmapped one
+    /// stays plain (no navigation).
+    func testNativeE2EAutoloopLineLinkOpensBusinessLine() throws {
+        if isDeviceFixtureMode {
+            throw XCTSkip("autoloop hub state is driven by the simulator fixture control plane")
+        }
+        resetFixture()
+        seedAutoloopCards([
+            autoloopCard(id: 56, title: "E2E 试跑：映射到业务线", text: "蓝色还是绿色？",
+                         options: ["蓝色", "绿色"], recommend: 1),
+        ], recent: [
+            autoloopRecentCard(id: 55, title: "E2E 已决：映射到业务线", rule: "e2e",
+                               result: "已按推荐执行"),
+            autoloopRecentCard(id: 54, title: "E2E 已决：未映射", rule: "e2e-rule", result: ""),
+        ])
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 20).exists)
+        let link = revealAutoloopElement(app, "autoloop.card.56.line", timeout: 20)
+        XCTAssertTrue(link.exists, "line link missing\n\(app.debugDescription)")
+        XCTAssertEqual(link.label, "Demo Line", "the fixture ledger maps rule `e2e` to demo-line")
+        attachScreenshot(app, name: "autoloop-line-link")
+        tap(link, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
+                      "the line link should open the business-line detail")
+        XCTAssertTrue(waitForElement(app, "portfolioLine.goals", timeout: 10).exists,
+                      "the mapped line detail shows its goals block")
+        tap(waitForElement(app, "portfolio.back", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "portfolio.back").exists },
+                      "back should return to the workbench")
+
+        let mapped = revealAutoloopElement(app, "autoloop.recent.55", timeout: 15)
+        XCTAssertTrue(mapped.exists, "mapped recent row missing\n\(app.debugDescription)")
+        XCTAssertEqual(descendant(app, "autoloop.recent.55.result").label, "已按推荐执行",
+                       "the outcome line stays its own element on a mapped row")
+        tap(mapped, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
+                      "a mapped recent row should open the business-line detail")
+        tap(waitForElement(app, "portfolio.back", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 10) { !descendant(app, "portfolio.back").exists })
+
+        let unmapped = revealAutoloopElement(app, "autoloop.recent.54", timeout: 15)
+        XCTAssertTrue(unmapped.exists, "unmapped recent row missing\n\(app.debugDescription)")
+        tap(unmapped, in: app)
+        XCTAssertTrue(waitUntil(timeout: 3) { descendant(app, "autoloop.recent.54").exists })
+        XCTAssertFalse(descendant(app, "portfolio.back").exists,
+                       "a recent row without a business line must not navigate")
+    }
+
     /// Control-free device flow: the opt-in fixture baseline (PI_FIXTURE_AUTOLOOP_BASELINE=1)
     /// seeds card 63 for this test; tapping an option answers it on the phone, and a
     /// relaunch proves the hub recorded it (not only the optimistic UI hide).
