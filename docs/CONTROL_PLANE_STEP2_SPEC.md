@@ -220,23 +220,34 @@
 
 | # | 状态 | 证据与缺口 |
 |---|---|---|
-| 1 | **部分达成：`declared=2/6`** | `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` → `declared=2/6 full=2/2 violations=0 conflicts=0`（试点两线 5 个 goal 与 `pilot-goals.json` 一致）。其余 4 条线等 owner 选定草案（见下），截止 2027-01-14。 |
+| 1 | **部分达成：`declared=5/6`** | `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` → `declared=5/6 full=2/2 violations=0 conflicts=0`（试点两线 5 个 goal 与 `pilot-goals.json` 一致）。2027-01-02 owner 批准 `ai-photo`（2 条）、`ai-shop`（2 条）、`startup`（1 条）的草案并写入生产台账（备份 `portfolio.json.bak-20270102T122957`）；只剩 `heiyunshan`——owner 要求先从其最近几周会话梳理核心目标（梳理结果与待定项见下），尚未写入。截止 2027-01-14。 |
 | 2 | **窗口未到，不可判** | `--daily ~/.pi/eink/goals-daily` → `ai-caiwu days=1 script=0/0 manual=0/2`、`ai-crm days=1 script=0/0 manual=0/3`；`--slo` 按设计 fail-closed（rc=1）。前置未满足：还没有 script goal、开关关闭、manual 当前值未填（生产 `goals-state.json` 尚不存在）。窗口自「首个成功取数日」起连续 7 个日快照，最早也要在 owner 声明 script goal + 审核脚本 + 打开开关之后。WP1b 执行器本身已验证：单测 18 + HTTP 1、G1 黑盒 6 条、mutate `WP1b-boundary`。 |
 | 3 | **机器部分达成** | G1 `autoloop recent view is the 12-key set` / `autoloop recent carries the outcome summary only` PASS；XCUITest `testNativeE2EAutoloopRecentResultVisibleBesideOpenCards` passed（含在 G3 62 tests 0 failures 内）。真机项未做（见 8）。 |
 | 4 | **达成** | `viewer/test_autoloop.py` 逐请求对账（viewer 756 绿）；G1 `autoloop audit: …` 五条 PASS（含 `no bearer, owner key or raw text`）；线上 `grep -q "Bearer " ~/.pi/eink/audit.log*` 无命中。 |
 | 5 | **单日达成，30 天窗口积累中** | `--cards ~/.pi/eink/autoloop-history.jsonl` → `cards: mapped=6 ruleBearing=6 unclassified=4 conflicts=0 days=1 latency.decided=0.85 min (n=3)`，全 PASS。窗口自 2027-01-02 起算，需持续到 2027-01-16。 |
-| 6 | **窗口未开始** | 线上 `--supervisor ~/.pi/eink/supervisor` → 6/7，唯一 FAIL 是 `history/` 目录尚不存在：归档功能（批次 1，2027-01-01 晚上线）之后还没有过一次触发的简报（最近一次成功 2027-01-01 08:01，早于上线），首个应触发 slot = 2027-01-02 08:00。`python3 scripts/eval_supervisor.py` → 15/15；归档逻辑由单测 + G1 `supervisor publish archives the brief`（mutate `G1-archive` 证红）覆盖。30 天截止 = 首个归档日起算（预计 2027-02-01）。 |
+| 6 | **窗口已开始（1/1 天）** | 首个归档 `~/.pi/eink/supervisor/history/2027-01-02T080133.1798848093522.p1798848.json`（2027-01-02 08:01 触发，归档功能上线后的第一次简报）；线上 `--supervisor ~/.pi/eink/supervisor` → `g_control_cards OK: 7/7 checks passed (files=1)`。`python3 scripts/eval_supervisor.py` → 15/15；归档逻辑由单测 + G1 `supervisor publish archives the brief`（mutate `G1-archive` 证红）覆盖。30 个应触发日窗口自 2027-01-02 起算，截止约 2027-02-01，成功率目标 ≥90%。 |
 | 7 | **达成** | `scripts/native_gate.sh`（`/tmp/pi-native-gate-logs/20270102-015439`）→ ALL GATES GREEN；`scripts/ci_local.sh`（`/tmp/pi-ci-local/20270102-021613`）→ CI LOCAL OK；`python3 scripts/gates/mutate_check.py` → 15/15 变红。 |
 | 8 | **未做（真机人工）** | 手机仍是批次 1 的开发签名包，未从 TestFlight 重装 0.1.12 (23)；业务线详情目标区块 / recent 结果与业务线名 / manual 更新当前值只有模拟器证据（G3 + `ui_snapshot`）。 |
 
-**其余 4 条线的 goal 草案（2027-01-02 已向 owner 发起对话框，未获回答；未写入生产台账——取值属业务口径，须 owner 选定）**：
+**其余 4 条线的 goal：3 条已定，黑云杉待 owner 选定（取值属业务口径，未获确认前不写入生产台账）**：
 
-| 线 | 草案（全部 `manual`、`cadenceHours=24`） |
+| 线 | 状态与内容（全部 `manual`、`cadenceHours=24`，`verify` = `scripts/gates/g_control_cards.py`） |
 |---|---|
-| `heiyunshan` 黑云杉 | ①「官网当日可正常访问」target 1 项 up；②「未决的冒烟/测试卡片」target 0 张 down（对应其 autoloop 规则「审批卡片测试 / ZCode 冒烟」）。备选：只声明 ①。 |
-| `ai-photo` AI Photo | ①「芬芬设计需求待处理积压」target 0 份 down；②「设计需求交付时长 p50」target 120 分钟 down。备选：只声明 ①。 |
-| `ai-shop` AI Shop | ①「盈利模式已定」target 1 项 up（把台账阻塞变成可判定目标）；②「上线的租户网店数」target 1 家 up。备选：只声明 ①。 |
-| `startup` 机会引擎 | 「已完成深度分析并给出结论的机会数」target 5 个 up。备选：再加「定时扫描当日有产出」target 1 次 up。 |
+| `ai-photo` AI Photo | **已写入**（owner 2027-01-02「其它几个都过」）：`design-backlog`「芬芬设计需求待处理积压」0 份 down（risk medium）；`design-turnaround-p50`「设计需求交付时长 p50」120 分钟 down（medium）。 |
+| `ai-shop` AI Shop | **已写入**：`profit-model-decided`「盈利模式已定」1 项 up（high，把台账阻塞变成可判定目标）；`tenants-live`「上线的租户网店数」1 家 up（high）。 |
+| `startup` 机会引擎 | **已写入**：`deep-dives-done`「已完成深度分析并给出结论的机会数」5 个 up（high）。 |
+| `heiyunshan` 黑云杉 | **待定**。初稿（官网可访问 / 冒烟卡积压）被 owner 否掉：黑云杉是「所有项目综合管理」，要先从最近几周会话里找商业模式与「所有项目高度 Agent 智能化自动化管理、尽可能减少人的精力牵扯」的讨论，再总结核心目标。梳理结果见下；拟入台账的两条已向 owner 发起对话框（未获回答）。 |
+
+**黑云杉核心目标梳理（2027-01-02；来源 = ZCode 会话「核心商业模式探讨」12-01~12-28、「黑云杉商业目标、模式与路径总结」12-17、多租户/域名大会话 12-21~01-01，pi 会话 `01a2ba57` 12-28/29，及它们沉淀的 `heiyunshan/docs/agent-rate.md`）**：
+
+- 一句话：**用 Agent 把整个公司及旗下所有项目管起来、跑起来，人只保留必须由人做的那部分**。
+- 总目标（12-01 定稿、12-17 扩展）：「在一个输入框里管理整个电商公司」→ 多项目并行、每个项目完整公司级架构的 Agent 自动化运营；对外表述「整合数据与流程的电商 All-in-One AI 运营平台」。
+- 主 KPI（12-17 定稿）：**Agent 化率**（工时加权：1 − 实际人工工时 ÷ 纯人工标准工时），终局约 **90%**（85–93%），公司只剩 **2–4 人**；配套口径：可替代 Agent 化率、可替代上限、任务级全自动闭环率、编制当量。
+- 业务双线（12-17）：对外按环节卖服务（结果），定价锚 = 被替代的人力成本；自营电商由 Agent 运营，最低成本最高产出。首个点火 = 财务三流合一（99%+ 准确 / 一亿次凭证 / 90% 自动化，执行落在 `ai-caiwu`）。
+- 三条底层逻辑（12-17）：AI 能力范围逐步扩大；智能体核心路径 = 上下文获取能力（维度 + 深度 + 实时 + 精度）；竞争力 = 进化速度（修改 / 回归 / 新增闭环）。
+- 模块闭环（12-21）：`ai-caiwu` / `ai-crm` / `ai-shop` 等是黑云杉下的独立模块，最终连成「纯 Agent 驱动的商业系统」。
+- 控制平面（12-28/29）：App 是「控制界面」，黑云杉是「对所有项目进行管理的地方」——更好地控制所有项目，甚至自动化持续优化核心项目。
+- **拟入台账**（owner 给过数的只有 90% 与 2–4 人）：① `agent-rate`「总 Agent 化率（工时加权）」≥ 90%，manual、`cadenceHours=720`（月更）；② `human-hours-weekly`「本人每周人工投入（执行 + 审批 + 修改 + 返工）」≤ N 小时，manual、`cadenceHours=168`——**N 需 owner 定**（对话框选项 10 / 20 / 40 小时或先不放）。可替代率、可替代上限、任务级全自动闭环率、编制当量先作观察项，等任务级记账落地后转 script goal。
 
 ## 11. 回滚
 
