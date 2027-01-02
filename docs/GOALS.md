@@ -24,7 +24,7 @@ as "met".
 - **Guardrail:** 非法 goal fail-closed（该线 `goals=[]` + `goalsError`，不拖垮其它线）；`npm run test:viewer` 全绿
 - **Method:** `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` 输出 `declared/full/violations/conflicts`；审核清单 = `viewer/testdata/control_cards/pilot-goals.json`（金标，owner 已于 2027-01-01 审核；`full` 只在试点线存在于台账时与它逐条比对）
 - **Progress:** 2027-01-01（Step 2 批次 2 上线后）生产台账 `declared=2/6 full=2/2 violations=0 conflicts=0`——试点两线已声明 owner 审核过的 goal（`ai-caiwu` 2、`ai-crm` 3，均为 manual/24h）；其余 4 条线待 owner 补 goal 后再测
-- **Progress:** 2027-01-02 中午 `declared=5/6 full=2/2 violations=0 conflicts=0`——owner 批准并写入 `ai-photo`（2 条）、`ai-shop`（2 条）、`startup`（1 条）（备份 `portfolio.json.bak-20270102T122957`）；只剩 `heiyunshan`：owner 要求先从其最近几周会话梳理核心目标（梳理结果与拟入台账的两条见 `docs/CONTROL_PLANE_STEP2_SPEC.md` §10），其中「本人每周人工投入」的上限需 owner 定数，未获确认前不写入
+- **Progress:** 2027-01-02 **目标达成**：`declared=6/6 full=2/2 violations=0 conflicts=0`（12 个 goal，全部 manual）——owner 当天批准并写入 `ai-photo`（2）、`ai-shop`（2）、`startup`（1），并按「先从黑云杉最近几周会话梳理核心目标」的要求定下 `heiyunshan` 2 条（总 Agent 化率 ≥90% 月更、本人每周人工投入 ≤20 小时周更）；备份 `portfolio.json.bak-20270102T122957` / `-125439`。当前值全部待填；`goal_unmet`/`goal_stale` 要等填值后才会计入首页待处理
 
 ### G2 — 目标可判定：script goal 能机器取数并给出判定
 

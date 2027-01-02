@@ -220,7 +220,7 @@
 
 | # | 状态 | 证据与缺口 |
 |---|---|---|
-| 1 | **部分达成：`declared=5/6`** | `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` → `declared=5/6 full=2/2 violations=0 conflicts=0`（试点两线 5 个 goal 与 `pilot-goals.json` 一致）。2027-01-02 owner 批准 `ai-photo`（2 条）、`ai-shop`（2 条）、`startup`（1 条）的草案并写入生产台账（备份 `portfolio.json.bak-20270102T122957`）；只剩 `heiyunshan`——owner 要求先从其最近几周会话梳理核心目标（梳理结果与待定项见下），尚未写入。截止 2027-01-14。 |
+| 1 | **达成：`declared=6/6`**（2027-01-02） | `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json` → `declared=6/6 full=2/2 violations=0 conflicts=0`（全 PASS）。6 条线共 12 个 goal：试点 `ai-caiwu` 2 / `ai-crm` 3（与 `pilot-goals.json` 一致）；2027-01-02 owner 批准并写入 `ai-photo` 2、`ai-shop` 2、`startup` 1（备份 `portfolio.json.bak-20270102T122957`）；`heiyunshan` 2 按下方梳理经 owner 定数后写入（备份 `portfolio.json.bak-20270102T125439`）。全部 `manual`；当前值待 owner 在 App 填写。 |
 | 2 | **窗口未到，不可判** | `--daily ~/.pi/eink/goals-daily` → `ai-caiwu days=1 script=0/0 manual=0/2`、`ai-crm days=1 script=0/0 manual=0/3`；`--slo` 按设计 fail-closed（rc=1）。前置未满足：还没有 script goal、开关关闭、manual 当前值未填（生产 `goals-state.json` 尚不存在）。窗口自「首个成功取数日」起连续 7 个日快照，最早也要在 owner 声明 script goal + 审核脚本 + 打开开关之后。WP1b 执行器本身已验证：单测 18 + HTTP 1、G1 黑盒 6 条、mutate `WP1b-boundary`。 |
 | 3 | **机器部分达成** | G1 `autoloop recent view is the 12-key set` / `autoloop recent carries the outcome summary only` PASS；XCUITest `testNativeE2EAutoloopRecentResultVisibleBesideOpenCards` passed（含在 G3 62 tests 0 failures 内）。真机项未做（见 8）。 |
 | 4 | **达成** | `viewer/test_autoloop.py` 逐请求对账（viewer 756 绿）；G1 `autoloop audit: …` 五条 PASS（含 `no bearer, owner key or raw text`）；线上 `grep -q "Bearer " ~/.pi/eink/audit.log*` 无命中。 |
@@ -229,14 +229,14 @@
 | 7 | **达成** | `scripts/native_gate.sh`（`/tmp/pi-native-gate-logs/20270102-015439`）→ ALL GATES GREEN；`scripts/ci_local.sh`（`/tmp/pi-ci-local/20270102-021613`）→ CI LOCAL OK；`python3 scripts/gates/mutate_check.py` → 15/15 变红。 |
 | 8 | **未做（真机人工）** | 手机仍是批次 1 的开发签名包，未从 TestFlight 重装 0.1.12 (23)；业务线详情目标区块 / recent 结果与业务线名 / manual 更新当前值只有模拟器证据（G3 + `ui_snapshot`）。 |
 
-**其余 4 条线的 goal：3 条已定，黑云杉待 owner 选定（取值属业务口径，未获确认前不写入生产台账）**：
+**其余 4 条线的 goal（2027-01-02 全部经 owner 确认并写入生产台账）**：
 
 | 线 | 状态与内容（全部 `manual`、`cadenceHours=24`，`verify` = `scripts/gates/g_control_cards.py`） |
 |---|---|
 | `ai-photo` AI Photo | **已写入**（owner 2027-01-02「其它几个都过」）：`design-backlog`「芬芬设计需求待处理积压」0 份 down（risk medium）；`design-turnaround-p50`「设计需求交付时长 p50」120 分钟 down（medium）。 |
 | `ai-shop` AI Shop | **已写入**：`profit-model-decided`「盈利模式已定」1 项 up（high，把台账阻塞变成可判定目标）；`tenants-live`「上线的租户网店数」1 家 up（high）。 |
 | `startup` 机会引擎 | **已写入**：`deep-dives-done`「已完成深度分析并给出结论的机会数」5 个 up（high）。 |
-| `heiyunshan` 黑云杉 | **待定**。初稿（官网可访问 / 冒烟卡积压）被 owner 否掉：黑云杉是「所有项目综合管理」，要先从最近几周会话里找商业模式与「所有项目高度 Agent 智能化自动化管理、尽可能减少人的精力牵扯」的讨论，再总结核心目标。梳理结果见下；拟入台账的两条已向 owner 发起对话框（未获回答）。 |
+| `heiyunshan` 黑云杉 | **已写入**（2027-01-02 12:54，owner 定「每周人工投入上限 = 20 小时」）：`agent-rate`「总 Agent 化率（工时加权，见 heiyunshan/docs/agent-rate.md）」≥ 90 %，up，risk high，`cadenceHours=720`（月更）；`human-hours-weekly`「本人每周人工投入（执行+审批+修改+返工）」≤ 20 小时，down，risk high，`cadenceHours=168`（周更）。初稿（官网可访问 / 冒烟卡积压）已被 owner 否掉，改为从最近几周会话梳理核心目标： |
 
 **黑云杉核心目标梳理（2027-01-02；来源 = ZCode 会话「核心商业模式探讨」12-01~12-28、「黑云杉商业目标、模式与路径总结」12-17、多租户/域名大会话 12-21~01-01，pi 会话 `01a2ba57` 12-28/29，及它们沉淀的 `heiyunshan/docs/agent-rate.md`）**：
 
@@ -247,7 +247,7 @@
 - 三条底层逻辑（12-17）：AI 能力范围逐步扩大；智能体核心路径 = 上下文获取能力（维度 + 深度 + 实时 + 精度）；竞争力 = 进化速度（修改 / 回归 / 新增闭环）。
 - 模块闭环（12-21）：`ai-caiwu` / `ai-crm` / `ai-shop` 等是黑云杉下的独立模块，最终连成「纯 Agent 驱动的商业系统」。
 - 控制平面（12-28/29）：App 是「控制界面」，黑云杉是「对所有项目进行管理的地方」——更好地控制所有项目，甚至自动化持续优化核心项目。
-- **拟入台账**（owner 给过数的只有 90% 与 2–4 人）：① `agent-rate`「总 Agent 化率（工时加权）」≥ 90%，manual、`cadenceHours=720`（月更）；② `human-hours-weekly`「本人每周人工投入（执行 + 审批 + 修改 + 返工）」≤ N 小时，manual、`cadenceHours=168`——**N 需 owner 定**（对话框选项 10 / 20 / 40 小时或先不放）。可替代率、可替代上限、任务级全自动闭环率、编制当量先作观察项，等任务级记账落地后转 script goal。
+- **已入台账**（owner 2027-01-02 定数）：① `agent-rate`「总 Agent 化率（工时加权）」≥ 90 %，manual、`cadenceHours=720`（月更）；② `human-hours-weekly`「本人每周人工投入（执行 + 审批 + 修改 + 返工）」≤ 20 小时，manual、`cadenceHours=168`（周更）。可替代率、可替代上限、任务级全自动闭环率、编制当量先作观察项，等任务级记账落地后转 script goal。
 
 ## 11. 回滚
 
