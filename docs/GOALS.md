@@ -35,6 +35,7 @@ as "met".
 - **Method:** `python3 scripts/gates/g_control_cards.py --portfolio ~/.pi/eink/portfolio.json --state ~/.pi/eink/goals-state.json --daily ~/.pi/eink/goals-daily --slo`（`--daily` 自 batch 3 起可用；`--slo` 要连续 7 个日快照、每个试点线 ≥90% script goal 可判定；没有 script goal 时 fail-closed 必然不过）
 - **Progress:** 2027-01-02 首个线上日快照（`days=1`）：`ai-caiwu script=0/0 manual=0/2`、`ai-crm script=0/0 manual=0/3`——没有 script goal，manual 当前值尚未填写；not yet measurable
 - **Progress:** 2027-01-02（批次 4）WP1b 执行器已实现并部署，**默认关闭**（生产 `~/.pi/eink/goals.json` 不存在 = 关闭，5 个 goal 全为 manual）：脚本取数要走 `goals-scripts/<lineId>/<script>` + 人工审核后显式开开关，契约见 spec §4.2；要有 script goal 并打开开关后才开始计数，窗口 = 首个成功取数日起连续 7 个日快照
+- **Progress:** 2027-01-02（晚）owner 暂停 Step 2 其余工作——G2 在重新开启前不推进（原截止 2027-01-26 作废，重启时重定）；manual 当前值已按证据填入 11/12（`goals-state.json` `entries=11 violations=0`；`agent-rate` 缺逐任务工时记账未填）；后续方向见 `docs/research/2027-01-02-autonomous-execution.md`
 
 ### G3 — 拍板结果在 App 可见
 
