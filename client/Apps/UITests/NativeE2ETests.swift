@@ -4317,6 +4317,75 @@ final class NativeE2ETests: XCTestCase {
                        "answered card must stay gone after a relaunch")
     }
 
+    /// Device-only companion of the two Step 2 line-link tests (they seed the hub through
+    /// the control plane): every baseline card carries rule `e2e`, which the ledger maps to
+    /// demo-line — an open card names its line, a recent row keeps its outcome as its own
+    /// element and opens the line detail.
+    func testNativeE2EDeviceAutoloopLineNames() throws {
+        if !isDeviceFixtureMode {
+            throw XCTSkip("device-only companion of testNativeE2EAutoloopLineLinkOpensBusinessLine")
+        }
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 30).exists)
+        let chip = revealAutoloopElement(app, "autoloop.card.61.line", timeout: 30)
+        if !chip.exists {
+            throw XCTSkip(deviceBaselineSkip)
+        }
+        XCTAssertEqual(chip.label, "Demo Line", "the fixture ledger maps rule `e2e` to demo-line")
+        attachScreenshot(app, name: "device-autoloop-line-chip")
+        let result = revealAutoloopElement(app, "autoloop.recent.60.result", timeout: 20)
+        XCTAssertTrue(result.exists, "recent outcome missing\n\(app.debugDescription)")
+        XCTAssertEqual(result.label, "已处理：旧卡二")
+        let row = descendant(app, "autoloop.recent.60")
+        XCTAssertTrue(row.exists, "the mapped recent row stays one element")
+        print("DEVICE recent row label: \(row.label)")
+        attachScreenshot(app, name: "device-autoloop-recent-line")
+        tap(row, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
+                      "a mapped recent row should open the business-line detail on device")
+    }
+
+    /// Device-only companion of the goals part of `testNativeE2EWorkbench`: the ledger is
+    /// plain fixture data, so without the control plane the line detail still shows its
+    /// goals block and the manual goal takes a value through its sheet.
+    func testNativeE2EDevicePortfolioGoalsManualValue() throws {
+        if !isDeviceFixtureMode {
+            throw XCTSkip("device-only companion of testNativeE2EWorkbench (goals block + manual value)")
+        }
+        let app = launchAutoloopApp()
+        XCTAssertTrue(waitForElement(app, "home.briefHeader", timeout: 30).exists)
+        let ledgerEntry = revealPortfolioEntry(app, timeout: 20)
+        XCTAssertTrue(ledgerEntry.exists && ledgerEntry.isHittable, "business-lines entry missing")
+        tap(ledgerEntry, in: app)
+        XCTAssertTrue(waitForElement(app, "portfolioList.back", timeout: 15).exists)
+        tap(waitForElement(app, "portfolioList.line.demo-line", timeout: 15), in: app)
+        XCTAssertTrue(waitForElement(app, "portfolio.back", timeout: 15).exists,
+                      "business-line detail should open")
+        XCTAssertTrue(reveal(app, "portfolioLine.goals", timeout: 10).exists,
+                      "line detail should show the goals block")
+        XCTAssertTrue(waitForElement(app, "portfolioLine.goal.tenant-live", timeout: 10).exists,
+                      "script goal row missing")
+        attachScreenshot(app, name: "device-portfolio-goals")
+        let signoffsGoal = waitForElement(app, "portfolioLine.goal.signoffs", timeout: 10)
+        XCTAssertTrue(signoffsGoal.exists, "manual goal row missing")
+        let before = signoffsGoal.label.components(separatedBy: ", ")
+        XCTAssertTrue(before.contains { $0.hasPrefix("— / ≥ 1 ") } && before.contains("No value"),
+                      "manual goal should show no value against its threshold: \(signoffsGoal.label)")
+        tap(signoffsGoal, in: app)
+        let goalInput = waitForElement(app, "goal.edit.current", timeout: 15)
+        XCTAssertTrue(goalInput.exists, "goal value sheet missing")
+        attachScreenshot(app, name: "device-goal-sheet")
+        tap(goalInput, in: app)
+        goalInput.typeText("1")
+        tap(waitForElement(app, "goal.edit.save", timeout: 10), in: app)
+        XCTAssertTrue(waitUntil(timeout: 15) { !descendant(app, "goal.edit.current").exists },
+                      "goal sheet should dismiss after saving")
+        let after = signoffsGoal.label.components(separatedBy: ", ")
+        XCTAssertTrue(after.contains { $0.hasPrefix("1 / ≥ 1 ") } && after.contains("Met"),
+                      "manual goal should read Met once its value reaches the target: \(signoffsGoal.label)")
+        attachScreenshot(app, name: "device-portfolio-goals-met")
+    }
+
     /// Readonly devices get the status line only: no cards, inputs or recent rows.
     func testNativeE2EAutoloopReadOnlyShowsStatusOnly() throws {
         if isDeviceFixtureMode {

@@ -227,7 +227,7 @@
 | 5 | **单日达成，30 天窗口积累中** | `--cards ~/.pi/eink/autoloop-history.jsonl` → `cards: mapped=6 ruleBearing=6 unclassified=4 conflicts=0 days=1 latency.decided=0.85 min (n=3)`，全 PASS。窗口自 2027-01-02 起算，需持续到 2027-01-16。 |
 | 6 | **窗口已开始（1/1 天）** | 首个归档 `~/.pi/eink/supervisor/history/2027-01-02T080133.1798848093522.p1798848.json`（2027-01-02 08:01 触发，归档功能上线后的第一次简报）；线上 `--supervisor ~/.pi/eink/supervisor` → `g_control_cards OK: 7/7 checks passed (files=1)`。`python3 scripts/eval_supervisor.py` → 15/15；归档逻辑由单测 + G1 `supervisor publish archives the brief`（mutate `G1-archive` 证红）覆盖。30 个应触发日窗口自 2027-01-02 起算，截止约 2027-02-01，成功率目标 ≥90%。 |
 | 7 | **达成** | `scripts/native_gate.sh`（`/tmp/pi-native-gate-logs/20270102-015439`）→ ALL GATES GREEN；`scripts/ci_local.sh`（`/tmp/pi-ci-local/20270102-021613`）→ CI LOCAL OK；`python3 scripts/gates/mutate_check.py` → 15/15 变红。 |
-| 8 | **未做（真机人工）** | 手机仍是批次 1 的开发签名包，未从 TestFlight 重装 0.1.12 (23)；业务线详情目标区块 / recent 结果与业务线名 / manual 更新当前值只有模拟器证据（G3 + `ui_snapshot`）。 |
+| 8 | **三个真机项已定向验证（2027-01-02，iPhone 15 Pro / iOS 27.2.1）；人工项仍未做** | 新增两条仅真机用例（模拟器自动跳过）：`testNativeE2EDevicePortfolioGoalsManualValue`（业务线详情「Goals · 2」两行，手工目标经表单填 1 → `1 / ≥ 1` + `Met`）与 `testNativeE2EDeviceAutoloopLineNames`（open 卡「Demo Line ›」胶囊、recent 结果行 + 业务线名、整行一个按钮、点行进业务线详情），连 `AutoloopDeviceCardAnswer`、`DynamicTypeAndMotion` 两条回归共 **4/4 passed**（`/tmp/pi-device-g5-20270102/`，截图 `shots/named/`）；模拟器 G3 64 tests / 3 skipped / 0 failures。仍是人工项、未做：VoiceOver 实际朗读、触觉、HEIC/IME；G5a 全量未跑；手机为开发签名包，需从 TestFlight 重装 0.1.12 (23) 才恢复推送。 |
 
 **其余 4 条线的 goal（2027-01-02 全部经 owner 确认并写入生产台账）**：
 
