@@ -529,6 +529,44 @@ class PushProvider(unittest.TestCase):
         self.assertIn("planner", body["aps"]["alert"]["body"])
         self.assertEqual(body["sessionId"], "sid-1")
 
+    def test_intercom_poll_reads_only_the_session_tail(self):
+        import api
+
+        work = pathlib.Path(tempfile.mkdtemp(dir=EINK))
+        self.addCleanup(shutil.rmtree, work, True)
+        path = work / "big.jsonl"
+
+        def row(mid, sender, body):
+            return {"type": "custom_message", "id": mid, "customType": "intercom_message",
+                    "content": "**From %s**\n\n%s" % (sender, body), "display": True,
+                    "details": {"from": {"name": sender}, "message": {"id": mid},
+                                "bodyText": body}}
+
+        with path.open("w") as fh:
+            for i in range(400):
+                fh.write(json.dumps({"type": "message", "id": "m-%d" % i,
+                                     "pad": "x" * 200}) + "\n")
+            fh.write(json.dumps(row("im-1", "planner", "hello")) + "\n")
+        srv = self._push_srv({"bg": [], "ask": []}, rows=[])
+
+        def full_load(_path):
+            raise AssertionError("poll_once must not load_rows() the full session")
+
+        srv.load_rows = full_load
+        env = dict(self.env, PI_PUSH_DELAY_SECONDS="45", PI_PUSH_REMIND_SECONDS="9999")
+        fake = self._fake_send()
+        with mock.patch.object(push, "_send_http", fake), \
+             mock.patch.object(api, "_resolve_path", lambda s, sid: str(path)):
+            baseline = push.poll_once(srv, environ=env)
+            self.assertEqual(baseline["events"], 0)
+            with path.open("a") as fh:
+                fh.write(json.dumps(row("im-2", "planner", "need review")) + "\n")
+            fresh = push.poll_once(srv, environ=env)
+            self.assertEqual(fresh["events"], 1)
+            sent = push._flush_delayed(srv, time.time() + 120, env)
+        self.assertEqual(sent, 1)
+        self.assertIn("planner", self.sent_calls[-1]["body"]["aps"]["alert"]["body"])
+
     def test_poll_once_pushes_pending_approval_and_ask_once(self):
         state = {
             "ask": [{"toolCallId": "ask-1", "questions": [{"question": "Pick one"}]}],

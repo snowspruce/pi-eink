@@ -637,6 +637,93 @@ def _session_rows(srv, sid: str) -> list:
         return []
 
 
+_INTERCOM_TAIL_ROWS = 200
+_TAIL_ROWS_CHUNK = 64 * 1024
+_TAIL_ROWS_MAX_BYTES = 32 * 1024 * 1024
+_TAIL_ROWS_CACHE_MAX = 16
+_TAIL_ROWS_CACHE: dict = {}
+
+
+def _tail_rows(path: Path, limit: int = _INTERCOM_TAIL_ROWS) -> list:
+    """Last `limit` parsed session rows, read backwards from EOF (cached by file stamp).
+
+    The 2s push poller only needs the session tail (`_intercom_items` slices
+    `rows[-200:]`). Calling `load_rows()` there parsed every live session in full;
+    with more live sessions than the rows cache holds, the sequential walk thrashed
+    its LRU and re-parsed a 129MB transcript every 2s (100% CPU + GBs of churn).
+    """
+    try:
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return []
+    hit = _TAIL_ROWS_CACHE.get(key)
+    if hit is not None:
+        return hit
+    rows = []
+    try:
+        with path.open("rb") as fh:
+            pos = int(st.st_size)
+            carry = b""
+            read = 0
+            while pos > 0 and len(rows) < limit and read < _TAIL_ROWS_MAX_BYTES:
+                step = min(_TAIL_ROWS_CHUNK, pos)
+                pos -= step
+                read += step
+                fh.seek(pos)
+                buf = fh.read(step) + carry
+                parts = buf.split(b"\n")
+                if pos > 0:
+                    carry = parts[0]
+                    lines = parts[1:]
+                else:
+                    carry = b""
+                    lines = parts
+                parsed = []
+                for raw in reversed(lines):
+                    raw = raw.strip()
+                    if not raw:
+                        continue
+                    try:
+                        row = json.loads(raw)
+                    except Exception:
+                        continue
+                    if isinstance(row, dict):
+                        parsed.append(row)
+                        if len(rows) + len(parsed) >= limit:
+                            break
+                rows = list(reversed(parsed)) + rows
+            if pos == 0 and carry.strip() and len(rows) < limit:
+                try:
+                    row = json.loads(carry)
+                    if isinstance(row, dict):
+                        rows.insert(0, row)
+                except Exception:
+                    pass
+    except OSError:
+        return []
+    rows = rows[-limit:]
+    _TAIL_ROWS_CACHE[key] = rows
+    if len(_TAIL_ROWS_CACHE) > _TAIL_ROWS_CACHE_MAX:
+        _TAIL_ROWS_CACHE.pop(next(iter(_TAIL_ROWS_CACHE)), None)
+    return rows
+
+
+def _session_tail_rows(srv, sid: str) -> list:
+    """Tail rows for the intercom poller; falls back to `_session_rows` when the
+    session path is not a real file (fixtures/stubs)."""
+    try:
+        import api
+        path = api._resolve_path(srv, sid)
+        if path is not None:
+            real = Path(path)
+            if real.is_file():
+                return _tail_rows(real)
+    except Exception:
+        pass
+    return _session_rows(srv, sid)
+
+
 def _update_state(srv, mutate):
     """Locked load -> mutate(state) -> save; mutate returns (changed, value)."""
     with _STATE_LOCK:
@@ -909,7 +996,7 @@ def poll_once(srv, environ=None) -> dict:
                 res = notify(srv, kind, sid, pending_id + ":remind",
                              _reminder_payload(payload), environ=environ)
                 sent += int(res.get("sent") or 0)
-        for payload in _intercom_fresh(srv, sid, _session_rows(srv, sid), now, title=title):
+        for payload in _intercom_fresh(srv, sid, _session_tail_rows(srv, sid), now, title=title):
             events += 1
             mid = str(payload.get("pendingId") or "")
             _enqueue_delayed(srv, "intercom:%s:%s" % (sid, mid), "intercom", sid, mid,
